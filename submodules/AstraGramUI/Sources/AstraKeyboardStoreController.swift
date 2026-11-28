@@ -8,6 +8,7 @@ public final class AstraKeyboardStoreController: UIViewController {
     private let scrollView = UIScrollView()
     private let stack = UIStackView()
     private let enableSwitch = UISwitch()
+    private let suggestionsSwitch = UISwitch()
     private let installedStack = UIStackView()
     private let storeStack = UIStackView()
     private let storeStatus = UILabel()
@@ -106,6 +107,16 @@ public final class AstraKeyboardStoreController: UIViewController {
             toggleNote.bottomAnchor.constraint(equalTo: toggleRow.bottomAnchor, constant: -14.0)
         ])
         self.stack.addArrangedSubview(toggleRow)
+
+        // Predictive text ("T9"): a strip of word suggestions above the keys, also matching the system keyboard's height.
+        self.suggestionsSwitch.isOn = AstraGramSettings.current.keyboardSuggestions
+        self.suggestionsSwitch.onTintColor = UIColor(red: 0.545, green: 0.36, blue: 0.965, alpha: 1.0)
+        self.suggestionsSwitch.addTarget(self, action: #selector(self.suggestionsChanged), for: .valueChanged)
+        let suggestionsRow = self.makeToggleRow(
+            title: ru ? "Подсказки (T9)" : "Predictive Text (T9)",
+            note: ru ? "Строка подсказок слов над клавишами, как у обычной клавиатуры. Можно отключить." : "A strip of word suggestions above the keys, like the system keyboard. Can be turned off.",
+            toggle: self.suggestionsSwitch)
+        self.stack.addArrangedSubview(suggestionsRow)
 
         // Languages: the globe key cycles through the chosen ones, in the order chosen.
         self.stack.addArrangedSubview(self.header(ru ? "Языки (🌐 переключает по очереди)" : "Languages (🌐 cycles through them)"))
@@ -269,6 +280,43 @@ public final class AstraKeyboardStoreController: UIViewController {
     @objc private func toggleChanged() {
         let isOn = self.enableSwitch.isOn
         AstraGramSettings.update { $0.customKeyboard = isOn }
+    }
+
+    @objc private func suggestionsChanged() {
+        let isOn = self.suggestionsSwitch.isOn
+        AstraGramSettings.update { $0.keyboardSuggestions = isOn }
+    }
+
+    private func makeToggleRow(title: String, note: String, toggle: UISwitch) -> UIView {
+        let row = UIView()
+        row.backgroundColor = UIColor(white: 1.0, alpha: 0.07)
+        row.layer.cornerRadius = 18.0
+        row.layer.cornerCurve = .continuous
+        let label = UILabel()
+        label.text = title
+        label.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
+        label.textColor = .white
+        let noteLabel = UILabel()
+        noteLabel.text = note
+        noteLabel.font = UIFont.systemFont(ofSize: 13.0)
+        noteLabel.textColor = UIColor(white: 1.0, alpha: 0.55)
+        noteLabel.numberOfLines = 0
+        for view in [label, noteLabel, toggle] as [UIView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: row.topAnchor, constant: 14.0),
+            label.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16.0),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: toggle.leadingAnchor, constant: -10.0),
+            toggle.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            toggle.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16.0),
+            noteLabel.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 6.0),
+            noteLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16.0),
+            noteLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16.0),
+            noteLabel.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -14.0)
+        ])
+        return row
     }
 
     @objc private func addFromLinkPressed() {

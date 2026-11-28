@@ -225,7 +225,7 @@ private enum AstraParticleImages {
 
 /// Configures `layer` to show `effect` over a region of `size`. `density` scales the particle count: 1 is the
 /// "medium" amount for a full phone screen; a preview card passes less, in proportion to its area.
-func astraConfigureEmitter(_ layer: CAEmitterLayer, effect: AstraScreenEffect, size: CGSize, density: Float, particleScale: CGFloat) {
+func astraConfigureEmitter(_ layer: CAEmitterLayer, effect: AstraScreenEffect, size: CGSize, density: Float, particleScale: CGFloat, sizeScale: CGFloat = 1.0) {
     let effect = effect.resolved
     layer.emitterCells = nil
     layer.birthRate = 1.0
@@ -246,8 +246,8 @@ func astraConfigureEmitter(_ layer: CAEmitterLayer, effect: AstraScreenEffect, s
         cell.velocityRange = velocityRange * particleScale
         cell.emissionLongitude = emissionLongitude
         cell.emissionRange = emissionRange
-        cell.scale = scale * particleScale
-        cell.scaleRange = scaleRange * particleScale
+        cell.scale = scale * particleScale * sizeScale
+        cell.scaleRange = scaleRange * particleScale * sizeScale
         cell.spin = spin
         cell.spinRange = spinRange
         cell.xAcceleration = xAcceleration * particleScale
@@ -362,6 +362,7 @@ public final class AstraChatEffectsView: UIView {
     private let emitter = CAEmitterLayer()
     private var effect: AstraScreenEffect = .off
     private var intensity: Int = 1
+    private var sizePercent: Int = 100
     private var configuredSize: CGSize = .zero
     private var disposable: Disposable?
     private var lowPowerObserver: NSObjectProtocol?
@@ -374,7 +375,7 @@ public final class AstraChatEffectsView: UIView {
         self.layer.addSublayer(self.emitter)
         self.disposable = (AstraGramSettings.signal
         |> map { settings -> [Int] in
-            return [settings.screenEffect, settings.screenEffectIntensity, settings.customEffectSize, settings.customEffectSpeed, settings.customEffectWind, settings.customEffectRise ? 1 : 0, settings.customEffectSpin ? 1 : 0, settings.customEffectSymbols.hashValue]
+            return [settings.screenEffect, settings.screenEffectIntensity, settings.screenEffectSize, settings.customEffectSize, settings.customEffectSpeed, settings.customEffectWind, settings.customEffectRise ? 1 : 0, settings.customEffectSpin ? 1 : 0, settings.customEffectSymbols.hashValue]
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] values in
@@ -408,6 +409,7 @@ public final class AstraChatEffectsView: UIView {
         }
         self.effect = effect
         self.intensity = intensity
+        self.sizePercent = AstraGramSettings.current.screenEffectSize
         self.configuredSize = .zero
         self.setNeedsLayout()
     }
@@ -418,7 +420,7 @@ public final class AstraChatEffectsView: UIView {
         if self.configuredSize != self.bounds.size {
             self.configuredSize = self.bounds.size
             let density: Float = [0.45, 0.9, 1.7][max(0, min(2, self.intensity))]
-            astraConfigureEmitter(self.emitter, effect: self.effect, size: self.bounds.size, density: density, particleScale: 1.0)
+            astraConfigureEmitter(self.emitter, effect: self.effect, size: self.bounds.size, density: density, particleScale: 1.0, sizeScale: CGFloat(max(30, min(300, self.sizePercent))) / 100.0)
             if self.effect != .off {
                 // Fast-forward so the chat is already filled when it opens.
                 self.emitter.beginTime = CACurrentMediaTime() - CFTimeInterval(self.bounds.height / 40.0)

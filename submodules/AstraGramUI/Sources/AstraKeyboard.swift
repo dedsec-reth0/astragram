@@ -282,6 +282,15 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
     private let popup = UILabel()
     private var deleteTimer: Timer?
 
+    /// Predictive text ("T9"): a strip of word suggestions above the keys. `currentWord` is the run of letters typed so
+    /// far on this keyboard (reset at a space, newline or non-letter); suggestions come from `UITextChecker`.
+    private let suggestionsBar = UIView()
+    private var suggestionButtons: [UIButton] = []
+    private let textChecker = UITextChecker()
+    private var currentWord = ""
+    private var showSuggestions = false
+    private var suggestionsBarHeight: CGFloat { self.showSuggestions ? 44.0 : 0.0 }
+
     public init(theme: AstraKeyboardTheme, isPreview: Bool = false) {
         self.theme = theme
         self.isPreview = isPreview
@@ -299,9 +308,27 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         self.popup.textAlignment = .center
         self.popup.clipsToBounds = true
         self.popup.isHidden = true
+        self.showSuggestions = !isPreview && AstraGramSettings.current.keyboardSuggestions
+        self.buildSuggestionsBar()
         self.addSubview(self.popup)
         self.applyTheme()
         self.rebuildKeys()
+    }
+
+    private func buildSuggestionsBar() {
+        self.suggestionsBar.isHidden = !self.showSuggestions
+        self.addSubview(self.suggestionsBar)
+        for _ in 0 ..< 3 {
+            let button = UIButton(type: .system)
+            button.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .regular)
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.7
+            button.titleLabel?.lineBreakMode = .byTruncatingTail
+            button.addTarget(self, action: #selector(self.suggestionPressed(_:)), for: .touchUpInside)
+            self.suggestionsBar.addSubview(button)
+            self.suggestionButtons.append(button)
+        }
+        self.updateSuggestions()
     }
 
     required init?(coder: NSCoder) {
@@ -309,10 +336,18 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
     }
 
     override public var intrinsicContentSize: CGSize {
-        return CGSize(width: UIView.noIntrinsicMetric, height: 262.0)
+        return CGSize(width: UIView.noIntrinsicMetric, height: 262.0 + self.suggestionsBarHeight)
     }
 
     public func update(theme: AstraKeyboardTheme) {
+        let newShowSuggestions = !self.isPreview && AstraGramSettings.current.keyboardSuggestions
+        if newShowSuggestions != self.showSuggestions {
+            self.showSuggestions = newShowSuggestions
+            self.suggestionsBar.isHidden = !newShowSuggestions
+            self.invalidateIntrinsicContentSize()
+            self.updateSuggestions()
+            self.setNeedsLayout()
+        }
         guard theme != self.theme else {
             return
         }
@@ -338,6 +373,12 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         self.popup.textColor = UIColor(astraHex: self.theme.keyText) ?? .white
         self.popup.backgroundColor = (UIColor(astraHex: self.theme.pressed) ?? UIColor(astraHex: self.theme.key) ?? .gray).withAlphaComponent(1.0)
         self.popup.layer.cornerRadius = 10.0
+
+        let suggestionColor = UIColor(astraHex: self.theme.keyText) ?? .white
+        for button in self.suggestionButtons {
+            button.setTitleColor(suggestionColor, for: .normal)
+            button.titleLabel?.font = self.theme.resolvedFont(17.0, .regular)
+        }
     }
 
     // MARK: Rows
@@ -467,11 +508,21 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         CATransaction.commit()
         self.backgroundImageView.frame = self.bounds
 
+        let barHeight = self.suggestionsBarHeight
+        self.suggestionsBar.frame = CGRect(x: 0.0, y: 0.0, width: self.bounds.width, height: barHeight)
+        if self.showSuggestions {
+            let count = CGFloat(self.suggestionButtons.count)
+            let buttonWidth = self.bounds.width / count
+            for (i, button) in self.suggestionButtons.enumerated() {
+                button.frame = CGRect(x: CGFloat(i) * buttonWidth + 4.0, y: 0.0, width: buttonWidth - 8.0, height: barHeight)
+            }
+        }
+
         let rows = self.rows()
         let side: CGFloat = 3.0
         let gap: CGFloat = 6.0
         let rowGap: CGFloat = 11.0
-        let top: CGFloat = 8.0
+        let top: CGFloat = barHeight + 8.0
         let usable = self.bounds.height - self.safeAreaInsets.bottom - top - 4.0
         let rowCount = CGFloat(rows.count)
         let keyHeight = max(28.0, min(44.0, (usable - rowGap * (rowCount - 1.0)) / rowCount))
@@ -525,6 +576,87 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
 
     private func deleteBackward() {
         UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
+        if !self.currentWord.isEmpty {
+            self.currentWord.removeLast()
+            self.updateSuggestions()
+        }
+    }
+
+    /// Tracks the word being typed for the T9 strip: letters extend it, anything else ends it.
+    private func noteTyped(_ text: String) {
+        guard self.showSuggestions else {
+            return
+        }
+        if text.count == 1, let scalar = text.unicodeScalars.first, CharacterSet.letters.contains(scalar) {
+            self.currentWord.append(text)
+        } else {
+            self.currentWord = ""
+        }
+        self.updateSuggestions()
+    }
+
+    private func clearWord() {
+        guard self.showSuggestions else {
+            return
+        }
+        self.currentWord = ""
+        self.updateSuggestions()
+    }
+
+    private func checkerLanguage() -> String {
+        let id = self.language.id
+        let available = UITextChecker.availableLanguages
+        if let exact = available.first(where: { $0.lowercased().hasPrefix(id.lowercased() + "_") || $0.lowercased() == id.lowercased() }) {
+            return exact
+        }
+        return available.contains("en_US") ? "en_US" : (available.first ?? "en_US")
+    }
+
+    private func updateSuggestions() {
+        guard self.showSuggestions else {
+            return
+        }
+        var words: [String] = []
+        let word = self.currentWord
+        if word.count >= 2 {
+            let language = self.checkerLanguage()
+            let range = NSRange(location: 0, length: (word as NSString).length)
+            // Corrections first (if the word is misspelled), then completions that extend it.
+            let misspelled = self.textChecker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language)
+            if misspelled.location != NSNotFound {
+                for guess in self.textChecker.guesses(forWordRange: range, in: word, language: language) ?? [] where !words.contains(guess) {
+                    words.append(guess)
+                }
+            }
+            for completion in self.textChecker.completions(forPartialWordRange: range, in: word, language: language) ?? [] where !words.contains(completion) {
+                words.append(completion)
+            }
+        }
+        let shift = self.shifted || self.capsLocked
+        for (i, button) in self.suggestionButtons.enumerated() {
+            if i < words.count {
+                let suggestion = shift ? words[i].prefix(1).uppercased() + String(words[i].dropFirst()) : words[i]
+                button.setTitle(suggestion, for: .normal)
+                button.isHidden = false
+            } else {
+                button.setTitle(nil, for: .normal)
+                button.isHidden = true
+            }
+        }
+    }
+
+    @objc private func suggestionPressed(_ button: UIButton) {
+        guard let suggestion = button.title(for: .normal), !suggestion.isEmpty else {
+            return
+        }
+        UIDevice.current.playInputClick()
+        // Replace the letters typed so far with the chosen word, then a space.
+        for _ in 0 ..< self.currentWord.count {
+            UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
+        }
+        self.insert(suggestion + " ")
+        self.currentWord = ""
+        self.updateSuggestions()
     }
 
     private func kind(of button: UIButton) -> AstraKeyKind? {
@@ -592,19 +724,23 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         }
         switch kind {
         case let .character(c):
-            self.insert((self.shifted || self.capsLocked) ? c.uppercased() : c)
+            let ch = (self.shifted || self.capsLocked) ? c.uppercased() : c
+            self.insert(ch)
+            self.noteTyped(ch)
             if self.shifted && !self.capsLocked {
                 self.shifted = false
                 self.rebuildKeys()
             }
         case .space:
             self.insert(" ")
+            self.clearWord()
             if self.page != .letters {
                 self.page = .letters
                 self.rebuildKeys()
             }
         case .returnKey:
             self.insert("\n")
+            self.clearWord()
         case .delete:
             break
         case .shift:
@@ -634,6 +770,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             UserDefaults.standard.set(self.language.id, forKey: "astragram.keyboard.language")
             self.shifted = false
             self.capsLocked = false
+            self.clearWord()
             self.rebuildKeys()
         case .systemKeyboard:
             self.switchToSystemKeyboard?()

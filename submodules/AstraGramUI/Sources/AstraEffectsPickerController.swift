@@ -27,6 +27,7 @@ public final class AstraEffectsPickerController: UIViewController {
     private var effectCards: [AstraScreenEffect: AstraEffectCardView] = [:]
     private var keyboardCards: [AstraKeyboardStyle: AstraKeyboardCardView] = [:]
     private let intensityControl = UISegmentedControl()
+    private let sizeSlider = UISlider()
 
     public init(isRussian: Bool) {
         self.isRussian = isRussian
@@ -130,6 +131,17 @@ public final class AstraEffectsPickerController: UIViewController {
         self.intensityControl.heightAnchor.constraint(equalToConstant: 40.0).isActive = true
         self.stack.addArrangedSubview(self.intensityControl)
 
+        // Size — one slider for the whole effect (30…300 %), applied to every effect in the chat.
+        let sizeHeader = self.sectionHeader(ru ? "Размер" : "Size")
+        self.stack.setCustomSpacing(26.0, after: self.intensityControl)
+        self.stack.addArrangedSubview(sizeHeader)
+        self.sizeSlider.minimumValue = 30.0
+        self.sizeSlider.maximumValue = 300.0
+        self.sizeSlider.minimumTrackTintColor = UIColor(red: 0.65, green: 0.55, blue: 1.0, alpha: 1.0)
+        self.sizeSlider.addTarget(self, action: #selector(self.sizeChanged), for: .valueChanged)
+        self.sizeSlider.heightAnchor.constraint(equalToConstant: 40.0).isActive = true
+        self.stack.addArrangedSubview(self.sizeSlider)
+
         self.updateSelection(animated: false)
     }
 
@@ -152,6 +164,17 @@ public final class AstraEffectsPickerController: UIViewController {
         self.intensityControl.selectedSegmentIndex = max(0, min(2, settings.screenEffectIntensity))
         self.intensityControl.isEnabled = settings.screenEffect != AstraScreenEffect.off.rawValue
         self.intensityControl.alpha = self.intensityControl.isEnabled ? 1.0 : 0.4
+        self.sizeSlider.value = Float(max(30, min(300, settings.screenEffectSize)))
+        self.sizeSlider.isEnabled = settings.screenEffect != AstraScreenEffect.off.rawValue
+        self.sizeSlider.alpha = self.sizeSlider.isEnabled ? 1.0 : 0.4
+    }
+
+    @objc private func sizeChanged() {
+        let value = Int(self.sizeSlider.value.rounded())
+        AstraGramSettings.update { $0.screenEffectSize = value }
+        for card in self.effectCards.values {
+            card.refreshPreview()
+        }
     }
 
     @objc private func effectCardPressed(_ sender: AstraEffectCardView) {
@@ -260,7 +283,8 @@ final class AstraEffectCardView: UIControl {
             self.configuredSize = size
             // The phone screen's density, by area, at two thirds the size: a card shows a few, not a blizzard.
             let density = Float(max(0.35, (size.width * size.height) / (390.0 * 844.0) * 5.0))
-            astraConfigureEmitter(self.emitter, effect: self.effect, size: size, density: density, particleScale: 0.7)
+            let sizeScale = CGFloat(max(30, min(300, AstraGramSettings.current.screenEffectSize))) / 100.0
+            astraConfigureEmitter(self.emitter, effect: self.effect, size: size, density: density, particleScale: 0.7, sizeScale: sizeScale)
             self.emitter.beginTime = CACurrentMediaTime() - CFTimeInterval(size.height / 25.0)
         }
         self.titleLabel.frame = CGRect(x: 14.0, y: size.height - 50.0, width: size.width - 28.0, height: 24.0)

@@ -192,6 +192,9 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     /// 6 hearts, 7 fireflies) and how much of it (0 light, 1 medium, 2 heavy).
     public var screenEffect: Int = 0
     public var screenEffectIntensity: Int = 1
+    /// Overall particle size of the chat effect, in percent (30…300, 100 = default). Set by the slider in the effects
+    /// picker; scales every effect, including the custom one (on top of its own size).
+    public var screenEffectSize: Int = 100
     /// The user's own effect ("custom", 8): up to three emoji or characters that fall, and how.
     public var customEffectSymbols: String = "❄️"
     public var customEffectSize: Int = 100
@@ -206,6 +209,9 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var keyboardThemeId: String = "astra"
     /// The languages AstraGram's keyboard switches between with its globe key (AstraKeyboardLanguage ids).
     public var keyboardLanguages: [String] = ["ru", "en"]
+    /// Predictive text ("T9") above AstraGram's keyboard: a strip of word suggestions. On by default; it also makes the
+    /// keyboard the same height as the system one (whose QuickType bar is on by default), so it no longer sits lower.
+    public var keyboardSuggestions: Bool = true
     /// Hide stickers sent by other people.
     public var hideStickersFromOthers: Bool
     /// Hide GIFs sent by other people.
@@ -562,6 +568,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.hideAppBadge = try container.decodeIfPresent(Bool.self, forKey: .hideAppBadge) ?? d.hideAppBadge
         self.screenEffect = try container.decodeIfPresent(Int.self, forKey: .screenEffect) ?? d.screenEffect
         self.screenEffectIntensity = try container.decodeIfPresent(Int.self, forKey: .screenEffectIntensity) ?? d.screenEffectIntensity
+        self.screenEffectSize = try container.decodeIfPresent(Int.self, forKey: .screenEffectSize) ?? d.screenEffectSize
         self.customEffectSymbols = try container.decodeIfPresent(String.self, forKey: .customEffectSymbols) ?? d.customEffectSymbols
         self.customEffectSize = try container.decodeIfPresent(Int.self, forKey: .customEffectSize) ?? d.customEffectSize
         self.customEffectSpeed = try container.decodeIfPresent(Int.self, forKey: .customEffectSpeed) ?? d.customEffectSpeed
@@ -572,6 +579,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.customKeyboard = try container.decodeIfPresent(Bool.self, forKey: .customKeyboard) ?? d.customKeyboard
         self.keyboardThemeId = try container.decodeIfPresent(String.self, forKey: .keyboardThemeId) ?? d.keyboardThemeId
         self.keyboardLanguages = try container.decodeIfPresent([String].self, forKey: .keyboardLanguages) ?? d.keyboardLanguages
+        self.keyboardSuggestions = try container.decodeIfPresent(Bool.self, forKey: .keyboardSuggestions) ?? d.keyboardSuggestions
         self.hideStickersFromOthers = try container.decodeIfPresent(Bool.self, forKey: .hideStickersFromOthers) ?? d.hideStickersFromOthers
         self.hideGifsFromOthers = try container.decodeIfPresent(Bool.self, forKey: .hideGifsFromOthers) ?? d.hideGifsFromOthers
         self.messageTemplates = try container.decodeIfPresent([String].self, forKey: .messageTemplates) ?? d.messageTemplates
