@@ -213,9 +213,14 @@ def write_source(repo, workdir, versions, news):
             'appID': BUNDLE_ID,
         })
         news = news[:MAX_NEWS - 1]
+        # An older build's item follows that build's text, which --set-notes may have replaced.
+        descriptions = {'build-{}'.format(v['buildVersion']): v.get('localizedDescription') or '' for v in versions}
         for item in news:
             item.pop('imageURL', None)
             item['tintColor'] = '#4C1D95'
+            text = descriptions.get(item.get('identifier'))
+            if text:
+                item['caption'] = text.split(chr(10))[0].lstrip('• ').strip()
         # The oldest item: what the app is and what the first launch asks for.
         news.append({
             'title': 'Добро пожаловать в AstraGram',
