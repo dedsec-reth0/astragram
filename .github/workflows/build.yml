@@ -49,6 +49,7 @@ jobs:
     permissions:
       contents: read
       actions: write   # starting the next attempt
+      statuses: write  # live build progress (astragram/ci/report_progress.sh)
     outputs:
       app_version: ${{ steps.build.outputs.app_version }}
       build_number: ${{ steps.build.outputs.build_number }}
@@ -105,9 +106,15 @@ jobs:
 
       - name: Build
         id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           cd "$SOURCE_DIR"
+          # Live progress ("[7,800 / 10,150]") as a commit status, readable while the job runs.
+          : > build.log
+          bash "$GITHUB_WORKSPACE/astragram/ci/report_progress.sh" "$SOURCE_DIR/build.log" loop &
+          PROGRESS_PID=$!
           APP_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["app"])')
           BUILD_NUMBER=$(( $(cat build_number_offset) + 100000 + ${{ github.run_number }} ))
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
@@ -134,8 +141,14 @@ jobs:
             --buildNumber="$BUILD_NUMBER" 2>&1 | tee build.log
           STATUS=${PIPESTATUS[0]}
           echo "exit status $STATUS"
+          kill "$PROGRESS_PID" 2>/dev/null || true
           if [ "$STATUS" = "124" ] || [ "$STATUS" = "137" ]; then
             echo "timed_out=true" >> "$GITHUB_OUTPUT"
+            bash "$GITHUB_WORKSPACE/astragram/ci/report_progress.sh" "$SOURCE_DIR/build.log" pending "continues in the next attempt"
+          elif [ "$STATUS" = "0" ]; then
+            bash "$GITHUB_WORKSPACE/astragram/ci/report_progress.sh" "$SOURCE_DIR/build.log" success "built"
+          else
+            bash "$GITHUB_WORKSPACE/astragram/ci/report_progress.sh" "$SOURCE_DIR/build.log" failure "failed"
           fi
           exit $STATUS
 
