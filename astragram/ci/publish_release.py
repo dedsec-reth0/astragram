@@ -3,6 +3,7 @@
 
 usage: publish_release.py IPA VERSION BUILD_NUMBER
        publish_release.py --refresh-source [--notes BUILD_NUMBER FILE]
+       publish_release.py --set-notes BUILD_NUMBER FILE   (the release text and the source's text of that build)
 (GH_TOKEN and GITHUB_REPOSITORY in the environment)
 
 The IPA has no API credentials in it (every user enters their own in the app), so it can be public.
@@ -279,9 +280,30 @@ def refresh_source(arguments):
     write_source(repo, workdir, versions, news)
 
 
+def set_notes(build, path):
+    """Replaces what a released build says it brings: the top of its release text (before the install part) and its
+    text in the source."""
+    repo = os.environ['GITHUB_REPOSITORY']
+    notes = read_notes(path, '')
+    if not re.fullmatch(r'[0-9]{1,9}', build) or not notes:
+        sys.exit('bad build number, or no notes')
+    tag = 'v13.2-{}'.format(build)
+    release = json.loads(gh('api', 'repos/{}/releases/tags/{}'.format(repo, tag)).stdout)
+    body = release.get('body') or ''
+    marker = '\n## Установка'
+    rest = body[body.index(marker):] if marker in body else ''
+    gh('release', 'edit', tag, '--repo', repo, '--notes', notes + '\n' + rest)
+    print('release notes replaced', tag)
+    refresh_source(['--notes', build, path])
+    print('source refreshed')
+
+
 def main():
     if sys.argv[1:2] == ['--refresh-source']:
         refresh_source(sys.argv[2:])
+        return
+    if sys.argv[1:2] == ['--set-notes']:
+        set_notes(sys.argv[2], sys.argv[3])
         return
     ipa, version, build = sys.argv[1], sys.argv[2], sys.argv[3]
     repo = os.environ['GITHUB_REPOSITORY']

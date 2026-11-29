@@ -1,0 +1,43 @@
+name: Release Notes
+
+# Replaces what a released build says it brings: the top of its GitHub release text and its text in the AltStore source.
+# Run by hand: Actions → Release Notes → Run workflow, with the build number and the new text.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build number, e.g. 103836'
+        required: true
+      notes:
+        description: 'New text (one line per item)'
+        required: true
+        default: '• 🔧 Мелкие исправления и улучшения'
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+
+      - name: Replace the notes
+        # Inputs reach the shell as environment values, never pasted into the script.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD: ${{ inputs.build }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]{1,9}$ ]] || { echo "::error::bad build number"; exit 1; }
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.txt"
+          python3 astragram/ci/publish_release.py --set-notes "$BUILD" "$RUNNER_TEMP/notes.txt"

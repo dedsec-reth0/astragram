@@ -23,6 +23,7 @@ on:
       - 'Telegram/Tests/**'
       - '.github/workflows/ui-test.yml'
       - '.github/workflows/streak-bot.yml'
+      - '.github/workflows/release-notes.yml'
       - 'astragram/streak-bot/**'
 
 concurrency:
