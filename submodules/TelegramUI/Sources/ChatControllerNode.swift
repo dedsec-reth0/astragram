@@ -2633,6 +2633,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
         
         let visibleAreaInset = UIEdgeInsets(top: containerInsets.top, left: 0.0, bottom: containerInsets.bottom + inputPanelsHeight + 8.0 + 8.0, right: 0.0)
+        // AstraGram: snow and leaves come to rest on top of the input panel (and ride up with it and the keyboard).
+        self.astraEffectsView?.groundInset = containerInsets.bottom + inputPanelsHeight
         self.visibleAreaInset = visibleAreaInset
         
         var loadingNodeInsets = visibleAreaInset
@@ -3847,6 +3849,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             self.astraUsesSystemKeyboard = true
             richTextInputNode.keyboardInputView = nil
             richTextInputNode.reloadInputViews()
+        }
+        keyboardView.openEmoji = { [weak self] in
+            self?.openStickers(beginWithEmoji: true)
         }
         self.astraKeyboardView = keyboardView
         return keyboardView

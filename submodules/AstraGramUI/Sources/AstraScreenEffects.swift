@@ -87,7 +87,7 @@ private extension UIColor {
 
 // MARK: - Particle images (white, tinted per cell)
 
-private enum AstraParticleImages {
+enum AstraParticleImages {
     static let snowflake: CGImage? = render(size: CGSize(width: 24.0, height: 24.0)) { context, rect in
         let colors = [UIColor.white.cgColor, UIColor.white.withAlphaComponent(0.55).cgColor, UIColor.white.withAlphaComponent(0.0).cgColor] as CFArray
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.45, 1.0]) {
@@ -357,22 +357,32 @@ func astraSymbolImage(_ symbol: String) -> CGImage? {
 // MARK: - The chat overlay
 
 /// The effect over a chat's messages: placed by the chat screen above the history and below its header and input
-/// panel. It takes no touches and follows the settings by itself. Low Power Mode pauses it.
+/// panel. It passes every touch through and follows the settings by itself. Low Power Mode turns it off.
+/// The particles move by `AstraEffectSimulation`: tilt, shake, taps and the input panel (`groundInset`) all act on them.
 public final class AstraChatEffectsView: UIView {
-    private let emitter = CAEmitterLayer()
+    private lazy var simulation = AstraEffectSimulation(hostLayer: self.layer)
     private var effect: AstraScreenEffect = .off
     private var intensity: Int = 1
     private var sizePercent: Int = 100
     private var configuredSize: CGSize = .zero
     private var disposable: Disposable?
-    private var lowPowerObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
+    private var lastTap: (time: CFTimeInterval, point: CGPoint)?
+    private var isAppActive = true
+
+    /// The distance from the bottom of this view to the top of the chat's input panel, where snow comes to rest.
+    public var groundInset: CGFloat = 0.0 {
+        didSet {
+            self.simulation.groundInset = self.groundInset
+        }
+    }
 
     override public init(frame: CGRect) {
         super.init(frame: frame)
-        self.isUserInteractionEnabled = false
+        // Touches pass through (`hitTest` returns nil), but the view must take part in hit-testing to see taps.
+        self.isUserInteractionEnabled = true
         self.backgroundColor = .clear
         self.clipsToBounds = true
-        self.layer.addSublayer(self.emitter)
         self.disposable = (AstraGramSettings.signal
         |> map { settings -> [Int] in
             return [settings.screenEffect, settings.screenEffectIntensity, settings.screenEffectSize, settings.customEffectSize, settings.customEffectSpeed, settings.customEffectWind, settings.customEffectRise ? 1 : 0, settings.customEffectSpin ? 1 : 0, settings.customEffectSymbols.hashValue]
@@ -381,10 +391,19 @@ public final class AstraChatEffectsView: UIView {
         |> deliverOnMainQueue).start(next: { [weak self] values in
             self?.apply(effect: values[0], intensity: values[1])
         })
-        self.lowPowerObserver = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: { [weak self] _ in
+        let center = NotificationCenter.default
+        self.observers.append(center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: { [weak self] _ in
             let settings = AstraGramSettings.current
             self?.apply(effect: settings.screenEffect, intensity: settings.screenEffectIntensity)
-        })
+        }))
+        self.observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
+            self?.isAppActive = true
+            self?.updateRunning()
+        }))
+        self.observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
+            self?.isAppActive = false
+            self?.updateRunning()
+        }))
     }
 
     required init?(coder: NSCoder) {
@@ -393,13 +412,36 @@ public final class AstraChatEffectsView: UIView {
 
     deinit {
         self.disposable?.dispose()
-        if let lowPowerObserver = self.lowPowerObserver {
-            NotificationCenter.default.removeObserver(lowPowerObserver)
+        for observer in self.observers {
+            NotificationCenter.default.removeObserver(observer)
         }
+        self.simulation.stop()
     }
 
     override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // A finger coming down blows the particles under it away; the touch itself goes on to the chat.
+        if self.effect != .off, event?.type == .touches, self.bounds.contains(point) {
+            let now = CACurrentMediaTime()
+            let isRepeat = self.lastTap.map { now - $0.time < 0.08 && abs($0.point.x - point.x) < 6.0 && abs($0.point.y - point.y) < 6.0 } ?? false
+            if !isRepeat {
+                self.lastTap = (now, point)
+                self.simulation.push(at: point)
+            }
+        }
         return nil
+    }
+
+    override public func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.updateRunning()
+    }
+
+    private func updateRunning() {
+        if self.window != nil && self.effect != .off && self.isAppActive {
+            self.simulation.start()
+        } else {
+            self.simulation.stop()
+        }
     }
 
     private func apply(effect rawEffect: Int, intensity: Int) {
@@ -416,16 +458,13 @@ public final class AstraChatEffectsView: UIView {
 
     override public func layoutSubviews() {
         super.layoutSubviews()
-        self.emitter.frame = self.bounds
         if self.configuredSize != self.bounds.size {
             self.configuredSize = self.bounds.size
-            let density: Float = [0.45, 0.9, 1.7][max(0, min(2, self.intensity))]
-            astraConfigureEmitter(self.emitter, effect: self.effect, size: self.bounds.size, density: density, particleScale: 1.0, sizeScale: CGFloat(max(30, min(300, self.sizePercent))) / 100.0)
-            if self.effect != .off {
-                // Fast-forward so the chat is already filled when it opens.
-                self.emitter.beginTime = CACurrentMediaTime() - CFTimeInterval(self.bounds.height / 40.0)
-            }
+            let density: CGFloat = [0.5, 1.0, 1.9][max(0, min(2, self.intensity))]
+            self.simulation.groundInset = self.groundInset
+            self.simulation.configure(effect: self.effect, density: density, sizeScale: CGFloat(max(30, min(300, self.sizePercent))) / 100.0, size: self.bounds.size)
         }
         self.isHidden = self.effect == .off
+        self.updateRunning()
     }
 }

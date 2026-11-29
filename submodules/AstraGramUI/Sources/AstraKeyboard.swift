@@ -241,6 +241,7 @@ private enum AstraKeyKind: Equatable {
     case letters
     case language
     case systemKeyboard
+    case emoji
 }
 
 private enum AstraKeyboardPage: Equatable {
@@ -249,15 +250,45 @@ private enum AstraKeyboardPage: Equatable {
     case symbols
 }
 
+/// The iOS keyboard's measurements, which AstraGram's keyboard copies so it sits and feels like the original:
+/// the predictive bar, key height and spacing, and (on phones with a home indicator) the strip under the keys with the
+/// globe, as iOS has it.
+private struct AstraKeyboardMetrics {
+    var barHeight: CGFloat
+    var top: CGFloat
+    var keyHeight: CGFloat
+    var rowGap: CGFloat
+    var keyGap: CGFloat
+    var side: CGFloat
+    var bottom: CGFloat
+    var strip: CGFloat
+
+    static func make(width: CGFloat, landscape: Bool, suggestions: Bool, hasStrip: Bool) -> AstraKeyboardMetrics {
+        if landscape {
+            return AstraKeyboardMetrics(barHeight: suggestions ? 38.0 : 0.0, top: 6.0, keyHeight: 32.0, rowGap: 7.0, keyGap: 6.0, side: 3.0, bottom: 4.0, strip: 0.0)
+        }
+        let keyHeight: CGFloat = width >= 414.0 ? 45.0 : (width >= 375.0 ? 42.0 : 39.0)
+        let rowGap: CGFloat = width >= 414.0 ? 11.0 : 12.0
+        return AstraKeyboardMetrics(barHeight: suggestions ? 44.0 : 0.0, top: 8.0, keyHeight: keyHeight, rowGap: rowGap, keyGap: 6.0, side: 3.0, bottom: hasStrip ? 2.0 : 4.0, strip: hasStrip ? 46.0 : 0.0)
+    }
+
+    func height(rows: Int, safeBottom: CGFloat) -> CGFloat {
+        let rowCount = CGFloat(max(1, rows))
+        return self.barHeight + self.top + rowCount * self.keyHeight + (rowCount - 1.0) * self.rowGap + self.bottom + self.strip + safeBottom
+    }
+}
+
 /// AstraGram's own keyboard for the chat input field, drawn in the chosen theme. It types into whatever text view
-/// is first responder, as a system keyboard would.
+/// is first responder, as a system keyboard would, and is laid out like the iOS keyboard.
 public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
     public var enableInputClicksWhenVisible: Bool {
         return true
     }
 
-    /// Asked to hand over to the iOS keyboard (the keyboard key; it has emoji, dictation and other languages).
+    /// Asked to hand over to the iOS keyboard (holding the globe; the iOS one has dictation and other languages).
     public var switchToSystemKeyboard: (() -> Void)?
+    /// Asked to open the app's emoji and sticker panel (the emoji key, where iOS has its own emoji key).
+    public var openEmoji: (() -> Void)?
 
     private var theme: AstraKeyboardTheme
     private let isPreview: Bool
@@ -279,17 +310,25 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
     private let backgroundGradient = CAGradientLayer()
     private let backgroundImageView = UIImageView()
     private var keyViews: [(AstraKeyKind, UIButton)] = []
+    /// Keys in the strip under the rows (the globe), laid out apart from the rows.
+    private var stripKeyViews: [(AstraKeyKind, UIButton)] = []
     private let popup = UILabel()
     private var deleteTimer: Timer?
+
+    /// Whether the keyboard has the iOS strip under the keys (phones with a home indicator, portrait).
+    private var hasStrip = false
+    private var isLandscape = false
+    private var targetHeight: CGFloat = 262.0
+    private var resizeAttempts = 0
 
     /// Predictive text ("T9"): a strip of word suggestions above the keys. `currentWord` is the run of letters typed so
     /// far on this keyboard (reset at a space, newline or non-letter); suggestions come from `UITextChecker`.
     private let suggestionsBar = UIView()
     private var suggestionButtons: [UIButton] = []
+    private var suggestionDividers: [UIView] = []
     private let textChecker = UITextChecker()
     private var currentWord = ""
     private var showSuggestions = false
-    private var suggestionsBarHeight: CGFloat { self.showSuggestions ? 44.0 : 0.0 }
 
     public init(theme: AstraKeyboardTheme, isPreview: Bool = false) {
         self.theme = theme
@@ -298,7 +337,15 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             let ids = AstraGramSettings.current.keyboardLanguages
             self.languageIndex = ids.firstIndex(of: saved) ?? 0
         }
-        super.init(frame: CGRect(x: 0.0, y: 0.0, width: 375.0, height: 262.0), inputViewStyle: .keyboard)
+        let window = AstraKeyboardView.keyWindowInfo()
+        self.showSuggestions = !isPreview && AstraGramSettings.current.keyboardSuggestions
+        self.isLandscape = window.size.width > window.size.height
+        self.hasStrip = !isPreview && !self.isLandscape && window.safeBottom > 0.0
+        super.init(frame: CGRect(x: 0.0, y: 0.0, width: window.size.width, height: 262.0), inputViewStyle: .keyboard)
+        if !isPreview {
+            self.targetHeight = self.desiredHeight(width: window.size.width, safeBottom: window.safeBottom)
+            self.frame.size.height = self.targetHeight
+        }
         self.allowsSelfSizing = true
         self.autoresizingMask = [.flexibleWidth]
         self.layer.addSublayer(self.backgroundGradient)
@@ -308,17 +355,53 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         self.popup.textAlignment = .center
         self.popup.clipsToBounds = true
         self.popup.isHidden = true
-        self.showSuggestions = !isPreview && AstraGramSettings.current.keyboardSuggestions
         self.buildSuggestionsBar()
         self.addSubview(self.popup)
         self.applyTheme()
         self.rebuildKeys()
     }
 
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private static func keyWindowInfo() -> (size: CGSize, safeBottom: CGFloat) {
+        var fallback: (size: CGSize, safeBottom: CGFloat)?
+        for scene in UIApplication.shared.connectedScenes {
+            guard let scene = scene as? UIWindowScene else {
+                continue
+            }
+            for window in scene.windows {
+                if window.isKeyWindow {
+                    return (window.bounds.size, window.safeAreaInsets.bottom)
+                }
+                if fallback == nil {
+                    fallback = (window.bounds.size, window.safeAreaInsets.bottom)
+                }
+            }
+        }
+        if let fallback {
+            return fallback
+        }
+        return (CGSize(width: 390.0, height: 844.0), 34.0)
+    }
+
+    private var letterRowCount: Int {
+        return self.language.rows.count + 1
+    }
+
+    private func metrics(width: CGFloat) -> AstraKeyboardMetrics {
+        return AstraKeyboardMetrics.make(width: width, landscape: self.isLandscape, suggestions: self.showSuggestions, hasStrip: self.hasStrip)
+    }
+
+    private func desiredHeight(width: CGFloat, safeBottom: CGFloat) -> CGFloat {
+        return ceil(self.metrics(width: width).height(rows: max(4, self.letterRowCount), safeBottom: safeBottom))
+    }
+
     private func buildSuggestionsBar() {
         self.suggestionsBar.isHidden = !self.showSuggestions
         self.addSubview(self.suggestionsBar)
-        for _ in 0 ..< 3 {
+        for i in 0 ..< 3 {
             let button = UIButton(type: .system)
             button.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .regular)
             button.titleLabel?.adjustsFontSizeToFitWidth = true
@@ -327,16 +410,18 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             button.addTarget(self, action: #selector(self.suggestionPressed(_:)), for: .touchUpInside)
             self.suggestionsBar.addSubview(button)
             self.suggestionButtons.append(button)
+            if i > 0 {
+                let divider = UIView()
+                divider.isUserInteractionEnabled = false
+                self.suggestionsBar.addSubview(divider)
+                self.suggestionDividers.append(divider)
+            }
         }
         self.updateSuggestions()
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
     override public var intrinsicContentSize: CGSize {
-        return CGSize(width: UIView.noIntrinsicMetric, height: 262.0 + self.suggestionsBarHeight)
+        return CGSize(width: UIView.noIntrinsicMetric, height: self.isPreview ? UIView.noIntrinsicMetric : self.targetHeight)
     }
 
     public func update(theme: AstraKeyboardTheme) {
@@ -344,9 +429,9 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         if newShowSuggestions != self.showSuggestions {
             self.showSuggestions = newShowSuggestions
             self.suggestionsBar.isHidden = !newShowSuggestions
-            self.invalidateIntrinsicContentSize()
             self.updateSuggestions()
-            self.setNeedsLayout()
+            self.resizeAttempts = 0
+            self.updateTargetHeight()
         }
         guard theme != self.theme else {
             return
@@ -354,6 +439,22 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         self.theme = theme
         self.applyTheme()
         self.rebuildKeys()
+    }
+
+    /// Recomputes the height for the current width, orientation and settings and asks the host for it.
+    private func updateTargetHeight() {
+        guard !self.isPreview else {
+            return
+        }
+        let window = AstraKeyboardView.keyWindowInfo()
+        let safeBottom = self.window != nil ? self.safeAreaInsets.bottom : window.safeBottom
+        let height = self.desiredHeight(width: self.bounds.width > 1.0 ? self.bounds.width : window.size.width, safeBottom: safeBottom)
+        if abs(height - self.targetHeight) > 0.5 || abs(height - self.bounds.height) > 0.5 {
+            self.targetHeight = height
+            self.frame.size.height = height
+            self.invalidateIntrinsicContentSize()
+            self.setNeedsLayout()
+        }
     }
 
     private func applyTheme() {
@@ -379,6 +480,9 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             button.setTitleColor(suggestionColor, for: .normal)
             button.titleLabel?.font = self.theme.resolvedFont(17.0, .regular)
         }
+        for divider in self.suggestionDividers {
+            divider.backgroundColor = suggestionColor.withAlphaComponent(0.25)
+        }
     }
 
     // MARK: Rows
@@ -388,18 +492,27 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             return string.map { .character(String($0)) }
         }
         let globe: AstraKeyKind = self.languages.count > 1 ? .language : .systemKeyboard
+        // With the strip, the globe sits under the keys and the emoji key takes its place, as on iOS.
+        let second: AstraKeyKind = self.hasStrip ? .emoji : globe
         switch self.page {
         case .letters:
             var rows = self.language.rows.map(chars)
             let last = rows.removeLast()
             rows.append([.shift] + last + [.delete])
-            rows.append([.numbers, globe, .space, .returnKey])
+            rows.append([.numbers, second, .space, .returnKey])
             return rows
         case .numbers:
-            return [chars("1234567890"), chars("-/:;()₽&@\""), [.symbols] + chars(".,?!'") + [.delete], [.letters, .systemKeyboard, .space, .returnKey]]
+            return [chars("1234567890"), chars("-/:;()₽&@\""), [.symbols] + chars(".,?!'") + [.delete], [.letters, second, .space, .returnKey]]
         case .symbols:
-            return [chars("[]{}#%^*+="), chars("_\\|~<>$€£•"), [.numbers] + chars(".,?!'") + [.delete], [.letters, .systemKeyboard, .space, .returnKey]]
+            return [chars("[]{}#%^*+="), chars("_\\|~<>$€£•"), [.numbers] + chars(".,?!'") + [.delete], [.letters, second, .space, .returnKey]]
         }
+    }
+
+    private func stripKeys() -> [AstraKeyKind] {
+        guard self.hasStrip else {
+            return []
+        }
+        return [self.languages.count > 1 ? .language : .systemKeyboard]
     }
 
     private func title(for kind: AstraKeyKind) -> (String?, String?) {
@@ -413,16 +526,22 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         case .numbers: return ("123", nil)
         case .symbols: return ("#+=", nil)
         case .letters: return (String(self.language.rows[0].prefix(3)).uppercased(), nil)
-        case .language: return (self.language.short, nil)
-        case .systemKeyboard: return (nil, "keyboard")
+        case .language:
+            if self.hasStrip {
+                return (nil, "globe")
+            }
+            return (self.language.short, nil)
+        case .systemKeyboard: return (nil, "globe")
+        case .emoji: return (nil, "face.smiling")
         }
     }
 
     private func rebuildKeys() {
-        for (_, button) in self.keyViews {
+        for (_, button) in self.keyViews + self.stripKeyViews {
             button.removeFromSuperview()
         }
         self.keyViews = []
+        self.stripKeyViews = []
         let keyColor = UIColor(astraHex: self.theme.key) ?? .darkGray
         let keyText = UIColor(astraHex: self.theme.keyText) ?? .white
         let special = UIColor(astraHex: self.theme.special) ?? keyColor
@@ -432,26 +551,30 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         let border = UIColor(astraHex: self.theme.keyBorder)
         let glow = UIColor(astraHex: self.theme.glow)
         let font = self.theme.resolvedFont
-        for row in self.rows() {
-            for kind in row {
-                let button = UIButton(type: .custom)
-                let (text, symbol) = self.title(for: kind)
-                var background = keyColor
-                var foreground = keyText
-                switch kind {
-                case .character, .space:
-                    break
-                case .returnKey:
-                    background = accent
-                    foreground = accentText
-                default:
-                    background = special
-                    foreground = specialText
-                }
-                if case .shift = kind, self.shifted || self.capsLocked {
-                    background = keyColor
-                    foreground = keyText
-                }
+
+        func makeButton(_ kind: AstraKeyKind, inStrip: Bool) -> UIButton {
+            let button = UIButton(type: .custom)
+            let (text, symbol) = self.title(for: kind)
+            var background = keyColor
+            var foreground = keyText
+            switch kind {
+            case .character, .space:
+                break
+            case .returnKey:
+                background = accent
+                foreground = accentText
+            default:
+                background = special
+                foreground = specialText
+            }
+            if case .shift = kind, self.shifted || self.capsLocked {
+                background = keyColor
+                foreground = keyText
+            }
+            if inStrip {
+                // The strip's keys are bare icons, as on iOS.
+                button.backgroundColor = .clear
+            } else {
                 button.backgroundColor = background
                 button.layer.cornerRadius = CGFloat(self.theme.cornerRadius ?? 6.0)
                 button.layer.cornerCurve = .continuous
@@ -465,36 +588,46 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                     button.layer.shadowRadius = 0.0
                     button.layer.shadowOffset = CGSize(width: 0.0, height: 1.0)
                 }
-                if let text {
-                    button.setTitle(text, for: .normal)
-                    button.setTitleColor(foreground, for: .normal)
-                    if case .character = kind {
-                        button.titleLabel?.font = font(23.0, .regular)
-                    } else {
-                        button.titleLabel?.font = font(16.0, .medium)
-                    }
-                    if let glow {
-                        button.titleLabel?.layer.shadowColor = glow.cgColor
-                        button.titleLabel?.layer.shadowRadius = 5.0
-                        button.titleLabel?.layer.shadowOpacity = 0.9
-                        button.titleLabel?.layer.shadowOffset = .zero
-                    }
-                } else if let symbol {
-                    button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium)), for: .normal)
-                    button.tintColor = foreground
-                }
-                button.isUserInteractionEnabled = !self.isPreview
-                button.addTarget(self, action: #selector(self.keyDown(_:)), for: .touchDown)
-                button.addTarget(self, action: #selector(self.keyUp(_:)), for: [.touchUpInside])
-                button.addTarget(self, action: #selector(self.keyCancel(_:)), for: [.touchUpOutside, .touchCancel])
-                button.accessibilityLabel = text ?? symbol
-                if case .language = kind, !self.isPreview {
-                    // Holding the globe goes to the iOS keyboard, as on the iOS keyboard itself.
-                    button.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.languageLongPress(_:))))
-                }
-                self.addSubview(button)
-                self.keyViews.append((kind, button))
             }
+            if let text {
+                button.setTitle(text, for: .normal)
+                button.setTitleColor(foreground, for: .normal)
+                if case .character = kind {
+                    button.titleLabel?.font = font(self.isLandscape ? 21.0 : 23.0, .regular)
+                } else {
+                    button.titleLabel?.font = font(16.0, .regular)
+                }
+                if let glow {
+                    button.titleLabel?.layer.shadowColor = glow.cgColor
+                    button.titleLabel?.layer.shadowRadius = 5.0
+                    button.titleLabel?.layer.shadowOpacity = 0.9
+                    button.titleLabel?.layer.shadowOffset = .zero
+                }
+            } else if let symbol {
+                let pointSize: CGFloat = inStrip ? 23.0 : 18.0
+                button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: inStrip ? .regular : .medium)), for: .normal)
+                button.tintColor = inStrip ? keyText.withAlphaComponent(0.85) : foreground
+            }
+            button.isUserInteractionEnabled = !self.isPreview
+            button.addTarget(self, action: #selector(self.keyDown(_:)), for: .touchDown)
+            button.addTarget(self, action: #selector(self.keyUp(_:)), for: [.touchUpInside])
+            button.addTarget(self, action: #selector(self.keyCancel(_:)), for: [.touchUpOutside, .touchCancel])
+            button.accessibilityLabel = text ?? symbol
+            if !self.isPreview, kind == .language || kind == .systemKeyboard {
+                // Holding the globe goes to the iOS keyboard, as on the iOS keyboard itself.
+                button.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.languageLongPress(_:))))
+            }
+            self.addSubview(button)
+            return button
+        }
+
+        for row in self.rows() {
+            for kind in row {
+                self.keyViews.append((kind, makeButton(kind, inStrip: false)))
+            }
+        }
+        for kind in self.stripKeys() {
+            self.stripKeyViews.append((kind, makeButton(kind, inStrip: true)))
         }
         self.bringSubviewToFront(self.popup)
         self.setNeedsLayout()
@@ -508,38 +641,71 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         CATransaction.commit()
         self.backgroundImageView.frame = self.bounds
 
-        let barHeight = self.suggestionsBarHeight
-        self.suggestionsBar.frame = CGRect(x: 0.0, y: 0.0, width: self.bounds.width, height: barHeight)
+        let width = self.bounds.width
+        if !self.isPreview, let window = self.window {
+            // Follow rotation: landscape has no strip and smaller keys, as on iOS.
+            let landscape = window.bounds.width > window.bounds.height
+            let hasStrip = !landscape && self.safeAreaInsets.bottom > 0.0
+            if landscape != self.isLandscape || hasStrip != self.hasStrip {
+                self.isLandscape = landscape
+                self.hasStrip = hasStrip
+                self.resizeAttempts = 0
+                DispatchQueue.main.async { [weak self] in
+                    self?.rebuildKeys()
+                    self?.updateTargetHeight()
+                }
+            } else if self.resizeAttempts < 3 {
+                let height = self.desiredHeight(width: width, safeBottom: self.safeAreaInsets.bottom)
+                if abs(height - self.bounds.height) > 0.5 {
+                    self.resizeAttempts += 1
+                    DispatchQueue.main.async { [weak self] in
+                        self?.updateTargetHeight()
+                    }
+                }
+            }
+        }
+
+        let metrics = self.metrics(width: width)
+        let barHeight = metrics.barHeight
+        self.suggestionsBar.frame = CGRect(x: 0.0, y: 0.0, width: width, height: barHeight)
         if self.showSuggestions {
             let count = CGFloat(self.suggestionButtons.count)
-            let buttonWidth = self.bounds.width / count
+            let buttonWidth = width / count
             for (i, button) in self.suggestionButtons.enumerated() {
                 button.frame = CGRect(x: CGFloat(i) * buttonWidth + 4.0, y: 0.0, width: buttonWidth - 8.0, height: barHeight)
+            }
+            for (i, divider) in self.suggestionDividers.enumerated() {
+                divider.frame = CGRect(x: floor(CGFloat(i + 1) * buttonWidth), y: floor(barHeight * 0.27), width: 1.0 / max(1.0, self.traitCollection.displayScale), height: ceil(barHeight * 0.46))
             }
         }
 
         let rows = self.rows()
-        let side: CGFloat = 3.0
-        let gap: CGFloat = 6.0
-        let rowGap: CGFloat = 11.0
-        let top: CGFloat = barHeight + 8.0
-        let usable = self.bounds.height - self.safeAreaInsets.bottom - top - 4.0
         let rowCount = CGFloat(rows.count)
-        let keyHeight = max(28.0, min(44.0, (usable - rowGap * (rowCount - 1.0)) / rowCount))
-        let width = self.bounds.width
+        let top = barHeight + metrics.top
+        let safeBottom = self.isPreview ? 0.0 : self.safeAreaInsets.bottom
+        let rowsBottomLimit = self.bounds.height - safeBottom - metrics.strip - metrics.bottom
+        let fit = (rowsBottomLimit - top - metrics.rowGap * (rowCount - 1.0)) / rowCount
+        let keyHeight = max(24.0, min(metrics.keyHeight * 1.25, fit))
+        let side = metrics.side
+        let gap = metrics.keyGap
         let maxLetters = CGFloat(max(10, rows.map { $0.count }.max() ?? 10))
         let unit = (width - side * 2.0 - gap * (maxLetters - 1.0)) / maxLetters
+        guard self.keyViews.count == rows.reduce(0, { $0 + $1.count }) else {
+            return
+        }
         var index = 0
+        var rowsBottom = top
         for (rowIndex, row) in rows.enumerated() {
-            let y = top + CGFloat(rowIndex) * (keyHeight + rowGap)
+            let y = top + CGFloat(rowIndex) * (keyHeight + metrics.rowGap)
+            rowsBottom = y + keyHeight
             // Widths: letters one unit; the bottom row's space takes what is left.
             var widths: [CGFloat] = row.map { kind in
                 switch kind {
                 case .character: return unit
                 case .shift, .delete, .symbols: return unit * 1.35
-                case .numbers, .letters: return unit * 1.6
-                case .language, .systemKeyboard: return unit * 1.2
-                case .returnKey: return unit * 2.2
+                case .numbers, .letters: return unit * 1.35
+                case .language, .systemKeyboard, .emoji: return unit * 1.35
+                case .returnKey: return unit * 2.6
                 case .space: return 0.0
                 }
             }
@@ -564,6 +730,16 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 button.frame = CGRect(x: x, y: y, width: widths[i], height: keyHeight)
                 x += widths[i] + gap
                 index += 1
+            }
+        }
+        // The strip under the keys: the globe at the left, as on iOS.
+        if !self.stripKeyViews.isEmpty {
+            let stripTop = rowsBottom + metrics.bottom
+            let stripHeight = max(metrics.strip, 40.0)
+            for (i, item) in self.stripKeyViews.enumerated() {
+                let size = CGSize(width: 52.0, height: min(44.0, stripHeight))
+                let x = i == 0 ? side + 8.0 : width - side - 8.0 - size.width
+                item.1.frame = CGRect(x: x, y: stripTop + floor((stripHeight - size.height) / 2.0), width: size.width, height: size.height)
             }
         }
     }
@@ -612,13 +788,36 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         return available.contains("en_US") ? "en_US" : (available.first ?? "en_US")
     }
 
+    /// What the bar offers before a word is started, like the iOS keyboard does: common first words.
+    private func starterWords() -> [String] {
+        switch self.language.id {
+        case "ru": return ["Я", "Привет", "Да"]
+        case "uk": return ["Я", "Привіт", "Так"]
+        case "be": return ["Я", "Прывітанне", "Так"]
+        case "en": return ["I", "Hi", "The"]
+        case "de": return ["Ich", "Hallo", "Das"]
+        case "fr": return ["Je", "Salut", "Le"]
+        case "es": return ["Hola", "Yo", "El"]
+        case "it": return ["Ciao", "Io", "Il"]
+        case "pt": return ["Olá", "Eu", "O"]
+        case "pl": return ["Cześć", "Ja", "To"]
+        case "tr": return ["Merhaba", "Ben", "Bu"]
+        default: return []
+        }
+    }
+
     private func updateSuggestions() {
         guard self.showSuggestions else {
             return
         }
         var words: [String] = []
         let word = self.currentWord
-        if word.count >= 2 {
+        let shift = self.shifted || self.capsLocked
+        if word.isEmpty {
+            words = self.starterWords().map { starter in
+                shift || starter == "I" ? starter : starter.lowercased()
+            }
+        } else {
             let language = self.checkerLanguage()
             let range = NSRange(location: 0, length: (word as NSString).length)
             // Corrections first (if the word is misspelled), then completions that extend it.
@@ -631,12 +830,14 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             for completion in self.textChecker.completions(forPartialWordRange: range, in: word, language: language) ?? [] where !words.contains(completion) {
                 words.append(completion)
             }
+            let startsUpper = word.first.map { String($0) == String($0).uppercased() && String($0) != String($0).lowercased() } ?? false
+            if startsUpper || shift {
+                words = words.map { $0.prefix(1).uppercased() + String($0.dropFirst()) }
+            }
         }
-        let shift = self.shifted || self.capsLocked
         for (i, button) in self.suggestionButtons.enumerated() {
             if i < words.count {
-                let suggestion = shift ? words[i].prefix(1).uppercased() + String(words[i].dropFirst()) : words[i]
-                button.setTitle(suggestion, for: .normal)
+                button.setTitle(words[i], for: .normal)
                 button.isHidden = false
             } else {
                 button.setTitle(nil, for: .normal)
@@ -656,17 +857,26 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         }
         self.insert(suggestion + " ")
         self.currentWord = ""
+        if self.shifted && !self.capsLocked {
+            self.shifted = false
+            self.rebuildKeys()
+        }
         self.updateSuggestions()
     }
 
     private func kind(of button: UIButton) -> AstraKeyKind? {
-        return self.keyViews.first(where: { $0.1 === button })?.0
+        return (self.keyViews + self.stripKeyViews).first(where: { $0.1 === button })?.0
+    }
+
+    private func isStripKey(_ button: UIButton) -> Bool {
+        return self.stripKeyViews.contains(where: { $0.1 === button })
     }
 
     @objc private func keyDown(_ button: UIButton) {
         UIDevice.current.playInputClick()
-        let pressed = UIColor(astraHex: self.theme.pressed)
-        if let pressed {
+        if self.isStripKey(button) {
+            button.alpha = 0.5
+        } else if let pressed = UIColor(astraHex: self.theme.pressed) {
             button.layer.setValue(button.backgroundColor, forKey: "astraNormalColor")
             button.backgroundColor = pressed
         } else {
@@ -730,6 +940,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             if self.shifted && !self.capsLocked {
                 self.shifted = false
                 self.rebuildKeys()
+                self.updateSuggestions()
             }
         case .space:
             self.insert(" ")
@@ -756,6 +967,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             }
             self.lastShiftTap = now
             self.rebuildKeys()
+            self.updateSuggestions()
         case .numbers:
             self.page = .numbers
             self.rebuildKeys()
@@ -772,8 +984,17 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.capsLocked = false
             self.clearWord()
             self.rebuildKeys()
+            // A language with more rows (Kazakh, Armenian) makes the keyboard taller, as on iOS.
+            self.resizeAttempts = 0
+            self.updateTargetHeight()
         case .systemKeyboard:
             self.switchToSystemKeyboard?()
+        case .emoji:
+            if let openEmoji = self.openEmoji {
+                openEmoji()
+            } else {
+                self.switchToSystemKeyboard?()
+            }
         }
     }
 }
