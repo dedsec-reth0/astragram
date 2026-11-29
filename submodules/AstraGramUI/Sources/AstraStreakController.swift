@@ -154,6 +154,43 @@ public enum AstraStreakBot {
         context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: "\(AstraStreakBot.link)?start=l\(token)", forceExternal: false, presentationData: presentationData, navigationController: navigationController, dismissInput: {})
     }
 
+    private static var registerLastTry: [EnginePeer.Id: CFAbsoluteTime] = [:]
+
+    /// Makes every logged-in account known to the server, whether or not it uses streaks, the badge or gifts: an account
+    /// without a link is linked silently (tried again at most once a day), a linked one says hello (at most once an
+    /// hour), which is when the admin list last saw it. Main queue only.
+    public static func register(context: AccountContext) {
+        guard AstraStreakBot.isAvailable else {
+            return
+        }
+        let peerId = context.account.peerId
+        let t = CFAbsoluteTimeGetCurrent()
+        if let last = AstraStreakBot.registerLastTry[peerId], t - last < 3600.0 {
+            return
+        }
+        AstraStreakBot.registerLastTry[peerId] = t
+        let relink = {
+            let key = "astragram.register.relink.\(peerId.toInt64())"
+            let lastRelink = UserDefaults.standard.double(forKey: key)
+            if lastRelink > 0.0, t - lastRelink < 86400.0, t >= lastRelink {
+                return
+            }
+            UserDefaults.standard.set(t, forKey: key)
+            AstraStreakBot.linkSilently(context: context, completion: { _ in })
+        }
+        guard let token = AstraStreakBot.token(accountPeerId: peerId) else {
+            relink()
+            return
+        }
+        AstraStreakBot.request(path: "/api/hello", token: token, body: [:], statusCompletion: { _, status in
+            if status == 401 {
+                Queue.mainQueue().async {
+                    relink()
+                }
+            }
+        })
+    }
+
     /// Connects the bot without leaving the app and without any message in the bot's chat: AstraGram asks Telegram for
     /// the bot's web-app data (signed by Telegram, naming this account) and hands it to the server with a new token.
     /// Should that fail, it falls back to sending the bot "/start l<token>", what pressing Start on the link would send.

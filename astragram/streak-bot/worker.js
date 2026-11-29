@@ -410,6 +410,16 @@ async function takeCheckBudget(env, tgId, n, t) {
   return !row || row.used <= CHECK_IDS_PER_HOUR;
 }
 
+// Every AstraGram account says hello at launch (at most once an hour), so the admin list shows when it was last seen
+// whether or not it uses streaks, the badge or gifts.
+async function handleHello(request, env) {
+  const owner = await ownerFromRequest(request, env);
+  if (!owner) return json({ error: 'not linked' }, 401);
+  const t = now();
+  await env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 3600).run();
+  return json({ ok: true });
+}
+
 async function handleBadge(request, env) {
   const owner = await ownerFromRequest(request, env);
   if (!owner) return json({ error: 'not linked' }, 401);
@@ -1741,6 +1751,7 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/control') return handleControl(request, env);
     if (request.method === 'POST' && url.pathname === '/api/sync') return handleSync(request, env);
     if (request.method === 'POST' && url.pathname === '/api/badge') return handleBadge(request, env);
+    if (request.method === 'POST' && url.pathname === '/api/hello') return handleHello(request, env);
     if (request.method === 'POST' && url.pathname === '/api/gifts') return handleGifts(request, env);
     if (request.method === 'POST' && url.pathname === '/api/feedback') return handleFeedback(request, env);
     if (request.method === 'POST' && url.pathname === '/api/donate') return handleDonate(request, env);
