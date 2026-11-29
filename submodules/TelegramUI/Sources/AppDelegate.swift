@@ -1393,6 +1393,31 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         })
 
+        // AstraGram: the "turn on the bot" screen. Every account, old or new, starts the AstraGram bot; until it has,
+        // the screen comes back at launch, at an account switch and at every return to the app.
+        let astraBotGateWindow = window
+        let astraBotGateContext = Atomic<AccountContext?>(value: nil)
+        let astraShowBotGate: () -> Void = {
+            Queue.mainQueue().after(2.0, {
+                if let context = astraBotGateContext.with({ $0 }), UIApplication.shared.applicationState == .active {
+                    AstraBotGate.presentIfNeeded(context: context, window: astraBotGateWindow)
+                }
+            })
+        }
+        let _ = (self.sharedContextPromise.get()
+        |> mapToSignal { sharedApplicationContext -> Signal<AccountContext?, NoError> in
+            return sharedApplicationContext.sharedContext.activeAccountContexts
+            |> map { $0.primary }
+        }
+        |> distinctUntilChanged(isEqual: { $0?.account.peerId == $1?.account.peerId })
+        |> deliverOnMainQueue).start(next: { context in
+            let _ = astraBotGateContext.swap(context)
+            astraShowBotGate()
+        })
+        let _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
+            astraShowBotGate()
+        })
+
         // AstraGram: DEDSEC silence is applied to every logged-in account when it is switched (from the settings or the
         // home screen menu).
         let astraPreviousDedsecSilence = Atomic<Bool?>(value: nil)

@@ -24,6 +24,9 @@ swift_library(
         "//submodules/AppBundle:AppBundle",
         "//submodules/ComponentFlow:ComponentFlow",
         "//submodules/TelegramUI/Components/Gifts/GiftItemComponent:GiftItemComponent",
+        "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+        "//submodules/AnimatedStickerNode:AnimatedStickerNode",
+        "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",
     ],
     visibility = [
         "//visibility:public",
