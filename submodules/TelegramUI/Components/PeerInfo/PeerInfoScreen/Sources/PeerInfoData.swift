@@ -1614,8 +1614,19 @@ func peerInfoScreenData(
 
             let forcedLinkedCommunityId = Atomic<EnginePeer.Id?>(value: nil)
             
-            return combineLatest(
+            // AstraGram: the other AstraGram user's gifts and look are asked for when the profile opens (they may not be
+            // in this account's chats, which are asked about on their own), and the profile is drawn again when the
+            // answer comes, so the gifts tab is there even when the answer comes after the profile opened.
+            AstraVisualGifts.lookUp(context: context, peerId: peerId)
+            let astraPeerView = combineLatest(
                 context.account.viewTracker.peerView(peerId, updateData: true),
+                AstraVisualGifts.entriesSignal(accountPeerId: context.account.peerId, peerId: peerId)
+            )
+            |> map { peerView, _ in
+                return peerView
+            }
+            return combineLatest(
+                astraPeerView,
                 peerInfoAvailableMediaPanes(context: context, peerId: peerId, chatLocation: chatLocation, isMyProfile: isMyProfile, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic),
                 context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
                 secretChatKeyFingerprint,

@@ -748,6 +748,77 @@ public enum AstraVisualGifts {
 
     private static var lastRefresh: [EnginePeer.Id: Double] = [:]
 
+    /// People whose profile was opened but who are not in the account's chats or contacts: asked about too.
+    static var extraLookups: [EnginePeer.Id: Set<Int64>] = [:]
+    private static var lastLookup: [EnginePeer.Id: CFAbsoluteTime] = [:]
+
+    /// A profile was opened: its gifts and look are asked for now (at most every 20 s per person), so a person met
+    /// in a group shows their AstraGram profile too.
+    public static func lookUp(context: AccountContext, peerId: EnginePeer.Id) {
+        guard peerId.namespace == Namespaces.Peer.CloudUser, peerId != context.account.peerId else {
+            return
+        }
+        let now = CFAbsoluteTimeGetCurrent()
+        if let last = AstraVisualGifts.lastLookup[peerId], now - last < 20.0 {
+            return
+        }
+        AstraVisualGifts.lastLookup[peerId] = now
+        let accountPeerId = context.account.peerId
+        var extra = AstraVisualGifts.extraLookups[accountPeerId] ?? Set()
+        extra.insert(peerId.id._internalGetInt64Value())
+        if extra.count > 200 {
+            extra = Set(extra.suffix(200))
+        }
+        AstraVisualGifts.extraLookups[accountPeerId] = extra
+        AstraVisualGifts.lastRefresh[accountPeerId] = now
+        AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+    }
+
+    /// The server answers about at most `checkBatch` people a call (MAX_GIFT_CHECK in the worker): the people are asked
+    /// about in batches, one after another, and the answers are put together. The account's own list and look go with
+    /// the first call only. Any batch failing fails the whole (a part would drop the others' gifts when stored).
+    private static let checkBatch = 300
+
+    private static func visualGiftsInBatches(accountPeerId: EnginePeer.Id, set mine: [Int64]?, premiumLook: [String: Any]??, check: [Int64], completion: @escaping (AstraStreakBot.VisualGiftsResult?) -> Void) {
+        var batches: [[Int64]] = stride(from: 0, to: check.count, by: AstraVisualGifts.checkBatch).map { Array(check[$0 ..< min($0 + AstraVisualGifts.checkBatch, check.count)]) }
+        if batches.isEmpty {
+            batches = [[]]
+        }
+        var merged: AstraStreakBot.VisualGiftsResult?
+        func step(_ index: Int) {
+            let first = index == 0
+            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: first ? mine : nil, premiumLook: first ? premiumLook : nil, check: batches[index], completion: { result in
+                Queue.mainQueue().async {
+                    guard let result, result.status == 200 else {
+                        completion(result?.status == 200 ? nil : result)
+                        return
+                    }
+                    if var current = merged {
+                        current.users.merge(result.users, uniquingKeysWith: { _, new in new })
+                        current.usersDate.merge(result.usersDate, uniquingKeysWith: { _, new in new })
+                        current.usersMeta.merge(result.usersMeta, uniquingKeysWith: { _, new in new })
+                        current.received.merge(result.received, uniquingKeysWith: { _, new in new })
+                        if let worn = result.worn {
+                            current.worn = (current.worn ?? [:]).merging(worn, uniquingKeysWith: { _, new in new })
+                        }
+                        if let looks = result.premiumLooks {
+                            current.premiumLooks = (current.premiumLooks ?? [:]).merging(looks, uniquingKeysWith: { _, new in new })
+                        }
+                        merged = current
+                    } else {
+                        merged = result
+                    }
+                    if index + 1 < batches.count {
+                        step(index + 1)
+                    } else {
+                        completion(merged)
+                    }
+                }
+            })
+        }
+        step(0)
+    }
+
     /// Asks again when the last answer is more than a minute old: on an account switch, and when a profile is opened.
     static func refreshIfStale(context: AccountContext) {
         let peerId = context.account.peerId
@@ -816,14 +887,22 @@ public enum AstraVisualGifts {
             return
         }
         let account = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId))
-        let _ = (combineLatest(AstraBadgeSync.candidates(context: context) |> take(1), account) |> deliverOnMainQueue).start(next: { check, account in
+        let _ = (combineLatest(AstraBadgeSync.candidates(context: context) |> take(1), account) |> deliverOnMainQueue).start(next: { candidates, account in
+            // Opened profiles of people outside the chats and contacts go along (AstraVisualGifts.lookUp).
+            var check = candidates
+            for id in AstraVisualGifts.extraLookups[accountPeerId] ?? [] where !check.contains(id) {
+                check.append(id)
+            }
             let mine: [Int64]? = send ? AstraVisualGifts.mine(accountPeerId: accountPeerId) : nil
             // The account's Local Premium look goes along every time (off: taken off), so others see it.
             var premiumLook: [String: Any]?? = nil
             if case let .user(user)? = account {
                 premiumLook = .some(AstraLocalPremium.sharedLook(account: user))
             }
-            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: mine, premiumLook: premiumLook, check: check, completion: { result in
+            // Opened profiles first, so they are always in the answer.
+            let extra = AstraVisualGifts.extraLookups[accountPeerId] ?? []
+            check = check.filter { extra.contains($0) } + check.filter { !extra.contains($0) }
+            AstraVisualGifts.visualGiftsInBatches(accountPeerId: accountPeerId, set: mine, premiumLook: premiumLook, check: check, completion: { result in
                 Queue.mainQueue().async {
                     guard let result = result, result.status == 200 else {
                         completion(false)

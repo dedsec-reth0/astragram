@@ -4,6 +4,7 @@ import AsyncDisplayKit
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
+import TelegramPresentationData
 import AnimatedStickerNode
 import TelegramAnimatedStickerNode
 
@@ -69,8 +70,9 @@ final class AstraBotGateController: UIViewController {
         let language = Locale.preferredLanguages.first?.lowercased() ?? ""
         self.isRussian = language.hasPrefix("ru") || language.hasPrefix("uk") || language.hasPrefix("be")
         super.init(nibName: nil, bundle: nil)
-        self.modalPresentationStyle = .overFullScreen
-        self.modalTransitionStyle = .crossDissolve
+        // Full screen, like Telegram's sign-in screens.
+        self.modalPresentationStyle = .fullScreen
+        self.modalTransitionStyle = .coverVertical
         // Not closed by a swipe or a tap outside: only by turning the bot on.
         self.isModalInPresentation = true
     }
@@ -85,15 +87,11 @@ final class AstraBotGateController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.view.backgroundColor = .clear
+        self.view.backgroundColor = self.context.sharedContext.currentPresentationData.with { $0 }.theme.list.plainBackgroundColor
 
-        self.dimView.backgroundColor = UIColor(white: 0.0, alpha: 0.6)
-        self.view.addSubview(self.dimView)
-
-        self.card.backgroundColor = UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(red: 0.11, green: 0.11, blue: 0.13, alpha: 1.0) : UIColor.white
-        }
-        self.card.layer.cornerRadius = 28.0
+        // Telegram's look: the colours of the current theme, the accent button of its sheets.
+        let theme = self.context.sharedContext.currentPresentationData.with { $0 }.theme
+        self.card.backgroundColor = .clear
         self.card.layer.cornerCurve = .continuous
         self.card.clipsToBounds = true
         self.view.addSubview(self.card)
@@ -104,47 +102,47 @@ final class AstraBotGateController: UIViewController {
         self.card.addSubview(self.animationNode.view)
 
         self.titleLabel.text = self.t("Включите бота AstraGram", "Turn On the AstraGram Bot")
-        self.titleLabel.font = UIFont.systemFont(ofSize: 22.0, weight: .bold)
+        self.titleLabel.font = UIFont.systemFont(ofSize: 28.0, weight: .semibold)
         self.titleLabel.textAlignment = .center
         self.titleLabel.numberOfLines = 0
-        self.titleLabel.textColor = .label
+        self.titleLabel.textColor = theme.list.itemPrimaryTextColor
         self.card.addSubview(self.titleLabel)
 
         let bot = "@" + AstraStreakBot.username
         self.textLabel.text = self.t(
-            "Это обязательно для каждого аккаунта. Через бота \(bot) приходят важные новости AstraGram, обновления и уведомления, на нём работают огоньки и подарки.\n\nНажмите «Включить» — AstraGram сам запустит бота (отправит ему /start). Больше ничего делать не нужно.",
-            "Every account needs this. The \(bot) bot brings important AstraGram news, updates and notices, and streaks and gifts run on it.\n\nTap \"Turn On\" and AstraGram starts the bot for you (sends it /start). Nothing else to do."
+            "Через \(bot) приходят новости и обновления AstraGram, на нём работают огоньки и подарки. Нажмите «Включить» — бот запустится сам.",
+            "\(bot) brings AstraGram news and updates, and streaks and gifts run on it. Tap Turn On and the bot starts by itself."
         )
-        self.textLabel.font = UIFont.systemFont(ofSize: 16.0)
+        self.textLabel.font = UIFont.systemFont(ofSize: 17.0)
         self.textLabel.textAlignment = .center
         self.textLabel.numberOfLines = 0
-        self.textLabel.textColor = .secondaryLabel
+        self.textLabel.textColor = theme.list.itemSecondaryTextColor
         self.card.addSubview(self.textLabel)
 
         self.button.setTitle(self.t("Включить", "Turn On"), for: .normal)
         self.button.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
-        self.button.setTitleColor(.white, for: .normal)
-        self.button.backgroundColor = UIColor(red: 0.545, green: 0.361, blue: 0.965, alpha: 1.0)
-        self.button.layer.cornerRadius = 14.0
+        self.button.setTitleColor(theme.list.itemCheckColors.foregroundColor, for: .normal)
+        self.button.backgroundColor = theme.list.itemCheckColors.fillColor
+        self.button.layer.cornerRadius = 25.0
         self.button.layer.cornerCurve = .continuous
         self.button.addTarget(self, action: #selector(self.turnOnPressed), for: .touchUpInside)
         self.card.addSubview(self.button)
 
-        self.activity.color = .white
+        self.activity.color = theme.list.itemCheckColors.foregroundColor
         self.activity.hidesWhenStopped = true
         self.button.addSubview(self.activity)
 
         self.statusLabel.font = UIFont.systemFont(ofSize: 14.0)
         self.statusLabel.textAlignment = .center
         self.statusLabel.numberOfLines = 0
-        self.statusLabel.textColor = .systemRed
+        self.statusLabel.textColor = theme.list.itemDestructiveColor
         self.statusLabel.isHidden = true
         self.card.addSubview(self.statusLabel)
 
         // Only after a failed try (no network, say), so nobody is locked out of the app; the screen comes back later.
         self.laterButton.setTitle(self.t("Позже", "Later"), for: .normal)
         self.laterButton.titleLabel?.font = UIFont.systemFont(ofSize: 15.0)
-        self.laterButton.setTitleColor(.secondaryLabel, for: .normal)
+        self.laterButton.setTitleColor(theme.list.itemAccentColor, for: .normal)
         self.laterButton.isHidden = true
         self.laterButton.addTarget(self, action: #selector(self.laterPressed), for: .touchUpInside)
         self.card.addSubview(self.laterButton)
@@ -152,46 +150,43 @@ final class AstraBotGateController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // Laid out as Telegram's sign-in screens: the animation and text in the middle, the button at the bottom.
         let bounds = self.view.bounds
-        self.dimView.frame = bounds
         let safe = self.view.safeAreaInsets
-        let width = min(bounds.width - 32.0 - safe.left - safe.right, 380.0)
-        let inner = width - 48.0
+        self.card.frame = bounds
+        let side: CGFloat = 32.0
+        let inner = min(bounds.width - side * 2.0 - safe.left - safe.right, 420.0)
+        let left = floor((bounds.width - inner) / 2.0)
 
-        var y: CGFloat = 28.0
-        let animationSize: CGFloat = 120.0
-        self.animationNode.view.frame = CGRect(x: (width - animationSize) / 2.0, y: y, width: animationSize, height: animationSize)
-        self.animationNode.updateLayout(size: CGSize(width: animationSize, height: animationSize))
-        y += animationSize + 16.0
-
-        let titleSize = self.titleLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
-        self.titleLabel.frame = CGRect(x: 24.0, y: y, width: inner, height: ceil(titleSize.height))
-        y += ceil(titleSize.height) + 12.0
-
-        let textSize = self.textLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
-        self.textLabel.frame = CGRect(x: 24.0, y: y, width: inner, height: ceil(textSize.height))
-        y += ceil(textSize.height) + 24.0
-
-        self.button.frame = CGRect(x: 24.0, y: y, width: inner, height: 52.0)
-        self.activity.center = CGPoint(x: inner / 2.0, y: 26.0)
-        y += 52.0
-
+        // Bottom: Later (after a failed try), the error, the button.
+        var bottom = bounds.height - max(safe.bottom, 16.0) - 16.0
+        if !self.laterButton.isHidden {
+            self.laterButton.frame = CGRect(x: left, y: bottom - 40.0, width: inner, height: 40.0)
+            bottom -= 48.0
+        }
+        let buttonSide: CGFloat = 16.0
+        self.button.frame = CGRect(x: buttonSide + safe.left, y: bottom - 50.0, width: bounds.width - buttonSide * 2.0 - safe.left - safe.right, height: 50.0)
+        self.activity.center = CGPoint(x: self.button.bounds.width / 2.0, y: 25.0)
+        bottom -= 50.0
         if !self.statusLabel.isHidden {
             let statusSize = self.statusLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
-            y += 12.0
-            self.statusLabel.frame = CGRect(x: 24.0, y: y, width: inner, height: ceil(statusSize.height))
-            y += ceil(statusSize.height)
+            self.statusLabel.frame = CGRect(x: left, y: bottom - 16.0 - ceil(statusSize.height), width: inner, height: ceil(statusSize.height))
+            bottom -= 16.0 + ceil(statusSize.height)
         }
-        if !self.laterButton.isHidden {
-            y += 6.0
-            self.laterButton.frame = CGRect(x: 24.0, y: y, width: inner, height: 40.0)
-            y += 40.0
-        }
-        y += 24.0
 
-        let maxHeight = bounds.height - safe.top - safe.bottom - 24.0
-        let height = min(y, maxHeight)
-        self.card.frame = CGRect(x: floor((bounds.width - width) / 2.0), y: floor(safe.top + (bounds.height - safe.top - safe.bottom - height) / 2.0), width: width, height: height)
+        // Middle: the animation, the title and the text, centred in the space above.
+        let animationSize: CGFloat = 132.0
+        let titleSize = self.titleLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
+        let textSize = self.textLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
+        let blockHeight = animationSize + 28.0 + ceil(titleSize.height) + 12.0 + ceil(textSize.height)
+        let top = safe.top + 24.0
+        var y = max(top, floor(top + (bottom - 24.0 - top - blockHeight) / 2.0))
+        self.animationNode.view.frame = CGRect(x: floor((bounds.width - animationSize) / 2.0), y: y, width: animationSize, height: animationSize)
+        self.animationNode.updateLayout(size: CGSize(width: animationSize, height: animationSize))
+        y += animationSize + 28.0
+        self.titleLabel.frame = CGRect(x: left, y: y, width: inner, height: ceil(titleSize.height))
+        y += ceil(titleSize.height) + 12.0
+        self.textLabel.frame = CGRect(x: left, y: y, width: inner, height: ceil(textSize.height))
     }
 
     @objc private func laterPressed() {

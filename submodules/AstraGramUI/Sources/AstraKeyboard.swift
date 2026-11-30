@@ -267,9 +267,12 @@ private struct AstraKeyboardMetrics {
         if landscape {
             return AstraKeyboardMetrics(barHeight: suggestions ? 38.0 : 0.0, top: 6.0, keyHeight: 32.0, rowGap: 7.0, keyGap: 6.0, side: 3.0, bottom: 4.0, strip: 0.0)
         }
-        let keyHeight: CGFloat = width >= 414.0 ? 45.0 : (width >= 375.0 ? 42.0 : 39.0)
-        let rowGap: CGFloat = width >= 414.0 ? 11.0 : 12.0
-        return AstraKeyboardMetrics(barHeight: suggestions ? 44.0 : 0.0, top: 8.0, keyHeight: keyHeight, rowGap: rowGap, keyGap: 6.0, side: 3.0, bottom: hasStrip ? 2.0 : 4.0, strip: hasStrip ? 46.0 : 0.0)
+        // iOS 26: 42.3 pt keys and 11.7 pt between rows on a 402 pt phone, larger on the Max phones.
+        let keyHeight: CGFloat = width >= 428.0 ? 45.0 : (width >= 390.0 ? 42.33 : 40.0)
+        let rowGap: CGFloat = width >= 428.0 ? 11.0 : 11.67
+        // Measured against the iOS 26 keyboard on the same phone: 7 pt from the bar to the keys, and below the keys
+        // a 45 pt strip whose globe sits 37 pt under the last row (partly in the home indicator area, as on iOS).
+        return AstraKeyboardMetrics(barHeight: suggestions ? 44.0 : 0.0, top: 7.0, keyHeight: keyHeight, rowGap: rowGap, keyGap: 6.0, side: 3.0, bottom: hasStrip ? 0.0 : 4.0, strip: hasStrip ? 45.0 : 0.0)
     }
 
     func height(rows: Int, safeBottom: CGFloat) -> CGFloat {
@@ -576,7 +579,8 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 button.backgroundColor = .clear
             } else {
                 button.backgroundColor = background
-                button.layer.cornerRadius = CGFloat(self.theme.cornerRadius ?? 6.0)
+                // The shape is the iOS keyboard's; a theme changes the colours, font and glow.
+                button.layer.cornerRadius = 8.5
                 button.layer.cornerCurve = .continuous
                 if let border {
                     button.layer.borderWidth = 1.0
@@ -593,7 +597,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 button.setTitle(text, for: .normal)
                 button.setTitleColor(foreground, for: .normal)
                 if case .character = kind {
-                    button.titleLabel?.font = font(self.isLandscape ? 21.0 : 23.0, .regular)
+                    button.titleLabel?.font = font(self.isLandscape ? 22.0 : 25.0, .regular)
                 } else {
                     button.titleLabel?.font = font(16.0, .regular)
                 }
@@ -638,6 +642,13 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.backgroundGradient.frame = self.bounds
+        if !self.isPreview {
+            // The iOS 26 keyboard has rounded top corners.
+            self.layer.cornerRadius = 26.0
+            self.layer.cornerCurve = .continuous
+            self.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            self.clipsToBounds = true
+        }
         CATransaction.commit()
         self.backgroundImageView.frame = self.bounds
 
@@ -685,50 +696,91 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         let safeBottom = self.isPreview ? 0.0 : self.safeAreaInsets.bottom
         let rowsBottomLimit = self.bounds.height - safeBottom - metrics.strip - metrics.bottom
         let fit = (rowsBottomLimit - top - metrics.rowGap * (rowCount - 1.0)) / rowCount
-        let keyHeight = max(24.0, min(metrics.keyHeight * 1.25, fit))
-        let side = metrics.side
-        let gap = metrics.keyGap
-        let maxLetters = CGFloat(max(10, rows.map { $0.count }.max() ?? 10))
-        let unit = (width - side * 2.0 - gap * (maxLetters - 1.0)) / maxLetters
+        let keyHeight = max(24.0, min(metrics.keyHeight, fit))
+        // The iOS 26 keyboard's geometry, measured on the phone (402 pt wide): 8.3 pt side margins, letter keys 30 pt
+        // wide with 9.3 pt between them; shift and delete 41.3 pt, 17.7 pt from the letters; 123 and emoji 40 pt,
+        // return 89.3 pt, the space bar takes the rest. A row with more than ten letters keeps the margins and makes
+        // its keys and gaps narrower in the same proportion, as iOS does for Russian.
+        let scale = width / 402.0
+        let side = 8.33 * scale
+        let refGap = 9.33 * scale
+        let refPitch = (width - side * 2.0 + refGap) / 10.0
+        let gap = refGap
         guard self.keyViews.count == rows.reduce(0, { $0 + $1.count }) else {
             return
         }
+        func isLetter(_ kind: AstraKeyKind) -> Bool {
+            if case .character = kind {
+                return true
+            }
+            return false
+        }
+        // One letter width for the page: the longest row of letters decides it (Russian 11, Kazakh 12), as on iOS.
+        let maxPlainLetters = rows.dropLast().filter { $0.allSatisfy(isLetter) }.map { $0.count }.max() ?? 10
+        let pagePitch = min(refPitch, (width - side * 2.0 + refGap) / CGFloat(max(10, maxPlainLetters)))
         var index = 0
         var rowsBottom = top
         for (rowIndex, row) in rows.enumerated() {
             let y = top + CGFloat(rowIndex) * (keyHeight + metrics.rowGap)
             rowsBottom = y + keyHeight
-            // Widths: letters one unit; the bottom row's space takes what is left.
-            var widths: [CGFloat] = row.map { kind in
-                switch kind {
-                case .character: return unit
-                case .shift, .delete, .symbols: return unit * 1.35
-                case .numbers, .letters: return unit * 1.35
-                case .language, .systemKeyboard, .emoji: return unit * 1.35
-                case .returnKey: return unit * 2.6
-                case .space: return 0.0
-                }
-            }
+            let letters = row.filter(isLetter).count
+            var frames: [CGRect] = []
             if rowIndex == rows.count - 1 {
+                // 123 · emoji · space · return
+                var widths: [CGFloat] = row.map { kind in
+                    switch kind {
+                    case .returnKey: return 89.3 * scale
+                    case .space: return 0.0
+                    default: return 40.0 * scale
+                    }
+                }
                 let fixed = widths.reduce(0.0, +) + gap * CGFloat(row.count - 1)
                 if let spaceIndex = row.firstIndex(of: .space) {
-                    widths[spaceIndex] = max(unit * 3.0, width - side * 2.0 - fixed)
+                    widths[spaceIndex] = max(refPitch * 3.0, width - side * 2.0 - fixed)
                 }
-            } else if rowIndex == rows.count - 2 {
-                // The shift and delete keys sit at the edges; the letters are centered between them.
-                let letters = row.filter { if case .character = $0 { return true } else { return false } }.count
-                let lettersWidth = unit * CGFloat(letters) + gap * CGFloat(letters - 1)
-                let edge = (width - side * 2.0 - lettersWidth - gap * 2.0) / 2.0
-                for i in widths.indices where !({ if case .character = row[i] { return true } else { return false } }()) {
-                    widths[i] = max(unit, edge)
+                var x = side
+                for w in widths {
+                    frames.append(CGRect(x: x, y: y, width: w, height: keyHeight))
+                    x += w + gap
+                }
+            } else {
+                var pitch = pagePitch
+                if letters != row.count && letters > 0 {
+                    // Shift and delete keep at least their own width and 6 pt from the letters.
+                    let room = width - side * 2.0 - 2.0 * (41.3 * scale * 0.8 + 6.0)
+                    pitch = min(pitch, (room + pitch * (9.33 / 39.33)) / CGFloat(letters))
+                }
+                let keyWidth = pitch * (30.0 / 39.33)
+                let letterGap = pitch - keyWidth
+                let edgeKeys = row.count - letters
+                if edgeKeys > 0 {
+                    // shift · letters · delete: the side keys at the margins, the letters centred between them.
+                    let edgeWidth = 41.3 * scale
+                    let lettersWidth = keyWidth * CGFloat(letters) + letterGap * CGFloat(max(0, letters - 1))
+                    var x = floor((width - lettersWidth) / 2.0)
+                    for kind in row {
+                        if isLetter(kind) {
+                            frames.append(CGRect(x: x, y: y, width: keyWidth, height: keyHeight))
+                            x += keyWidth + letterGap
+                        } else if frames.isEmpty {
+                            frames.append(CGRect(x: side, y: y, width: min(edgeWidth, floor((width - lettersWidth) / 2.0) - side - 6.0), height: keyHeight))
+                        } else {
+                            let w = min(edgeWidth, floor((width - lettersWidth) / 2.0) - side - 6.0)
+                            frames.append(CGRect(x: width - side - w, y: y, width: w, height: keyHeight))
+                        }
+                    }
+                } else {
+                    // A row of letters only, centred (the second row of the English layout sits half a key in).
+                    let total = keyWidth * CGFloat(letters) + letterGap * CGFloat(letters - 1)
+                    var x = (width - total) / 2.0
+                    for _ in row {
+                        frames.append(CGRect(x: x, y: y, width: keyWidth, height: keyHeight))
+                        x += keyWidth + letterGap
+                    }
                 }
             }
-            let total = widths.reduce(0.0, +) + gap * CGFloat(row.count - 1)
-            var x = (width - total) / 2.0
-            for (i, _) in row.enumerated() {
-                let button = self.keyViews[index].1
-                button.frame = CGRect(x: x, y: y, width: widths[i], height: keyHeight)
-                x += widths[i] + gap
+            for frame in frames {
+                self.keyViews[index].1.frame = frame
                 index += 1
             }
         }
@@ -739,7 +791,9 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             for (i, item) in self.stripKeyViews.enumerated() {
                 let size = CGSize(width: 52.0, height: min(44.0, stripHeight))
                 let x = i == 0 ? side + 8.0 : width - side - 8.0 - size.width
-                item.1.frame = CGRect(x: x, y: stripTop + floor((stripHeight - size.height) / 2.0), width: size.width, height: size.height)
+                // Centred 37 pt under the last row, where iOS puts its globe.
+                let centerY = metrics.strip > 0.0 ? rowsBottom + 37.0 : stripTop + stripHeight / 2.0
+                item.1.frame = CGRect(x: x, y: floor(centerY - size.height / 2.0), width: size.width, height: size.height)
             }
         }
     }
@@ -750,12 +804,48 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         UIApplication.shared.sendAction(NSSelectorFromString("insertText:"), to: nil, from: text as NSString, for: nil)
     }
 
+    /// The text field being typed into (the first responder), found the way UIKit routes actions.
+    fileprivate static weak var capturedResponder: UIResponder?
+
+    private func textBeforeCaret() -> String? {
+        AstraKeyboardView.capturedResponder = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.astraKeyboardCaptureResponder), to: nil, from: nil, for: nil)
+        guard let input = AstraKeyboardView.capturedResponder as? UITextInput, let selection = input.selectedTextRange, let range = input.textRange(from: input.beginningOfDocument, to: selection.start) else {
+            return nil
+        }
+        return input.text(in: range)
+    }
+
+    /// Capital letter at the start of the message and of a sentence, as the iOS keyboard does.
+    private func updateAutoShift() {
+        guard !self.isPreview, self.page == .letters, !self.capsLocked, let before = self.textBeforeCaret() else {
+            return
+        }
+        let trimmed = before.replacingOccurrences(of: " ", with: "")
+        let shouldShift = trimmed.isEmpty || before.hasSuffix("\n") || (before.hasSuffix(" ") && [".", "!", "?", "…"].contains(where: { trimmed.hasSuffix($0) }))
+        if shouldShift != self.shifted {
+            self.shifted = shouldShift
+            self.rebuildKeys()
+            self.updateSuggestions()
+        }
+    }
+
+    override public func didMoveToWindow() {
+        super.didMoveToWindow()
+        if self.window != nil {
+            DispatchQueue.main.async { [weak self] in
+                self?.updateAutoShift()
+            }
+        }
+    }
+
     private func deleteBackward() {
         UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
         if !self.currentWord.isEmpty {
             self.currentWord.removeLast()
             self.updateSuggestions()
         }
+        self.updateAutoShift()
     }
 
     /// Tracks the word being typed for the T9 strip: letters extend it, anything else ends it.
@@ -949,9 +1039,11 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 self.page = .letters
                 self.rebuildKeys()
             }
+            self.updateAutoShift()
         case .returnKey:
             self.insert("\n")
             self.clearWord()
+            self.updateAutoShift()
         case .delete:
             break
         case .shift:
@@ -996,5 +1088,13 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 self.switchToSystemKeyboard?()
             }
         }
+    }
+}
+
+
+extension UIResponder {
+    /// Answers the keyboard's search for the first responder (UIKit sends a nil-target action to it).
+    @objc fileprivate func astraKeyboardCaptureResponder() {
+        AstraKeyboardView.capturedResponder = self
     }
 }
