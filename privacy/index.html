@@ -76,6 +76,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li><b>✅</b><span>Нет рекламы, аналитики и трекеров. Данные не продаются и никому не передаются.</span></li>
   <li><b>✅</b><span>Номер телефона никуда не отправляется.</span></li>
   <li><b>ℹ️</b><span>Для огоньков, подарков, значка и поддержки есть свой сервер — бот <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> на Cloudflare. Он хранит ваш Telegram ID, имя и username — подробности ниже.</span></li>
+  <li><b>🎛</b><span>Подключение к серверу — по вашему согласию, его можно выключить, а все данные — удалить одной кнопкой.</span></li>
  </ul>
 </div>
 
@@ -103,23 +104,23 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 </section>
 
 <section class="glass" id="ru-server">
- <h2>Подключение к серверу AstraGram<small>автоматически, для каждого аккаунта</small></h2>
- <p>При входе каждый аккаунт подключается к серверу AstraGram по подписанным данным входа Telegram (так сервер точно знает, что это вы). Сервер хранит:</p>
+ <h2>Подключение к серверу AstraGram<small>только с вашего согласия</small></h2>
+ <p>Когда вы нажимаете «Включить» на экране бота (или сами подключаете бота огоньков), аккаунт подключается к серверу AstraGram по подписанным данным входа Telegram (так сервер точно знает, что это вы). Сервер хранит:</p>
  <ul>
   <li>Telegram ID, имя, фамилию и username;</li>
   <li>дату подключения и время последней активности — приложение сообщает о себе при открытии, не чаще раза в час;</li>
   <li>до 5 ключей доступа (по одному на устройство) — хранятся в виде хэша.</li>
  </ul>
  <p>На этом подключении работают огоньки и подарки. Язык и признак Premium приходят в данных входа, но не сохраняются.</p>
- <p class="note">Сейчас это подключение нельзя выключить в настройках, а после «Отключить бота» приложение при следующем запуске подключает аккаунт снова. Мы пишем об этом прямо, чтобы вы знали.</p>
+ <p>Подключение выключается в «AstraGram → Конфиденциальность и данные» или кнопкой «Не подключать» на экране бота. Выключено — приложение ничего не отправляет на сервер и само не подключается снова.</p>
 </section>
 
 <section class="glass" id="ru-bot">
  <h2>Бот AstraGram<small>@infoastragram_bot</small></h2>
- <p>При первом входе приложение просит запустить бота: нажатие «Включить» отправляет боту /start от вашего имени, а если бот был заблокирован — разблокирует его. Telegram при этом передаёт боту ваш ID, имя, фамилию, username и язык.</p>
+ <p>При первом входе приложение предлагает запустить бота. «Включить» отправляет боту /start от вашего имени (если бот был заблокирован — разблокирует его), и Telegram передаёт боту ваш ID, имя, фамилию, username и язык. «Не подключать» — и ничего не отправляется.</p>
  <ul>
   <li>Бот присылает новости и обновления AstraGram, напоминания об огоньках.</li>
-  <li><strong>/stop</strong> выключает напоминания. Новости получают все подключённые пользователи; чтобы не получать их совсем, заблокируйте бота.</li>
+  <li><strong>/stop</strong> выключает и напоминания, и новости.</li>
   <li><strong>/privacy</strong> — короткая версия этой страницы прямо в боте.</li>
  </ul>
 </section>
@@ -133,8 +134,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>ваше оформление «Local Premium»: эмодзи-статус, цвета имени и профиля, эмодзи фона;</li>
   <li>для подаренного подарка — кому, какой, подпись и дату. Получатель видит отправителя, если подарок не анонимный.</li>
  </ul>
- <p>Эти данные может получить любой пользователь AstraGram, который знает ваш Telegram ID (до 40 000 проверок в час на аккаунт). Так что по ним можно понять, что вы пользуетесь AstraGram.</p>
- <p class="note">Если на устройстве несколько аккаунтов и один ещё не подключён, запросы для него могут идти от имени другого вашего аккаунта. Так сервер может понять, что аккаунты принадлежат одному человеку.</p>
+ <p>Эти данные может получить пользователь AstraGram, который знает ваш Telegram ID, поэтому по ним видно, что вы пользуетесь AstraGram. Проверки ограничены (6 000 в час на аккаунт — столько нужно только самому приложению), чтобы никто не мог перебрать всех подряд. Выключите подключение — и подарки с оформлением удалятся с сервера.</p>
+ <p>Каждый аккаунт спрашивает сервер только от своего имени, поэтому сервер не знает, какие аккаунты стоят на одном устройстве.</p>
 </section>
 
 <section class="glass" id="ru-streaks">
@@ -151,7 +152,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="ru-feedback">
  <h2>Отзывы, поддержка и донаты</h2>
  <ul>
-  <li><strong>Отзыв из приложения:</strong> текст, версия приложения, версия iOS, модель устройства и IP-адрес (только для защиты от спама). ID, имя и username — если включено «Указать аккаунт» (по умолчанию включено, можно снять).</li>
+  <li><strong>Отзыв из приложения:</strong> текст, версия приложения, версия iOS, модель устройства и IP-адрес (только для защиты от спама, стирается через 7 дней). ID, имя и username — только если вы сами включите «Указать аккаунт».</li>
   <li><strong>/support в боте:</strong> ваше следующее сообщение пересылается разработчику, его ответы приходят вам.</li>
   <li><strong>Донаты:</strong> оплата идёт через Telegram Stars, AstraGram не видит платёжных данных. Разработчику приходят имя, username и ID отправителя.</li>
  </ul>
@@ -186,19 +187,21 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Значок</td><td>45 дней</td></tr>
   <tr><td>Подарки AstraGram</td><td>90 дней</td></tr>
   <tr><td>Переписка поддержки</td><td>30 дней</td></tr>
-  <tr><td>Отзывы (с IP)</td><td>180 дней</td></tr>
+  <tr><td>Отзывы</td><td>180 дней</td></tr>
+  <tr><td>IP-адрес в отзыве</td><td>7 дней</td></tr>
   <tr><td>История восстановлений огоньков</td><td>≈ 1 год</td></tr>
-  <tr><td>Имя и username, подаренные подарки, оформление</td><td>пока не попросите удалить</td></tr>
+  <tr><td>Имя и username после отключения</td><td>180 дней</td></tr>
+  <tr><td>Удаление кнопкой «Удалить мои данные»</td><td>сразу</td></tr>
  </table>
 </section>
 
 <section class="glass" id="ru-control">
  <h2>Как управлять и удалить</h2>
  <ul>
-  <li>Значок, проверку обновлений и аккаунт в отзыве можно выключить в настройках AstraGram.</li>
-  <li><strong>«Огоньки → Отключить бота»</strong> удаляет с сервера огоньки, значок, подарки и оформление. Учтите: при следующем запуске приложение подключает аккаунт снова.</li>
-  <li><strong>Удалить всё</strong>, включая имя, username и отзывы: напишите <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> команду <strong>/support</strong> — данные удалят вручную.</li>
-  <li>Чтобы не получать новости — заблокируйте бота.</li>
+  <li><strong>«AstraGram → Конфиденциальность и данные → Подключение к серверу»</strong> — выключить. Сервер удалит огоньки, значок, подарки и оформление, а приложение больше ничего не отправит. То же делает «Огоньки → Отключить бота».</li>
+  <li><strong>«Удалить мои данные с сервера»</strong> там же — сразу удаляет всё об аккаунте: имя и username, огоньки, подарки, оформление, значок, отзывы и переписку поддержки. Подключение при этом выключается, чтобы аккаунт не подключился снова.</li>
+  <li>Значок и проверку обновлений можно выключить отдельно.</li>
+  <li><strong>/stop</strong> в боте — никаких напоминаний и новостей.</li>
   <li>Данные на устройстве удаляются вместе с приложением.</li>
  </ul>
 </section>
@@ -231,6 +234,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li><b>✅</b><span>No ads, analytics or trackers. Data is never sold or handed to anyone.</span></li>
   <li><b>✅</b><span>Your phone number is never sent anywhere.</span></li>
   <li><b>ℹ️</b><span>For streaks, gifts, the badge and support there is a server — the <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> bot on Cloudflare. It keeps your Telegram ID, name and username — details below.</span></li>
+  <li><b>🎛</b><span>The server connection is only with your consent; you can turn it off and delete all your data with one button.</span></li>
  </ul>
 </div>
 
@@ -258,23 +262,23 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 </section>
 
 <section class="glass" id="en-server">
- <h2>Connection to the AstraGram server<small>automatic, for every account</small></h2>
- <p>On login each account connects to the AstraGram server using Telegram's signed login data (so the server knows it's really you). The server keeps:</p>
+ <h2>Connection to the AstraGram server<small>only with your consent</small></h2>
+ <p>When you tap Turn On on the bot screen (or connect the streak bot yourself), the account connects to the AstraGram server using Telegram's signed login data (so the server knows it's really you). The server keeps:</p>
  <ul>
   <li>your Telegram ID, first and last name and username;</li>
   <li>when you connected and when you were last active — the app checks in when opened, at most once an hour;</li>
   <li>up to 5 access keys (one per device), stored as hashes.</li>
  </ul>
  <p>Streaks and gifts run on this connection. Language and Premium status arrive with the login data but are not stored.</p>
- <p class="note">Right now this connection can't be turned off in settings, and after Disconnect bot the app connects the account again on next launch. We say so plainly so you know.</p>
+ <p>Turn the connection off in AstraGram → Privacy & Data or with Don't Connect on the bot screen. While it's off, the app sends the server nothing and doesn't reconnect by itself.</p>
 </section>
 
 <section class="glass" id="en-bot">
  <h2>The AstraGram bot<small>@infoastragram_bot</small></h2>
- <p>On first login the app asks you to start the bot: tapping Turn On sends /start to the bot from your account and unblocks it if you had blocked it. Telegram then gives the bot your ID, first and last name, username and language.</p>
+ <p>On first login the app offers to start the bot. Turn On sends /start to the bot from your account (unblocking it if you had blocked it), and Telegram gives the bot your ID, first and last name, username and language. Don't Connect — and nothing is sent.</p>
  <ul>
   <li>The bot sends AstraGram news and updates and streak reminders.</li>
-  <li><strong>/stop</strong> turns reminders off. All connected users get news; to get none at all, block the bot.</li>
+  <li><strong>/stop</strong> turns off both reminders and news.</li>
   <li><strong>/privacy</strong> — a short version of this page right in the bot.</li>
  </ul>
 </section>
@@ -288,8 +292,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>your Local Premium look: emoji status, name and profile colours, background emoji;</li>
   <li>for a gift you send — who it's for, which gift, the caption and date. The recipient sees the sender unless the gift is anonymous.</li>
  </ul>
- <p>Any AstraGram user who knows your Telegram ID can get this data (up to 40,000 lookups an hour per account), so it shows that you use AstraGram.</p>
- <p class="note">If a device has several accounts and one isn't connected yet, lookups for it may go out under another of your accounts. That lets the server tell the accounts belong to one person.</p>
+ <p>An AstraGram user who knows your Telegram ID can get this data, so it shows that you use AstraGram. Lookups are limited (6,000 an hour per account — only what the app itself needs) so nobody can sweep through everyone. Turn the connection off and your gifts and look are deleted from the server.</p>
+ <p>Each account asks the server only in its own name, so the server doesn't learn which accounts share a device.</p>
 </section>
 
 <section class="glass" id="en-streaks">
@@ -306,7 +310,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="en-feedback">
  <h2>Feedback, support and donations</h2>
  <ul>
-  <li><strong>Feedback from the app:</strong> the text, app version, iOS version, device model and IP address (only against spam). ID, name and username if “Include my account” is on (on by default, can be turned off).</li>
+  <li><strong>Feedback from the app:</strong> the text, app version, iOS version, device model and IP address (only against spam, wiped after 7 days). ID, name and username only if you turn on “Include my account”.</li>
   <li><strong>/support in the bot:</strong> your next message is forwarded to the developer, and their replies come back to you.</li>
   <li><strong>Donations:</strong> paid with Telegram Stars; AstraGram never sees payment details. The developer gets the sender's name, username and ID.</li>
  </ul>
@@ -341,19 +345,21 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Badge</td><td>45 days</td></tr>
   <tr><td>AstraGram gifts</td><td>90 days</td></tr>
   <tr><td>Support chats</td><td>30 days</td></tr>
-  <tr><td>Feedback (with IP)</td><td>180 days</td></tr>
+  <tr><td>Feedback</td><td>180 days</td></tr>
+  <tr><td>IP address in feedback</td><td>7 days</td></tr>
   <tr><td>Streak restore history</td><td>≈ 1 year</td></tr>
-  <tr><td>Name and username, sent gifts, look</td><td>until you ask to delete</td></tr>
+  <tr><td>Name and username after disconnecting</td><td>180 days</td></tr>
+  <tr><td>Deleted with “Delete my data”</td><td>at once</td></tr>
  </table>
 </section>
 
 <section class="glass" id="en-control">
  <h2>Your choices and deletion</h2>
  <ul>
-  <li>The badge, update checks and the account in feedback can be turned off in AstraGram settings.</li>
-  <li><strong>Streaks → Disconnect bot</strong> deletes your streaks, badge, gifts and look from the server. Note: the app connects the account again on next launch.</li>
-  <li><strong>Delete everything</strong>, including name, username and feedback: send <strong>/support</strong> to <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> and the data will be deleted by hand.</li>
-  <li>To stop news — block the bot.</li>
+  <li><strong>AstraGram → Privacy & Data → Server Connection</strong> — turn it off. The server deletes your streaks, badge, gifts and look, and the app sends it nothing more. Streaks → Disconnect bot does the same.</li>
+  <li><strong>Delete My Data from the Server</strong>, on the same screen, deletes everything about the account at once: name and username, streaks, gifts, look, badge, feedback and support chats. The connection turns off so the account doesn't connect again.</li>
+  <li>The badge and update checks can be turned off separately.</li>
+  <li><strong>/stop</strong> in the bot — no reminders and no news.</li>
   <li>Data on the device is removed with the app.</li>
  </ul>
 </section>
