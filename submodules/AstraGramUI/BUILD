@@ -19,6 +19,7 @@ swift_library(
         "//submodules/AccountContext:AccountContext",
         "//submodules/ItemListUI:ItemListUI",
         "//submodules/PresentationDataUtils:PresentationDataUtils",
+        "//submodules/TextFormat:TextFormat",
         "//submodules/UndoUI:UndoUI",
         "//submodules/Pasteboard:Pasteboard",
         "//submodules/AppBundle:AppBundle",

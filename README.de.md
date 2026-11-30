@@ -119,6 +119,10 @@ $ gh release view --repo dedsec-reth0/astragram --json tagName,targetCommitish
 # das Release wurde aus diesem Commit gebaut — prüf es selbst
 ```
 
+### Datenschutz
+
+Deine Nachrichten laufen nur über Telegram. Für Streaks, Geschenke und Support hat AstraGram einen eigenen Server (den Bot @infoastragram_bot): Er speichert deine Telegram-ID, deinen Namen und Benutzernamen, nie deine Nachrichten oder Telefonnummer. Keine Werbung, keine Tracker. Was er bekommt, wer es sieht und wie man es löscht: [Datenschutzerklärung (auf Englisch)](https://dedsec-reth0.github.io/astragram/privacy/?lang=en).
+
 ### Aus dem Quellcode bauen
 
 Die App wird mit Bazel aus dem Telegram-iOS-Quellcode gebaut; jedes Release ist auf dem Commit getaggt, aus dem es gebaut wurde.

@@ -7,6 +7,7 @@ import AccountContext
 import TelegramPresentationData
 import AnimatedStickerNode
 import TelegramAnimatedStickerNode
+import SafariServices
 
 /// The "turn on the AstraGram bot" screen: every account, old or newly logged in, is asked to start the bot
 /// (@infoastragram_bot, `AstraStreakBot.username`). It comes back at every launch and every return to the app until
@@ -63,6 +64,8 @@ final class AstraBotGateController: UIViewController {
     private let activity = UIActivityIndicatorView(style: .medium)
     private let statusLabel = UILabel()
     private let laterButton = UIButton(type: .system)
+    /// Above the button, as Telegram's sign-up shows its terms: what the bot keeps, with a link to the policy.
+    private let policyButton = UIButton(type: .custom)
     private var isWorking = false
 
     init(context: AccountContext) {
@@ -146,6 +149,17 @@ final class AstraBotGateController: UIViewController {
         self.laterButton.isHidden = true
         self.laterButton.addTarget(self, action: #selector(self.laterPressed), for: .touchUpInside)
         self.card.addSubview(self.laterButton)
+
+        let policyText = NSMutableAttributedString(string: self.t("Бот сохранит ваш Telegram ID, имя и username. Нажимая «Включить», вы принимаете ", "The bot will keep your Telegram ID, name and username. By tapping Turn On you accept the "), attributes: [.font: UIFont.systemFont(ofSize: 13.0), .foregroundColor: theme.list.itemSecondaryTextColor])
+        policyText.append(NSAttributedString(string: self.t("политику конфиденциальности", "privacy policy"), attributes: [.font: UIFont.systemFont(ofSize: 13.0), .foregroundColor: theme.list.itemAccentColor]))
+        policyText.append(NSAttributedString(string: ".", attributes: [.font: UIFont.systemFont(ofSize: 13.0), .foregroundColor: theme.list.itemSecondaryTextColor]))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        policyText.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: policyText.length))
+        self.policyButton.setAttributedTitle(policyText, for: .normal)
+        self.policyButton.titleLabel?.numberOfLines = 0
+        self.policyButton.addTarget(self, action: #selector(self.policyPressed), for: .touchUpInside)
+        self.card.addSubview(self.policyButton)
     }
 
     override func viewDidLayoutSubviews() {
@@ -168,6 +182,11 @@ final class AstraBotGateController: UIViewController {
         self.button.frame = CGRect(x: buttonSide + safe.left, y: bottom - 50.0, width: bounds.width - buttonSide * 2.0 - safe.left - safe.right, height: 50.0)
         self.activity.center = CGPoint(x: self.button.bounds.width / 2.0, y: 25.0)
         bottom -= 50.0
+        if let policyLabel = self.policyButton.titleLabel {
+            let policySize = policyLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
+            self.policyButton.frame = CGRect(x: left, y: bottom - 14.0 - ceil(policySize.height), width: inner, height: ceil(policySize.height))
+            bottom -= 14.0 + ceil(policySize.height)
+        }
         if !self.statusLabel.isHidden {
             let statusSize = self.statusLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
             self.statusLabel.frame = CGRect(x: left, y: bottom - 16.0 - ceil(statusSize.height), width: inner, height: ceil(statusSize.height))
@@ -187,6 +206,13 @@ final class AstraBotGateController: UIViewController {
         self.titleLabel.frame = CGRect(x: left, y: y, width: inner, height: ceil(titleSize.height))
         y += ceil(titleSize.height) + 12.0
         self.textLabel.frame = CGRect(x: left, y: y, width: inner, height: ceil(textSize.height))
+    }
+
+    @objc private func policyPressed() {
+        guard let url = URL(string: AstraPrivacyPolicy.url) else {
+            return
+        }
+        self.present(SFSafariViewController(url: url), animated: true)
     }
 
     @objc private func laterPressed() {

@@ -119,6 +119,10 @@ $ gh release view --repo dedsec-reth0/astragram --json tagName,targetCommitish
 # la version a été compilée depuis ce commit — vérifie
 ```
 
+### Confidentialité
+
+Tes messages passent uniquement par Telegram. Pour les séries, les cadeaux et le support, AstraGram a son propre serveur (le bot @infoastragram_bot) : il garde ton ID Telegram, ton nom et ton nom d’utilisateur, jamais tes messages ni ton numéro. Pas de pub ni de traceurs. Ce qu’il reçoit, qui le voit et comment l’effacer: [politique de confidentialité (en anglais)](https://dedsec-reth0.github.io/astragram/privacy/?lang=en).
+
 ### Compiler depuis les sources
 
 L’app est compilée avec Bazel à partir des sources de Telegram-iOS ; chaque version est taguée sur le commit dont elle est issue.

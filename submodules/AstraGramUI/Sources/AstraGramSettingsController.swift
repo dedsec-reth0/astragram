@@ -56,6 +56,7 @@ private final class AstraGramSettingsArguments {
     let openTool: (AstraGramSettingsButtonKind) -> Void
     let openPage: (AstraGramSettingsPage) -> Void
     var showDescription: (String, String) -> Void = { _, _ in }
+    var openPrivacyPolicy: () -> Void = {}
 
     init(
         update: @escaping ((inout AstraGramSettingsValues) -> Void) -> Void,
@@ -169,6 +170,7 @@ private enum AstraGramSettingsRootTarget: Equatable {
     case plugins
     case feedback
     case donate
+    case privacyPolicy
 }
 
 /// The icons of the main page, drawn the way Telegram draws its settings icons: a white glyph on a colored rounded
@@ -218,6 +220,7 @@ enum AstraGramSettingsIcons {
     static let about = bundled("Settings", UIColor(rgb: 0x8E8E93))
     static let feedback = symbol("ladybug.fill", UIColor(rgb: 0xFF9500))
     static let donate = symbol("heart.fill", UIColor(rgb: 0xFF2D55))
+    static let privacyPolicy = symbol("hand.raised.fill", UIColor(rgb: 0x34C759))
 }
 
 private enum AstraGramSettingsEntry: ItemListNodeEntry {
@@ -508,6 +511,8 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                     arguments.openTool(.feedback)
                 case .donate:
                     arguments.openTool(.donate)
+                case .privacyPolicy:
+                    arguments.openPrivacyPolicy()
                 }
             })
         case let .button(_, _, title, label, kind):
@@ -608,6 +613,7 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     entries.append(.rootRow(id: 1030, section: .rootAbout, icon: AstraGramSettingsIcons.feedback, title: strings.pageFeedback, label: "", target: .feedback))
     entries.append(.rootRow(id: 1032, section: .rootAbout, icon: AstraGramSettingsIcons.donate, title: strings.pageDonate, label: "", target: .donate))
     entries.append(.rootRow(id: 1033, section: .rootAbout, icon: AstraGramSettingsIcons.about, title: strings.pageAbout, label: "", target: .page(.about)))
+    entries.append(.rootRow(id: 1034, section: .rootAbout, icon: AstraGramSettingsIcons.privacyPolicy, title: strings.isRussian ? "Конфиденциальность и данные" : "Privacy & Data", label: "", target: .privacyPolicy))
     entries.append(.footer(id: 1039, section: .rootAbout, text: strings.rootFooter))
     return entries
 }
@@ -1068,6 +1074,9 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             pushControllerImpl?(astraGramSettingsController(context: context, page: page, makeLinked: makeLinked))
         }
     )
+    arguments.openPrivacyPolicy = {
+        pushControllerImpl?(astraPrivacyPolicyController(context: context))
+    }
     arguments.showDescription = { title, text in
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         presentControllerImpl?(textAlertController(context: context, title: title, text: text, actions: [

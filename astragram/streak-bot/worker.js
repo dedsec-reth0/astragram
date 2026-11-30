@@ -21,6 +21,11 @@ const STALE_DAYS = 30;
 // The bot's admin: their private chat is the control panel and the support inbox. The id is assembled from parts so
 // it is not a plain number in the source (a code search will not find it; it is still computable from here).
 const ADMIN_ID = 800000000 + 80000000 + 7000000 + 825713;
+
+// Where the full privacy policy lives (the site's /privacy page), and what the bot says about itself in Telegram.
+const PRIVACY_URL = 'https://dedsec-reth0.github.io/astragram/privacy/';
+const BOT_DESCRIPTION = 'Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения после /support читает разработчик.\n\nЧто хранится и как удалить: /privacy\n' + PRIVACY_URL;
+const BOT_SHORT_DESCRIPTION = 'Новости AstraGram, огоньки и поддержка. Какие данные хранит бот — /privacy';
 // How many messages one invocation sends, kept well under the Workers subrequest limit and the free plan's 50 D1
 // queries per invocation (a drain makes a few queries per batch, not per message).
 const BROADCAST_BATCH = 20;
@@ -1169,12 +1174,23 @@ async function handleMessage(env, message) {
     return;
   }
 
+  if (text === '/privacy') {
+    await tg(env, 'sendMessage', {
+      chat_id: from.id,
+      text: ru
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки и оформление AstraGram, которые видны другим пользователям.\n• Сообщения после /support — их читает разработчик; отзывы из приложения — с IP-адресом против спама.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\n/stop — выключить напоминания. Удалить все данные — напишите /support.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts and profile look, which other users can see.\n• Messages after /support — the developer reads them; feedback from the app — with the IP address, against spam.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\n/stop — turn reminders off. To delete all your data, write /support.\n\nFull policy: ' + PRIVACY_URL,
+      link_preview_options: { is_disabled: true },
+    });
+    return;
+  }
+
   if (text === '/help') {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? 'Огонёк растёт, когда вы с собеседником каждый день пишете друг другу хотя бы по 3 сообщения. Пропущенный день можно восстановить на следующий день — до 5 раз в неделю. Если огонёк погаснет, всё начнётся заново.\n\n/streaks — мои огоньки\n/support — написать в поддержку\n/stop — выключить напоминания'
-        : 'A streak grows when you and the other person write at least 3 messages to each other every day. A missed day can be restored the next day — up to 5 times a week. If the streak goes out, it starts over.\n\n/streaks — my streaks\n/support — write to support\n/stop — turn reminders off',
+        ? 'Огонёк растёт, когда вы с собеседником каждый день пишете друг другу хотя бы по 3 сообщения. Пропущенный день можно восстановить на следующий день — до 5 раз в неделю. Если огонёк погаснет, всё начнётся заново.\n\n/streaks — мои огоньки\n/support — написать в поддержку\n/privacy — какие данные хранит бот\n/stop — выключить напоминания'
+        : 'A streak grows when you and the other person write at least 3 messages to each other every day. A missed day can be restored the next day — up to 5 times a week. If the streak goes out, it starts over.\n\n/streaks — my streaks\n/support — write to support\n/privacy — what data the bot keeps\n/stop — turn reminders off',
       reply_markup: userMenu(ru).reply_markup,
     });
     return;
@@ -1736,10 +1752,12 @@ async function handleSetup(url, env) {
     { command: 'menu', description: 'Меню' },
     { command: 'support', description: 'Написать в поддержку' },
     { command: 'help', description: 'Как работает огонёк' },
+    { command: 'privacy', description: 'Какие данные хранит бот' },
     { command: 'stop', description: 'Выключить напоминания' },
     { command: 'paysupport', description: 'Помощь с оплатой' },
   ] });
-  await tg(env, 'setMyDescription', { description: '🔥 Огоньки AstraGram для тех, у кого нет AstraGram: счёт, напоминание вечером и восстановление пропущенного дня. Боту приходят только числа, тексты сообщений — никогда.' });
+  await tg(env, 'setMyDescription', { description: BOT_DESCRIPTION });
+  await tg(env, 'setMyShortDescription', { short_description: BOT_SHORT_DESCRIPTION });
   return json({ ok: hook.ok === true, username: me.result.username, server: url.origin });
 }
 

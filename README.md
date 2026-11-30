@@ -119,6 +119,10 @@ $ gh release view --repo dedsec-reth0/astragram --json tagName,targetCommitish
 # the release was built from this commit — check it yourself
 ```
 
+### Privacy
+
+Your messages go only through Telegram. For streaks, gifts and support AstraGram has its own server (the @infoastragram_bot bot): it keeps your Telegram ID, name and username, and never your messages or phone number. No ads or trackers. Everything it gets, who sees it and how to delete it: [privacy policy](https://dedsec-reth0.github.io/astragram/privacy/?lang=en).
+
 ### Building from source
 
 The app is built with Bazel from the Telegram-iOS sources; each release is tagged on the commit it was built from.

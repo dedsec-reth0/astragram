@@ -331,6 +331,12 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
     private var suggestionDividers: [UIView] = []
     private let textChecker = UITextChecker()
     private var currentWord = ""
+    /// The text each suggestion button inserts (its title may carry quotes).
+    private var suggestionValues: [String] = []
+    /// A suggestion was just accepted with a trailing space: punctuation typed next goes before that space, as on iOS.
+    private var suggestionSpacePending = false
+    /// When the last space was typed, for the iOS double-space full stop.
+    private var lastSpaceTime: CFTimeInterval = 0.0
     private var showSuggestions = false
 
     public init(theme: AstraKeyboardTheme, isPreview: Bool = false) {
@@ -843,8 +849,10 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
         if !self.currentWord.isEmpty {
             self.currentWord.removeLast()
-            self.updateSuggestions()
         }
+        self.suggestionSpacePending = false
+        self.lastSpaceTime = 0.0
+        self.updateSuggestions()
         self.updateAutoShift()
     }
 
@@ -878,7 +886,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         return available.contains("en_US") ? "en_US" : (available.first ?? "en_US")
     }
 
-    /// What the bar offers before a word is started, like the iOS keyboard does: common first words.
+    /// What the bar offers at the start of a message or sentence, like the iOS keyboard does: common first words.
     private func starterWords() -> [String] {
         switch self.language.id {
         case "ru": return ["Я", "Привет", "Да"]
@@ -896,38 +904,109 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         }
     }
 
+    /// What the bar offers between words in the middle of a sentence: the most frequent short words.
+    private func middleWords() -> [String] {
+        switch self.language.id {
+        case "ru": return ["и", "в", "не"]
+        case "uk": return ["і", "в", "не"]
+        case "be": return ["і", "ў", "не"]
+        case "en": return ["the", "and", "to"]
+        case "de": return ["und", "ich", "die"]
+        case "fr": return ["et", "de", "la"]
+        case "es": return ["que", "de", "y"]
+        case "it": return ["e", "di", "che"]
+        case "pt": return ["que", "de", "e"]
+        case "pl": return ["i", "w", "nie"]
+        case "tr": return ["ve", "bir", "bu"]
+        default: return []
+        }
+    }
+
+    /// The word being typed, read from the text field itself (so moving the cursor or deleting into an earlier word
+    /// keeps the strip right); falls back to what this keyboard tracked when the field can't be read.
+    private func wordBeforeCaret() -> (word: String, sentenceStart: Bool) {
+        guard let before = self.textBeforeCaret() else {
+            return (self.currentWord, self.currentWord.isEmpty && self.shifted)
+        }
+        var word = ""
+        for ch in before.reversed() {
+            if ch.isLetter || ((ch == "'" || ch == "’" || ch == "-") && !word.isEmpty) {
+                word.insert(ch, at: word.startIndex)
+            } else {
+                break
+            }
+        }
+        while let first = word.first, !first.isLetter {
+            word.removeFirst()
+        }
+        let head = String(before.dropLast(word.count))
+        let trimmed = head.trimmingCharacters(in: .whitespaces)
+        let sentenceStart = trimmed.isEmpty || head.hasSuffix("\n") || [".", "!", "?", "…"].contains(where: { trimmed.hasSuffix($0) })
+        return (word, sentenceStart)
+    }
+
     private func updateSuggestions() {
         guard self.showSuggestions else {
             return
         }
-        var words: [String] = []
-        let word = self.currentWord
+        let (word, sentenceStart) = self.wordBeforeCaret()
+        self.currentWord = word
+        // Each slot: (title shown, text inserted).
+        var slots: [(String, String)] = []
         let shift = self.shifted || self.capsLocked
         if word.isEmpty {
-            words = self.starterWords().map { starter in
-                shift || starter == "I" ? starter : starter.lowercased()
+            let base = sentenceStart ? self.starterWords() : self.middleWords()
+            slots = base.map { w in
+                let shown = (shift || sentenceStart) ? w.prefix(1).uppercased() + String(w.dropFirst()) : w
+                return (shown, shown)
             }
         } else {
             let language = self.checkerLanguage()
             let range = NSRange(location: 0, length: (word as NSString).length)
-            // Corrections first (if the word is misspelled), then completions that extend it.
-            let misspelled = self.textChecker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language)
-            if misspelled.location != NSNotFound {
-                for guess in self.textChecker.guesses(forWordRange: range, in: word, language: language) ?? [] where !words.contains(guess) {
-                    words.append(guess)
+            let misspelled = self.textChecker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language).location != NSNotFound
+            let typedLower = word.first.map { $0.isLowercase } ?? true
+            // iOS has completion data only for some languages (often just English); the rest use AstraGram's own
+            // frequency lists, most common words first.
+            var completions: [String] = []
+            for completion in self.textChecker.completions(forPartialWordRange: range, in: word, language: language) ?? [] {
+                if typedLower, let first = completion.first, first.isUppercase {
+                    continue
+                }
+                completions.append(completion)
+            }
+            let list = AstraKeyboardWords.words(for: self.language.id)
+            if completions.isEmpty {
+                completions = AstraKeyboardWords.completions(of: word, in: list, limit: 4)
+            }
+            var candidates: [String] = []
+            if misspelled {
+                if !list.isEmpty {
+                    candidates += AstraKeyboardWords.corrections(of: word, in: list, limit: 3)
+                } else {
+                    candidates += self.textChecker.guesses(forWordRange: range, in: word, language: language) ?? []
                 }
             }
-            for completion in self.textChecker.completions(forPartialWordRange: range, in: word, language: language) ?? [] where !words.contains(completion) {
-                words.append(completion)
+            candidates += completions
+            let startsUpper = word.first.map { $0.isUppercase } ?? false
+            var seen = Set<String>([word.lowercased()])
+            var picks: [String] = []
+            for c in candidates where picks.count < 2 {
+                var value = c
+                if startsUpper {
+                    value = value.prefix(1).uppercased() + String(value.dropFirst())
+                }
+                if seen.insert(value.lowercased()).inserted {
+                    picks.append(value)
+                }
             }
-            let startsUpper = word.first.map { String($0) == String($0).uppercased() && String($0) != String($0).lowercased() } ?? false
-            if startsUpper || shift {
-                words = words.map { $0.prefix(1).uppercased() + String($0.dropFirst()) }
-            }
+            // Like iOS: the typed word on the left (in quotes when it looks misspelled), then the best options.
+            slots.append((misspelled ? "«\(word)»" : word, word))
+            slots += picks.map { ($0, $0) }
         }
+        self.suggestionValues = slots.map { $0.1 }
         for (i, button) in self.suggestionButtons.enumerated() {
-            if i < words.count {
-                button.setTitle(words[i], for: .normal)
+            if i < slots.count {
+                button.setTitle(slots[i].0, for: .normal)
                 button.isHidden = false
             } else {
                 button.setTitle(nil, for: .normal)
@@ -937,16 +1016,22 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
     }
 
     @objc private func suggestionPressed(_ button: UIButton) {
-        guard let suggestion = button.title(for: .normal), !suggestion.isEmpty else {
+        guard let index = self.suggestionButtons.firstIndex(where: { $0 === button }), index < self.suggestionValues.count else {
+            return
+        }
+        let suggestion = self.suggestionValues[index]
+        guard !suggestion.isEmpty else {
             return
         }
         UIDevice.current.playInputClick()
-        // Replace the letters typed so far with the chosen word, then a space.
-        for _ in 0 ..< self.currentWord.count {
+        // Replace the word typed so far with the chosen one, then a space.
+        let typed = self.wordBeforeCaret().word
+        for _ in 0 ..< typed.count {
             UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
         }
         self.insert(suggestion + " ")
         self.currentWord = ""
+        self.suggestionSpacePending = true
         if self.shifted && !self.capsLocked {
             self.shifted = false
             self.rebuildKeys()
@@ -1025,7 +1110,15 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         switch kind {
         case let .character(c):
             let ch = (self.shifted || self.capsLocked) ? c.uppercased() : c
-            self.insert(ch)
+            let attaches = [".", ",", "!", "?", ":", ";", ")", "…"].contains(ch)
+            if self.suggestionSpacePending && attaches {
+                UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
+                self.insert(ch + " ")
+            } else {
+                self.insert(ch)
+            }
+            self.suggestionSpacePending = false
+            self.lastSpaceTime = 0.0
             self.noteTyped(ch)
             if self.shifted && !self.capsLocked {
                 self.shifted = false
@@ -1033,7 +1126,17 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 self.updateSuggestions()
             }
         case .space:
-            self.insert(" ")
+            let now = CACurrentMediaTime()
+            // Double space ends the sentence, as on iOS: "word  " → "word. ".
+            if now - self.lastSpaceTime < 0.45, let before = self.textBeforeCaret(), before.hasSuffix(" "), let prev = before.dropLast().last, prev.isLetter || prev.isNumber {
+                UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
+                self.insert(". ")
+                self.lastSpaceTime = 0.0
+            } else {
+                self.insert(" ")
+                self.lastSpaceTime = self.suggestionSpacePending ? 0.0 : now
+            }
+            self.suggestionSpacePending = false
             self.clearWord()
             if self.page != .letters {
                 self.page = .letters

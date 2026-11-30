@@ -119,6 +119,10 @@ $ gh release view --repo dedsec-reth0/astragram --json tagName,targetCommitish
 # sürüm bu commit’ten derlendi — kendin kontrol et
 ```
 
+### Gizlilik
+
+Mesajların yalnızca Telegram üzerinden gider. Seriler, hediyeler ve destek için AstraGram’ın kendi sunucusu var (@infoastragram_bot botu): Telegram kimliğini, adını ve kullanıcı adını saklar; mesajlarını ve telefon numaranı asla. Reklam ve izleyici yok. Neleri aldığı, kimin gördüğü ve nasıl silineceği: [gizlilik politikası (İngilizce)](https://dedsec-reth0.github.io/astragram/privacy/?lang=en).
+
 ### Kaynaktan derleme
 
 Uygulama, Telegram-iOS kaynak kodundan Bazel ile derlenir; her sürüm, derlendiği commit üzerinde etiketlenir.
