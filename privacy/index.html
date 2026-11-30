@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Конфиденциальность AstraGram</title>
+<meta name="description" content="Какие данные AstraGram хранит на устройстве и что получает сервер AstraGram: честно и полностью.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<style>
+:root{
+ --bg:#000;--text:#f5f5f7;--muted:rgba(245,245,247,.68);--faint:rgba(245,245,247,.4);
+ --glass:rgba(255,255,255,.06);--edge:rgba(255,255,255,.12);--edge-top:rgba(255,255,255,.26);
+ --accent:#a5b4ff;--ok:#7ee2a8;--warn:#ffcf7a;
+ --display:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter Display","Inter",system-ui,sans-serif;
+ --body:"SF Pro Text",-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg);scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(40vmax 40vmax at 80% 0%,rgba(139,92,246,.22),transparent 70%),radial-gradient(35vmax 35vmax at 0% 60%,rgba(56,189,248,.12),transparent 70%)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.glass{position:relative;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);box-shadow:inset 0 1px 0 var(--edge-top),inset 0 0 0 1px var(--edge)}
+nav{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;max-width:860px;margin:0 auto}
+nav .brand{display:flex;align-items:center;gap:10px;color:var(--text);font:700 17px var(--display)}
+nav .brand img{width:32px;height:32px;border-radius:9px}
+.seg{display:flex;padding:4px;border-radius:999px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);font:600 13px var(--body);padding:7px 14px;border-radius:999px;cursor:pointer}
+.seg button.on{background:#fff;color:#000}
+main{position:relative;z-index:1;max-width:860px;margin:0 auto;padding:8px 16px calc(env(safe-area-inset-bottom) + 48px)}
+h1{font:700 clamp(34px,6vw,56px)/1.05 var(--display);letter-spacing:-.035em;margin:28px 0 10px}
+.sub{color:var(--muted);margin:0 0 24px;font-size:17px}
+.rev{color:var(--faint);font-size:13px;margin-bottom:28px}
+.summary{border-radius:24px;padding:20px 22px;margin:0 0 28px}
+.summary ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.summary li{display:flex;gap:10px}
+.summary li b{flex:none}
+section{border-radius:22px;padding:20px 22px;margin:0 0 14px}
+h2{font:650 20px/1.25 var(--display);margin:0 0 10px;letter-spacing:-.01em}
+h2 small{display:block;font:500 13px var(--body);color:var(--faint);margin-top:4px}
+p{margin:0 0 10px;color:var(--muted)}p:last-child{margin-bottom:0}
+section ul{margin:6px 0 10px;padding-left:20px;color:var(--muted)}section ul:last-child{margin-bottom:0}
+section li{margin:4px 0}
+strong{color:var(--text);font-weight:600}
+.note{border-left:3px solid var(--warn);padding:2px 0 2px 12px;margin:10px 0 0;color:var(--text)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08);color:var(--muted);vertical-align:top}
+td:last-child{text-align:right;color:var(--text);padding-left:12px;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px}
+.toc a{font-size:13px;color:var(--muted);padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.06)}
+footer{color:var(--faint);font-size:13px;margin-top:28px}
+footer a{color:var(--muted)}
+[data-lang]{display:none}
+html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
+</style>
+</head>
+<body>
+<nav>
+ <a class="brand" href="../"><img src="../icon.png" alt="">AstraGram</a>
+ <div class="seg glass" role="group" aria-label="Language"><button data-l="ru">RU</button><button data-l="en">EN</button></div>
+</nav>
+<main>
+
+<!-- ============================ RU ============================ -->
+<div data-lang="ru">
+<h1>Конфиденциальность</h1>
+<p class="sub">Что AstraGram хранит у вас на телефоне, что получает сервер AstraGram, кто это видит и как это удалить. Без мелкого шрифта.</p>
+<div class="rev">Редакция от 30 ноября 2026 года</div>
+
+<div class="summary glass">
+ <ul>
+  <li><b>✅</b><span>Ваша переписка идёт только через серверы Telegram. У AstraGram к ней доступа нет.</span></li>
+  <li><b>✅</b><span>Нет рекламы, аналитики и трекеров. Данные не продаются и никому не передаются.</span></li>
+  <li><b>✅</b><span>Номер телефона никуда не отправляется.</span></li>
+  <li><b>ℹ️</b><span>Для огоньков, подарков, значка и поддержки есть свой сервер — бот <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> на Cloudflare. Он хранит ваш Telegram ID, имя и username — подробности ниже.</span></li>
+ </ul>
+</div>
+
+<div class="toc">
+ <a href="#ru-device">На устройстве</a><a href="#ru-server">Сервер</a><a href="#ru-bot">Бот</a><a href="#ru-gifts">Подарки</a><a href="#ru-streaks">Огоньки</a><a href="#ru-feedback">Поддержка</a><a href="#ru-who">Кто видит</a><a href="#ru-third">Сервисы</a><a href="#ru-keep">Сроки</a><a href="#ru-control">Удаление</a>
+</div>
+
+<section class="glass">
+ <h2>Кто мы</h2>
+ <p>AstraGram — неофициальный клиент Telegram с открытым исходным кодом (<a href="https://github.com/dedsec-reth0/astragram">github.com/dedsec-reth0/astragram</a>). Его делает независимый разработчик; с Telegram проект не связан. Всё, что описано ниже, можно проверить в коде приложения и сервера.</p>
+ <p>Аккаунтом Telegram и перепиской управляет Telegram по своей <a href="https://telegram.org/privacy">политике конфиденциальности</a>. Эта страница — о том, что делает сам AstraGram.</p>
+</section>
+
+<section class="glass" id="ru-device">
+ <h2>Что остаётся только на устройстве</h2>
+ <ul>
+  <li>Удалённые собеседником сообщения и история правок — в зашифрованной базе на телефоне;</li>
+  <li>исчезающие и одноразовые медиа, которые вы сохранили;</li>
+  <li>закладки, шаблоны, фильтры, оповещения по словам;</li>
+  <li>режим призрака, чаты под Face ID и код-пароли;</li>
+  <li>распознавание текста на фото (выполняется на устройстве);</li>
+  <li>плагины и их данные, настройки и темы клавиатуры, все настройки AstraGram.</li>
+ </ul>
+ <p>Это не отправляется ни на сервер AstraGram, ни куда-либо ещё. Сохранённые сообщения можно очистить в «AstraGram → История и удалённые».</p>
+</section>
+
+<section class="glass" id="ru-server">
+ <h2>Подключение к серверу AstraGram<small>автоматически, для каждого аккаунта</small></h2>
+ <p>При входе каждый аккаунт подключается к серверу AstraGram по подписанным данным входа Telegram (так сервер точно знает, что это вы). Сервер хранит:</p>
+ <ul>
+  <li>Telegram ID, имя, фамилию и username;</li>
+  <li>дату подключения и время последней активности — приложение сообщает о себе при открытии, не чаще раза в час;</li>
+  <li>до 5 ключей доступа (по одному на устройство) — хранятся в виде хэша.</li>
+ </ul>
+ <p>На этом подключении работают огоньки и подарки. Язык и признак Premium приходят в данных входа, но не сохраняются.</p>
+ <p class="note">Сейчас это подключение нельзя выключить в настройках, а после «Отключить бота» приложение при следующем запуске подключает аккаунт снова. Мы пишем об этом прямо, чтобы вы знали.</p>
+</section>
+
+<section class="glass" id="ru-bot">
+ <h2>Бот AstraGram<small>@infoastragram_bot</small></h2>
+ <p>При первом входе приложение просит запустить бота: нажатие «Включить» отправляет боту /start от вашего имени, а если бот был заблокирован — разблокирует его. Telegram при этом передаёт боту ваш ID, имя, фамилию, username и язык.</p>
+ <ul>
+  <li>Бот присылает новости и обновления AstraGram, напоминания об огоньках.</li>
+  <li><strong>/stop</strong> выключает напоминания. Новости получают все подключённые пользователи; чтобы не получать их совсем, заблокируйте бота.</li>
+  <li><strong>/privacy</strong> — короткая версия этой страницы прямо в боте.</li>
+ </ul>
+</section>
+
+<section class="glass" id="ru-gifts">
+ <h2>Подарки и оформление AstraGram</h2>
+ <p>Чтобы показать у людей подарки и оформление AstraGram, приложение раз в 30 минут и при открытии профиля отправляет на сервер список ID: ваши чаты, контакты и недавно открытые профили (до 1000, частями по 300). Сервер отвечает только про тех, кто пользуется AstraGram, и <strong>сам список не сохраняет</strong>.</p>
+ <p>Чтобы другие видели ваш профиль, сервер хранит:</p>
+ <ul>
+  <li>ваши подарки AstraGram, надетый подарок и их оформление;</li>
+  <li>ваше оформление «Local Premium»: эмодзи-статус, цвета имени и профиля, эмодзи фона;</li>
+  <li>для подаренного подарка — кому, какой, подпись и дату. Получатель видит отправителя, если подарок не анонимный.</li>
+ </ul>
+ <p>Эти данные может получить любой пользователь AstraGram, который знает ваш Telegram ID (до 40 000 проверок в час на аккаунт). Так что по ним можно понять, что вы пользуетесь AstraGram.</p>
+ <p class="note">Если на устройстве несколько аккаунтов и один ещё не подключён, запросы для него могут идти от имени другого вашего аккаунта. Так сервер может понять, что аккаунты принадлежат одному человеку.</p>
+</section>
+
+<section class="glass" id="ru-streaks">
+ <h2>Огоньки</h2>
+ <p>Только для огоньков, которые вы начали сами. Приложение отправляет: ID собеседника, сколько сообщений за день написали вы и он, длину серии, восстановления, потерянные огоньки и ваш часовой пояс. <strong>Тексты сообщений не отправляются никогда.</strong></p>
+ <p>Если собеседник тоже запустил бота, он видит ваше имя, ваш общий огонёк и счёт за день, получает вечерние напоминания и может выключить уведомления о вас кнопкой 🔕.</p>
+</section>
+
+<section class="glass">
+ <h2>Значок AstraGram</h2>
+ <p>Выключен по умолчанию. Если включить — сервер хранит ваш ID с отметкой значка и раз в 30 минут получает ID ваших чатов и контактов, чтобы ответить, у кого из них тоже есть значок. Список не сохраняется.</p>
+</section>
+
+<section class="glass" id="ru-feedback">
+ <h2>Отзывы, поддержка и донаты</h2>
+ <ul>
+  <li><strong>Отзыв из приложения:</strong> текст, версия приложения, версия iOS, модель устройства и IP-адрес (только для защиты от спама). ID, имя и username — если включено «Указать аккаунт» (по умолчанию включено, можно снять).</li>
+  <li><strong>/support в боте:</strong> ваше следующее сообщение пересылается разработчику, его ответы приходят вам.</li>
+  <li><strong>Донаты:</strong> оплата идёт через Telegram Stars, AstraGram не видит платёжных данных. Разработчику приходят имя, username и ID отправителя.</li>
+ </ul>
+</section>
+
+<section class="glass" id="ru-who">
+ <h2>Кто видит данные</h2>
+ <ul>
+  <li><strong>Разработчик AstraGram</strong> — в панели администратора: список пользователей (ID, имя, фамилия, username, дата подключения, последняя активность, значок), общая статистика, сообщения поддержки, отзывы, уведомления о донатах. Если имени нет, панель может запросить его у Telegram.</li>
+  <li><strong>Другие пользователи AstraGram</strong> — подарки и оформление (см. выше), собеседники по огонькам — имя и огонёк.</li>
+  <li><strong>Cloudflare</strong> — хостинг сервера и базы данных.</li>
+  <li><strong>Telegram</strong> — через него работает бот.</li>
+ </ul>
+ <p>Больше никому данные не передаются и не продаются.</p>
+</section>
+
+<section class="glass" id="ru-third">
+ <h2>Другие сервисы</h2>
+ <ul>
+  <li><strong>Telegram</strong> — вся переписка, звонки и перевод сообщений (встроенный переводчик Telegram).</li>
+  <li><strong>GitHub</strong> — проверка обновлений (раз в 12 часов, выключается в настройках) и магазин тем клавиатуры. Картинка темы может загружаться с сайта автора темы — этот сайт увидит ваш IP.</li>
+  <li><strong>ИИ-функции</strong> — по умолчанию Pollinations.ai, либо ваш собственный сервис. Текст или голосовое отправляются только когда вы сами вызываете функцию и согласились на этот сервис.</li>
+  <li>Никаких SDK аналитики, рекламы и сбора сбоев в приложении нет.</li>
+ </ul>
+</section>
+
+<section class="glass" id="ru-keep">
+ <h2>Сколько хранится</h2>
+ <table>
+  <tr><td>Огоньки</td><td>30 дней без обновлений</td></tr>
+  <tr><td>Подключение аккаунта</td><td>30 дней без активности</td></tr>
+  <tr><td>Значок</td><td>45 дней</td></tr>
+  <tr><td>Подарки AstraGram</td><td>90 дней</td></tr>
+  <tr><td>Переписка поддержки</td><td>30 дней</td></tr>
+  <tr><td>Отзывы (с IP)</td><td>180 дней</td></tr>
+  <tr><td>История восстановлений огоньков</td><td>≈ 1 год</td></tr>
+  <tr><td>Имя и username, подаренные подарки, оформление</td><td>пока не попросите удалить</td></tr>
+ </table>
+</section>
+
+<section class="glass" id="ru-control">
+ <h2>Как управлять и удалить</h2>
+ <ul>
+  <li>Значок, проверку обновлений и аккаунт в отзыве можно выключить в настройках AstraGram.</li>
+  <li><strong>«Огоньки → Отключить бота»</strong> удаляет с сервера огоньки, значок, подарки и оформление. Учтите: при следующем запуске приложение подключает аккаунт снова.</li>
+  <li><strong>Удалить всё</strong>, включая имя, username и отзывы: напишите <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> команду <strong>/support</strong> — данные удалят вручную.</li>
+  <li>Чтобы не получать новости — заблокируйте бота.</li>
+  <li>Данные на устройстве удаляются вместе с приложением.</li>
+ </ul>
+</section>
+
+<section class="glass">
+ <h2>Безопасность</h2>
+ <p>Соединение с сервером — только HTTPS. Ключи доступа хранятся в виде хэша. Сохранённые на телефоне сообщения шифруются тем же ключом, что и база Telegram.</p>
+</section>
+
+<section class="glass">
+ <h2>Возраст</h2>
+ <p>AstraGram — клиент Telegram и подчиняется его правилам: пользоваться Telegram можно с 13 лет (в некоторых странах — с 16).</p>
+</section>
+
+<section class="glass">
+ <h2>Изменения и контакты</h2>
+ <p>Об изменениях этой политики будет написано в «Что нового» в приложении, в канале <a href="https://t.me/astragram_news">@astragram_news</a> и на этой странице. Вопросы — <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> → /support или <a href="https://github.com/dedsec-reth0/astragram/issues">GitHub Issues</a>.</p>
+</section>
+</div>
+
+<!-- ============================ EN ============================ -->
+<div data-lang="en">
+<h1>Privacy</h1>
+<p class="sub">What AstraGram keeps on your phone, what the AstraGram server gets, who sees it and how to delete it. No fine print.</p>
+<div class="rev">Version of 30 November 2026</div>
+
+<div class="summary glass">
+ <ul>
+  <li><b>✅</b><span>Your messages go only through Telegram's servers. AstraGram has no access to them.</span></li>
+  <li><b>✅</b><span>No ads, analytics or trackers. Data is never sold or handed to anyone.</span></li>
+  <li><b>✅</b><span>Your phone number is never sent anywhere.</span></li>
+  <li><b>ℹ️</b><span>For streaks, gifts, the badge and support there is a server — the <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> bot on Cloudflare. It keeps your Telegram ID, name and username — details below.</span></li>
+ </ul>
+</div>
+
+<div class="toc">
+ <a href="#en-device">On device</a><a href="#en-server">Server</a><a href="#en-bot">Bot</a><a href="#en-gifts">Gifts</a><a href="#en-streaks">Streaks</a><a href="#en-feedback">Support</a><a href="#en-who">Who sees it</a><a href="#en-third">Services</a><a href="#en-keep">Retention</a><a href="#en-control">Deletion</a>
+</div>
+
+<section class="glass">
+ <h2>Who we are</h2>
+ <p>AstraGram is an unofficial, open-source Telegram client (<a href="https://github.com/dedsec-reth0/astragram">github.com/dedsec-reth0/astragram</a>), made by an independent developer and not affiliated with Telegram. Everything below can be checked in the app's and server's code.</p>
+ <p>Your Telegram account and messages are handled by Telegram under its own <a href="https://telegram.org/privacy">privacy policy</a>. This page is about what AstraGram itself does.</p>
+</section>
+
+<section class="glass" id="en-device">
+ <h2>What stays only on your device</h2>
+ <ul>
+  <li>Messages the other person deleted and edit history — in an encrypted database on the phone;</li>
+  <li>self-destructing and view-once media you saved;</li>
+  <li>bookmarks, templates, filters, keyword alerts;</li>
+  <li>ghost mode, Face ID chats and passcodes;</li>
+  <li>text recognition on photos (done on the device);</li>
+  <li>plugins and their data, keyboard settings and themes, all AstraGram settings.</li>
+ </ul>
+ <p>None of it is sent to the AstraGram server or anywhere else. Saved messages can be cleared in AstraGram → History & Deleted.</p>
+</section>
+
+<section class="glass" id="en-server">
+ <h2>Connection to the AstraGram server<small>automatic, for every account</small></h2>
+ <p>On login each account connects to the AstraGram server using Telegram's signed login data (so the server knows it's really you). The server keeps:</p>
+ <ul>
+  <li>your Telegram ID, first and last name and username;</li>
+  <li>when you connected and when you were last active — the app checks in when opened, at most once an hour;</li>
+  <li>up to 5 access keys (one per device), stored as hashes.</li>
+ </ul>
+ <p>Streaks and gifts run on this connection. Language and Premium status arrive with the login data but are not stored.</p>
+ <p class="note">Right now this connection can't be turned off in settings, and after Disconnect bot the app connects the account again on next launch. We say so plainly so you know.</p>
+</section>
+
+<section class="glass" id="en-bot">
+ <h2>The AstraGram bot<small>@infoastragram_bot</small></h2>
+ <p>On first login the app asks you to start the bot: tapping Turn On sends /start to the bot from your account and unblocks it if you had blocked it. Telegram then gives the bot your ID, first and last name, username and language.</p>
+ <ul>
+  <li>The bot sends AstraGram news and updates and streak reminders.</li>
+  <li><strong>/stop</strong> turns reminders off. All connected users get news; to get none at all, block the bot.</li>
+  <li><strong>/privacy</strong> — a short version of this page right in the bot.</li>
+ </ul>
+</section>
+
+<section class="glass" id="en-gifts">
+ <h2>AstraGram gifts and look</h2>
+ <p>To show people's AstraGram gifts and look, every 30 minutes and when you open a profile the app sends the server a list of IDs: your chats, contacts and recently opened profiles (up to 1000, in parts of 300). The server answers only about people who use AstraGram and <strong>doesn't keep the list</strong>.</p>
+ <p>So that others can see your profile, the server keeps:</p>
+ <ul>
+  <li>your AstraGram gifts, the gift you wear and their styling;</li>
+  <li>your Local Premium look: emoji status, name and profile colours, background emoji;</li>
+  <li>for a gift you send — who it's for, which gift, the caption and date. The recipient sees the sender unless the gift is anonymous.</li>
+ </ul>
+ <p>Any AstraGram user who knows your Telegram ID can get this data (up to 40,000 lookups an hour per account), so it shows that you use AstraGram.</p>
+ <p class="note">If a device has several accounts and one isn't connected yet, lookups for it may go out under another of your accounts. That lets the server tell the accounts belong to one person.</p>
+</section>
+
+<section class="glass" id="en-streaks">
+ <h2>Streaks</h2>
+ <p>Only for streaks you started. The app sends: the other person's ID, how many messages each of you wrote that day, the streak length, restores, lost streaks and your time zone. <strong>Message texts are never sent.</strong></p>
+ <p>If the other person also started the bot, they see your name, your shared streak and the day's count, get evening reminders and can mute you with 🔕.</p>
+</section>
+
+<section class="glass">
+ <h2>AstraGram badge</h2>
+ <p>Off by default. When it's on, the server keeps your ID with the badge mark and every 30 minutes receives the IDs of your chats and contacts to answer which of them have the badge too. The list isn't kept.</p>
+</section>
+
+<section class="glass" id="en-feedback">
+ <h2>Feedback, support and donations</h2>
+ <ul>
+  <li><strong>Feedback from the app:</strong> the text, app version, iOS version, device model and IP address (only against spam). ID, name and username if “Include my account” is on (on by default, can be turned off).</li>
+  <li><strong>/support in the bot:</strong> your next message is forwarded to the developer, and their replies come back to you.</li>
+  <li><strong>Donations:</strong> paid with Telegram Stars; AstraGram never sees payment details. The developer gets the sender's name, username and ID.</li>
+ </ul>
+</section>
+
+<section class="glass" id="en-who">
+ <h2>Who sees the data</h2>
+ <ul>
+  <li><strong>The AstraGram developer</strong>, in the admin panel: the user list (ID, first and last name, username, when connected, last active, badge), overall statistics, support messages, feedback and donation notices. If a name is missing, the panel may ask Telegram for it.</li>
+  <li><strong>Other AstraGram users</strong> — gifts and look (see above); streak partners — your name and streak.</li>
+  <li><strong>Cloudflare</strong> — hosts the server and database.</li>
+  <li><strong>Telegram</strong> — the bot runs on it.</li>
+ </ul>
+ <p>Data is not shared with or sold to anyone else.</p>
+</section>
+
+<section class="glass" id="en-third">
+ <h2>Other services</h2>
+ <ul>
+  <li><strong>Telegram</strong> — all messaging, calls and message translation (Telegram's built-in translator).</li>
+  <li><strong>GitHub</strong> — update checks (every 12 hours, can be turned off) and the keyboard theme store. A theme's picture may load from its author's site, which then sees your IP.</li>
+  <li><strong>AI features</strong> — Pollinations.ai by default, or your own service. Text or voice is sent only when you use the feature and agreed to that service.</li>
+  <li>The app has no analytics, advertising or crash-reporting SDKs.</li>
+ </ul>
+</section>
+
+<section class="glass" id="en-keep">
+ <h2>How long it's kept</h2>
+ <table>
+  <tr><td>Streaks</td><td>30 days without updates</td></tr>
+  <tr><td>Account connection</td><td>30 days without activity</td></tr>
+  <tr><td>Badge</td><td>45 days</td></tr>
+  <tr><td>AstraGram gifts</td><td>90 days</td></tr>
+  <tr><td>Support chats</td><td>30 days</td></tr>
+  <tr><td>Feedback (with IP)</td><td>180 days</td></tr>
+  <tr><td>Streak restore history</td><td>≈ 1 year</td></tr>
+  <tr><td>Name and username, sent gifts, look</td><td>until you ask to delete</td></tr>
+ </table>
+</section>
+
+<section class="glass" id="en-control">
+ <h2>Your choices and deletion</h2>
+ <ul>
+  <li>The badge, update checks and the account in feedback can be turned off in AstraGram settings.</li>
+  <li><strong>Streaks → Disconnect bot</strong> deletes your streaks, badge, gifts and look from the server. Note: the app connects the account again on next launch.</li>
+  <li><strong>Delete everything</strong>, including name, username and feedback: send <strong>/support</strong> to <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> and the data will be deleted by hand.</li>
+  <li>To stop news — block the bot.</li>
+  <li>Data on the device is removed with the app.</li>
+ </ul>
+</section>
+
+<section class="glass">
+ <h2>Security</h2>
+ <p>The server is reached over HTTPS only. Access keys are stored as hashes. Messages saved on the phone are encrypted with the same key as Telegram's database.</p>
+</section>
+
+<section class="glass">
+ <h2>Age</h2>
+ <p>AstraGram is a Telegram client and follows its rules: Telegram may be used from age 13 (16 in some countries).</p>
+</section>
+
+<section class="glass">
+ <h2>Changes and contact</h2>
+ <p>Changes to this policy will be announced in the app's What's New, in <a href="https://t.me/astragram_news">@astragram_news</a> and on this page. Questions — <a href="https://t.me/infoastragram_bot">@infoastragram_bot</a> → /support or <a href="https://github.com/dedsec-reth0/astragram/issues">GitHub Issues</a>.</p>
+</section>
+</div>
+
+<footer><a href="../">AstraGram</a> · <a href="../install/">Установка / Install</a> · <a href="https://github.com/dedsec-reth0/astragram">GitHub</a></footer>
+</main>
+<script>
+(function(){
+ function pick(){
+  try{var q=new URLSearchParams(location.search).get('lang');if(q)return q==='ru'||q==='uk'||q==='be'?'ru':'en'}catch(e){}
+  try{var s=localStorage.getItem('astragram.lang');if(s)return s==='ru'?'ru':'en'}catch(e){}
+  var nav=(navigator.languages||[navigator.language||'en']).map(function(l){return String(l).toLowerCase().slice(0,2)});
+  for(var i=0;i<nav.length;i++){if(nav[i]==='ru'||nav[i]==='be'||nav[i]==='kk')return 'ru';if(nav[i]==='en')return 'en'}return 'en'}
+ function apply(l){document.documentElement.lang=l;document.title=l==='ru'?'Конфиденциальность AstraGram':'AstraGram Privacy';
+  document.querySelectorAll('.seg button').forEach(function(b){b.classList.toggle('on',b.dataset.l===l)})}
+ document.querySelectorAll('.seg button').forEach(function(b){b.addEventListener('click',function(){try{localStorage.setItem('astragram.lang',b.dataset.l)}catch(e){}apply(b.dataset.l)})});
+ apply(pick());
+})();
+</script>
+</body>
+</html>

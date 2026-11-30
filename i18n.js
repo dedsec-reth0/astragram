@@ -27,7 +27,7 @@ ru: {
   p: [['Код открыт. Весь.', 'Исходники лежат на <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> под лицензией GPL-2.0. Основа — открытый код Telegram-iOS.'], ['Собирает GitHub, не мы', 'Каждая сборка идёт на GitHub Actions — её журнал видно всем. Релиз помечен тегом на коммит, из которого собран.'], ['Ключи API — твои', 'При первом запуске ты вводишь свои API ID и Hash с my.telegram.org.']],
   note: '# релиз собран из этого коммита — проверь сам' },
  cta: { eyebrow: 'Бесплатно · iOS 15+', h2: 'Поставь<br><span class="grad">за минуту.</span>', steps: ['Установи AltStore или SideStore', 'Добавь источник AstraGram', 'Нажми Free — и готово'], alt: 'Открыть в AltStore', ipa: 'Скачать IPA', ver: 'Последняя сборка — {v} ({b}), {d}', verFb: 'Последняя сборка — на GitHub' },
- foot: { text: 'AstraGram — неофициальный клиент Telegram. С Telegram не связан; название и логотип Telegram принадлежат их владельцу.<br>Push-уведомления в сборках из AltStore не приходят; режим призрака не скрывает подключение от сервера Telegram.', channel: 'Канал в Telegram', install: 'Установка' }
+ foot: { text: 'AstraGram — неофициальный клиент Telegram. С Telegram не связан; название и логотип Telegram принадлежат их владельцу.<br>Push-уведомления в сборках из AltStore не приходят; режим призрака не скрывает подключение от сервера Telegram.', channel: 'Канал в Telegram', install: 'Установка', privacy: 'Конфиденциальность' }
 },
 en: {
  name: 'English', short: 'EN',
@@ -56,7 +56,7 @@ en: {
   p: [['The code is open. All of it.', 'The source is on <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> under GPL-2.0, built on Telegram-iOS’s open code.'], ['GitHub builds it, not us', 'Every build runs on GitHub Actions, and its log is public. Each release is tagged on the commit it was built from.'], ['The API keys are yours', 'On first launch you enter your own API ID and Hash from my.telegram.org.']],
   note: '# the release was built from this commit — check it yourself' },
  cta: { eyebrow: 'Free · iOS 15+', h2: 'Install it<br><span class="grad">in a minute.</span>', steps: ['Install AltStore or SideStore', 'Add the AstraGram source', 'Tap Free — done'], alt: 'Open in AltStore', ipa: 'Download IPA', ver: 'Latest build: {v} ({b}), {d}', verFb: 'The latest build is on GitHub' },
- foot: { text: 'AstraGram is an unofficial Telegram client and is not affiliated with Telegram; the Telegram name and logo belong to their owner.<br>Builds from AltStore don’t get push notifications; ghost mode doesn’t hide your connection from Telegram’s server.', channel: 'Telegram channel', install: 'Install' }
+ foot: { text: 'AstraGram is an unofficial Telegram client and is not affiliated with Telegram; the Telegram name and logo belong to their owner.<br>Builds from AltStore don’t get push notifications; ghost mode doesn’t hide your connection from Telegram’s server.', channel: 'Telegram channel', install: 'Install', privacy: 'Privacy' }
 },
 uk: {
  name: 'Українська', short: 'UA',
@@ -85,7 +85,7 @@ uk: {
   p: [['Код відкритий. Увесь.', 'Вихідний код лежить на <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> під ліцензією GPL-2.0. Основа — відкритий код Telegram-iOS.'], ['Збирає GitHub, а не ми', 'Кожна збірка йде на GitHub Actions — її журнал бачать усі. Реліз позначений тегом на коміт, з якого зібраний.'], ['Ключі API — твої', 'Під час першого запуску ти вводиш свої API ID і Hash з my.telegram.org.']],
   note: '# реліз зібрано з цього коміту — перевір сам' },
  cta: { eyebrow: 'Безкоштовно · iOS 15+', h2: 'Встанови<br><span class="grad">за хвилину.</span>', steps: ['Встанови AltStore або SideStore', 'Додай джерело AstraGram', 'Натисни Free — і готово'], alt: 'Відкрити в AltStore', ipa: 'Завантажити IPA', ver: 'Остання збірка — {v} ({b}), {d}', verFb: 'Остання збірка — на GitHub' },
- foot: { text: 'AstraGram — неофіційний клієнт Telegram. Не пов’язаний із Telegram; назва й логотип Telegram належать їхньому власнику.<br>Push-сповіщення у збірках з AltStore не приходять; режим привида не приховує підключення від сервера Telegram.', channel: 'Канал у Telegram', install: 'Встановлення' }
+ foot: { text: 'AstraGram — неофіційний клієнт Telegram. Не пов’язаний із Telegram; назва й логотип Telegram належать їхньому власнику.<br>Push-сповіщення у збірках з AltStore не приходять; режим привида не приховує підключення від сервера Telegram.', channel: 'Канал у Telegram', install: 'Встановлення', privacy: 'Конфіденційність' }
 },
 es: {
  name: 'Español', short: 'ES',
@@ -114,7 +114,7 @@ es: {
   p: [['El código es abierto. Todo.', 'El código fuente está en <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> bajo GPL-2.0, basado en el código abierto de Telegram-iOS.'], ['Lo compila GitHub, no nosotros', 'Cada compilación se ejecuta en GitHub Actions y su registro es público. Cada versión tiene una etiqueta en el commit del que se compiló.'], ['Las claves API son tuyas', 'En el primer inicio introduces tu propio API ID y Hash de my.telegram.org.']],
   note: '# la versión se compiló desde este commit — compruébalo' },
  cta: { eyebrow: 'Gratis · iOS 15+', h2: 'Instálalo<br><span class="grad">en un minuto.</span>', steps: ['Instala AltStore o SideStore', 'Añade la fuente de AstraGram', 'Toca Free y listo'], alt: 'Abrir en AltStore', ipa: 'Descargar IPA', ver: 'Última versión: {v} ({b}), {d}', verFb: 'La última versión está en GitHub' },
- foot: { text: 'AstraGram es un cliente no oficial de Telegram y no está afiliado a Telegram; el nombre y el logotipo de Telegram pertenecen a su propietario.<br>Las versiones de AltStore no reciben notificaciones push; el modo fantasma no oculta tu conexión al servidor de Telegram.', channel: 'Canal de Telegram', install: 'Instalación' }
+ foot: { text: 'AstraGram es un cliente no oficial de Telegram y no está afiliado a Telegram; el nombre y el logotipo de Telegram pertenecen a su propietario.<br>Las versiones de AltStore no reciben notificaciones push; el modo fantasma no oculta tu conexión al servidor de Telegram.', channel: 'Canal de Telegram', install: 'Instalación', privacy: 'Privacidad' }
 },
 pt: {
  name: 'Português', short: 'PT',
@@ -143,7 +143,7 @@ pt: {
   p: [['O código é aberto. Todo.', 'O código-fonte está no <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> sob a GPL-2.0, com base no código aberto do Telegram-iOS.'], ['Quem compila é o GitHub, não nós', 'Cada compilação roda no GitHub Actions e o registro é público. Cada versão tem uma tag no commit de onde foi compilada.'], ['As chaves da API são suas', 'Na primeira abertura você informa seu próprio API ID e Hash do my.telegram.org.']],
   note: '# a versão foi compilada deste commit — confira você' },
  cta: { eyebrow: 'Grátis · iOS 15+', h2: 'Instale<br><span class="grad">em um minuto.</span>', steps: ['Instale o AltStore ou o SideStore', 'Adicione a fonte do AstraGram', 'Toque em Free — pronto'], alt: 'Abrir no AltStore', ipa: 'Baixar IPA', ver: 'Última versão: {v} ({b}), {d}', verFb: 'A última versão está no GitHub' },
- foot: { text: 'AstraGram é um cliente não oficial do Telegram e não tem vínculo com o Telegram; o nome e o logotipo do Telegram pertencem ao seu dono.<br>Versões do AltStore não recebem notificações push; o modo fantasma não esconde sua conexão do servidor do Telegram.', channel: 'Canal no Telegram', install: 'Instalação' }
+ foot: { text: 'AstraGram é um cliente não oficial do Telegram e não tem vínculo com o Telegram; o nome e o logotipo do Telegram pertencem ao seu dono.<br>Versões do AltStore não recebem notificações push; o modo fantasma não esconde sua conexão do servidor do Telegram.', channel: 'Canal no Telegram', install: 'Instalação', privacy: 'Privacidade' }
 },
 de: {
  name: 'Deutsch', short: 'DE',
@@ -172,7 +172,7 @@ de: {
   p: [['Der Code ist offen. Komplett.', 'Der Quellcode liegt auf <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> unter der GPL-2.0, auf Basis des offenen Codes von Telegram-iOS.'], ['GitHub baut es, nicht wir', 'Jeder Build läuft auf GitHub Actions, das Protokoll ist öffentlich. Jedes Release ist mit dem Commit getaggt, aus dem es gebaut wurde.'], ['Die API-Schlüssel gehören dir', 'Beim ersten Start gibst du deine eigene API ID und deinen Hash von my.telegram.org ein.']],
   note: '# das Release wurde aus diesem Commit gebaut — prüf es selbst' },
  cta: { eyebrow: 'Kostenlos · iOS 15+', h2: 'In einer Minute<br><span class="grad">installiert.</span>', steps: ['Installiere AltStore oder SideStore', 'Füge die AstraGram-Quelle hinzu', 'Tippe auf Free — fertig'], alt: 'In AltStore öffnen', ipa: 'IPA herunterladen', ver: 'Neuester Build: {v} ({b}), {d}', verFb: 'Der neueste Build liegt auf GitHub' },
- foot: { text: 'AstraGram ist ein inoffizieller Telegram-Client und nicht mit Telegram verbunden; Name und Logo von Telegram gehören ihrem Inhaber.<br>Builds aus dem AltStore erhalten keine Push-Benachrichtigungen; der Geistmodus verbirgt deine Verbindung nicht vor Telegrams Server.', channel: 'Telegram-Kanal', install: 'Installation' }
+ foot: { text: 'AstraGram ist ein inoffizieller Telegram-Client und nicht mit Telegram verbunden; Name und Logo von Telegram gehören ihrem Inhaber.<br>Builds aus dem AltStore erhalten keine Push-Benachrichtigungen; der Geistmodus verbirgt deine Verbindung nicht vor Telegrams Server.', channel: 'Telegram-Kanal', install: 'Installation', privacy: 'Datenschutz' }
 },
 fr: {
  name: 'Français', short: 'FR',
@@ -201,7 +201,7 @@ fr: {
   p: [['Le code est ouvert. Entièrement.', 'Le code source est sur <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> sous GPL-2.0, basé sur le code ouvert de Telegram-iOS.'], ['C’est GitHub qui compile, pas nous', 'Chaque build tourne sur GitHub Actions et son journal est public. Chaque version porte un tag sur le commit dont elle est issue.'], ['Les clés API sont à toi', 'Au premier lancement, tu saisis ton propre API ID et ton Hash depuis my.telegram.org.']],
   note: '# la version a été compilée depuis ce commit — vérifie' },
  cta: { eyebrow: 'Gratuit · iOS 15+', h2: 'Installé<br><span class="grad">en une minute.</span>', steps: ['Installe AltStore ou SideStore', 'Ajoute la source AstraGram', 'Touche Free — c’est fait'], alt: 'Ouvrir dans AltStore', ipa: 'Télécharger l’IPA', ver: 'Dernière version : {v} ({b}), {d}', verFb: 'La dernière version est sur GitHub' },
- foot: { text: 'AstraGram est un client Telegram non officiel, sans lien avec Telegram ; le nom et le logo de Telegram appartiennent à leur propriétaire.<br>Les versions d’AltStore ne reçoivent pas de notifications push ; le mode fantôme ne cache pas ta connexion au serveur de Telegram.', channel: 'Canal Telegram', install: 'Installation' }
+ foot: { text: 'AstraGram est un client Telegram non officiel, sans lien avec Telegram ; le nom et le logo de Telegram appartiennent à leur propriétaire.<br>Les versions d’AltStore ne reçoivent pas de notifications push ; le mode fantôme ne cache pas ta connexion au serveur de Telegram.', channel: 'Canal Telegram', install: 'Installation', privacy: 'Confidentialité' }
 },
 tr: {
  name: 'Türkçe', short: 'TR',
@@ -230,6 +230,6 @@ tr: {
   p: [['Kod açık. Tamamı.', 'Kaynak kodu GPL-2.0 lisansıyla <a href="https://github.com/dedsec-reth0/astragram">GitHub</a>’da; temeli Telegram-iOS’un açık kodu.'], ['Derleyen GitHub, biz değiliz', 'Her derleme GitHub Actions’ta çalışır ve kaydı herkese açıktır. Her sürüm, derlendiği commit’e etiketlenir.'], ['API anahtarları senin', 'İlk açılışta my.telegram.org’dan aldığın kendi API ID ve Hash’ini girersin.']],
   note: '# sürüm bu commit’ten derlendi — kendin kontrol et' },
  cta: { eyebrow: 'Ücretsiz · iOS 15+', h2: 'Bir dakikada<br><span class="grad">yükle.</span>', steps: ['AltStore veya SideStore’u yükle', 'AstraGram kaynağını ekle', 'Free’ye dokun — bitti'], alt: 'AltStore’da aç', ipa: 'IPA indir', ver: 'Son sürüm: {v} ({b}), {d}', verFb: 'Son sürüm GitHub’da' },
- foot: { text: 'AstraGram resmî olmayan bir Telegram istemcisidir ve Telegram ile bağlantılı değildir; Telegram adı ve logosu sahibine aittir.<br>AltStore sürümleri push bildirimi almaz; hayalet modu bağlantını Telegram sunucusundan gizlemez.', channel: 'Telegram kanalı', install: 'Kurulum' }
+ foot: { text: 'AstraGram resmî olmayan bir Telegram istemcisidir ve Telegram ile bağlantılı değildir; Telegram adı ve logosu sahibine aittir.<br>AltStore sürümleri push bildirimi almaz; hayalet modu bağlantını Telegram sunucusundan gizlemez.', channel: 'Telegram kanalı', install: 'Kurulum', privacy: 'Gizlilik' }
 }
 };
