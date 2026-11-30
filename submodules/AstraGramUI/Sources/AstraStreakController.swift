@@ -62,8 +62,10 @@ public enum AstraStreakBot {
         return value.isEmpty ? AstraStreakBot.defaultURL : value
     }
 
+    /// Whether the app talks to the server at all: the user can turn the connection off (Privacy & Data), and then
+    /// nothing is sent — no login, hello, streaks, badge or gift lookups — and the bot screen is not shown.
     public static var isAvailable: Bool {
-        return !AstraStreakBot.username.isEmpty && AstraStreakBot.serverURL.hasPrefix("https://")
+        return AstraGramSettings.current.serverConnection && !AstraStreakBot.username.isEmpty && AstraStreakBot.serverURL.hasPrefix("https://")
     }
 
     public static var link: String {
@@ -90,40 +92,14 @@ public enum AstraStreakBot {
         return String(data: data, encoding: .utf8)
     }
 
-    /// The token of this account, or else of any other account on this device that has the bot connected. Only for
-    /// asking about other people (the badge's and the visual gifts' `check`): what an account says about itself goes
-    /// with its own token, so the server ties it to the right Telegram ID.
+    /// The account's own token for asking about other people (the badge's and the visual gifts' `check`). Never
+    /// another account's: that would tell the server the accounts are on one device.
     static func tokenForLookup(accountPeerId: EnginePeer.Id) -> String? {
-        return AstraStreakBot.tokensForLookup(accountPeerId: accountPeerId).first
+        return AstraStreakBot.token(accountPeerId: accountPeerId)
     }
 
-    /// Every token on this device, this account's first: an old one (an account logged out, a link the server dropped)
-    /// is turned away by the server, so the next one is tried.
     static func tokensForLookup(accountPeerId: EnginePeer.Id) -> [String] {
-        var tokens: [String] = []
-        if let token = AstraStreakBot.token(accountPeerId: accountPeerId) {
-            tokens.append(token)
-        }
-        // iOS does not return the data of several keychain items at once: the accounts first, then each one's token.
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "org.astragram.streakbot",
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [[String: Any]] else {
-            return tokens
-        }
-        for item in items {
-            guard let account = item[kSecAttrAccount as String] as? String, let value = Int64(account) else {
-                continue
-            }
-            if let token = AstraStreakBot.token(accountPeerId: EnginePeer.Id(value)), !tokens.contains(token) {
-                tokens.append(token)
-            }
-        }
-        return tokens
+        return AstraStreakBot.token(accountPeerId: accountPeerId).map { [$0] } ?? []
     }
 
     private static func setToken(_ token: String?, accountPeerId: EnginePeer.Id) {
@@ -158,9 +134,11 @@ public enum AstraStreakBot {
 
     /// Makes every logged-in account known to the server, whether or not it uses streaks, the badge or gifts: an account
     /// without a link is linked silently (tried again at most once a day), a linked one says hello (at most once an
-    /// hour), which is when the admin list last saw it. Main queue only.
+    /// hour), which is when the admin list last saw it. Nothing at all while the user has the connection off
+    /// (`isAvailable`). Main queue only.
     public static func register(context: AccountContext) {
-        guard AstraStreakBot.isAvailable else {
+        // Only after the user agreed on the bot screen (or connected the bot themselves): nothing before consent.
+        guard AstraStreakBot.isAvailable, AstraBotGate.isDone(accountPeerId: context.account.peerId) || AstraStreakBot.isLinked(accountPeerId: context.account.peerId) else {
             return
         }
         let peerId = context.account.peerId
@@ -275,6 +253,103 @@ public enum AstraStreakBot {
             return value.removingPercentEncoding
         }
         return nil
+    }
+
+    /// Telegram's signed web-app data for the bot, naming this account: proof for the server without a token.
+    static func signedData(context: AccountContext, completion: @escaping (String?) -> Void) {
+        let engine = context.engine
+        var base = AstraStreakBot.serverURL
+        while base.hasSuffix("/") {
+            base.removeLast()
+        }
+        let _ = (engine.peers.resolvePeerByName(name: AstraStreakBot.username, referrer: nil)
+        |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
+            guard case let .result(peer) = result else {
+                return .complete()
+            }
+            return .single(peer)
+        }
+        |> take(1)
+        |> timeout(10.0, queue: Queue.mainQueue(), alternate: .single(nil))
+        |> mapToSignal { peer -> Signal<String?, NoError> in
+            guard let peer = peer else {
+                return .single(nil)
+            }
+            return engine.messages.requestWebView(peerId: peer.id, botId: peer.id, url: base + "/webapp", payload: nil, themeParams: nil, fromMenu: false, replyToMessageId: nil, threadId: nil)
+            |> map { result -> String? in
+                return AstraStreakBot.webAppData(url: result.url)
+            }
+            |> `catch` { _ -> Signal<String?, NoError> in
+                return .single(nil)
+            }
+            |> timeout(10.0, queue: Queue.mainQueue(), alternate: .single(nil))
+        }
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { data in
+            completion(data)
+        }, completed: {})
+    }
+
+    /// "Delete my data": the server forgets everything about the account (every table, every device's link), proven by
+    /// its token or, without one, by Telegram's signed data. The local token goes too. Main queue.
+    static func deleteServerData(context: AccountContext, completion: @escaping (Bool) -> Void) {
+        let peerId = context.account.peerId
+        let finish: (Bool) -> Void = { ok in
+            Queue.mainQueue().async {
+                if ok {
+                    AstraStreakBot.setToken(nil, accountPeerId: peerId)
+                }
+                completion(ok)
+            }
+        }
+        if let token = AstraStreakBot.token(accountPeerId: peerId) {
+            AstraStreakBot.request(path: "/api/delete", token: token, body: [:], statusCompletion: { object, status in
+                if object?["ok"] as? Bool == true {
+                    finish(true)
+                } else if status == 401 || status == 403 {
+                    // The server no longer knows the token: prove the account with Telegram's signed data instead.
+                    Queue.mainQueue().async {
+                        AstraStreakBot.deleteWithSignedData(context: context, completion: finish)
+                    }
+                } else {
+                    finish(false)
+                }
+            })
+        } else {
+            AstraStreakBot.deleteWithSignedData(context: context, completion: finish)
+        }
+    }
+
+    private static func deleteWithSignedData(context: AccountContext, completion: @escaping (Bool) -> Void) {
+        AstraStreakBot.signedData(context: context, completion: { data in
+            guard let data = data else {
+                completion(false)
+                return
+            }
+            AstraStreakBot.request(path: "/api/delete", token: "", body: ["initData": data], statusCompletion: { object, _ in
+                completion(object?["ok"] as? Bool == true)
+            })
+        })
+    }
+
+    /// Turning the server connection off: every account on this device unlinks (the server deletes its streaks, badge,
+    /// gifts and look) and forgets its token, so nothing is linked again until the user turns the connection back on.
+    static func unlinkEveryAccountOnDevice() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "org.astragram.streakbot",
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [[String: Any]] else {
+            return
+        }
+        for item in items {
+            if let account = item[kSecAttrAccount as String] as? String, let value = Int64(account) {
+                AstraStreakBot.unlink(accountPeerId: EnginePeer.Id(value))
+            }
+        }
     }
 
     static func unlink(accountPeerId: EnginePeer.Id) {
@@ -416,9 +491,8 @@ public enum AstraStreakBot {
     }
 
     /// Changes the account's visual gifts (`change`) and gets the visual gifts of `check` (the people in the account's
-    /// chats and contacts); nil when the server did not answer or the bot is not connected. With no change, another
-    /// account's token on this device does for asking (`tokenForLookup`); the answer's own lists are then that account's
-    /// and are left out.
+    /// chats and contacts); nil when the server did not answer or the bot is not connected. Always with the account's
+    /// own token (`tokenForLookup`), never another account's.
     static func visualGifts(accountPeerId: EnginePeer.Id, change: VisualGiftsChange, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
         let ownToken = AstraStreakBot.token(accountPeerId: accountPeerId)
         let tokens: [String]
@@ -1217,6 +1291,8 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         linkBot: {
             let isRussian = astraIsRussian(context)
             showAlert(title: isRussian ? "Подключить бота огоньков?" : "Connect the streak bot?", text: isRussian ? "Бот покажет огонёк тем, у кого нет AstraGram, напомнит им написать и примет их восстановления. Для этого AstraGram будет отправлять на сервер бота ID собеседников с огоньком, счёт и сколько сообщений написано сегодня. Тексты сообщений не отправляются." : "The bot shows the streak to people without AstraGram, reminds them to write, and takes their restores. For this AstraGram sends the bot's server the IDs of people you have a streak with, the count, and how many messages were written today. Message texts are not sent.", actionTitle: isRussian ? "Подключить" : "Connect", action: {
+                // Connecting is the user's choice: it turns the server connection back on if it was off.
+                AstraGramSettings.update { $0.serverConnection = true }
                 AstraStreakBot.linkSilently(context: context, completion: { linked in
                     if linked {
                         botLinked.set(true)
@@ -1232,10 +1308,13 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         },
         unlinkBot: {
             let isRussian = astraIsRussian(context)
-            showAlert(title: isRussian ? "Отключить бота?" : "Disconnect the bot?", text: isRussian ? "AstraGram перестанет отправлять боту числа огоньков, а бот удалит то, что о вас хранил. Значок AstraGram работает через бота, поэтому тоже выключится." : "AstraGram stops sending the bot the numbers of your streaks, and the bot deletes what it kept about you. The AstraGram badge works through the bot, so it is turned off too.", actionTitle: isRussian ? "Отключить" : "Disconnect", destructive: true, action: {
+            showAlert(title: isRussian ? "Отключить бота?" : "Disconnect the bot?", text: isRussian ? "Подключение к серверу AstraGram выключится: сервер удалит ваши огоньки, значок, подарки и оформление, и приложение больше ничего туда не отправит — аккаунт сам не подключится снова. Подарки AstraGram и значок тоже перестанут работать. Удалить всё, включая имя: «Конфиденциальность и данные»." : "The AstraGram server connection turns off: the server deletes your streaks, badge, gifts and look, and the app sends it nothing more — the account won't connect again by itself. AstraGram gifts and the badge stop working too. To delete everything, including your name: Privacy & Data.", actionTitle: isRussian ? "Отключить" : "Disconnect", destructive: true, action: {
                 // The badge needs the bot: left on, it would connect the bot again.
-                AstraGramSettings.update { $0.astraBadge = false }
-                AstraStreakBot.unlink(accountPeerId: accountPeerId)
+                AstraGramSettings.update {
+                    $0.astraBadge = false
+                    $0.serverConnection = false
+                }
+                AstraStreakBot.unlinkEveryAccountOnDevice()
                 botLinked.set(false)
             })
         },

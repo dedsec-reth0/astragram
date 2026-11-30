@@ -212,6 +212,9 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     /// Predictive text ("T9") above AstraGram's keyboard: a strip of word suggestions. On by default; it also makes the
     /// keyboard the same height as the system one (whose QuickType bar is on by default), so it no longer sits lower.
     public var keyboardSuggestions: Bool = true
+    /// The connection to AstraGram's server (the bot): streaks, gifts, the badge and the bot's news run on it. Off: the
+    /// app sends the server nothing (feedback and donations only when the user sends them) and the bot screen is not shown.
+    public var serverConnection: Bool = true
     /// Hide stickers sent by other people.
     public var hideStickersFromOthers: Bool
     /// Hide GIFs sent by other people.
@@ -580,6 +583,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.keyboardThemeId = try container.decodeIfPresent(String.self, forKey: .keyboardThemeId) ?? d.keyboardThemeId
         self.keyboardLanguages = try container.decodeIfPresent([String].self, forKey: .keyboardLanguages) ?? d.keyboardLanguages
         self.keyboardSuggestions = try container.decodeIfPresent(Bool.self, forKey: .keyboardSuggestions) ?? d.keyboardSuggestions
+        self.serverConnection = try container.decodeIfPresent(Bool.self, forKey: .serverConnection) ?? d.serverConnection
         self.hideStickersFromOthers = try container.decodeIfPresent(Bool.self, forKey: .hideStickersFromOthers) ?? d.hideStickersFromOthers
         self.hideGifsFromOthers = try container.decodeIfPresent(Bool.self, forKey: .hideGifsFromOthers) ?? d.hideGifsFromOthers
         self.messageTemplates = try container.decodeIfPresent([String].self, forKey: .messageTemplates) ?? d.messageTemplates

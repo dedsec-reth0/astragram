@@ -666,5 +666,22 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await say('поздно', 105);
   check('old support mode expired', sent.filter((m) => m.method === 'forwardMessage').length, 0);
 
+  // 14. "Delete my data": every table, proven by the token or by signed web-app data.
+  q("INSERT OR REPLACE INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (200, 'C', '', 'c', 1)");
+  q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (200, 0, 0)');
+  q("INSERT OR REPLACE INTO premium_look (tg_id, look, updated_at) VALUES (200, '{}', 1)");
+  q("INSERT INTO feedback (kind, text, tg_id, verified, ip, app, created_at) VALUES ('bug', 'x', 200, 1, '1.1.1.1', '', 1)");
+  r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
+  check('delete: ok', [r.status, r.body.ok], [200, true]);
+  for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id']]) {
+    check(`delete: ${table} cleared`, q(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = 200`)[0].c, 0);
+  }
+  r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
+  check('delete: unknown token refused', r.status, 403);
+  q("INSERT OR REPLACE INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (300, 'D', '', 'd', 1)");
+  r = await post('/api/delete', { initData: call({ op: 'webappdata', id: 300 }) });
+  check('delete by signed data: ok', [r.status, r.body.ok], [200, true]);
+  check('delete by signed data: profile cleared', q('SELECT COUNT(*) AS c FROM profiles WHERE tg_id = 300')[0].c, 0);
+
   print(failures ? `${failures} FAILED` : 'all passed');
 })().catch((e) => print('Exception ' + e + '\n' + e.stack));

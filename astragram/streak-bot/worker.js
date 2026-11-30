@@ -400,7 +400,7 @@ const D1_CHUNK = 90;
 // Without a limit, any account (anyone can link one) could sweep ID ranges through `check` and collect every AstraGram
 // user. Each account may check this many IDs an hour, over /api/badge and /api/gifts together and all of its devices:
 // a real app re-checks its chats every 30 minutes and after a gift action, far below it.
-const CHECK_IDS_PER_HOUR = 40000;
+const CHECK_IDS_PER_HOUR = 6000;
 
 // Counts `n` checked IDs against the account's hourly budget; false when it is spent.
 async function takeCheckBudget(env, tgId, n, t) {
@@ -885,6 +885,10 @@ const FEEDBACK_PER_HOUR = 5;
 // range must not bury the admin's inbox.
 const UNVERIFIED_FEEDBACK_PER_HOUR = 60;
 const FEEDBACK_KEEP_DAYS = 180;
+// A feedback sender's IP is needed only for the hourly limit; it is wiped after a week.
+const FEEDBACK_IP_DAYS = 7;
+// Names and usernames of people who are neither connected nor using the bot go after half a year.
+const PROFILE_KEEP_DAYS = 180;
 
 // The address a sender is limited by: an IPv4 address, or an IPv6 address's /64 (one home or one server gets a whole
 // /64, and could otherwise change address with every request).
@@ -1012,6 +1016,57 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
   ]);
   return json({ ok: true });
+}
+
+// "Delete my data" in the app's privacy screen: everything kept about the account, in every table, and every device's
+// link. Proven by the account's token or, for an account without one, by Telegram's signed web-app data. Other people's
+// own records stay (their streak with this account, a gift they sent it is removed though, as the recipient is gone).
+async function handleDelete(request, env) {
+  const t = now();
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {}
+  let tgId = 0;
+  const owner = await ownerFromRequest(request, env);
+  if (owner) {
+    tgId = owner.tg_id;
+  } else {
+    const user = await verifiedWebAppUser(env, body && body.initData, t);
+    if (!user) return json({ ok: false, error: 'not proven' }, 403);
+    tgId = user.id;
+  }
+  await deleteEverything(env, tgId);
+  return json({ ok: true });
+}
+
+async function deleteEverything(env, tgId) {
+  // Created on first use by the streak sync, so it may not exist yet; a missing table would fail the whole batch.
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS notified (owner_id INTEGER NOT NULL, friend_id INTEGER NOT NULL, PRIMARY KEY (owner_id, friend_id))').run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM owners WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM pairs WHERE owner_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM streak_list WHERE owner_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM restore_requests WHERE owner_id = ? OR friend_id = ?').bind(tgId, tgId),
+    env.DB.prepare('DELETE FROM streak_restores WHERE owner_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM badges WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM visual_gifts WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
+    env.DB.prepare('DELETE FROM visual_gift_sends WHERE from_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM check_budget WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM profiles WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM friends WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM muted WHERE friend_id = ? OR owner_id = ?').bind(tgId, tgId),
+    env.DB.prepare('DELETE FROM notified WHERE owner_id = ? OR friend_id = ?').bind(tgId, tgId),
+    env.DB.prepare('DELETE FROM notify_log WHERE owner_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM feedback WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM support WHERE user_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM broadcast_queue WHERE chat_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`sup:${tgId}`),
+  ]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1170,7 +1225,7 @@ async function handleMessage(env, message) {
 
   if (text === '/stop') {
     await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 1) ON CONFLICT (tg_id) DO UPDATE SET stopped = 1').bind(from.id, t).run();
-    await tg(env, 'sendMessage', { chat_id: from.id, text: ru ? 'Напоминания выключены. Включить снова: /start' : 'Reminders are off. Turn them on again: /start' });
+    await tg(env, 'sendMessage', { chat_id: from.id, text: ru ? 'Напоминания и новости выключены. Включить снова: /start' : 'Reminders and news are off. Turn them on again: /start' });
     return;
   }
 
@@ -1178,8 +1233,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки и оформление AstraGram, которые видны другим пользователям.\n• Сообщения после /support — их читает разработчик; отзывы из приложения — с IP-адресом против спама.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\n/stop — выключить напоминания. Удалить все данные — напишите /support.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts and profile look, which other users can see.\n• Messages after /support — the developer reads them; feedback from the app — with the IP address, against spam.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\n/stop — turn reminders off. To delete all your data, write /support.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки и оформление AstraGram, которые видны другим пользователям.\n• Сообщения после /support — их читает разработчик; отзывы из приложения — с IP-адресом против спама.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а все данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts and profile look, which other users can see.\n• Messages after /support — the developer reads them; feedback from the app — with the IP address, against spam.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and all data deleted with one button: AstraGram → Privacy & Data. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -1189,8 +1244,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? 'Огонёк растёт, когда вы с собеседником каждый день пишете друг другу хотя бы по 3 сообщения. Пропущенный день можно восстановить на следующий день — до 5 раз в неделю. Если огонёк погаснет, всё начнётся заново.\n\n/streaks — мои огоньки\n/support — написать в поддержку\n/privacy — какие данные хранит бот\n/stop — выключить напоминания'
-        : 'A streak grows when you and the other person write at least 3 messages to each other every day. A missed day can be restored the next day — up to 5 times a week. If the streak goes out, it starts over.\n\n/streaks — my streaks\n/support — write to support\n/privacy — what data the bot keeps\n/stop — turn reminders off',
+        ? 'Огонёк растёт, когда вы с собеседником каждый день пишете друг другу хотя бы по 3 сообщения. Пропущенный день можно восстановить на следующий день — до 5 раз в неделю. Если огонёк погаснет, всё начнётся заново.\n\n/streaks — мои огоньки\n/support — написать в поддержку\n/privacy — какие данные хранит бот\n/stop — выключить напоминания и новости'
+        : 'A streak grows when you and the other person write at least 3 messages to each other every day. A missed day can be restored the next day — up to 5 times a week. If the streak goes out, it starts over.\n\n/streaks — my streaks\n/support — write to support\n/privacy — what data the bot keeps\n/stop — turn reminders and news off',
       reply_markup: userMenu(ru).reply_markup,
     });
     return;
@@ -1384,7 +1439,7 @@ async function handleSupport(env, message) {
 
 // Everyone the bot can reach: people who started it and AstraGram users who linked it (the admin excluded).
 async function broadcastRecipients(env) {
-  const rows = (await env.DB.prepare('SELECT tg_id FROM friends WHERE stopped = 0 UNION SELECT tg_id FROM owners').all()).results || [];
+  const rows = (await env.DB.prepare('SELECT tg_id FROM friends WHERE stopped = 0 UNION SELECT tg_id FROM owners WHERE tg_id NOT IN (SELECT tg_id FROM friends WHERE stopped = 1)').all()).results || [];
   return rows.map((r) => r.tg_id).filter((id) => id !== ADMIN_ID);
 }
 
@@ -1733,6 +1788,8 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM streak_restores WHERE day < ?').bind(Math.floor(t / 86400) - 400),
     env.DB.prepare('DELETE FROM notify_log WHERE created_at < ?').bind(t - 86400),
     env.DB.prepare('DELETE FROM feedback WHERE created_at < ?').bind(t - FEEDBACK_KEEP_DAYS * 86400),
+    env.DB.prepare("UPDATE feedback SET ip = '' WHERE ip != '' AND created_at < ?").bind(t - FEEDBACK_IP_DAYS * 86400),
+    env.DB.prepare('DELETE FROM profiles WHERE updated_at < ? AND tg_id NOT IN (SELECT tg_id FROM owners) AND tg_id NOT IN (SELECT tg_id FROM friends WHERE stopped = 0)').bind(t - PROFILE_KEEP_DAYS * 86400),
   ]);
 }
 
@@ -1753,7 +1810,7 @@ async function handleSetup(url, env) {
     { command: 'support', description: 'Написать в поддержку' },
     { command: 'help', description: 'Как работает огонёк' },
     { command: 'privacy', description: 'Какие данные хранит бот' },
-    { command: 'stop', description: 'Выключить напоминания' },
+    { command: 'stop', description: 'Выключить напоминания и новости' },
     { command: 'paysupport', description: 'Помощь с оплатой' },
   ] });
   await tg(env, 'setMyDescription', { description: BOT_DESCRIPTION });
@@ -1774,6 +1831,7 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/feedback') return handleFeedback(request, env);
     if (request.method === 'POST' && url.pathname === '/api/donate') return handleDonate(request, env);
     if (request.method === 'POST' && url.pathname === '/api/unlink') return handleUnlink(request, env);
+    if (request.method === 'POST' && url.pathname === '/api/delete') return handleDelete(request, env);
     if (request.method === 'POST' && url.pathname === '/api/login') return handleLogin(request, env);
     if (request.method === 'POST' && url.pathname === '/api/admin') return handleAdminApi(request, env);
     if (request.method === 'GET' && url.pathname === '/admin') return new Response(ADMIN_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline' https://telegram.org; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'" } });

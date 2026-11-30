@@ -11,7 +11,9 @@ import SafariServices
 
 /// The "turn on the AstraGram bot" screen: every account, old or newly logged in, is asked to start the bot
 /// (@infoastragram_bot, `AstraStreakBot.username`). It comes back at every launch and every return to the app until
-/// the account has done it; the "Turn On" button sends the bot /start by itself. Done is kept per account.
+/// the account has answered; "Turn On" sends the bot /start by itself, "Don't Connect" turns the server connection off
+/// (nothing is sent to the server, see AstraPrivacyPolicy). The account is connected to the server only after it said
+/// yes here (`AstraStreakBot.register`). Answered is kept per account.
 public enum AstraBotGate {
     private static func doneKey(_ accountPeerId: EnginePeer.Id) -> String {
         return "astragram.botGate.started.\(accountPeerId.toInt64())"
@@ -66,6 +68,8 @@ final class AstraBotGateController: UIViewController {
     private let laterButton = UIButton(type: .system)
     /// Above the button, as Telegram's sign-up shows its terms: what the bot keeps, with a link to the policy.
     private let policyButton = UIButton(type: .custom)
+    /// The way to say no: the app then keeps off AstraGram's server altogether.
+    private let declineButton = UIButton(type: .system)
     private var isWorking = false
 
     init(context: AccountContext) {
@@ -160,6 +164,12 @@ final class AstraBotGateController: UIViewController {
         self.policyButton.titleLabel?.numberOfLines = 0
         self.policyButton.addTarget(self, action: #selector(self.policyPressed), for: .touchUpInside)
         self.card.addSubview(self.policyButton)
+
+        self.declineButton.setTitle(self.t("Не подключать", "Don't Connect"), for: .normal)
+        self.declineButton.titleLabel?.font = UIFont.systemFont(ofSize: 17.0)
+        self.declineButton.setTitleColor(theme.list.itemAccentColor, for: .normal)
+        self.declineButton.addTarget(self, action: #selector(self.declinePressed), for: .touchUpInside)
+        self.card.addSubview(self.declineButton)
     }
 
     override func viewDidLayoutSubviews() {
@@ -173,7 +183,9 @@ final class AstraBotGateController: UIViewController {
         let left = floor((bounds.width - inner) / 2.0)
 
         // Bottom: Later (after a failed try), the error, the button.
-        var bottom = bounds.height - max(safe.bottom, 16.0) - 16.0
+        var bottom = bounds.height - max(safe.bottom, 16.0) - 8.0
+        self.declineButton.frame = CGRect(x: left, y: bottom - 44.0, width: inner, height: 44.0)
+        bottom -= 52.0
         if !self.laterButton.isHidden {
             self.laterButton.frame = CGRect(x: left, y: bottom - 40.0, width: inner, height: 40.0)
             bottom -= 48.0
@@ -215,6 +227,16 @@ final class AstraBotGateController: UIViewController {
         self.present(SFSafariViewController(url: url), animated: true)
     }
 
+    @objc private func declinePressed() {
+        guard !self.isWorking else {
+            return
+        }
+        AstraGramSettings.update { $0.serverConnection = false }
+        AstraStreakBot.unlinkEveryAccountOnDevice()
+        AstraBotGate.markDone(accountPeerId: self.context.account.peerId)
+        self.dismiss(animated: true)
+    }
+
     @objc private func laterPressed() {
         self.dismiss(animated: true)
     }
@@ -253,6 +275,9 @@ final class AstraBotGateController: UIViewController {
             |> then(engine.messages.requestStartBot(botPeerId: peer.id, payload: nil))
             |> deliverOnMainQueue).start(completed: { [weak self] in
                 AstraBotGate.markDone(accountPeerId: accountPeerId)
+                if let context = self?.context {
+                    AstraStreakBot.register(context: context)
+                }
                 self?.succeeded()
             })
         })

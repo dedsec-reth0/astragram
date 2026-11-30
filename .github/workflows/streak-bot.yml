@@ -93,7 +93,7 @@ jobs:
           curl -fsS "$API/setWebhook" -H 'content-type: application/json' \
             -d "{\"url\":\"$URL/tg\",\"secret_token\":\"$SECRET\",\"allowed_updates\":[\"message\",\"callback_query\",\"pre_checkout_query\"],\"drop_pending_updates\":true}" > /dev/null
           curl -fsS "$API/setMyCommands" -H 'content-type: application/json' \
-            -d '{"commands":[{"command":"streaks","description":"Мои огоньки"},{"command":"menu","description":"Меню"},{"command":"support","description":"Написать в поддержку"},{"command":"help","description":"Как работает огонёк"},{"command":"privacy","description":"Какие данные хранит бот"},{"command":"stop","description":"Выключить напоминания"},{"command":"paysupport","description":"Помощь с оплатой"}]}' > /dev/null
+            -d '{"commands":[{"command":"streaks","description":"Мои огоньки"},{"command":"menu","description":"Меню"},{"command":"support","description":"Написать в поддержку"},{"command":"help","description":"Как работает огонёк"},{"command":"privacy","description":"Какие данные хранит бот"},{"command":"stop","description":"Выключить напоминания и новости"},{"command":"paysupport","description":"Помощь с оплатой"}]}' > /dev/null
           curl -fsS "$API/setMyDescription" -H 'content-type: application/json' \
             -d '{"description":"Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения после /support читает разработчик.\n\nЧто хранится и как удалить: /privacy\nhttps://dedsec-reth0.github.io/astragram/privacy/"}' > /dev/null
           curl -fsS "$API/setMyShortDescription" -H 'content-type: application/json' \

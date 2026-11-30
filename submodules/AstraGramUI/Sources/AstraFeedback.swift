@@ -64,7 +64,7 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
         self.includeLabel.font = UIFont.systemFont(ofSize: 15.0)
         self.includeLabel.textColor = theme.list.itemPrimaryTextColor
         self.includeLabel.numberOfLines = 0
-        self.includeAccount.isOn = true
+        self.includeAccount.isOn = false
 
         self.noteLabel.font = UIFont.systemFont(ofSize: 13.0)
         self.noteLabel.textColor = theme.list.freeTextColor
