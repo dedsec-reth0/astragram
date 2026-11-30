@@ -357,6 +357,8 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         }
         self.allowsSelfSizing = true
         self.autoresizingMask = [.flexibleWidth]
+        self.isMultipleTouchEnabled = true
+        self.isExclusiveTouch = false
         self.layer.addSublayer(self.backgroundGradient)
         self.backgroundImageView.contentMode = .scaleAspectFill
         self.backgroundImageView.clipsToBounds = true
@@ -479,10 +481,12 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 self.backgroundImageView.image = image
             })
         }
-        self.popup.font = self.theme.resolvedFont(26.0, .regular)
+        // The iOS key callout: the key's own colour, a big letter.
+        self.popup.font = self.theme.resolvedFont(34.0, .regular)
         self.popup.textColor = UIColor(astraHex: self.theme.keyText) ?? .white
-        self.popup.backgroundColor = (UIColor(astraHex: self.theme.pressed) ?? UIColor(astraHex: self.theme.key) ?? .gray).withAlphaComponent(1.0)
-        self.popup.layer.cornerRadius = 10.0
+        self.popup.backgroundColor = (UIColor(astraHex: self.theme.key) ?? .gray).withAlphaComponent(1.0)
+        self.popup.layer.cornerRadius = 12.0
+        self.popup.layer.cornerCurve = .continuous
 
         let suggestionColor = UIColor(astraHex: self.theme.keyText) ?? .white
         for button in self.suggestionButtons {
@@ -618,15 +622,10 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: inStrip ? .regular : .medium)), for: .normal)
                 button.tintColor = inStrip ? keyText.withAlphaComponent(0.85) : foreground
             }
-            button.isUserInteractionEnabled = !self.isPreview
-            button.addTarget(self, action: #selector(self.keyDown(_:)), for: .touchDown)
-            button.addTarget(self, action: #selector(self.keyUp(_:)), for: [.touchUpInside])
-            button.addTarget(self, action: #selector(self.keyCancel(_:)), for: [.touchUpOutside, .touchCancel])
+            // Keys only draw: the keyboard tracks the fingers itself, as iOS does, so a tap anywhere goes to the
+            // nearest key and a key rebuilt under a finger (shift, page) never leaves a touch without its end.
+            button.isUserInteractionEnabled = false
             button.accessibilityLabel = text ?? symbol
-            if !self.isPreview, kind == .language || kind == .systemKeyboard {
-                // Holding the globe goes to the iOS keyboard, as on the iOS keyboard itself.
-                button.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.languageLongPress(_:))))
-            }
             self.addSubview(button)
             return button
         }
@@ -831,7 +830,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         let shouldShift = trimmed.isEmpty || before.hasSuffix("\n") || (before.hasSuffix(" ") && [".", "!", "?", "…"].contains(where: { trimmed.hasSuffix($0) }))
         if shouldShift != self.shifted {
             self.shifted = shouldShift
-            self.rebuildKeys()
+            self.refreshKeyLabels()
             self.updateSuggestions()
         }
     }
@@ -1023,6 +1022,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         guard !suggestion.isEmpty else {
             return
         }
+        self.keyHaptic.impactOccurred(intensity: 0.65)
         UIDevice.current.playInputClick()
         // Replace the word typed so far with the chosen one, then a space.
         let typed = self.wordBeforeCaret().word
@@ -1034,79 +1034,321 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         self.suggestionSpacePending = true
         if self.shifted && !self.capsLocked {
             self.shifted = false
-            self.rebuildKeys()
+            self.refreshKeyLabels()
         }
         self.updateSuggestions()
     }
 
-    private func kind(of button: UIButton) -> AstraKeyKind? {
-        return (self.keyViews + self.stripKeyViews).first(where: { $0.1 === button })?.0
+    // MARK: Touches
+
+    /// A finger on the keyboard and the key it is on. Keys are found by position, never by view, so rebuilding the
+    /// keys under a finger (shift turning on, a page change) cannot strand it.
+    private final class KeyTouch {
+        var kind: AstraKeyKind
+        var frame: CGRect
+        var committed = false
+        init(kind: AstraKeyKind, frame: CGRect) {
+            self.kind = kind
+            self.frame = frame
+        }
     }
 
-    private func isStripKey(_ button: UIButton) -> Bool {
-        return self.stripKeyViews.contains(where: { $0.1 === button })
+    private var keyTouches: [ObjectIdentifier: KeyTouch] = [:]
+    private var deleteRepeats = 0
+    private var globeHoldTimer: Timer?
+    private let keyHaptic = UIImpactFeedbackGenerator(style: .light)
+
+    private var allKeys: [(AstraKeyKind, UIButton)] {
+        return self.keyViews + self.stripKeyViews
     }
 
-    @objc private func keyDown(_ button: UIButton) {
-        UIDevice.current.playInputClick()
-        if self.isStripKey(button) {
-            button.alpha = 0.5
-        } else if let pressed = UIColor(astraHex: self.theme.pressed) {
-            button.layer.setValue(button.backgroundColor, forKey: "astraNormalColor")
-            button.backgroundColor = pressed
-        } else {
-            button.alpha = 0.6
+    /// The key a touch at `point` belongs to: the one whose shape is nearest, so the gaps between keys belong to the
+    /// keys on either side, as on the iOS keyboard. Nothing beyond 24 pt from every key.
+    private func key(at point: CGPoint) -> (AstraKeyKind, UIButton)? {
+        var best: ((AstraKeyKind, UIButton), CGFloat)?
+        for item in self.allKeys {
+            let f = item.1.frame
+            if f.isEmpty {
+                continue
+            }
+            let dx = max(f.minX - point.x, 0.0, point.x - f.maxX)
+            let dy = max(f.minY - point.y, 0.0, point.y - f.maxY)
+            let d = dx * dx + dy * dy
+            if best.map({ d < $0.1 }) ?? true {
+                best = (item, d)
+            }
         }
-        guard let kind = self.kind(of: button) else {
-            return
+        guard let best, best.1 <= 24.0 * 24.0 else {
+            return nil
         }
-        switch kind {
-        case let .character(c):
-            self.popup.text = (self.shifted || self.capsLocked) ? c.uppercased() : c
-            let frame = button.frame
-            self.popup.frame = CGRect(x: frame.midX - max(frame.width + 12.0, 46.0) / 2.0, y: frame.minY - 52.0, width: max(frame.width + 12.0, 46.0), height: 50.0)
-            self.popup.frame.origin.y = max(-30.0, self.popup.frame.origin.y)
-            self.popup.isHidden = false
-        case .delete:
-            self.deleteBackward()
+        return best.0
+    }
+
+    private func view(for kind: AstraKeyKind, near frame: CGRect) -> UIButton? {
+        let matches = self.allKeys.filter { $0.0 == kind }
+        return matches.min(by: { abs($0.1.frame.midX - frame.midX) < abs($1.1.frame.midX - frame.midX) })?.1
+    }
+
+    override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if self.isPreview || self.isHidden || !self.isUserInteractionEnabled {
+            return nil
+        }
+        // The suggestion strip keeps its own buttons; everything else is the keyboard's.
+        if self.showSuggestions, self.suggestionsBar.frame.contains(point), let hit = self.suggestionsBar.hitTest(self.convert(point, to: self.suggestionsBar), with: event), hit !== self.suggestionsBar {
+            return hit
+        }
+        return self.bounds.contains(point) ? self : nil
+    }
+
+    override public func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let (kind, view) = self.key(at: touch.location(in: self)) else {
+                continue
+            }
+            // Typing with two thumbs: a new finger commits the letter under the one still down, as iOS does.
+            for (_, other) in self.keyTouches where !other.committed {
+                if case .character = other.kind {
+                    other.committed = true
+                    self.setPressed(false, kind: other.kind, frame: other.frame)
+                    self.perform(other.kind)
+                }
+            }
+            let keyTouch = KeyTouch(kind: kind, frame: view.frame)
+            self.keyTouches[ObjectIdentifier(touch)] = keyTouch
+            self.keyDown(kind: kind, frame: view.frame)
+        }
+    }
+
+    override public func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let keyTouch = self.keyTouches[ObjectIdentifier(touch)], !keyTouch.committed else {
+                continue
+            }
+            // A finger sliding over the letters moves to the letter under it before it is lifted, as on iOS.
+            guard case .character = keyTouch.kind, let (kind, view) = self.key(at: touch.location(in: self)), case .character = kind, view.frame != keyTouch.frame else {
+                continue
+            }
+            self.setPressed(false, kind: keyTouch.kind, frame: keyTouch.frame)
+            keyTouch.kind = kind
+            keyTouch.frame = view.frame
+            self.setPressed(true, kind: kind, frame: view.frame)
+        }
+    }
+
+    override public func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let keyTouch = self.keyTouches.removeValue(forKey: ObjectIdentifier(touch)) else {
+                continue
+            }
+            self.setPressed(false, kind: keyTouch.kind, frame: keyTouch.frame)
+            self.stopHolds(for: keyTouch.kind)
+            if !keyTouch.committed {
+                keyTouch.committed = true
+                self.perform(keyTouch.kind)
+            }
+        }
+        self.stopAllHoldsIfIdle()
+    }
+
+    override public func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            if let keyTouch = self.keyTouches.removeValue(forKey: ObjectIdentifier(touch)) {
+                self.setPressed(false, kind: keyTouch.kind, frame: keyTouch.frame)
+                self.stopHolds(for: keyTouch.kind)
+            }
+        }
+        self.stopAllHoldsIfIdle()
+    }
+
+    /// Every finger gone: nothing may keep repeating (the delete key above all).
+    private func stopAllHoldsIfIdle() {
+        if self.keyTouches.isEmpty {
             self.deleteTimer?.invalidate()
-            self.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false, block: { [weak self] _ in
-                self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true, block: { [weak self] _ in
-                    self?.deleteBackward()
+            self.deleteTimer = nil
+            self.globeHoldTimer?.invalidate()
+            self.globeHoldTimer = nil
+            self.popup.isHidden = true
+        }
+    }
+
+    private func stopHolds(for kind: AstraKeyKind) {
+        switch kind {
+        case .delete:
+            self.deleteTimer?.invalidate()
+            self.deleteTimer = nil
+        case .language, .systemKeyboard:
+            self.globeHoldTimer?.invalidate()
+            self.globeHoldTimer = nil
+        default:
+            break
+        }
+    }
+
+    private func cancelAllTouches() {
+        for (_, keyTouch) in self.keyTouches {
+            self.setPressed(false, kind: keyTouch.kind, frame: keyTouch.frame)
+        }
+        self.keyTouches.removeAll()
+        self.stopAllHoldsIfIdle()
+    }
+
+    override public func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            self.cancelAllTouches()
+        }
+    }
+
+    /// A key going down: the iOS keyboard's light tap and click, the pressed look, the letter's callout.
+    private func keyDown(kind: AstraKeyKind, frame: CGRect) {
+        self.keyHaptic.impactOccurred(intensity: 0.65)
+        self.keyHaptic.prepare()
+        UIDevice.current.playInputClick()
+        self.setPressed(true, kind: kind, frame: frame)
+        switch kind {
+        case .delete:
+            // Delete acts at once; held, it repeats, then takes whole words, as on iOS.
+            self.deleteBackward()
+            self.deleteRepeats = 0
+            self.deleteTimer?.invalidate()
+            self.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { [weak self] _ in
+                guard let self else {
+                    return
+                }
+                self.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true, block: { [weak self] _ in
+                    guard let self else {
+                        return
+                    }
+                    guard self.keyTouches.values.contains(where: { $0.kind == .delete }) else {
+                        self.deleteTimer?.invalidate()
+                        self.deleteTimer = nil
+                        return
+                    }
+                    self.deleteRepeats += 1
+                    if self.deleteRepeats > 20 {
+                        self.deleteWordBackward()
+                    } else {
+                        self.deleteBackward()
+                    }
+                    self.keyHaptic.impactOccurred(intensity: 0.5)
                     UIDevice.current.playInputClick()
                 })
+            })
+        case .language, .systemKeyboard:
+            self.globeHoldTimer?.invalidate()
+            self.globeHoldTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { [weak self] _ in
+                guard let self else {
+                    return
+                }
+                // Holding the globe goes to the iOS keyboard, as on the iOS keyboard itself.
+                for (_, keyTouch) in self.keyTouches where keyTouch.kind == kind {
+                    keyTouch.committed = true
+                }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                self.switchToSystemKeyboard?()
             })
         default:
             break
         }
     }
 
-    @objc private func languageLongPress(_ recognizer: UILongPressGestureRecognizer) {
-        if case .began = recognizer.state {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            self.switchToSystemKeyboard?()
-        }
-    }
-
-    @objc private func keyCancel(_ button: UIButton) {
-        self.restore(button)
-    }
-
-    private func restore(_ button: UIButton) {
-        self.popup.isHidden = true
-        self.deleteTimer?.invalidate()
-        self.deleteTimer = nil
-        if let normal = button.layer.value(forKey: "astraNormalColor") as? UIColor {
-            button.backgroundColor = normal
-        }
-        button.alpha = 1.0
-    }
-
-    @objc private func keyUp(_ button: UIButton) {
-        self.restore(button)
-        guard let kind = self.kind(of: button) else {
+    /// Shows a key pressed (or not): the theme's pressed colour, and for a letter the callout above it.
+    private func setPressed(_ pressed: Bool, kind: AstraKeyKind, frame: CGRect) {
+        guard let button = self.view(for: kind, near: frame) else {
+            if !pressed {
+                self.popup.isHidden = true
+            }
             return
         }
+        let isStrip = self.stripKeyViews.contains(where: { $0.1 === button })
+        var letterWithCallout = false
+        if case .character = kind, !self.isLandscape {
+            letterWithCallout = true
+        }
+        if pressed {
+            if isStrip {
+                button.alpha = 0.5
+            } else if letterWithCallout {
+                // A letter keeps its colour: the callout above it shows the press, as on iOS.
+            } else if let pressedColor = UIColor(astraHex: self.theme.pressed) {
+                if button.layer.value(forKey: "astraNormalColor") == nil {
+                    button.layer.setValue(button.backgroundColor, forKey: "astraNormalColor")
+                }
+                button.backgroundColor = pressedColor
+            } else {
+                button.alpha = 0.6
+            }
+            if case let .character(c) = kind, !self.isLandscape {
+                self.popup.text = (self.shifted || self.capsLocked) ? c.uppercased() : c
+                let width = max(button.frame.width + 22.0, 46.0)
+                self.popup.frame = CGRect(x: button.frame.midX - width / 2.0, y: button.frame.minY - 56.0, width: width, height: 54.0)
+                self.popup.frame.origin.x = min(max(2.0, self.popup.frame.origin.x), self.bounds.width - width - 2.0)
+                self.popup.frame.origin.y = max(0.0, self.popup.frame.origin.y)
+                self.popup.isHidden = false
+            }
+        } else {
+            if let normal = button.layer.value(forKey: "astraNormalColor") as? UIColor {
+                button.backgroundColor = normal
+                button.layer.setValue(nil, forKey: "astraNormalColor")
+            }
+            button.alpha = 1.0
+            if case .character = kind {
+                self.popup.isHidden = true
+            }
+        }
+    }
+
+    /// Delete held long: whole words go, back to the previous space, as the iOS keyboard does.
+    private func deleteWordBackward() {
+        guard let before = self.textBeforeCaret(), !before.isEmpty else {
+            self.deleteBackward()
+            return
+        }
+        var count = 0
+        var seenWord = false
+        for ch in before.reversed() {
+            if ch.isWhitespace {
+                if seenWord {
+                    break
+                }
+            } else {
+                seenWord = true
+            }
+            count += 1
+        }
+        for _ in 0 ..< max(1, count) {
+            UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
+        }
+        self.currentWord = ""
+        self.updateSuggestions()
+        self.updateAutoShift()
+    }
+
+    /// Shift turning on or off changes only the letters and the shift key, not the keys themselves.
+    private func refreshKeyLabels() {
+        let keyColor = UIColor(astraHex: self.theme.key) ?? .darkGray
+        let keyText = UIColor(astraHex: self.theme.keyText) ?? .white
+        let special = UIColor(astraHex: self.theme.special) ?? keyColor
+        let specialText = UIColor(astraHex: self.theme.specialText) ?? keyText
+        for (kind, button) in self.keyViews {
+            switch kind {
+            case .character:
+                button.setTitle(self.title(for: kind).0, for: .normal)
+            case .shift:
+                let on = self.shifted || self.capsLocked
+                if let symbol = self.title(for: kind).1 {
+                    button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium)), for: .normal)
+                }
+                button.layer.setValue(nil, forKey: "astraNormalColor")
+                button.backgroundColor = on ? keyColor : special
+                button.tintColor = on ? keyText : specialText
+            default:
+                break
+            }
+        }
+    }
+
+    private func perform(_ kind: AstraKeyKind) {
         switch kind {
         case let .character(c):
             let ch = (self.shifted || self.capsLocked) ? c.uppercased() : c
@@ -1122,7 +1364,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.noteTyped(ch)
             if self.shifted && !self.capsLocked {
                 self.shifted = false
-                self.rebuildKeys()
+                self.refreshKeyLabels()
                 self.updateSuggestions()
             }
         case .space:
@@ -1161,7 +1403,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 self.shifted.toggle()
             }
             self.lastShiftTap = now
-            self.rebuildKeys()
+            self.refreshKeyLabels()
             self.updateSuggestions()
         case .numbers:
             self.page = .numbers
