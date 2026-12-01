@@ -99,8 +99,26 @@ static CIImage* ApplyMatrix(CIImage* image, const float m[20])
     return clamp.outputImage;
 }
 
+// AstraGram (twidget 7249ce7's "infinite blurs"): a NaN deviation is none, and an infinite or huge one is the same blur
+// as 100000 px at any size an image has; unclamped, the downscale below became 0 and its inverse infinite.
+static CGFloat SafeSigma(CGFloat sigma)
+{
+    if(!(sigma > 0.01))
+        return 0;
+    return MIN(sigma, 100000);
+}
+
+// A shadow's offset: NaN is none, and past the image either way it misses it.
+static CGFloat SafeOffset(CGFloat v)
+{
+    if(!isfinite(v))
+        return 0;
+    return MAX(-100000, MIN(v, 100000));
+}
+
 static CIImage* Blur(CIImage* image, CGFloat sigma)
 {
+    sigma = SafeSigma(sigma);
     if(sigma <= 0.01)
         return image;
     const CGFloat limit = 24;
@@ -127,7 +145,7 @@ static CIImage* ApplySteps(CIImage* image, const lh::filter_vector& steps, CGFlo
     {
         if(fn.kind == lh::filter_function::blur)
         {
-            const CGFloat sigma = fn.radius.val() * scale;
+            const CGFloat sigma = SafeSigma(fn.radius.val() * scale);
             image = clamped ? [Blur([image.imageByClampingToExtent imageByCroppingToRect:CGRectInset(extent, -3 * sigma, -3 * sigma)], sigma) imageByCroppingToRect:extent]
                             : Blur(image, sigma);
         } else if(fn.kind == lh::filter_function::drop_shadow)
@@ -139,7 +157,7 @@ static CIImage* ApplySteps(CIImage* image, const lh::filter_vector& steps, CGFlo
             m[14] = c.blue / 255.f;
             m[18] = c.alpha / 255.f;
             CIImage* shadow = Blur(ApplyMatrix(image, m), fn.radius.val() * scale);
-            shadow = [shadow imageByApplyingTransform:CGAffineTransformMakeTranslation(fn.x.val() * scale, (yDown ? -1 : 1) * fn.y.val() * scale)];
+            shadow = [shadow imageByApplyingTransform:CGAffineTransformMakeTranslation(SafeOffset(fn.x.val() * scale), SafeOffset((yDown ? -1 : 1) * fn.y.val() * scale))];
             image  = [image imageByCompositingOverImage:shadow];
         } else
         {

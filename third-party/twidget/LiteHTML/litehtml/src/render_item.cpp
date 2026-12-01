@@ -162,6 +162,9 @@ litehtml::rendered_width litehtml::render_item::render(pixel_t x, pixel_t y,
     }
     if(cacheable && doc)
         doc->note_layout_miss();
+    // twidget 8c6d311 (AstraGram port): past the document's layout budget every box returns at once.
+    if(doc && !doc->spend_layout())
+        return {};
 
     calc_outlines(containing_block_size.width);
 

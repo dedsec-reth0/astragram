@@ -334,6 +334,7 @@ public struct AstraStrings {
     public var biometricForAstraGram: String { t("Face ID для настроек AstraGram", "Face ID for AstraGram Settings") }
     public var hideInAppSwitcher: String { t("Скрывать в переключателе", "Hide in App Switcher") }
     public var blockThirdPartyKeyboards: String { t("Запретить сторонние клавиатуры", "Block Third-Party Keyboards") }
+    public var botWidgets: String { t("Интерактивные сообщения ботов", "Interactive Bot Messages") }
     public var warnSuspiciousLinks: String { t("Предупреждать о ссылках", "Warn About Links") }
     public var stripLinkTrackers: String { t("Убирать трекеры из ссылок", "Remove Trackers from Links") }
     public var clipboardExpire: String { t("Очищать буфер через минуту", "Clear Clipboard in a Minute") }

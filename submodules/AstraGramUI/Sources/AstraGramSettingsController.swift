@@ -361,7 +361,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
             40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 45, 46, 47,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 69, 100, 101, 102, 103, 104, 70, 71, 72,
             80, 81, 82, 85, 105, 106, 90, 91, 92,
-            130, 139, 134, 133, 131, 132, 135, 136, 137, 138, 140, 141,
+            130, 139, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
             110, 184, 185, 111, 121, 112, 113, 114, 115, 119, 120, 122, 123, 124, 116, 117, 118, 199, 200
         ]
         var order: [Int32: Int] = [:]
@@ -794,6 +794,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 132, section: .securityInput, title: strings.blockThirdPartyKeyboards, value: settings.blockThirdPartyKeyboards, enabled: true, keyPath: \.blockThirdPartyKeyboards))
     entries.append(.flag(id: 135, section: .securityInput, title: strings.warnSuspiciousLinks, value: settings.warnSuspiciousLinks, enabled: true, keyPath: \.warnSuspiciousLinks))
     entries.append(.flag(id: 136, section: .securityInput, title: strings.stripLinkTrackers, value: settings.stripLinkTrackers, enabled: true, keyPath: \.stripLinkTrackers))
+    entries.append(.flag(id: 186, section: .securityInput, title: strings.botWidgets, value: settings.botWidgets, enabled: true, keyPath: \.botWidgets))
     entries.append(.flag(id: 137, section: .securityInput, title: strings.clipboardExpire, value: settings.clipboardExpire, enabled: true, keyPath: \.clipboardExpire))
     entries.append(.flag(id: 138, section: .securityInput, title: strings.clipboardLocalOnly, value: settings.clipboardLocalOnly, enabled: true, keyPath: \.clipboardLocalOnly))
     entries.append(.button(id: 140, section: .securityTelegram, title: strings.telegramPrivacy, label: "", kind: .telegramPrivacy))
@@ -842,7 +843,12 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
 
     let arguments = AstraGramSettingsArguments(
         update: { f in
+            let widgetsBefore = AstraGramSettings.current.botWidgets
             AstraGramSettings.update(f)
+            if AstraGramSettings.current.botWidgets != widgetsBefore {
+                // Widget bubbles in an open chat lay out again: switched off, running widgets stop at once.
+                NotificationCenter.default.post(name: Notification.Name("MessageWidgetAvailabilityDidChange"), object: nil)
+            }
         },
         openDeletedMessages: {
             pushControllerImpl?(astraDeletedChatsController(context: context))

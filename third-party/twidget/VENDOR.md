@@ -2532,3 +2532,20 @@ Local edits:
     `HTMLScriptContext.beginSharedBudget`/`endSharedBudget` (a library's install keeps its unlimited one); each later
     call has `callWork` (5,000,000). The stop reason says which ("its boot did more than …" / "a call did more than
     …"); `bootWorkForTesting` and `largestCallWorkForTesting` report them.
+
+## AstraGram: hostile-markup fixes from twidget (2026-12-01)
+
+widget-sandbox v0.6.3–v0.6.5 added `render-*` attack widgets that exhausted this renderer: in the attack scan
+(`InstanceTests.testAttackCorpusRequestsNothing`) `render-gradient-zero-period` grew the process until the OS killed it
+and `render-nested-flex` never finished its layout. Ported from TelegramMessenger/twidget:
+- `f385525` (as is): repeating gradients of a zero or tiny period draw their average colour (`background.cpp`).
+- `4769d72` (litehtml part): list markers out of a style's range are decimal (`num_cvt.cpp`).
+- `3e25003`: path data after a closepath that is no command ends the path (`el_svg.cpp`).
+- `7249ce7` (by hand): path data must start with a moveto; `bolder`/`lighter` on the root resolve against 400
+  (`css_properties.cpp`). Its `<use>` fan-out cap is already covered by edit 38's `kMaxUseDepth`/`kMaxUseElements`,
+  and its blur clamp is done for CoreImage in `LHFilters.mm` (`SafeSigma`, `SafeOffset`: NaN is no blur or offset,
+  an infinite one is 100000 px).
+- `8c6d311` (layout part only): `document::set_layout_budget`/`spend_layout`/`layout_exhausted`, charged in
+  `render_item::render` per box laid out afresh; WidgetRuntime's `RenderTree.cpp` (`layOutWithinBudget`) gives every
+  layout 200,000 boxes and stops the widget with "Layout limit exceeded" past it. Its var() token cap is not taken:
+  edit 21's style-byte budget already bounds a substitution.

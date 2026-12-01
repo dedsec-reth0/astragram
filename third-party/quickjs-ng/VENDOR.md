@@ -296,3 +296,20 @@ Re-apply these after upgrading; `git diff 55b3934a98 -- third-party/quickjs-ng/q
     - Pinned by `tests/quickjs_host_test.c`, `test_dumps_never_follow_ndebug`: in the suite's default build (no
       `NDEBUG`) `JS_SetDumpFlags(rt, ~0)` keeps nothing and `JS_GetDumpFlags` answers 0, which is what both do with the
       dumps compiled out. Before the change it answered the 24 bits of the flags field (the RED run).
+
+13. **Telegram's QuickJS security releases, widget-sandbox v0.6.1–v0.6.4** (2026-12-01, AstraGram). The source diff of
+    TelegramMessenger/quickjs `c24d6b02` (widget-sandbox v0.6.0's pin) → `b526a817` (v0.6.4's pin) applied cleanly to
+    `quickjs/quickjs.c` and `quickjs/libunicode.c`: the RegExp-delete bytecode use-after-free (`3d5cb14`, the reported
+    RCE), the WeakMap-of-symbols UAF, `unicode_script()` on allocation failure, BJSON RegExp references,
+    `JS_ReadBigInt`'s leak, `Array.find` ownership, the parser's unchecked `push_scope()`/`new_label()` (and the
+    `scope_level < 0` backstop), the FinalizationRegistry, `Map.prototype.clear()` and `reset_weak_ref()` UAFs, the
+    16-bit closure-var and mapped-arguments overflows, and the `await using` refusal outside async functions (the
+    use-after-return reported against Telegram Android 13.2.1). `builtin-array-fromasync.h` (the internal-call
+    `Array.fromAsync`, `c1ed194`) was regenerated with a `qjsc` built on this tree (`-C -ss`); that `qjsc`
+    reproduces the previous header byte for byte from the previous `.js`.
+    - Checked on the host under ASan with upstream's regression scripts (`bug1795`, `bug1835`,
+      `direct-eval-closure-var-overflow`, `finalizationregistry-unregister-held-target`,
+      `map-clear-iterator-value-uaf`, `mapped-arguments-var-ref-overflow`, `regexp-delete-lastindex-order`,
+      `regexp-delete-lastindex-recompile`, `weakref-weakmap-value-same-target`): all nine fail on the previous engine
+      and pass on this one.
+    - widget-sandbox's 20 new attack widgets (v0.6.1–v0.6.5) are in `third-party/widget-sandbox/corpus/attacks`.

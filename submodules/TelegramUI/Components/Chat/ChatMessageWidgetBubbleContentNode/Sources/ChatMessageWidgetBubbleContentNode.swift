@@ -23,7 +23,8 @@ import UndoUI
 /// default since 2026-10-22, when the debug flag went). Off, a widget message shows as unsupported media with its
 /// caption.
 public func chatMessageWidgetRenderingEnabled() -> Bool {
-    return !MessageWidgetKillSwitch.isEngaged
+    // AstraGram: the user can turn bots' widgets off (AstraGram → Security), so no bot code runs at all.
+    return !MessageWidgetKillSwitch.isEngaged && AstraGramSettings.current.botWidgets
 }
 
 /// One subscription for the whole process, started by the first pass that lays a widget out (on main): every widget

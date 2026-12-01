@@ -22,11 +22,32 @@
 #include "Sources/Render/LayerDiff.h"
 #include "Sources/Render/RenderCut.h"
 #include "Sources/Render/RenderDump.h"
+#include "Sources/Runtime/LimitStops.h"
 #include "Sources/Runtime/Runtime.h"
 #include "Sources/Support/Callbacks.h"
 #include "Sources/Support/Errors.h"
 
 namespace wr {
+
+namespace {
+
+// AstraGram (twidget 8c6d311, widget-sandbox corpus render-nested-flex/-grid/-table): nested flex, grid and table boxes
+// measure their children several times each, so under 1 KB of markup asks for 2^depth layouts on the renderer, outside
+// every JS quota. One layout may lay out this many boxes afresh (cache hits are free; twidget's own budget is 100,000 +
+// 50 per element, and a widget has at most 2,000 nodes); past it litehtml returns at once and the widget stops with the
+// limit's reason instead of holding its thread.
+constexpr uint64_t kLayoutBudgetBoxes = 200000;
+
+double layOutWithinBudget(JSContext* ctx, litehtml::document& document, float width) {
+    document.set_layout_budget(kLayoutBudgetBoxes);
+    const double natural = double(document.render(litehtml::pixel_t(width)).value());
+    if (document.layout_exhausted()) {
+        stopForLimit(ctx, "Layout limit exceeded: more than " + std::to_string(kLayoutBudgetBoxes) + " boxes laid out");
+    }
+    return natural;
+}
+
+} // namespace
 
 namespace {
 
@@ -568,7 +589,7 @@ void RenderTree::build(JSContext* ctx) {
         next->mayCutSteps = m_container.options().selectorStepCut;
         buildDocument(ctx, m_container, *next);
         next->naturalWidth =
-            double(next->document->render(litehtml::pixel_t(float(m_container.options().width))).value());
+            layOutWithinBudget(ctx, *next->document, float(m_container.options().width));
         // Task 10b: the new document's mirror, keyed from the new build's maps (with the previous keys carried over).
         {
             struct Keys {
@@ -1405,7 +1426,7 @@ RenderTree::PatchResult RenderTree::flushPatch(JSContext* ctx, const std::unorde
             m_current.input.swap(newInput);
         }
         m_current.naturalWidth =
-            double(document.render(litehtml::pixel_t(float(m_container.options().width))).value());
+            layOutWithinBudget(ctx, document, float(m_container.options().width));
         this->styleLimits(document, limits);
         // Task 10b: the operations the fork's reports give, the painted canvases with them.
         this->reportRepaints();
@@ -1766,7 +1787,7 @@ RenderTree::PatchResult RenderTree::flushRoot(JSContext* ctx, litehtml::document
         m_current.stepCut = false; // the commit replayed a cut boot's matching (twidget edit 84)
         m_lastPatchSteps = used;
         m_current.naturalWidth =
-            double(document.render(litehtml::pixel_t(float(m_container.options().width))).value());
+            layOutWithinBudget(ctx, document, float(m_container.options().width));
         limits = staging.limits;
         this->styleLimits(document, limits);
         this->reportRepaints();
@@ -2877,7 +2898,7 @@ RenderTree::PatchResult RenderTree::flushStructure(JSContext* ctx, bool walk) {
         m_current.stepCut = false; // the commit replayed a cut boot's matching (twidget edit 84)
         m_lastPatchSteps = used;
         m_current.naturalWidth =
-            double(document.render(litehtml::pixel_t(float(m_container.options().width))).value());
+            layOutWithinBudget(ctx, document, float(m_container.options().width));
         if (walk) {
             limits = cut->limits;
         }
