@@ -70,6 +70,7 @@ enum AstraAntiDelete {
         let now = Int32(Date().timeIntervalSince1970)
         var snapshots: [AstraMessageSnapshot] = []
         var remaining: [MessageId] = []
+        var kept: [Message] = []
         for id in ids {
             guard let message = transaction.getMessage(id), AstraAntiDelete.shouldHandle(message, settings: settings) else {
                 remaining.append(id)
@@ -83,6 +84,7 @@ enum AstraAntiDelete {
                 snapshots.append(AstraMessageSnapshot(message: message))
             }
             if settings.keepDeletedMessagesInChat && !AstraAntiDelete.isService(message) {
+                kept.append(message)
                 transaction.updateMessage(id, update: { currentMessage in
                     let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
                     var attributes = currentMessage.attributes
@@ -103,6 +105,7 @@ enum AstraAntiDelete {
         if !snapshots.isEmpty {
             AstraMessageStore.forMediaBoxBasePath(mediaBox.basePath).saveDeleted(snapshots, deletedAt: now)
         }
+        AstraDeletedMediaRescue.noteKept(kept, mediaBox: mediaBox)
         return remaining
     }
 
