@@ -209,6 +209,10 @@ public final class AstraMessageStore {
     }
 
     private let path: String
+    /// The account's Postbox folder, where the store and the kept media folder live.
+    private var postboxPath: String {
+        return URL(fileURLWithPath: self.path).deletingLastPathComponent().path
+    }
     let queue: Queue
     private var database: OpaquePointer?
     let changesPipe = ValuePipe<Void>()
@@ -740,6 +744,7 @@ public final class AstraMessageStore {
             } else {
                 self.execute("DELETE FROM deleted_messages")
             }
+            AstraDeletedMediaRescue.removeKept(postboxPath: self.postboxPath, peerId: peerId)
             self.changesPipe.putNext(Void())
         }
     }
@@ -749,6 +754,7 @@ public final class AstraMessageStore {
             self.execute("DELETE FROM deleted_messages")
             self.execute("DELETE FROM edit_history")
             self.execute("VACUUM")
+            AstraDeletedMediaRescue.removeKept(postboxPath: self.postboxPath, peerId: nil)
             self.changesPipe.putNext(Void())
         }
     }

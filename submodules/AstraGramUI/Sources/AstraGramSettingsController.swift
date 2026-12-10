@@ -171,6 +171,8 @@ private enum AstraGramSettingsRootTarget: Equatable {
     case feedback
     case donate
     case privacyPolicy
+    case shareApp
+    case newsChannel
 }
 
 /// The icons of the main page, drawn the way Telegram draws its settings icons: a white glyph on a colored rounded
@@ -221,6 +223,8 @@ enum AstraGramSettingsIcons {
     static let feedback = symbol("ladybug.fill", UIColor(rgb: 0xFF9500))
     static let donate = symbol("heart.fill", UIColor(rgb: 0xFF2D55))
     static let privacyPolicy = symbol("hand.raised.fill", UIColor(rgb: 0x34C759))
+    static let shareApp = symbol("square.and.arrow.up.fill", UIColor(rgb: 0x007AFF))
+    static let newsChannel = symbol("megaphone.fill", UIColor(rgb: 0x5AC8FA))
 }
 
 private enum AstraGramSettingsEntry: ItemListNodeEntry {
@@ -360,7 +364,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
             20, 21, 22, 23, 24, 25, 26, 30, 31, 32, 33, 34, 35, 36, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 45, 46, 47,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 69, 100, 101, 102, 103, 104, 70, 71, 72,
-            80, 81, 82, 85, 105, 106, 90, 91, 92,
+            80, 81, 82, 85, 86, 105, 106, 90, 91, 92,
             130, 139, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
             110, 184, 185, 111, 121, 112, 113, 114, 115, 119, 120, 122, 123, 124, 116, 117, 118, 199, 200
         ]
@@ -513,6 +517,10 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                     arguments.openTool(.donate)
                 case .privacyPolicy:
                     arguments.openPrivacyPolicy()
+                case .shareApp:
+                    arguments.openTool(.shareApp)
+                case .newsChannel:
+                    arguments.openTool(.newsChannel)
                 }
             })
         case let .button(_, _, title, label, kind):
@@ -521,7 +529,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .streaks, .giftShop, .feedback, .donate:
+            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -581,6 +589,8 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case giftShop
     case feedback
     case donate
+    case shareApp
+    case newsChannel
 }
 
 private func formatFileSize(_ size: Int64) -> String {
@@ -614,6 +624,9 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     entries.append(.rootRow(id: 1032, section: .rootAbout, icon: AstraGramSettingsIcons.donate, title: strings.pageDonate, label: "", target: .donate))
     entries.append(.rootRow(id: 1033, section: .rootAbout, icon: AstraGramSettingsIcons.about, title: strings.pageAbout, label: "", target: .page(.about)))
     entries.append(.rootRow(id: 1034, section: .rootAbout, icon: AstraGramSettingsIcons.privacyPolicy, title: strings.isRussian ? "Конфиденциальность и данные" : "Privacy & Data", label: "", target: .privacyPolicy))
+    // Ids follow display order: the list asserts it is sorted.
+    entries.append(.rootRow(id: 1037, section: .rootAbout, icon: AstraGramSettingsIcons.shareApp, title: strings.pageShareApp, label: "", target: .shareApp))
+    entries.append(.rootRow(id: 1038, section: .rootAbout, icon: AstraGramSettingsIcons.newsChannel, title: strings.pageNewsChannel, label: "", target: .newsChannel))
     entries.append(.footer(id: 1039, section: .rootAbout, text: strings.rootFooter))
     return entries
 }
@@ -711,6 +724,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 59, section: .chats, title: strings.confirmMessageSend, value: settings.confirmMessageSend, enabled: true, keyPath: \.confirmMessageSend))
     entries.append(.button(id: 150, section: .chats, title: strings.doubleTapAction, label: strings.doubleTapActionNames[max(0, min(strings.doubleTapActionNames.count - 1, settings.doubleTapAction))], kind: .doubleTapAction))
     entries.append(.flag(id: 151, section: .chats, title: strings.hideShareButton, value: settings.hideShareButton, enabled: true, keyPath: \.hideShareButton))
+    entries.append(.flag(id: 177, section: .chats, title: strings.onDeviceTranscription, value: settings.onDeviceTranscription, enabled: true, keyPath: \.onDeviceTranscription))
     entries.append(.flag(id: 152, section: .chats, title: strings.hideKeyboardOnScroll, value: settings.hideKeyboardOnScroll, enabled: true, keyPath: \.hideKeyboardOnScroll))
     entries.append(.flag(id: 153, section: .chats, title: strings.commaAfterMention, value: settings.commaAfterMention, enabled: true, keyPath: \.commaAfterMention))
     entries.append(.flag(id: 154, section: .chats, title: strings.disableMarkdown, value: settings.disableMarkdown, enabled: true, keyPath: \.disableMarkdown))
@@ -772,6 +786,9 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.button(id: 81, section: .about, title: strings.apiCredentials, label: "\(BuildConfig(baseAppBundleId: Bundle.main.bundleIdentifier ?? "").apiId)", kind: .apiCredentials))
     entries.append(.flag(id: 82, section: .about, title: strings.checkForUpdates, value: settings.checkForUpdates, enabled: true, keyPath: \.checkForUpdates))
     entries.append(.button(id: 85, section: .about, title: strings.checkUpdatesNow, label: "", kind: .checkUpdates))
+    if let signatureStatus = AstraSignatureExpiry.statusText {
+        entries.append(.footer(id: 86, section: .about, text: signatureStatus))
+    }
 
     entries.append(.header(id: 90, section: .media, text: strings.mediaHeader))
     entries.append(.flag(id: 91, section: .media, title: strings.hideStickers, value: settings.hideStickersFromOthers, enabled: true, keyPath: \.hideStickersFromOthers))
@@ -1044,6 +1061,17 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 astraOpenFeedback(context: context, idea: false)
             case .donate:
                 astraOpenDonation(context: context, navigationController: navigationControllerImpl?())
+            case .shareApp:
+                // The user picks where it goes in the system share sheet; nothing is sent on its own.
+                guard let controller = topNativeControllerImpl?(), let url = URL(string: AstraLinks.installPage(russian: strings.isRussian)) else {
+                    return
+                }
+                let activityController = UIActivityViewController(activityItems: [strings.shareAppText, url], applicationActivities: nil)
+                activityController.popoverPresentationController?.sourceView = controller.view
+                activityController.popoverPresentationController?.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1.0, height: 1.0)
+                controller.present(activityController, animated: true)
+            case .newsChannel:
+                context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: AstraLinks.newsChannel, forceExternal: false, presentationData: presentationData, navigationController: navigationControllerImpl?(), dismissInput: {})
             case .clearBadge:
                 AstraBadgeSync.clearName(context: context, completion: { removed in
                     let text = removed ? strings.astraBadgeCleared : strings.astraBadgeNothing

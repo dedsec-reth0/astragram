@@ -136,6 +136,76 @@ public enum AstraUpdateChecker {
         controller.present(alert, animated: true)
     }
 
+    // MARK: What's new
+
+    private static let lastSeenBuildKey = "astragram.whatsNew.lastSeenBuild"
+
+    /// The release notes' list of changes: the lines before the first heading (the install instructions follow it).
+    static func changes(fromReleaseBody body: String) -> String {
+        var lines: [String] = []
+        for line in body.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("#") {
+                break
+            }
+            if !trimmed.isEmpty {
+                lines.append(trimmed)
+            }
+        }
+        return lines.prefix(12).joined(separator: "\n")
+    }
+
+    /// After an update, once: what changed in this build, from its GitHub release. A fresh install shows nothing.
+    /// The build counts as seen only once its notes were shown (or found empty), so an offline first launch tries again.
+    public static func showWhatsNewIfUpdated(window: UIWindow?) {
+        let build = AstraUpdateChecker.currentBuild
+        guard build > 0 else {
+            return
+        }
+        let lastSeen = UserDefaults.standard.integer(forKey: AstraUpdateChecker.lastSeenBuildKey)
+        if lastSeen == 0 {
+            UserDefaults.standard.set(build, forKey: AstraUpdateChecker.lastSeenBuildKey)
+            return
+        }
+        guard build > lastSeen else {
+            return
+        }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        guard let url = URL(string: "https://api.github.com/repos/\(AstraUpdateChecker.repository)/releases/tags/v\(version)-\(build)") else {
+            return
+        }
+        var request = URLRequest(url: url, timeoutInterval: 20.0)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: request, completionHandler: { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            var title: String?
+            var changes = ""
+            if let data = data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                title = object["name"] as? String
+                changes = AstraUpdateChecker.changes(fromReleaseBody: object["body"] as? String ?? "")
+            }
+            DispatchQueue.main.async {
+                // A release that does not exist (a local build) is seen too; a network failure is not.
+                if status == 404 || (status == 200 && changes.isEmpty) {
+                    UserDefaults.standard.set(build, forKey: AstraUpdateChecker.lastSeenBuildKey)
+                    return
+                }
+                guard status == 200, let controller = AstraUpdateChecker.topViewController(window), !(controller is UIAlertController) else {
+                    return
+                }
+                UserDefaults.standard.set(build, forKey: AstraUpdateChecker.lastSeenBuildKey)
+                let alert = UIAlertController(title: AstraUpdateChecker.t("Что нового", "What's New") + (title.map { "\n" + $0 } ?? ""), message: changes, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Канал новостей", "News Channel"), style: .default, handler: { _ in
+                    if let url = URL(string: AstraLinks.newsChannel) {
+                        UIApplication.shared.open(url)
+                    }
+                }))
+                alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+                controller.present(alert, animated: true)
+            }
+        }).resume()
+    }
+
     private static func encoded(_ value: String) -> String {
         return value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
     }

@@ -504,6 +504,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let astraUpdateWindow = window
         Queue.mainQueue().after(10.0, {
             AstraUpdateChecker.checkOnLaunch(window: astraUpdateWindow)
+            // AstraGram: what changed, once after an update.
+            AstraUpdateChecker.showWhatsNewIfUpdated(window: astraUpdateWindow)
+            // AstraGram: a warning before AltStore's signature runs out and the app stops opening.
+            AstraSignatureExpiry.check(window: astraUpdateWindow)
+        })
+        let _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
+            Queue.mainQueue().after(2.0, {
+                AstraSignatureExpiry.check(window: astraUpdateWindow)
+            })
+            // AstraGram: media of deleted messages that a cache cleanup removed comes back from its kept copy.
+            AstraDeletedMediaRescue.restoreKeptMedia()
         })
         // AstraGram security: locking again in the background, the cover for the app switcher, the clipboard.
         AstraSecurityRuntime.start()

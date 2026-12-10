@@ -37,6 +37,7 @@ swift_library(
         "//submodules/DebugSettingsUI:DebugSettingsUI",
         "//submodules/InvisibleInkDustNode:InvisibleInkDustNode",
         "//submodules/AuthorizationUtils:AuthorizationUtils",
+        "//submodules/AstraGramUI:AstraGramUI",
         "//submodules/ManagedAnimationNode:ManagedAnimationNode",
         "//submodules/AlertUI:AlertUI",
         "//submodules/TelegramUI/Components/TextNodeWithEntities:TextNodeWithEntities",

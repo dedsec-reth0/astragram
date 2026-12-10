@@ -23,6 +23,7 @@ import AlertUI
 import InAppPurchaseManager
 import ObjectiveC
 import AVFoundation
+import AstraGramUI
 
 private var ObjCKey_Delegate: Int?
 
@@ -274,6 +275,14 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                                             let mnc = carrier.mobileNetworkCode ?? "none"
                                             
                                             AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneBannedEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneBannedEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
+                                        }))
+                                    case let .generic(info) where info.flatMap({ AstraApiCredentialsController.isCredentialsError($0.1) }) == true:
+                                        // AstraGram: the API ID and Hash are the user's own, so a rejection of them is
+                                        // said plainly, with the way to enter them again, instead of an unknown error.
+                                        text = AstraApiCredentialsController.credentialsErrorText(info?.1 ?? "")
+                                        actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}))
+                                        actions.append(TextAlertAction(type: .defaultAction, title: AstraApiCredentialsController.reenterTitle, action: { [weak controller] in
+                                            AstraApiCredentialsController.presentReentry(in: controller?.view.window)
                                         }))
                                     case let .generic(info):
                                         text = strongSelf.presentationData.strings.Login_UnknownError

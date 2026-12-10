@@ -190,3 +190,38 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
         return true
     }
 }
+
+// MARK: Login errors about the keys
+
+public extension AstraApiCredentialsController {
+    private static var isRussianLocale: Bool {
+        let language = Locale.preferredLanguages.first?.lowercased() ?? ""
+        return language.hasPrefix("ru") || language.hasPrefix("uk") || language.hasPrefix("be")
+    }
+
+    /// Whether a login error from Telegram means the API ID and Hash themselves were refused.
+    static func isCredentialsError(_ description: String) -> Bool {
+        return description == "API_ID_INVALID" || description == "API_ID_PUBLISHED_FLOOD"
+    }
+
+    static func credentialsErrorText(_ description: String) -> String {
+        let ru = AstraApiCredentialsController.isRussianLocale
+        if description == "API_ID_PUBLISHED_FLOOD" {
+            return ru ? "Telegram не принимает эти API ID и Hash: ими пользуется слишком много людей. Создайте свои на my.telegram.org и введите их заново." : "Telegram refuses this API ID and Hash: too many people use them. Create your own at my.telegram.org and enter them again."
+        }
+        return ru ? "Telegram не принял API ID и Hash. Скорее всего, в них опечатка. Скопируйте оба значения с my.telegram.org → API development tools и введите заново." : "Telegram did not accept your API ID and Hash. Most likely there is a typo. Copy both values from my.telegram.org → API development tools and enter them again."
+    }
+
+    static var reenterTitle: String {
+        return AstraApiCredentialsController.isRussianLocale ? "Ввести заново" : "Enter Again"
+    }
+
+    /// Presents the screen to change the keys above whatever is on screen in `window`.
+    static func presentReentry(in window: UIWindow?) {
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        top?.present(AstraApiCredentialsController(baseAppBundleId: Bundle.main.bundleIdentifier ?? "", isInitialSetup: false, completion: {}), animated: true)
+    }
+}

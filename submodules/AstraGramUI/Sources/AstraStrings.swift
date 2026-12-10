@@ -37,7 +37,7 @@ public struct AstraStrings {
     public var saveEdits: String { t("Сохранять историю правок", "Save Edit History") }
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
-    public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") }
+    public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram, до 1 ГБ: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, up to 1 GB, so Clear Cache does not remove them.") }
     public var storageUsage: String { t("Размер базы", "Database Size") }
     public var clearHistory: String { t("Очистить сохранённую историю", "Clear Saved History") }
     public var clearHistoryConfirm: String { t("Удалить все сохранённые удалённые сообщения и версии правок?", "Delete all saved deleted messages and edit versions?") }
@@ -280,6 +280,7 @@ public struct AstraStrings {
             : ["Reaction", "Reply", "Copy", "Forward", "Save to Saved Messages", "Edit", "Nothing"]
     }
     public var hideShareButton: String { t("Скрыть кнопку «Поделиться» у постов", "Hide Share Button on Posts") }
+    public var onDeviceTranscription: String { t("Расшифровка голосовых на iPhone", "Transcribe Voice on iPhone") }
     public var hideKeyboardOnScroll: String { t("Скрывать клавиатуру при прокрутке", "Hide Keyboard on Scroll") }
     public var commaAfterMention: String { t("Запятая после упоминания", "Comma After Mention") }
     public var disableMarkdown: String { t("Отправлять **разметку** как есть", "Send **Markdown** as Typed") }
@@ -367,6 +368,9 @@ public struct AstraStrings {
     public var pageGiftShop: String { t("Магазин подарков", "Gift Shop") }
     public var pageFeedback: String { t("Ошибки и идеи", "Bugs and Ideas") }
     public var pageDonate: String { t("Поддержать AstraGram", "Support AstraGram") }
+    public var pageShareApp: String { t("Рассказать друзьям", "Tell Friends") }
+    public var pageNewsChannel: String { t("Канал новостей", "News Channel") }
+    public var shareAppText: String { t("AstraGram — открытый клиент Telegram для iPhone: удалённые сообщения остаются, режим призрака, чаты под Face ID. Бесплатно через AltStore:", "AstraGram is an open-source Telegram client for iPhone: deleted messages stay, ghost mode, Face ID chats. Free via AltStore:") }
     public var pageTools: String { t("AI и инструменты", "AI and Tools") }
     public var pageAbout: String { t("Об AstraGram", "About AstraGram") }
     public var valueOn: String { t("Вкл.", "On") }
