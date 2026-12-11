@@ -667,7 +667,24 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
         })
-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        var maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        // AstraGram: on a Mac through PlayCover the app is re-signed without its app group, so there is no shared
+        // container and Telegram would stop at "Error 2". The app's own Application Support folder stands in for it;
+        // only the extensions lose access to the data, and PlayCover installs none of them. macOS still returns a path for
+        // a group the app is not entitled to, under ~/Library/Group Containers, which the sandbox will not let it create:
+        // so the test is whether the folder can be made and written to, not whether a path came back.
+        if let url = maybeAppGroupUrl {
+            let _ = try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            if !FileManager.default.isWritableFile(atPath: url.path) {
+                maybeAppGroupUrl = nil
+            }
+        }
+        if maybeAppGroupUrl == nil, let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            let fallback = support.appendingPathComponent("AstraGramGroup", isDirectory: true)
+            if (try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)) != nil {
+                maybeAppGroupUrl = fallback
+            }
+        }
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
         self.buildConfig = buildConfig
