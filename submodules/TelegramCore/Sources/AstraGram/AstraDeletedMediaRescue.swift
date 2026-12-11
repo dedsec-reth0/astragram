@@ -12,12 +12,18 @@ import SwiftSignalKit
 /// The media cache is Telegram's to clean: "Clear Cache" and the automatic cleanup would delete those files too, and
 /// the server can no longer give them back. So each rescued file is also hard-linked into `astragram-kept-media` next to
 /// the account's Postbox (a link costs no space while both exist), and copied back into the cache whenever the cache
-/// lost it. The folder has a size cap; past it, the oldest files go first.
+/// lost it. The folder has a size cap the user picks (or none); past it, the oldest files go first.
 public final class AstraDeletedMediaRescue {
     /// Files larger than this are not fetched: a busy channel deleting long videos would otherwise use a lot of data.
     static let maxFileSize: Int64 = 150 * 1024 * 1024
-    /// The most the kept folder may hold.
-    public static let keptFolderLimit: Int64 = 1024 * 1024 * 1024
+    /// The most the kept folder may hold, from the settings; nil when the user turned the limit off.
+    static var keptFolderLimit: Int64? {
+        let gigabytes = AstraGramSettings.current.keptMediaLimitGB
+        if gigabytes <= 0 {
+            return nil
+        }
+        return Int64(gigabytes) * 1024 * 1024 * 1024
+    }
 
     private static let pipe = ValuePipe<(String, [Message])>()
     private static let restorePipe = ValuePipe<Void>()
@@ -147,8 +153,11 @@ public final class AstraDeletedMediaRescue {
         AstraDeletedMediaRescue.trim(directory: directory)
     }
 
-    /// Removes the oldest kept files while the folder is over its limit.
-    static func trim(directory: String, limit: Int64 = AstraDeletedMediaRescue.keptFolderLimit) {
+    /// Removes the oldest kept files while the folder is over its limit. Without a limit nothing is removed.
+    static func trim(directory: String, limit: Int64? = AstraDeletedMediaRescue.keptFolderLimit) {
+        guard let limit = limit else {
+            return
+        }
         let fileManager = FileManager.default
         let url = URL(fileURLWithPath: directory)
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
@@ -177,6 +186,8 @@ public final class AstraDeletedMediaRescue {
 
     /// Copies every kept file the media cache no longer has back into it.
     private static func restore(mediaBox: MediaBox, directory: String) {
+        // A limit lowered in the settings takes effect here, at the next launch or return to the app.
+        AstraDeletedMediaRescue.trim(directory: directory)
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else {
             return
         }

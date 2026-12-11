@@ -361,7 +361,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
     private static let displayOrder: [Int32: Int] = {
         let ids: [Int32] = [
             0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-            20, 21, 22, 23, 24, 25, 26, 30, 31, 32, 33, 34, 35, 36, 37, 3, 4, 5,
+            20, 21, 22, 23, 24, 25, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 45, 46, 47,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 69, 100, 101, 102, 103, 104, 70, 71, 72,
             80, 81, 82, 85, 86, 105, 106, 90, 91, 92,
@@ -545,7 +545,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openApiCredentials()
                 })
-            case .glassMaterial, .doubleTapAction, .stickerSize, .videoSeek, .chatListTitle:
+            case .glassMaterial, .doubleTapAction, .stickerSize, .videoSeek, .chatListTitle, .keptMediaLimit:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, disclosureStyle: .none, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -591,6 +591,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case donate
     case shareApp
     case newsChannel
+    case keptMediaLimit
 }
 
 private func formatFileSize(_ size: Int64) -> String {
@@ -694,6 +695,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.deletedMessages(strings.deletedMessages, statistics.flatMap { "\($0.deletedCount)" } ?? ""))
     entries.append(.storageSize(strings.storageUsage, statistics.flatMap { formatFileSize($0.fileSize) } ?? ""))
     entries.append(.clearHistory(strings.clearHistory))
+    entries.append(.button(id: 39, section: .storage, title: strings.keptMediaLimit, label: settings.keptMediaLimitGB > 0 ? strings.gigabytes(settings.keptMediaLimitGB) : strings.keptMediaNoLimit, kind: .keptMediaLimit))
+    entries.append(.footer(id: 38, section: .storage, text: settings.keptMediaLimitGB > 0 ? strings.keptMediaLimitHint : strings.keptMediaNoLimitNote))
 
     entries.append(.header(id: 33, section: .privacy, text: strings.privacyHeader))
     entries.append(.flag(id: 34, section: .privacy, title: strings.removeCopyRestrictions, value: settings.removeCopyRestrictions, enabled: true, keyPath: \.removeCopyRestrictions))
@@ -960,6 +963,56 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     AstraGramSettings.update { $0.chatListTitle = String(text.prefix(32)) }
                 }))
                 presentNativeControllerImpl?(alert)
+            case .keptMediaLimit:
+                let current = AstraGramSettings.current.keptMediaLimitGB
+                let setLimit: (Int) -> Void = { gigabytes in
+                    AstraHaptics.toggle()
+                    AstraGramSettings.update { $0.keptMediaLimitGB = gigabytes }
+                }
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [ActionSheetTextItem(title: strings.keptMediaLimitHint)]
+                var presets = [1, 2, 5, 10, 20, 50]
+                if current > 0 && !presets.contains(current) {
+                    presets.append(current)
+                    presets.sort()
+                }
+                for gigabytes in presets {
+                    let title = strings.gigabytes(gigabytes)
+                    items.append(ActionSheetButtonItem(title: gigabytes == current ? "✓ " + title : title, color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        setLimit(gigabytes)
+                    }))
+                }
+                items.append(ActionSheetButtonItem(title: strings.keptMediaCustom, color: .accent, action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    let alert = UIAlertController(title: strings.keptMediaLimit, message: strings.keptMediaCustomHint, preferredStyle: .alert)
+                    alert.addTextField { field in
+                        field.keyboardType = .numberPad
+                        field.placeholder = "10"
+                        if current > 0 {
+                            field.text = "\(current)"
+                        }
+                    }
+                    alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
+                    alert.addAction(UIAlertAction(title: presentationData.strings.Common_Done, style: .default, handler: { [weak alert] _ in
+                        let text = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let gigabytes = Int(text), gigabytes >= 1 {
+                            setLimit(min(gigabytes, 1000))
+                        }
+                    }))
+                    presentNativeControllerImpl?(alert)
+                }))
+                let noLimitTitle = strings.keptMediaNoLimit
+                items.append(ActionSheetButtonItem(title: current <= 0 ? "✓ " + noLimitTitle : noLimitTitle, color: .accent, action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    setLimit(0)
+                }))
+                actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                    })
+                ])])
+                presentControllerImpl?(actionSheet)
             case .videoSeek:
                 let actionSheet = ActionSheetController(presentationData: presentationData)
                 let current = AstraGramSettings.current.videoSeekSeconds

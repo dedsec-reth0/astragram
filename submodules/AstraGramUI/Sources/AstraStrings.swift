@@ -37,7 +37,14 @@ public struct AstraStrings {
     public var saveEdits: String { t("Сохранять историю правок", "Save Edit History") }
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
-    public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram, до 1 ГБ: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, up to 1 GB, so Clear Cache does not remove them.") }
+    public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, so Clear Cache does not remove them.") }
+    public var keptMediaLimit: String { t("Место для медиа удалённых", "Space for Deleted Media") }
+    public var keptMediaLimitHint: String { t("Когда фото и видео удалённых сообщений займут больше, самые старые удаляются.", "When photos and videos of deleted messages take more than this, the oldest are removed.") }
+    public var keptMediaNoLimit: String { t("Без ограничения", "No Limit") }
+    public var keptMediaNoLimitNote: String { t("Без ограничения ничего не удаляется само: место освобождает только «Очистить сохранённую историю».", "With no limit nothing is removed on its own: only Clear Saved History frees the space.") }
+    public var keptMediaCustom: String { t("Своё значение…", "Custom…") }
+    public var keptMediaCustomHint: String { t("Сколько гигабайт, целое число от 1 до 1000.", "How many gigabytes, a whole number from 1 to 1000.") }
+    public func gigabytes(_ value: Int) -> String { t("\(value) ГБ", "\(value) GB") }
     public var storageUsage: String { t("Размер базы", "Database Size") }
     public var clearHistory: String { t("Очистить сохранённую историю", "Clear Saved History") }
     public var clearHistoryConfirm: String { t("Удалить все сохранённые удалённые сообщения и версии правок?", "Delete all saved deleted messages and edit versions?") }

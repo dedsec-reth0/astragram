@@ -128,6 +128,9 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     /// Voice messages are transcribed with Apple's speech recognition instead of Telegram's: free, without Premium.
     /// It runs on the iPhone when the language is supported there; otherwise iOS sends the audio to Apple's service.
     public var onDeviceTranscription: Bool = false
+    /// How many gigabytes the kept photos and videos of deleted messages may take; past it the oldest go.
+    /// 0: no limit, nothing is deleted automatically.
+    public var keptMediaLimitGB: Int = 1
     /// An empty private chat shows no greeting sticker.
     public var disableGreetingSticker: Bool = false
     /// Scrolling a chat hides the keyboard.
@@ -544,6 +547,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.showAstraGiftRibbon = try container.decodeIfPresent(Bool.self, forKey: .showAstraGiftRibbon) ?? d.showAstraGiftRibbon
         self.hideShareButton = try container.decodeIfPresent(Bool.self, forKey: .hideShareButton) ?? d.hideShareButton
         self.onDeviceTranscription = try container.decodeIfPresent(Bool.self, forKey: .onDeviceTranscription) ?? d.onDeviceTranscription
+        self.keptMediaLimitGB = try container.decodeIfPresent(Int.self, forKey: .keptMediaLimitGB) ?? d.keptMediaLimitGB
         self.disableGreetingSticker = try container.decodeIfPresent(Bool.self, forKey: .disableGreetingSticker) ?? d.disableGreetingSticker
         self.hideKeyboardOnScroll = try container.decodeIfPresent(Bool.self, forKey: .hideKeyboardOnScroll) ?? d.hideKeyboardOnScroll
         self.commaAfterMention = try container.decodeIfPresent(Bool.self, forKey: .commaAfterMention) ?? d.commaAfterMention
