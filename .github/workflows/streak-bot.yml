@@ -89,6 +89,20 @@ jobs:
           [ -n "$URL" ] || { echo "::error::No workers.dev address in the deploy output (is the workers.dev subdomain set up in Cloudflare?)"; exit 1; }
           echo "URL=$URL" >> "$GITHUB_ENV"
 
+      - name: Check the support AI
+        # Asks each support model a question through the Workers AI REST API and prints the start of the answer, so a
+        # broken model or a missing permission shows here. Never fails the deploy.
+        if: steps.secrets.outputs.ready == 'true'
+        continue-on-error: true
+        run: |
+          for model in @cf/google/gemma-4-26b-a4b-it @cf/qwen/qwen3-30b-a3b-fp8; do
+            echo "== $model"
+            curl -sS "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/ai/run/$model" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' \
+              -d '{"messages":[{"role":"system","content":"Отвечай коротко по-русски."},{"role":"user","content":"Что такое AltStore? Одно предложение."}],"max_tokens":120}' \
+              | head -c 700; echo
+          done
+
       - name: Connect Telegram
         if: steps.secrets.outputs.ready == 'true'
         run: |

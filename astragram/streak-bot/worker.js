@@ -1303,7 +1303,9 @@ async function handleMessage(env, message) {
         text: ru ? '✅ Отправлено в поддержку AstraGram. Ответ придёт сюда.' : '✅ Sent to AstraGram support. The reply will come here.',
         reply_markup: { inline_keyboard: [[{ text: ru ? '💬 Написать ещё' : '💬 Write more', callback_data: 'u:support' }]] },
       });
-    } else {
+    } else if (!(await aiSupportReply(env, message, ru, null))) {
+      // A question typed without /support: the AI answers it when it can (the admin sees question and answer in the
+      // inbox); otherwise the menu answers, as before, and nothing reaches the admin.
       await tg(env, 'sendMessage', { chat_id: from.id, ...userMenu(ru, true) });
     }
     return;
@@ -1516,9 +1518,30 @@ async function aiAnswer(env, userId, question, ru) {
       return text;
     } catch (error) {
       console.error('ai failed', model, error && error.message);
+      await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
     }
   }
   return '';
+}
+
+// /aitest <question>: the admin's own check. Runs every model on the question as a client would ask it and reports
+// each one's answer or error, so a silent AI can be told apart from a missing answer in the knowledge.
+async function adminAiTest(env, question) {
+  const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Привязка AI: ${env.AI ? 'есть' : 'НЕТ'}. Выключен командой /ai off: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
+  if (env.AI) {
+    const messages = [{ role: 'system', content: aiSystemPrompt(true) }, { role: 'user', content: question }];
+    for (const model of AI_MODELS) {
+      const started = Date.now();
+      try {
+        const text = aiText(await env.AI.run(model, { messages, max_tokens: 600, temperature: 0.2 })).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        lines.push(`✅ ${model} (${((Date.now() - started) / 1000).toFixed(1)} с):`, text ? text.slice(0, 1200) : '(пустой ответ)', '');
+      } catch (error) {
+        lines.push(`❌ ${model} (${((Date.now() - started) / 1000).toFixed(1)} с): ${String((error && error.message) || error).slice(0, 500)}`, '');
+      }
+    }
+  }
+  lines.push('HANDOFF значит: ответа нет в базе знаний, клиенту ответит человек.');
+  await sendAdminLong(env, lines.join('\n'));
 }
 
 // One line of the AI's conversation log (see ai_log in schema.sql).
@@ -1542,7 +1565,8 @@ async function aiSupportReply(env, message, ru, forwarded) {
   const answer = await aiAnswer(env, from.id, question.slice(0, AI_MAX_QUESTION), ru);
   if (answer === null) return false;
   if (!answer) {
-    await aiLog(env, from, question, '', 1);
+    // Only a forwarded message is passed on; a question typed without /support gets the menu instead.
+    if (forwarded) await aiLog(env, from, question, '', 1);
     return false;
   }
   const sent = await tg(env, 'sendMessage', {
@@ -1963,6 +1987,7 @@ async function handleAdminMessage(env, message) {
       { command: 'post', description: '📢 Новый пост (рассылка)' },
       { command: 'stats', description: '📊 Статистика' },
       { command: 'dialogs', description: '💬 Диалоги клиентов с ИИ' },
+      { command: 'aitest', description: '🧪 Проверить ИИ-помощника' },
       { command: 'ai', description: '🤖 ИИ-помощник поддержки: вкл/выкл' },
       { command: 'admin', description: '🛡 Админ-панель (мини-приложение)' },
       { command: 'menu', description: 'Панель администратора' },
@@ -1980,6 +2005,11 @@ async function handleAdminMessage(env, message) {
     await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...(await adminStats(env)) });
     return true;
   }
+  const aiTestMatch = text.match(/^\/aitest(?:\s+([\s\S]+))?$/);
+  if (aiTestMatch) {
+    await adminAiTest(env, (aiTestMatch[1] || 'Приложение перестало открываться, что делать?').trim());
+    return true;
+  }
   if (text === '/dialogs') {
     await adminDialogs(env);
     return true;
@@ -1992,7 +2022,12 @@ async function handleAdminMessage(env, message) {
   if (text === '/ai' || text === '/ai on' || text === '/ai off') {
     if (text !== '/ai') await kvSet(env, 'ai_off', text === '/ai off' ? '1' : '');
     const off = (await kvGet(env, 'ai_off')) === '1';
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: (off ? '🤖 ИИ-помощник поддержки выключен: все вопросы идут вам.' : '🤖 ИИ-помощник поддержки включён: отвечает сам, если ответ есть в базе знаний, остальное — вам.') + '\n\n/ai on — включить, /ai off — выключить.\n/dialogs — последние диалоги, /dialog <id> — вся переписка с человеком.' });
+    let lastError = '';
+    try {
+      const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
+      if (e) lastError = `\n\nПоследняя ошибка ИИ (${aiLogTime(e.t)}, ${e.model}): ${e.error}`;
+    } catch (_) {}
+    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: (off ? '🤖 ИИ-помощник поддержки выключен: все вопросы идут вам.' : '🤖 ИИ-помощник поддержки включён: отвечает сам, если ответ есть в базе знаний, остальное — вам.') + '\n\n/ai on — включить, /ai off — выключить.\n/dialogs — последние диалоги, /dialog <id> — вся переписка с человеком.\n/aitest <вопрос> — проверить, что ИИ ответит клиенту.' + lastError });
     return true;
   }
   if (text === '/admin') {
