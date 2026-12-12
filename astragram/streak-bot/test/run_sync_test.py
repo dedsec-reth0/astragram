@@ -82,7 +82,11 @@ def handle(req):
 
 
 with tempfile.TemporaryDirectory() as work:
-    shutil.copy(os.path.join(bot, 'worker.js'), os.path.join(work, 'worker.mjs'))
+    # jsc cannot import a text module: the support AI's knowledge.txt becomes an empty string.
+    with open(os.path.join(bot, 'worker.js'), encoding='utf-8') as f:
+        source = f.read().replace("import KNOWLEDGE from './knowledge.txt';", "const KNOWLEDGE = '';", 1)
+    with open(os.path.join(work, 'worker.mjs'), 'w', encoding='utf-8') as f:
+        f.write(source)
     shutil.copy(os.path.join(here, 'sync_test.mjs'), os.path.join(work, 'sync_test.mjs'))
     proc = subprocess.Popen([JSC, '-m', os.path.join(work, 'sync_test.mjs')], cwd=work, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, bufsize=1)

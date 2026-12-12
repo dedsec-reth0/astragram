@@ -14,6 +14,10 @@ on:
     paths:
       - 'astragram/streak-bot/**'
       - '.github/workflows/streak-bot.yml'
+      # The support AI answers from these (build_knowledge.py), so a release's notes reach the bot at once.
+      - 'README.ru.md'
+      - 'astragram/INSTALL.md'
+      - 'astragram/WHATSNEW.md'
 
 concurrency:
   group: streak-bot
@@ -78,6 +82,7 @@ jobs:
         working-directory: astragram/streak-bot
         run: |
           set -euo pipefail
+          python3 build_knowledge.py
           $WRANGLER deploy | tee deploy.log
           printf '%s' "$BOT_TOKEN" | $WRANGLER secret put BOT_TOKEN
           URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1)

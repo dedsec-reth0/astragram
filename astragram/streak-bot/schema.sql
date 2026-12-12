@@ -225,3 +225,17 @@ CREATE TABLE IF NOT EXISTS profiles (
   username TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL
 );
+
+-- The support AI's conversations, so the admin can read what it told whom (/dialogs, /dialog <id>). One row per
+-- support message: the user's text and the AI's answer, or an empty answer when it passed the message to the admin
+-- (handed_off = 1) or the user asked for a human (handed_off = 2). Kept 30 days; deleted with the user's data.
+CREATE TABLE IF NOT EXISTS ai_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  question TEXT NOT NULL DEFAULT '',
+  answer TEXT NOT NULL DEFAULT '',
+  handed_off INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_log_user ON ai_log(user_id, created_at);

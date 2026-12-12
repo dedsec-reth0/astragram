@@ -16,3 +16,8 @@ database_id = "0ad7ab57-a36d-4672-92f2-0f9c86564334"
 # stale data still run once an hour, at minute 5 (see the scheduled handler).
 [triggers]
 crons = ["* * * * *"]
+
+# Workers AI for the support helper (free plan: 10,000 neurons a day). The answers come from knowledge.txt, which
+# build_knowledge.py makes from the project's docs before every deploy (wrangler imports .txt files as text).
+[ai]
+binding = "AI"
