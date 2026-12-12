@@ -653,6 +653,16 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('/admin: no button for others', sent.some((m) => m.reply_markup && JSON.stringify(m.reply_markup).includes('/admin')), false);
   check('profile remembered from a message', q('SELECT first_name FROM profiles WHERE tg_id = 5')[0].first_name, 'X');
 
+  // The donate menu: /donate and the channel's link both open it, with four Stars invoice buttons.
+  sent.length = 0;
+  await update({ message_id: 300, from: { id: 830, first_name: 'D', language_code: 'ru' }, chat: { id: 830, type: 'private' }, text: '/start donate' });
+  const menu = sent.filter((m) => m.method === 'sendMessage' && m.chat_id === 830);
+  check('donate menu: one message', menu.length, 1);
+  check('donate menu: four amounts', (menu[0] && menu[0].reply_markup.inline_keyboard.length) || 0, 4);
+  check('donate menu: invoices in stars', sent.filter((m) => m.method === 'createInvoiceLink' && m.currency === 'XTR').map((m) => m.prices[0].amount), [50, 100, 250, 500]);
+  sent.length = 0;
+  await update({ message_id: 301, from: { id: 830, first_name: 'D', language_code: 'ru' }, chat: { id: 830, type: 'private' }, text: '/donate' });
+  check('/donate works like the link', sent.filter((m) => m.method === 'sendMessage' && m.chat_id === 830).length, 1);
   // 13. A free message goes to support only after the user chose "write to support"; otherwise the menu answers.
   const user = { id: 810, first_name: 'U', language_code: 'ru' };
   const say = (text, id) => update({ message_id: id, from: user, chat: { id: 810, type: 'private' }, text });

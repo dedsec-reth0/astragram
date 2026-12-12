@@ -957,6 +957,31 @@ async function handleFeedback(request, env) {
   return json({ ok: true, id });
 }
 
+// The donate menu in the bot: /donate, or the link t.me/infoastragram_bot?start=donate from the channel. Four amounts,
+// each a Stars invoice link that Telegram's own payment sheet opens (the same invoice as the app's support button).
+async function sendDonateMenu(env, chatId, ru) {
+  const amounts = [50, 100, 250, 500];
+  const links = await Promise.all(amounts.map(async (stars) => {
+    const reply = await tg(env, 'createInvoiceLink', {
+      title: ru ? 'Поддержать AstraGram' : 'Support AstraGram',
+      description: ru ? 'Спасибо, что помогаете AstraGram развиваться!' : 'Thank you for helping AstraGram grow!',
+      payload: `donate:${stars}`,
+      currency: 'XTR',
+      prices: [{ label: ru ? 'Поддержка AstraGram' : 'AstraGram support', amount: stars }],
+    }).catch(() => null);
+    return reply && reply.ok && typeof reply.result === 'string' ? { stars, link: reply.result } : null;
+  }));
+  const buttons = links.filter(Boolean).map((x) => ({ text: `${x.stars} ⭐`, url: x.link }));
+  await tg(env, 'sendMessage', {
+    chat_id: chatId,
+    text: ru
+      ? '💛 <b>Поддержать AstraGram звёздами</b>\n\nAstraGram бесплатный и делается в свободное время. Звёзды Telegram помогают оплатить то, что нужно для выпуска: доступ к TestFlight, чтобы установка не требовала компьютера.\n\nВыберите сумму, Telegram откроет окно оплаты. Спасибо!'
+      : '💛 <b>Support AstraGram with Stars</b>\n\nAstraGram is free and made in spare time. Telegram Stars help pay for what releases need, such as TestFlight access so installing does not need a computer.\n\nChoose an amount, Telegram opens the payment sheet. Thank you!',
+    parse_mode: 'HTML',
+    reply_markup: buttons.length ? { inline_keyboard: buttons.map((b) => [b]) } : undefined,
+  });
+}
+
 // A Stars invoice link for a donation: the app opens it and Telegram shows its own payment sheet, with no chat.
 async function handleDonate(request, env) {
   let body;
@@ -1214,6 +1239,10 @@ async function handleMessage(env, message) {
     if (await handleAdminMessage(env, message)) return;
   }
 
+  if (text === '/donate' || text === '/start donate') {
+    await sendDonateMenu(env, from.id, ru);
+    return;
+  }
   if (text === '/support' || text === '/paysupport') {
     await openSupport(env, from.id, ru, text === '/paysupport');
     return;
