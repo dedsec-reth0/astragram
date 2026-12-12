@@ -1,0 +1,34 @@
+name: Streak Bot diagnose
+
+# Manual check of the support AI's live state in D1. Prints only counts, times and error texts — never message texts,
+# names or user IDs (this repository's logs are public).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER: npx --yes wrangler@4.155.0
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Query
+        run: |
+          q() { echo "== $1"; $WRANGLER d1 execute astragram-streaks --remote --json --command "$1" | jq -c '.[0].results'; }
+          q "SELECT strftime('%s','now') AS now"
+          q "SELECT handed_off, COUNT(*) AS n, MAX(created_at) AS last FROM ai_log GROUP BY handed_off"
+          q "SELECT key, value, updated_at FROM kv WHERE key IN ('ai_off', 'ai_last_error', 'inbox_set')"
+          q "SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM kv WHERE key LIKE 'aih:%'"
+          q "SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM kv WHERE key LIKE 'sup:%'"
+          q "SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM kv WHERE key LIKE 'live:%'"
+          q "SELECT created_at FROM support ORDER BY created_at DESC LIMIT 8"
+          q "SELECT updated_at FROM profiles ORDER BY updated_at DESC LIMIT 8"
+          q "SELECT (SELECT value FROM kv WHERE key = 'inbox') IS NOT NULL AS has_inbox_group"
