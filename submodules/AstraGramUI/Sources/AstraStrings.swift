@@ -38,6 +38,15 @@ public struct AstraStrings {
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
     public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, so Clear Cache does not remove them.") }
+    public var ghostExceptions: String { t("Исключения", "Exceptions") }
+    public var ghostSchedule: String { t("По расписанию", "On a Schedule") }
+    public var ghostScheduleHint: String { t("Режим призрака сам включится в начале и выключится в конце этого времени.", "Ghost mode turns on at the start of this time and off at the end.") }
+    public var ghostPlusFooter: String { t("В чатах-исключениях прочтение и «печатает» отправляются как обычно («печатает» — только если «в сети» не скрыто).", "In exception chats, read receipts and typing are sent as usual (typing only while your online status is not hidden).") }
+    public var onlineAlerts: String { t("Уведомлять, когда в сети", "Notify When Online") }
+    public var onlineAlertsFooter: String { t("Уведомление, когда выбранный человек появляется в сети. Работает, только если он сам показывает вам своё время: кто его скрыл, о том уведомлений не будет.", "A notification when a chosen person comes online. Works only for people who show you their last seen: those who hide it are never reported.") }
+    public var onlineAlertBody: String { t("в сети", "is online") }
+    public var activityStats: String { t("Моя активность", "My Activity") }
+    public var activityStatsFooter: String { t("Сколько вы были в AstraGram и сколько сообщений отправили за неделю. Считается только на этом устройстве.", "How long you were in AstraGram and how many messages you sent this week. Counted on this device only.") }
     public var keptMediaLimit: String { t("Место для медиа удалённых", "Space for Deleted Media") }
     public var keptMediaLimitHint: String { t("Когда фото и видео удалённых сообщений займут больше, самые старые удаляются.", "When photos and videos of deleted messages take more than this, the oldest are removed.") }
     public var keptMediaNoLimit: String { t("Без ограничения", "No Limit") }

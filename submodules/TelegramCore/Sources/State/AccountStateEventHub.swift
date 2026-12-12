@@ -231,6 +231,9 @@ final class AccountStateEventHub {
         let signal = self.postbox.transaction { transaction -> [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] in
             var messageList: [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] = []
 
+            // AstraGram: round videos and voice messages are downloaded on arrival, so a deleted one can be kept.
+            AstraDeletedMediaRescue.noteReceived(transaction: transaction, ids: Array(events.addedIncomingMessageIds), mediaBox: self.postbox.mediaBox)
+
             for id in events.addedIncomingMessageIds {
                 let (messages, notify, _, _, threadData) = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
                 if !messages.isEmpty {

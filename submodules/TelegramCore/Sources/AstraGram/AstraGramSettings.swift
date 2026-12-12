@@ -131,6 +131,16 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     /// How many gigabytes the kept photos and videos of deleted messages may take; past it the oldest go.
     /// 0: no limit, nothing is deleted automatically.
     public var keptMediaLimitGB: Int = 1
+    /// Ghost mode: chats (peer ids) where read receipts and typing are still sent as usual.
+    public var ghostExceptions: [Int64] = []
+    /// Ghost mode turns itself on between `ghostScheduleStart` and `ghostScheduleEnd` (minutes from midnight, local
+    /// time; the window may cross midnight) and off after.
+    public var ghostScheduleEnabled: Bool = false
+    public var ghostScheduleStart: Int = 23 * 60
+    public var ghostScheduleEnd: Int = 8 * 60
+    /// People (peer ids) whose coming online is notified. Only what their own privacy settings show reaches the app:
+    /// someone who hides their last seen is never reported.
+    public var onlineAlertPeerIds: [Int64] = []
     /// An empty private chat shows no greeting sticker.
     public var disableGreetingSticker: Bool = false
     /// Scrolling a chat hides the keyboard.
@@ -548,6 +558,11 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.hideShareButton = try container.decodeIfPresent(Bool.self, forKey: .hideShareButton) ?? d.hideShareButton
         self.onDeviceTranscription = try container.decodeIfPresent(Bool.self, forKey: .onDeviceTranscription) ?? d.onDeviceTranscription
         self.keptMediaLimitGB = try container.decodeIfPresent(Int.self, forKey: .keptMediaLimitGB) ?? d.keptMediaLimitGB
+        self.ghostExceptions = try container.decodeIfPresent([Int64].self, forKey: .ghostExceptions) ?? d.ghostExceptions
+        self.ghostScheduleEnabled = try container.decodeIfPresent(Bool.self, forKey: .ghostScheduleEnabled) ?? d.ghostScheduleEnabled
+        self.ghostScheduleStart = try container.decodeIfPresent(Int.self, forKey: .ghostScheduleStart) ?? d.ghostScheduleStart
+        self.ghostScheduleEnd = try container.decodeIfPresent(Int.self, forKey: .ghostScheduleEnd) ?? d.ghostScheduleEnd
+        self.onlineAlertPeerIds = try container.decodeIfPresent([Int64].self, forKey: .onlineAlertPeerIds) ?? d.onlineAlertPeerIds
         self.disableGreetingSticker = try container.decodeIfPresent(Bool.self, forKey: .disableGreetingSticker) ?? d.disableGreetingSticker
         self.hideKeyboardOnScroll = try container.decodeIfPresent(Bool.self, forKey: .hideKeyboardOnScroll) ?? d.hideKeyboardOnScroll
         self.commaAfterMention = try container.decodeIfPresent(Bool.self, forKey: .commaAfterMention) ?? d.commaAfterMention

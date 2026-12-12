@@ -26,6 +26,40 @@ public final class AstraDeletedMediaRescue {
     }
 
     private static let pipe = ValuePipe<(String, [Message])>()
+    private static let prefetchPipe = ValuePipe<(String, [Message])>()
+
+    /// Round videos and voice messages larger than this are not downloaded on arrival.
+    static let maxPrefetchSize: Int64 = 20 * 1024 * 1024
+
+    /// Called from inside the transaction that stores newly received messages. Round videos and voice messages in
+    /// private chats and small groups are downloaded at once: they are small, and one that is deleted before it was
+    /// opened could otherwise not be saved, because the server no longer renews its file reference (bug report #8).
+    static func noteReceived(transaction: Transaction, ids: [MessageId], mediaBox: MediaBox) {
+        let settings = AstraGramSettings.current
+        guard settings.keepDeletedMessagesInChat else {
+            return
+        }
+        var messages: [Message] = []
+        for id in ids where id.namespace == Namespaces.Message.Cloud {
+            guard id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup else {
+                continue
+            }
+            guard let message = transaction.getMessage(id), message.flags.contains(.Incoming) else {
+                continue
+            }
+            if message.media.contains(where: { media in
+                guard let file = media as? TelegramMediaFile, file.isInstantVideo || file.isVoice else {
+                    return false
+                }
+                return (file.size ?? 0) <= AstraDeletedMediaRescue.maxPrefetchSize
+            }) {
+                messages.append(message)
+            }
+        }
+        if !messages.isEmpty {
+            prefetchPipe.putNext((mediaBox.basePath, messages))
+        }
+    }
     private static let restorePipe = ValuePipe<Void>()
 
     /// Called from inside the deletion transaction with the messages being kept.
@@ -95,6 +129,7 @@ public final class AstraDeletedMediaRescue {
     private let fetches = DisposableSet()
     private var pipeDisposable: Disposable?
     private var restoreDisposable: Disposable?
+    private var prefetchDisposable: Disposable?
 
     init(postbox: Postbox) {
         let mediaBox = postbox.mediaBox
@@ -124,6 +159,21 @@ public final class AstraDeletedMediaRescue {
                 }
             }
         })
+        self.prefetchDisposable = (AstraDeletedMediaRescue.prefetchPipe.signal()
+        |> deliverOn(queue)).start(next: { [weak self] path, messages in
+            guard let self, path == basePath else {
+                return
+            }
+            for message in messages {
+                for media in message.media {
+                    guard let file = media as? TelegramMediaFile, file.isInstantVideo || file.isVoice else {
+                        continue
+                    }
+                    let reference = AnyMediaReference.message(message: MessageReference(message), media: file).resourceReference(file.resource)
+                    self.fetches.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: file.isVoice ? .audio : .video, reference: reference).start())
+                }
+            }
+        })
         self.restoreDisposable = (AstraDeletedMediaRescue.restorePipe.signal()
         |> deliverOn(queue)).start(next: { _ in
             AstraDeletedMediaRescue.restore(mediaBox: mediaBox, directory: keptDirectory)
@@ -136,6 +186,7 @@ public final class AstraDeletedMediaRescue {
     deinit {
         self.pipeDisposable?.dispose()
         self.restoreDisposable?.dispose()
+        self.prefetchDisposable?.dispose()
         self.fetches.dispose()
     }
 

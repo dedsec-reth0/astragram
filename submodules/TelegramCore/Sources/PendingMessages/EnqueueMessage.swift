@@ -796,6 +796,8 @@ private func astraEnqueuePreparedMessages(account: Account, peerId: PeerId, mess
         return attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute })
     }
     AstraGhostMode.didSendMessage(account: account, peerId: peerId, scheduled: astraScheduled)
+    // AstraGram: the user's own activity statistics, kept on this device only.
+    AstraActivityStats.noteSent(accountPeerId: account.peerId, count: astraMessages.count)
     let signal: Signal<[(Bool, EnqueueMessage)], NoError>
     if let transformOutgoingMessageMedia = account.transformOutgoingMessageMedia {
         signal = opportunisticallyTransformOutgoingMedia(network: account.network, postbox: account.postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messages: astraMessages, userInteractive: true)

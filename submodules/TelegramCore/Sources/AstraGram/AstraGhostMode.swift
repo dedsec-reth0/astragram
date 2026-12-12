@@ -112,10 +112,15 @@ public enum AstraGhostMode {
         }
     }
 
+    /// Whether `peerId` is one of the chats where ghost mode still sends read receipts and typing.
+    public static func isException(_ peerId: PeerId) -> Bool {
+        return AstraGramSettings.current.ghostExceptions.contains(peerId.toInt64())
+    }
+
     /// Whether a read receipt for `peerId` may be sent now. Consumes a one-time allowance granted by sending a
     /// message ("mark read after send").
     static func mayPushReadState(network: Network, peerId: PeerId) -> Bool {
-        if !AstraGramSettings.current.hideReadReceipts {
+        if !AstraGramSettings.current.hideReadReceipts || AstraGhostMode.isException(peerId) {
             return true
         }
         var allowed = false

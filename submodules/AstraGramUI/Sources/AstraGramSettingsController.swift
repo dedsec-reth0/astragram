@@ -120,11 +120,15 @@ private enum AstraGramSettingsSection: Int32 {
     case securityInput
     case securityTelegram
     case backup
+    // Added later; appended so earlier raw values stay.
+    case ghostPlus
+    case onlineAlerts
+    case activity
 
     /// The page of the AstraGram settings this section is on.
     var page: AstraGramSettingsPage {
         switch self {
-        case .ghostMaster, .ghost, .ghostExtra:
+        case .ghostMaster, .ghost, .ghostExtra, .ghostPlus:
             return .ghost
         case .antiDelete, .storage:
             return .history
@@ -136,9 +140,9 @@ private enum AstraGramSettingsSection: Int32 {
             return .appearance
         case .chats, .filters, .media:
             return .chats
-        case .notifications:
+        case .notifications, .onlineAlerts:
             return .notifications
-        case .plugins, .tools, .translator:
+        case .plugins, .tools, .translator, .activity:
             return .tools
         case .about, .backup, .onlineExceptions, .footerSection:
             return .about
@@ -360,10 +364,10 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
     // options got ids out of display order. So `<` follows the display order below; an id missing from it goes last.
     private static let displayOrder: [Int32: Int] = {
         let ids: [Int32] = [
-            0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+            0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 187, 188, 189,
             20, 21, 22, 23, 24, 25, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 45, 46, 47,
-            60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 69, 100, 101, 102, 103, 104, 70, 71, 72,
+            60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 69, 190, 191, 100, 101, 102, 103, 104, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 86, 105, 106, 90, 91, 92,
             130, 139, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
             110, 184, 185, 111, 121, 112, 113, 114, 115, 119, 120, 122, 123, 124, 116, 117, 118, 199, 200
@@ -529,7 +533,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel:
+            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -545,7 +549,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openApiCredentials()
                 })
-            case .glassMaterial, .doubleTapAction, .stickerSize, .videoSeek, .chatListTitle, .keptMediaLimit:
+            case .glassMaterial, .doubleTapAction, .stickerSize, .videoSeek, .chatListTitle, .keptMediaLimit, .ghostSchedule:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, disclosureStyle: .none, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -592,6 +596,10 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case shareApp
     case newsChannel
     case keptMediaLimit
+    case ghostExceptions
+    case ghostSchedule
+    case onlineAlerts
+    case activityStats
 }
 
 private func formatFileSize(_ size: Int64) -> String {
@@ -679,6 +687,10 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 17, section: .ghostExtra, title: strings.markReadAfterReaction, value: settings.markReadAfterReaction, enabled: settings.hideReadReceipts, keyPath: \.markReadAfterReaction))
     entries.append(.flag(id: 18, section: .ghostExtra, title: strings.sendViaSchedule, value: settings.sendViaSchedule, enabled: settings.hideOnlineStatus, keyPath: \.sendViaSchedule))
     entries.append(.footer(id: 19, section: .ghostExtra, text: strings.sendViaScheduleFooter))
+
+    entries.append(.button(id: 187, section: .ghostPlus, title: strings.ghostExceptions, label: settings.ghostExceptions.isEmpty ? "" : "\(settings.ghostExceptions.count)", kind: .ghostExceptions))
+    entries.append(.button(id: 188, section: .ghostPlus, title: strings.ghostSchedule, label: settings.ghostScheduleEnabled ? "\(AstraGhostSchedule.format(minutes: settings.ghostScheduleStart))–\(AstraGhostSchedule.format(minutes: settings.ghostScheduleEnd))" : strings.valueOff, kind: .ghostSchedule))
+    entries.append(.footer(id: 189, section: .ghostPlus, text: strings.ghostPlusFooter))
 
     entries.append(.header(id: 3, section: .dedsec, text: strings.dedsecHeader))
     entries.append(.flag(id: 4, section: .dedsec, title: strings.dedsecSilence, value: settings.dedsecSilence, enabled: true, keyPath: \.dedsecSilence))
@@ -780,6 +792,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 67, section: .notifications, title: strings.backgroundNotifications, value: settings.backgroundNotifications, enabled: true, keyPath: \.backgroundNotifications))
     entries.append(.flag(id: 68, section: .notifications, title: strings.keepAliveInBackground, value: settings.keepAliveInBackground, enabled: settings.backgroundNotifications, keyPath: \.keepAliveInBackground))
     entries.append(.footer(id: 69, section: .notifications, text: strings.backgroundNotificationsFooter))
+    entries.append(.button(id: 190, section: .onlineAlerts, title: strings.onlineAlerts, label: settings.onlineAlertPeerIds.isEmpty ? "" : "\(settings.onlineAlertPeerIds.count)", kind: .onlineAlerts))
+    entries.append(.footer(id: 191, section: .onlineAlerts, text: strings.onlineAlertsFooter))
 
     entries.append(.translatorHeader(strings.translatorHeader))
     entries.append(.translator(strings.translatorSettings))
@@ -802,6 +816,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.button(id: 102, section: .tools, title: strings.templates, label: settings.messageTemplates.isEmpty ? "" : "\(settings.messageTemplates.count)", kind: .templates))
     entries.append(.button(id: 103, section: .tools, title: strings.keywordAlerts, label: settings.keywordAlerts.isEmpty ? "" : "\(settings.keywordAlerts.count)", kind: .keywordAlerts))
     entries.append(.button(id: 104, section: .tools, title: strings.bookmarks, label: "", kind: .bookmarks))
+    entries.append(.button(id: 192, section: .activity, title: strings.activityStats, label: "", kind: .activityStats))
+    entries.append(.footer(id: 193, section: .activity, text: strings.activityStatsFooter))
     entries.append(.button(id: 105, section: .backup, title: strings.backupExport, label: "", kind: .backupExport))
     entries.append(.button(id: 106, section: .backup, title: strings.backupImport, label: "", kind: .backupImport))
 
@@ -963,6 +979,76 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     AstraGramSettings.update { $0.chatListTitle = String(text.prefix(32)) }
                 }))
                 presentNativeControllerImpl?(alert)
+            case .ghostExceptions, .onlineAlerts:
+                let isAlerts = kind == .onlineAlerts
+                let current = isAlerts ? AstraGramSettings.current.onlineAlertPeerIds : AstraGramSettings.current.ghostExceptions
+                let controller = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(context: context, mode: .chatSelection(ContactMultiselectionControllerMode.ChatSelection(
+                    title: isAlerts ? strings.onlineAlerts : strings.ghostExceptions,
+                    searchPlaceholder: presentationData.strings.Common_Search,
+                    selectedChats: Set(current.map { EnginePeer.Id($0) }),
+                    additionalCategories: nil,
+                    chatListFilters: nil,
+                    onlyUsers: isAlerts,
+                    disableChannels: true,
+                    disableBots: true
+                ))))
+                let _ = (controller.result
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { [weak controller] result in
+                    if case let .result(peerIds, _) = result {
+                        var ids: [Int64] = []
+                        for peerId in peerIds {
+                            if case let .peer(id) = peerId {
+                                ids.append(id.toInt64())
+                            }
+                        }
+                        AstraGramSettings.update { settings in
+                            if isAlerts {
+                                settings.onlineAlertPeerIds = ids
+                            } else {
+                                settings.ghostExceptions = ids
+                            }
+                        }
+                    }
+                    controller?.dismiss()
+                })
+                pushControllerImpl?(controller)
+            case .ghostSchedule:
+                let settings = AstraGramSettings.current
+                let presets: [(Int, Int)] = [(23 * 60, 8 * 60), (22 * 60, 7 * 60), (0, 7 * 60), (1 * 60, 9 * 60), (9 * 60, 18 * 60)]
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [ActionSheetTextItem(title: strings.ghostScheduleHint)]
+                for (start, end) in presets {
+                    let title = "\(AstraGhostSchedule.format(minutes: start))–\(AstraGhostSchedule.format(minutes: end))"
+                    let selected = settings.ghostScheduleEnabled && settings.ghostScheduleStart == start && settings.ghostScheduleEnd == end
+                    items.append(ActionSheetButtonItem(title: selected ? "✓ " + title : title, color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        AstraHaptics.toggle()
+                        AstraGramSettings.update { value in
+                            value.ghostScheduleEnabled = true
+                            value.ghostScheduleStart = start
+                            value.ghostScheduleEnd = end
+                        }
+                        AstraGhostSchedule.check()
+                    }))
+                }
+                items.append(ActionSheetButtonItem(title: settings.ghostScheduleEnabled ? strings.valueOff : "✓ " + strings.valueOff, color: .accent, action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    AstraHaptics.toggle()
+                    AstraGramSettings.update { $0.ghostScheduleEnabled = false }
+                    AstraGhostSchedule.check()
+                }))
+                actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                    })
+                ])])
+                presentControllerImpl?(actionSheet)
+            case .activityStats:
+                let accountKey = "\(context.account.peerId.toInt64())"
+                presentNativeControllerImpl?(AstraTextResultController(title: strings.activityStats, isRussian: strings.isRussian, load: { completion in
+                    completion(.success(astraActivityStatsText(strings: strings, accountKey: accountKey)))
+                }))
             case .keptMediaLimit:
                 let current = AstraGramSettings.current.keptMediaLimitGB
                 let setLimit: (Int) -> Void = { gigabytes in
@@ -1260,4 +1346,43 @@ private final class AstraBackupPickerDelegate: NSObject, UIDocumentPickerDelegat
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         AstraBackupPickerDelegate.current = nil
     }
+}
+
+
+/// The user's own activity of the last 7 days, as text: time AstraGram was open and messages sent (this account and all
+/// accounts of this device). Counted on this device only.
+private func astraActivityStatsText(strings: AstraStrings, accountKey: String) -> String {
+    let days = AstraActivityStats.days()
+    let calendar = Calendar.current
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: strings.isRussian ? "ru_RU" : "en_US")
+    formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
+    func duration(_ seconds: Double) -> String {
+        let minutes = Int(seconds / 60.0)
+        let hours = minutes / 60
+        if hours > 0 {
+            return strings.isRussian ? "\(hours) ч \(minutes % 60) мин" : "\(hours) h \(minutes % 60) min"
+        }
+        return strings.isRussian ? "\(minutes) мин" : "\(minutes) min"
+    }
+    var lines: [String] = []
+    var totalSeconds = 0.0
+    var totalMine = 0
+    var totalAll = 0
+    for offset in 0 ..< 7 {
+        guard let date = calendar.date(byAdding: .day, value: -offset, to: Date()) else {
+            continue
+        }
+        let day = days[AstraActivityStats.dayKey(date)] ?? AstraActivityStats.Day()
+        let mine = day.sent[accountKey] ?? 0
+        let all = day.sent.values.reduce(0, +)
+        totalSeconds += day.openSeconds
+        totalMine += mine
+        totalAll += all
+        let sent = all != mine ? (strings.isRussian ? "\(mine) (всех аккаунтов: \(all))" : "\(mine) (all accounts: \(all))") : "\(mine)"
+        lines.append(strings.isRussian ? "\(formatter.string(from: date))\nВ AstraGram: \(duration(day.openSeconds)) · отправлено: \(sent)" : "\(formatter.string(from: date))\nIn AstraGram: \(duration(day.openSeconds)) · sent: \(sent)")
+    }
+    let header = strings.isRussian ? "За 7 дней: \(duration(totalSeconds)) в AstraGram, отправлено \(totalMine) с этого аккаунта (всего \(totalAll))." : "Last 7 days: \(duration(totalSeconds)) in AstraGram, \(totalMine) sent from this account (\(totalAll) in all)."
+    let note = strings.isRussian ? "Считается только на этом устройстве и никуда не отправляется." : "Counted on this device only and never sent anywhere."
+    return ([header, ""] + lines + ["", note]).joined(separator: "\n\n").replacingOccurrences(of: "\n\n\n\n", with: "\n\n")
 }

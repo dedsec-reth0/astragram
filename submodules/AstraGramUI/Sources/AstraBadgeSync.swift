@@ -26,6 +26,8 @@ public enum AstraBadgeSync {
         let peerId = context.account.peerId
         // Visual gifts are asked again on every switch to the account (at most once a minute).
         AstraVisualGifts.start(context: context)
+        // Notifications when chosen people come online (within their own privacy settings).
+        AstraOnlineAlerts.start(context: context)
         if let existing = AstraBadgeSync.disposables[peerId] {
             if AstraBadgeSync.accountIds[peerId] == ObjectIdentifier(context.account) {
                 return

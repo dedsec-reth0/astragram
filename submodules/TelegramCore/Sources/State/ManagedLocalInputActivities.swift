@@ -145,7 +145,9 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
     // AstraGram ghost mode: typing, recording, uploading and choosing a sticker are not reported. Speaking in a group
     // call is not an input activity of a chat and is still sent. With the online status hidden they are not reported
     // either: the server shows whoever types as online.
-    if AstraGramSettings.current.hideTyping || AstraGramSettings.current.hideOnlineStatus {
+    // A ghost mode exception chat still gets typing, unless the online status is hidden: typing shows online.
+    let astraException = AstraGhostMode.isException(peerId) && !AstraGramSettings.current.hideOnlineStatus
+    if !astraException && (AstraGramSettings.current.hideTyping || AstraGramSettings.current.hideOnlineStatus) {
         if let activity = activity, case .speakingInGroupCall = activity {
         } else {
             return .complete()
