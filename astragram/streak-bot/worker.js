@@ -1465,7 +1465,7 @@ async function handleCallback(env, callback) {
 // note; the admin answers as before. The admin sees every AI answer in the inbox and can still reply to the
 // forwarded message. /ai off in the admin's chat turns it off. With the day's allowance spent, or the AI binding
 // missing, run() throws and everything goes to the admin.
-const AI_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/qwen/qwen3-30b-a3b-fp8'];
+const AI_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/google/gemma-3-12b-it'];
 const AI_MAX_QUESTION = 2000;
 const AI_MAX_ANSWER = 1500;
 const AI_HISTORY_WINDOW = 30 * 60;
