@@ -834,8 +834,26 @@ public enum AstraVisualGifts {
     /// is connected (the shop connects it; it is never connected only for this).
     private static var catalogDisposable: Disposable?
 
+    /// The listener for a status picked in Telegram, per account, and the account object it was made for.
+    private static var ownStatusListeners: [EnginePeer.Id: (account: ObjectIdentifier, disposable: Disposable)] = [:]
+
     static func start(context: AccountContext) {
         let peerId = context.account.peerId
+        if AstraVisualGifts.ownStatusListeners[peerId]?.account != ObjectIdentifier(context.account) {
+            // A new login of the same account replaces the listener holding the old context.
+            AstraVisualGifts.ownStatusListeners[peerId]?.disposable.dispose()
+            // Picking a Telegram emoji status takes off the AstraGram gift worn in its place (bug report #7: the gift
+            // kept covering every status picked until it was taken off by hand).
+            let disposable = (AstraWornGifts.ownStatusPicked.signal()
+            |> filter { $0 == peerId }
+            |> deliverOnMainQueue).start(next: { [weak context] _ in
+                guard let context else {
+                    return
+                }
+                AstraVisualGifts.wear(context: context, entry: nil, completion: { _ in })
+            })
+            AstraVisualGifts.ownStatusListeners[peerId] = (ObjectIdentifier(context.account), disposable)
+        }
         if AstraVisualGifts.catalogDisposable == nil {
             // The catalog for drawing gift messages in chats (AstraGiftMessage), kept as the app refreshes it.
             AstraVisualGifts.catalogDisposable = context.engine.payments.cachedStarGifts().start(next: { gifts in

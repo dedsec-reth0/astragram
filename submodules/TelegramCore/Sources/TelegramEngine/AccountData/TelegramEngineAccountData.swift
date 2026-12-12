@@ -16,6 +16,8 @@ private final class AccountEmojiStatusRequestDependencyTag: NetworkRequestDepend
 private func _internal_setAccountEmojiStatus(account: Account, apiEmojiStatus: Api.EmojiStatus, emojiStatus: PeerEmojiStatus?, files: [TelegramMediaFile], recentFile: TelegramMediaFile?) -> Signal<Never, SetEmojiStatusError> {
     let peerId = account.peerId
     let postbox = account.postbox
+    // AstraGram: a worn AstraGram gift would cover the status picked here; picking one takes the gift off.
+    AstraWornGifts.ownStatusWillChange(accountPeerId: peerId)
     let storeLocally: (Transaction) -> Void = { transaction in
         for file in files {
             transaction.storeMediaIfNotPresent(media: file)

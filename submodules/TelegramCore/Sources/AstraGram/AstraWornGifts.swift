@@ -34,6 +34,27 @@ public enum AstraWornGifts {
         }
     }
 
+    /// An account of this device picked a Telegram emoji status itself (by its peer id). AstraGram takes off the gift
+    /// the account wears on its server, so the status picked is what everyone sees.
+    public static let ownStatusPicked = ValuePipe<PeerId>()
+
+    /// Called when the account picks an emoji status: a worn gift would show in its place on this device and hide the
+    /// pick, so it stops showing at once, and `ownStatusPicked` tells AstraGram to take it off on the server.
+    static func ownStatusWillChange(accountPeerId: PeerId) {
+        let key = "\(accountPeerId.id._internalGetInt64Value())"
+        guard AstraWornGifts.state.with({ $0.worn[key] != nil }) else {
+            return
+        }
+        let updated = AstraWornGifts.state.modify { current in
+            var current = current
+            current.worn[key] = nil
+            current.real[key] = nil
+            return current
+        }
+        AstraWornGifts.save(updated)
+        AstraWornGifts.ownStatusPicked.putNext(accountPeerId)
+    }
+
     /// The status the user's gift shows as, when they wear one.
     public static func wornStatus(userId: Int64) -> PeerEmojiStatus? {
         return AstraWornGifts.state.with { $0.worn["\(userId)"] }
