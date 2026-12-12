@@ -627,7 +627,22 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('releases counted', [r.body.releases.total, r.body.releases.week, r.body.releases.downloads, r.body.releases.downloadsWeek], [2, 1, 12, 7]);
   check('users listed', r.body.list.length > 0 && r.body.list.every((x) => Number.isInteger(x.id)), true);
   check('linked user named from login', (r.body.list.find((x) => x.id === 300) || {}).name, 'Тест');
-  check('unknown names looked up', (r.body.list.find((x) => x.id === 4242) || {}).username, 'tg4242');
+  check('opening does not wait for name lookups', (r.body.list.find((x) => x.id === 4242) || {}).username, '');
+  // People who only pressed Start in the bot are listed too, with flags; the broadcast reach matches the queue's rule.
+  q("INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (5151, 10, 0), (5252, 20, 1)");
+  r = await adminApi(call({ op: 'webappdata', id: ADMIN }));
+  const botOnly = r.body.list.find((x) => x.id === 5151) || {};
+  const stoppedOne = r.body.list.find((x) => x.id === 5252) || {};
+  check('bot-only person listed', [botOnly.bot, botOnly.app, botOnly.stopped, botOnly.reach], [true, false, false, true]);
+  check('stopped person listed', [stoppedOne.stopped, stoppedOne.reach], [true, false]);
+  const queueReach = q('SELECT tg_id FROM friends WHERE stopped = 0 UNION SELECT tg_id FROM owners WHERE tg_id NOT IN (SELECT tg_id FROM friends WHERE stopped = 1)').filter((x) => x.tg_id !== ADMIN).length;
+  check('reach equals broadcast recipients', r.body.users.reach, queueReach);
+  check('counts add up', r.body.users.stopped >= 1 && r.body.users.botOnly >= 1 && r.body.users.all === r.body.list.length, true);
+  const names = await post('/api/admin', { initData: call({ op: 'webappdata', id: ADMIN }), action: 'names' });
+  check('names action looks up unknown names', [names.status, (names.body.names[4242] || {}).username], [200, 'tg4242']);
+  r = await adminApi(call({ op: 'webappdata', id: ADMIN }));
+  check('looked-up name kept', (r.body.list.find((x) => x.id === 4242) || {}).username, 'tg4242');
+  q('DELETE FROM friends WHERE tg_id IN (5151, 5252)');
   r = await worker.fetch({ url: 'https://bot.example/admin', method: 'GET', headers: { get: () => null } }, env);
   check('admin page served without data', [r.status, /api\/admin/.test(r.body), /887825713/.test(r.body)], [200, true, false]);
   sent.length = 0;

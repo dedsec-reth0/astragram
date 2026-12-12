@@ -1531,12 +1531,15 @@ function adminPanel() {
 }
 
 async function adminStats(env) {
-  const reach = (await broadcastRecipients(env)).length;
-  // One row per linked device: the accounts are counted once.
-  const owners = (await env.DB.prepare('SELECT COUNT(DISTINCT tg_id) AS c FROM owners').first()).c;
+  // The same people and rules as the admin panel and the broadcast queue.
+  const people = (await adminPeople(env)).map(adminRowOut);
+  const reach = people.filter((p) => p.reach).length;
+  const app = people.filter((p) => p.app || p.badge).length;
+  const botOnly = people.filter((p) => p.bot && !p.app && !p.badge && !p.stopped).length;
+  const stopped = people.filter((p) => p.stopped).length;
   const pairs = (await env.DB.prepare('SELECT COUNT(*) AS c FROM pairs').first()).c;
   const queued = (await env.DB.prepare('SELECT COUNT(*) AS c FROM broadcast_queue').first()).c;
-  let text = `📊 <b>Статистика</b>\n\n👥 Подписчиков бота: <b>${reach}</b>\n🔥 Пользователей AstraGram: <b>${owners}</b>\n💬 Активных огоньков: <b>${pairs}</b>`;
+  let text = `📊 <b>Статистика</b>\n\n📢 Получат рассылку: <b>${reach}</b> из ${people.length}\n🔥 С AstraGram: <b>${app}</b>\n🤖 Только бот (без AstraGram): <b>${botOnly}</b>\n⛔ Остановили бота: <b>${stopped}</b>\n💬 Активных огоньков: <b>${pairs}</b>\n\n<i>Рассылка идёт всем, кто нажал «Старт» в боте или подключил AstraGram, кроме остановивших.</i>`;
   if (queued) {
     text += `\n\n📤 В очереди рассылки: <b>${queued}</b>`;
   }
@@ -1929,6 +1932,66 @@ async function releaseStats(env, t) {
   return value;
 }
 
+// Everyone the bot knows, one row each: AstraGram accounts (linked devices or a badge) and people who pressed Start in
+// the bot. The flags say which of them it is, so the admin sees why a broadcast reaches more people than use the app.
+const ADMIN_PEOPLE_SQL = `WITH ids AS (SELECT tg_id FROM owners UNION SELECT tg_id FROM badges UNION SELECT tg_id FROM friends)`;
+
+// Whether a broadcast reaches this row: the same rule as broadcastRecipients (not stopped, and either started the bot or
+// has AstraGram linked), the admin excluded.
+function adminReachable(row) {
+  return row.id !== ADMIN_ID && row.bot_stopped !== 1 && (row.bot_started != null || !!row.app);
+}
+
+async function adminPeople(env) {
+  return (await env.DB.prepare(`${ADMIN_PEOPLE_SQL}
+    SELECT i.tg_id AS id, p.first_name, p.last_name, p.username,
+      (SELECT MAX(last_sync) FROM owners o WHERE o.tg_id = i.tg_id) AS last_seen,
+      (SELECT MIN(created_at) FROM owners o WHERE o.tg_id = i.tg_id) AS joined,
+      (SELECT name FROM owners o WHERE o.tg_id = i.tg_id ORDER BY created_at DESC LIMIT 1) AS owner_name,
+      EXISTS (SELECT 1 FROM owners o WHERE o.tg_id = i.tg_id) AS app,
+      EXISTS (SELECT 1 FROM badges b WHERE b.tg_id = i.tg_id) AS badge,
+      f.started_at AS bot_started, f.stopped AS bot_stopped
+    FROM ids i LEFT JOIN profiles p ON p.tg_id = i.tg_id LEFT JOIN friends f ON f.tg_id = i.tg_id
+    ORDER BY COALESCE((SELECT MAX(last_sync) FROM owners o WHERE o.tg_id = i.tg_id), f.started_at, 0) DESC LIMIT 3000`).all()).results || [];
+}
+
+function adminRowOut(r) {
+  return {
+    id: r.id,
+    name: [r.first_name || r.owner_name || '', r.last_name || ''].join(' ').trim(),
+    username: r.username || '',
+    lastSeen: r.last_seen || 0,
+    joined: r.joined || 0,
+    botStarted: r.bot_started || 0,
+    app: !!r.app,
+    bot: r.bot_started != null,
+    stopped: r.bot_stopped === 1,
+    badge: !!r.badge,
+    reach: adminReachable(r),
+    me: r.id === ADMIN_ID,
+  };
+}
+
+// People whose name the server does not have yet: no profile, or an empty one older than three days. A lookup that
+// fails (they stopped the bot, so Telegram will not tell) is remembered as an empty profile and asked again after three days.
+async function adminResolveNames(env, t) {
+  const batch = (await env.DB.prepare(`${ADMIN_PEOPLE_SQL} SELECT i.tg_id AS id FROM ids i LEFT JOIN profiles p ON p.tg_id = i.tg_id
+    WHERE p.tg_id IS NULL OR (p.first_name = '' AND p.last_name = '' AND p.username = '' AND p.updated_at < ?) LIMIT 20`).bind(t - 3 * 86400).all()).results || [];
+  const names = {};
+  for (const { id } of batch) {
+    const chat = await tg(env, 'getChat', { chat_id: id }).catch(() => null);
+    const info = chat && chat.ok && chat.result ? chat.result : {};
+    const profile = { id, first_name: clip(info.first_name, 64), last_name: clip(info.last_name, 64), username: clip(info.username, 32) };
+    await rememberProfile(env, profile);
+    if (profile.first_name || profile.last_name || profile.username) {
+      names[id] = { name: [profile.first_name, profile.last_name].filter(Boolean).join(' '), username: profile.username };
+    }
+  }
+  const left = (await env.DB.prepare(`${ADMIN_PEOPLE_SQL} SELECT COUNT(*) AS c FROM ids i LEFT JOIN profiles p ON p.tg_id = i.tg_id
+    WHERE p.tg_id IS NULL OR (p.first_name = '' AND p.last_name = '' AND p.username = '' AND p.updated_at < ?)`).bind(t - 3 * 86400).first() || {}).c || 0;
+  return { names, done: batch.length, left };
+}
+
 async function handleAdminApi(request, env) {
   let body;
   try {
@@ -1941,45 +2004,37 @@ async function handleAdminApi(request, env) {
   if (!user) return json({ ok: false, error: 'signature' }, 403);
   if (!isAdmin(user.id)) return json({ ok: false, error: 'forbidden' }, 403);
 
+  // Names are looked up in small batches, one request each, so the panel opens at once and fills in as they arrive.
+  if (body.action === 'names') {
+    return json({ ok: true, ...(await adminResolveNames(env, t)) });
+  }
+
   const count = async (sql, ...args) => ((await env.DB.prepare(sql).bind(...args).first()) || {}).c || 0;
   const day = 86400;
-  // AstraGram accounts the server knows: those linked to the streak bot and those with the badge on.
-  const known = `(SELECT tg_id FROM owners UNION SELECT tg_id FROM badges)`;
+  const people = (await adminPeople(env)).map(adminRowOut);
   const users = {
-    total: await count(`SELECT COUNT(*) AS c FROM ${known}`),
+    // AstraGram accounts the server knows: linked to the bot, or with the badge on.
+    app: people.filter((p) => p.app || p.badge).length,
     linked: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners'),
     active1: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - day),
     active7: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - 7 * day),
     new7: await count('SELECT COUNT(*) AS c FROM (SELECT tg_id FROM owners GROUP BY tg_id HAVING MIN(created_at) >= ?)', t - 7 * day),
     badges: await count('SELECT COUNT(*) AS c FROM badges'),
-    botSubscribers: await count('SELECT COUNT(*) AS c FROM friends WHERE stopped = 0'),
+    // The bot's own people.
+    all: people.length,
+    reach: people.filter((p) => p.reach).length,
+    botOnly: people.filter((p) => p.bot && !p.app && !p.badge && !p.stopped).length,
+    stopped: people.filter((p) => p.stopped).length,
   };
   const activity = {
     streaks: await count('SELECT COUNT(*) AS c FROM pairs'),
     gifts: await count('SELECT COUNT(*) AS c FROM visual_gift_received'),
     gifts7: await count('SELECT COUNT(*) AS c FROM visual_gift_received WHERE created_at >= ?', t - 7 * day),
     feedback: await count('SELECT COUNT(*) AS c FROM feedback'),
+    unknownNames: await count(`${ADMIN_PEOPLE_SQL} SELECT COUNT(*) AS c FROM ids i LEFT JOIN profiles p ON p.tg_id = i.tg_id
+      WHERE p.tg_id IS NULL OR (p.first_name = '' AND p.last_name = '' AND p.username = '' AND p.updated_at < ?)`, t - 3 * day),
   };
-  const rows = (await env.DB.prepare(`SELECT k.tg_id AS id, p.first_name, p.last_name, p.username,
-      (SELECT MAX(last_sync) FROM owners o WHERE o.tg_id = k.tg_id) AS last_seen,
-      (SELECT MIN(created_at) FROM owners o WHERE o.tg_id = k.tg_id) AS joined,
-      (SELECT name FROM owners o WHERE o.tg_id = k.tg_id ORDER BY created_at DESC LIMIT 1) AS owner_name,
-      EXISTS (SELECT 1 FROM badges b WHERE b.tg_id = k.tg_id) AS badge
-    FROM ${known} k LEFT JOIN profiles p ON p.tg_id = k.tg_id ORDER BY last_seen DESC LIMIT 1000`).all()).results || [];
-
-  // Fill in a few unknown names from Telegram (the bot sees users who wrote to it); the rest come later.
-  let lookups = 0;
-  for (const row of rows) {
-    if (lookups >= 15 || row.first_name || row.username) continue;
-    lookups += 1;
-    const chat = await tg(env, 'getChat', { chat_id: row.id }).catch(() => null);
-    if (chat && chat.ok && chat.result) {
-      row.first_name = clip(chat.result.first_name, 64);
-      row.last_name = clip(chat.result.last_name, 64);
-      row.username = clip(chat.result.username, 32);
-      await rememberProfile(env, { id: row.id, first_name: row.first_name, last_name: row.last_name, username: row.username });
-    }
-  }
+  const last = await env.DB.prepare('SELECT total, delivered, failed, done, created_at FROM broadcasts ORDER BY id DESC LIMIT 1').first().catch(() => null);
 
   return json({
     ok: true,
@@ -1987,14 +2042,8 @@ async function handleAdminApi(request, env) {
     releases: await releaseStats(env, t),
     users,
     activity,
-    list: rows.map((r) => ({
-      id: r.id,
-      name: [r.first_name || r.owner_name || '', r.last_name || ''].join(' ').trim(),
-      username: r.username || '',
-      lastSeen: r.last_seen || 0,
-      joined: r.joined || 0,
-      badge: !!r.badge,
-    })),
+    broadcast: last ? { total: last.total, delivered: last.delivered, failed: last.failed, done: !!last.done, at: last.created_at } : null,
+    list: people,
   });
 }
 
@@ -2008,101 +2057,233 @@ const ADMIN_PAGE = String.raw`<!doctype html>
 <title>AstraGram · Админ</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-:root{--bg:#000;--text:#f5f5f7;--muted:rgba(245,245,247,.62);--faint:rgba(245,245,247,.36);--glass:rgba(255,255,255,.06);--glass-2:rgba(255,255,255,.1);--edge:rgba(255,255,255,.12);--edge-top:rgba(255,255,255,.28);--violet:#8b5cf6;--blue:#38bdf8;--green:#34d399;--red:#f87171;
+:root{--bg:#000;--text:#f5f5f7;--muted:rgba(245,245,247,.62);--faint:rgba(245,245,247,.36);--glass:rgba(255,255,255,.06);--glass-2:rgba(255,255,255,.1);--edge:rgba(255,255,255,.12);--edge-top:rgba(255,255,255,.28);--violet:#8b5cf6;--blue:#38bdf8;--green:#34d399;--red:#f87171;--amber:#fbbf24;
 --display:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;--body:"SF Pro Text",-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.16,1,.3,1)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--body);-webkit-font-smoothing:antialiased}
-body{min-height:100vh;padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 28px);overflow-x:hidden}
-.bgfx{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(40vmax 40vmax at 75% 10%,rgba(139,92,246,.28),transparent 70%),radial-gradient(35vmax 35vmax at 10% 60%,rgba(56,189,248,.16),transparent 70%)}
-.vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 40%,transparent 45%,rgba(0,0,0,.7) 100%)}
-main{position:relative;z-index:2;max-width:760px;margin:0 auto}
-.glass{position:relative;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);box-shadow:inset 0 1px 0 var(--edge-top),inset 0 0 0 1px var(--edge);border-radius:24px}
-.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.015) 40%,transparent 62%)}
-.eyebrow{font:600 12px/1 var(--body);letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
-h1{margin:10px 0 4px;font:800 40px/1 var(--display);letter-spacing:-.045em}
-.grad{background:linear-gradient(100deg,#fff 0%,#d9d2ff 40%,#a5e4ff 75%,#fff 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{color:var(--muted);font-size:14px;margin-bottom:22px}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
-@media(min-width:620px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.stat{padding:16px 16px 14px;opacity:0;transform:translateY(10px);animation:in .7s var(--ease) forwards}
-.stat b{display:block;font:750 30px/1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.stat span{display:block;margin-top:8px;font-size:12.5px;color:var(--muted)}
-@keyframes in{to{opacity:1;transform:none}}
-h2{font:700 20px var(--display);letter-spacing:-.02em;margin:26px 4px 10px;display:flex;justify-content:space-between;align-items:baseline}
+body{min-height:100vh;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 32px);overflow-x:hidden}
+.bgfx{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(40vmax 40vmax at 75% 6%,rgba(139,92,246,.26),transparent 70%),radial-gradient(35vmax 35vmax at 8% 60%,rgba(56,189,248,.14),transparent 70%)}
+main{position:relative;z-index:2;max-width:720px;margin:0 auto}
+.glass{position:relative;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);box-shadow:inset 0 1px 0 var(--edge-top),inset 0 0 0 1px var(--edge);border-radius:20px}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.1),rgba(255,255,255,.015) 40%,transparent 62%)}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px 12px;margin:0 -14px 6px;background:rgba(0,0,0,.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 1px 0 rgba(255,255,255,.06)}
+.eyebrow{font:600 11px/1 var(--body);letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
+h1{margin:6px 0 0;font:800 30px/1.05 var(--display);letter-spacing:-.04em}
+.upd{margin-top:5px;font-size:12px;color:var(--faint)}
+.refresh{flex:none;height:44px;padding:0 16px;border:0;border-radius:22px;color:var(--text);font:600 14px var(--body);display:flex;align-items:center;gap:8px;background:var(--glass-2);box-shadow:inset 0 1px 0 var(--edge-top),inset 0 0 0 1px var(--edge);cursor:pointer}
+.refresh:active{transform:scale(.96)}
+.refresh svg{width:18px;height:18px;transition:transform .6s var(--ease)}
+.refresh.busy svg{animation:spin .9s linear infinite}
+.refresh[disabled]{opacity:.6}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hero{padding:18px 18px 16px;margin-bottom:12px}
+.hero .big{display:flex;align-items:baseline;gap:8px}
+.hero .big b{font:800 54px/1 var(--display);letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.hero .big span{font-size:15px;color:var(--muted)}
+.hero p{margin:8px 0 14px;font-size:13.5px;line-height:1.45;color:var(--muted)}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:rgba(255,255,255,.08);gap:2px}
+.bar i{display:block;height:100%}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:14px}
+.legend div{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.legend b{margin-left:auto;color:var(--text);font-variant-numeric:tabular-nums}
+.sw{flex:none;width:10px;height:10px;border-radius:3px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
+@media(min-width:560px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stat{padding:14px 14px 12px}
+.stat b{display:block;font:750 26px/1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.stat span{display:block;margin-top:7px;font-size:12px;line-height:1.25;color:var(--muted)}
+h2{font:700 18px var(--display);letter-spacing:-.02em;margin:24px 4px 10px;display:flex;justify-content:space-between;align-items:baseline}
 h2 small{font:500 13px var(--body);color:var(--faint)}
-.card{padding:6px 0}
-.row{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid rgba(255,255,255,.06)}
+.note{margin:0 4px 10px;font-size:12.5px;line-height:1.45;color:var(--faint)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin:0 -14px;padding-left:14px;padding-right:14px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:7px;height:36px;padding:0 13px;border:0;border-radius:18px;color:var(--muted);font:600 13.5px var(--body);background:var(--glass);box-shadow:inset 0 0 0 1px var(--edge);cursor:pointer}
+.chip em{font-style:normal;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.chip.on{color:#fff;background:linear-gradient(135deg,rgba(139,92,246,.55),rgba(56,189,248,.35));box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
+.chip.on em{color:rgba(255,255,255,.8)}
+input{width:100%;height:44px;border-radius:14px;border:0;padding:0 14px;margin:0 0 10px;background:var(--glass-2);color:var(--text);font:500 15px var(--body);outline:none;box-shadow:inset 0 0 0 1px var(--edge)}
+.card{padding:4px 0;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid rgba(255,255,255,.06);cursor:pointer}
 .row:first-child{border-top:0}
-.av{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font:700 15px var(--display);color:#fff;background:linear-gradient(135deg,var(--violet),var(--blue))}
+.row:active{background:rgba(255,255,255,.05)}
+.av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:700 16px var(--display);color:#fff;background:linear-gradient(135deg,var(--violet),var(--blue))}
+.av.bot{background:linear-gradient(135deg,#475569,#334155)}
+.av.off{background:linear-gradient(135deg,#7f1d1d,#451a1a)}
 .who{flex:1;min-width:0}
-.who .n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.who .m{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono)}
-.when{flex:none;text-align:right;font-size:12px;color:var(--faint)}
+.who .n{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who .m{margin-top:2px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tags{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
+.tag{font:600 10.5px/1 var(--body);letter-spacing:.04em;padding:4px 7px;border-radius:7px;white-space:nowrap}
+.tag.app{color:#e4dcff;background:rgba(139,92,246,.3)}
+.tag.bot{color:#bfeaff;background:rgba(56,189,248,.22)}
+.tag.stop{color:#ffd0d0;background:rgba(248,113,113,.24)}
+.tag.badge{color:#fde8a6;background:rgba(251,191,36,.2)}
+.tag.me{color:#c9f7e3;background:rgba(52,211,153,.2)}
+.when{flex:none;text-align:right;font-size:12px;line-height:1.35;color:var(--faint);max-width:96px}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--faint)}
 .dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
-input{width:100%;height:44px;border-radius:14px;border:0;padding:0 14px;margin:0 0 10px;background:var(--glass-2);color:var(--text);font:500 15px var(--body);outline:none;box-shadow:inset 0 0 0 1px var(--edge)}
-.rel .row{justify-content:space-between}
-.rel .v{font-weight:600}.rel .d{font-size:12.5px;color:var(--muted)}
-.state{margin-top:40vh;text-align:center;color:var(--muted)}
-.state b{display:block;font:800 26px var(--display);color:var(--text);margin-bottom:8px}
-.badge{font:600 10px var(--body);letter-spacing:.06em;text-transform:uppercase;color:#d9d2ff;background:rgba(139,92,246,.25);padding:2px 6px;border-radius:6px;margin-left:6px}
+.empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:14px}
+.prog{display:none;align-items:center;gap:10px;margin:0 2px 10px;padding:10px 14px;font-size:13px;color:var(--muted)}
+.prog.on{display:flex}
+.prog i{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:var(--blue);animation:spin .8s linear infinite}
+.rel .row{cursor:default;justify-content:space-between}
+.rel .v{font-weight:600;font-size:14.5px}.rel .d{font-size:12.5px;color:var(--muted)}
+details>summary{list-style:none;cursor:pointer}
+details>summary::-webkit-details-marker{display:none}
+.state{margin-top:36vh;text-align:center;color:var(--muted);padding:0 20px}
+.state b{display:block;font:800 24px var(--display);color:var(--text);margin-bottom:8px}
+.state button{margin-top:18px}
+.err{margin:0 2px 12px;padding:12px 14px;color:#ffd0d0;font-size:13.5px;background:rgba(248,113,113,.14);box-shadow:inset 0 0 0 1px rgba(248,113,113,.35);border-radius:14px}
 </style>
 </head>
 <body>
-<div class="bgfx"></div><div class="vignette"></div>
+<div class="bgfx"></div>
 <main id="app"><div class="state"><b>Загрузка…</b>Проверяем доступ</div></main>
 <script>
-const tgApp = window.Telegram && Telegram.WebApp;
+var tgApp = window.Telegram && Telegram.WebApp;
 if (tgApp) { tgApp.ready(); tgApp.expand(); try { tgApp.setHeaderColor('#000000'); tgApp.setBackgroundColor('#000000'); } catch (e) {} }
-const app = document.getElementById('app');
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num = (n) => Number(n || 0).toLocaleString('ru-RU');
+var app = document.getElementById('app');
+var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+var num = function (n) { return Number(n || 0).toLocaleString('ru-RU'); };
 function ago(t, now) {
-  if (!t) return 'не был(а)';
-  const d = now - t;
+  if (!t) return '';
+  var d = now - t;
   if (d < 120) return 'сейчас';
   if (d < 3600) return Math.floor(d / 60) + ' мин назад';
   if (d < 86400) return Math.floor(d / 3600) + ' ч назад';
   if (d < 30 * 86400) return Math.floor(d / 86400) + ' дн назад';
   return new Date(t * 1000).toLocaleDateString('ru-RU');
 }
-function stat(value, label, i) { return '<div class="stat glass" style="animation-delay:' + (i * 50) + 'ms"><b>' + value + '</b><span>' + label + '</span></div>'; }
-function deny(title, text) { app.innerHTML = '<div class="state"><b>' + title + '</b>' + text + '</div>'; }
-async function load() {
-  const initData = tgApp ? tgApp.initData : '';
-  if (!initData) return deny('Только в Telegram', 'Откройте панель кнопкой в боте.');
-  let data;
-  try {
-    const res = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData }) });
-    data = await res.json();
-  } catch (e) { return deny('Нет связи', 'Попробуйте ещё раз.'); }
-  if (!data || !data.ok) return deny('Доступ запрещён', 'Эта страница только для администратора AstraGram.');
-  const r = data.releases, u = data.users, a = data.activity, now = data.at;
-  let html = '<div class="eyebrow">AstraGram · Админ-панель</div><h1 class="grad">Статистика</h1><div class="sub">Последняя версия: ' + esc(r.latest || '—') + '</div>';
-  html += '<div class="grid">' + [
-    [num(r.week), 'выпусков за неделю'], [num(r.total), 'выпусков всего'],
-    [num(r.downloadsWeek), 'скачиваний за неделю'], [num(r.downloads), 'скачиваний всего'],
-    [num(u.total), 'пользователей AstraGram'], [num(u.active1), 'активны за сутки'],
-    [num(u.active7), 'активны за неделю'], [num(u.new7), 'новых за неделю'],
-    [num(u.linked), 'подключили бота'], [num(u.badges), 'со значком'],
-    [num(a.streaks), 'огоньков'], [num(a.gifts7) + ' / ' + num(a.gifts), 'подарков нед / всего'],
-  ].map((s, i) => stat(s[0], s[1], i)).join('') + '</div>';
-  html += '<h2>Выпуски <small>последние ' + r.list.length + '</small></h2><div class="card glass rel">' + r.list.map((x) => '<div class="row"><div><div class="v">' + esc(x.name) + '</div><div class="d">' + new Date(x.published * 1000).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</div></div><div class="d">⬇ ' + num(x.downloads) + '</div></div>').join('') + '</div>';
-  html += '<h2>Пользователи <small>' + num(data.list.length) + '</small></h2><input id="q" placeholder="Поиск: имя, @юзернейм или ID" autocomplete="off"><div class="card glass" id="users"></div>';
-  app.innerHTML = html;
-  const box = document.getElementById('users');
-  const render = (q) => {
-    q = (q || '').trim().toLowerCase().replace(/^@/, '');
-    const list = data.list.filter((x) => !q || (x.name || '').toLowerCase().includes(q) || (x.username || '').toLowerCase().includes(q) || String(x.id).includes(q));
-    box.innerHTML = list.map((x) => {
-      const online = x.lastSeen && now - x.lastSeen < 86400;
-      return '<div class="row"><div class="av">' + esc((x.name || '?').trim().charAt(0).toUpperCase() || '?') + '</div><div class="who"><div class="n">' + esc(x.name || 'Без имени') + (x.badge ? '<span class="badge" title="значок AstraGram">★</span>' : '') + '</div><div class="m">' + (x.username ? '@' + esc(x.username) + ' · ' : '') + 'ID ' + x.id + '</div></div><div class="when"><span class="dot' + (online ? ' on' : '') + '"></span>' + ago(x.lastSeen, now) + '</div></div>';
-    }).join('') || '<div class="row"><div class="who"><div class="m">Никого не найдено</div></div></div>';
-  };
-  render('');
-  document.getElementById('q').addEventListener('input', (e) => render(e.target.value));
+function clock(t) { return new Date(t * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+function stat(value, label) { return '<div class="stat glass"><b>' + value + '</b><span>' + label + '</span></div>'; }
+function deny(title, text, retry) {
+  app.innerHTML = '<div class="state"><b>' + title + '</b>' + text + (retry ? '<br><button class="refresh" id="retry">Повторить</button>' : '') + '</div>';
+  if (retry) document.getElementById('retry').onclick = function () { load(true); };
 }
-load();
+async function api(payload) {
+  var res = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  return res.json();
+}
+var data = null, filter = 'all', query = '', busy = false, lookups = 0;
+var FILTERS = [
+  ['all', 'Все', function () { return true; }],
+  ['app', 'С AstraGram', function (x) { return x.app || x.badge; }],
+  ['bot', 'Только бот', function (x) { return x.bot && !x.app && !x.badge && !x.stopped; }],
+  ['stop', 'Остановили бота', function (x) { return x.stopped; }],
+];
+function visible() {
+  var q = query.trim().toLowerCase().replace(/^@/, '');
+  var f = FILTERS.filter(function (x) { return x[0] === filter; })[0][2];
+  return data.list.filter(function (x) {
+    return f(x) && (!q || (x.name || '').toLowerCase().indexOf(q) >= 0 || (x.username || '').toLowerCase().indexOf(q) >= 0 || String(x.id).indexOf(q) >= 0);
+  });
+}
+function rowHtml(x, now) {
+  var kind = x.stopped ? 'off' : (x.app || x.badge ? '' : 'bot');
+  var tags = '';
+  if (x.me) tags += '<span class="tag me">ВЫ</span>';
+  if (x.app || x.badge) tags += '<span class="tag app">ASTRAGRAM</span>';
+  if (x.bot && !x.stopped) tags += '<span class="tag bot">БОТ</span>';
+  if (x.stopped) tags += '<span class="tag stop">ОСТАНОВИЛ(А) БОТА</span>';
+  if (x.badge) tags += '<span class="tag badge">ЗНАЧОК</span>';
+  var online = x.lastSeen && now - x.lastSeen < 86400;
+  var when = x.lastSeen ? '<span class="dot' + (online ? ' on' : '') + '"></span>' + ago(x.lastSeen, now) : (x.botStarted ? 'в боте с ' + new Date(x.botStarted * 1000).toLocaleDateString('ru-RU') : '');
+  var sub = x.username ? '@' + esc(x.username) : 'ID ' + x.id;
+  return '<div class="row" data-id="' + x.id + '" data-u="' + esc(x.username) + '"><div class="av ' + kind + '">' + esc((x.name || x.username || '?').trim().charAt(0).toUpperCase() || '?') + '</div><div class="who"><div class="n">' + esc(x.name || (x.username ? '@' + x.username : 'Имя не получено')) + '</div><div class="m">' + sub + '</div><div class="tags">' + tags + '</div></div><div class="when">' + when + '</div></div>';
+}
+function renderList() {
+  var box = document.getElementById('users');
+  if (!box) return;
+  var list = visible();
+  document.getElementById('count').textContent = num(list.length) + ' из ' + num(data.list.length);
+  box.innerHTML = list.map(function (x) { return rowHtml(x, data.at); }).join('') || '<div class="empty">Никого не найдено</div>';
+}
+function openUser(id, username) {
+  if (username) { var url = 'https://t.me/' + username; if (tgApp && tgApp.openTelegramLink) tgApp.openTelegramLink(url); else window.open(url, '_blank'); return; }
+  if (tgApp && tgApp.openTelegramLink) tgApp.openTelegramLink('tg://user?id=' + id);
+}
+function counts() {
+  var c = {};
+  FILTERS.forEach(function (f) { c[f[0]] = data.list.filter(f[2]).length; });
+  return c;
+}
+function paint() {
+  var r = data.releases, u = data.users, a = data.activity, b = data.broadcast, c = counts();
+  var other = Math.max(0, u.all - u.reach - u.stopped);
+  var pct = function (n) { return u.all ? (n / u.all * 100).toFixed(2) : 0; };
+  var html = '<div class="top"><div><div class="eyebrow">AstraGram · Админ</div><h1>Панель</h1><div class="upd" id="upd">Обновлено в ' + clock(data.at) + ' · ' + esc(r.latest || 'версия неизвестна') + '</div></div><button class="refresh' + (busy ? ' busy' : '') + '" id="refresh"' + (busy ? ' disabled' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>Обновить</button></div>';
+  html += '<div class="prog glass" id="prog"><i></i><span id="progText"></span></div>';
+  html += '<div class="hero glass"><div class="big"><b>' + num(u.reach) + '</b><span>получат рассылку из ' + num(u.all) + ' человек, которых знает бот</span></div>';
+  html += '<p>Рассылка идёт всем, кто нажал «Старт» в боте или подключил AstraGram, кроме остановивших бота. Поэтому людей в ней больше, чем пользователей приложения.</p>';
+  html += '<div class="bar"><i style="width:' + pct(u.app) + '%;background:var(--violet)"></i><i style="width:' + pct(u.botOnly) + '%;background:var(--blue)"></i><i style="width:' + pct(u.stopped) + '%;background:var(--red)"></i></div>';
+  html += '<div class="legend"><div><span class="sw" style="background:var(--violet)"></span>С AstraGram<b>' + num(u.app) + '</b></div><div><span class="sw" style="background:var(--blue)"></span>Только бот<b>' + num(u.botOnly) + '</b></div><div><span class="sw" style="background:var(--red)"></span>Остановили бота<b>' + num(u.stopped) + '</b></div>' + (other ? '<div><span class="sw" style="background:rgba(255,255,255,.3)"></span>Без бота, со значком<b>' + num(other) + '</b></div>' : '') + '</div></div>';
+  if (b) html += '<div class="note">Последняя рассылка, ' + ago(b.at, data.at) + ': доставлено ' + num(b.delivered) + ' из ' + num(b.total) + (b.failed ? ', не доставлено ' + num(b.failed) + ' (остановили бота)' : '') + (b.done ? '.' : ' — ещё идёт.') + '</div>';
+  html += '<div class="grid">' + [
+    [num(u.active1), 'AstraGram: активны за сутки'], [num(u.active7), 'активны за неделю'],
+    [num(u.new7), 'новых за неделю'], [num(u.badges), 'со значком'],
+    [num(a.streaks), 'огоньков'], [num(a.gifts7) + ' / ' + num(a.gifts), 'подарков нед / всего'],
+    [num(r.downloadsWeek), 'скачиваний за неделю'], [num(r.downloads), 'скачиваний всего'],
+  ].map(function (s) { return stat(s[0], s[1]); }).join('') + '</div>';
+  html += '<h2>Люди <small id="count"></small></h2><div class="chips" id="chips">' + FILTERS.map(function (f) { return '<button class="chip' + (f[0] === filter ? ' on' : '') + '" data-f="' + f[0] + '">' + f[1] + ' <em>' + num(c[f[0]]) + '</em></button>'; }).join('') + '</div>';
+  html += '<input id="q" placeholder="Поиск: имя, @юзернейм или ID" autocomplete="off" value="' + esc(query) + '"><div class="card glass" id="users"></div>';
+  html += '<h2>Выпуски <small>последние ' + r.list.length + '</small></h2><div class="card glass rel">' + r.list.map(function (x) { return '<div class="row"><div><div class="v">' + esc(x.name) + '</div><div class="d">' + ago(x.published, data.at) + '</div></div><div class="d">' + num(x.downloads) + ' скачиваний</div></div>'; }).join('') + '</div>';
+  app.innerHTML = html;
+  document.getElementById('refresh').onclick = function () { load(true); };
+  document.getElementById('chips').onclick = function (e) {
+    var t = e.target.closest('.chip');
+    if (!t) return;
+    filter = t.getAttribute('data-f');
+    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (el) { el.classList.toggle('on', el === t); });
+    renderList();
+  };
+  document.getElementById('q').addEventListener('input', function (e) { query = e.target.value; renderList(); });
+  document.getElementById('users').onclick = function (e) {
+    var row = e.target.closest('.row');
+    if (row) openUser(row.getAttribute('data-id'), row.getAttribute('data-u'));
+  };
+  renderList();
+  showProgress();
+}
+function showProgress() {
+  var p = document.getElementById('prog');
+  if (!p) return;
+  var left = data.activity.unknownNames;
+  p.classList.toggle('on', busy || left > 0 && lookups > 0);
+  document.getElementById('progText').textContent = left > 0 ? 'Получаю имена из Telegram: осталось ' + num(left) : 'Обновляю данные…';
+}
+async function resolveNames() {
+  // Names the server does not have yet come in batches of twenty; the list updates after each.
+  var guard = 0;
+  while (data.activity.unknownNames > 0 && guard < 12) {
+    guard += 1; lookups += 1;
+    var res;
+    try { res = await api({ initData: tgApp.initData, action: 'names' }); } catch (e) { break; }
+    if (!res || !res.ok) break;
+    data.list.forEach(function (x) { var n = res.names[x.id]; if (n) { if (!x.name) x.name = n.name; if (!x.username) x.username = n.username; } });
+    data.activity.unknownNames = res.left;
+    renderList(); showProgress();
+    if (!res.done) break;
+  }
+}
+async function load(manual) {
+  if (busy) return;
+  var initData = tgApp ? tgApp.initData : '';
+  if (!initData) return deny('Только в Telegram', 'Откройте панель кнопкой в боте.');
+  busy = true; lookups = 0;
+  var btn = document.getElementById('refresh');
+  if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+  var res;
+  try { res = await api({ initData: initData }); } catch (e) { busy = false; if (data) { if (btn) { btn.classList.remove('busy'); btn.disabled = false; } var u = document.getElementById('upd'); if (u) u.textContent = 'Нет связи, показаны прошлые данные'; return; } return deny('Нет связи', 'Проверьте интернет и повторите.', true); }
+  if (!res || !res.ok) { busy = false; return deny('Доступ запрещён', 'Эта страница только для администратора AstraGram.'); }
+  data = res;
+  paint();
+  await resolveNames();
+  busy = false;
+  var b2 = document.getElementById('refresh'); if (b2) { b2.classList.remove('busy'); b2.disabled = false; }
+  var p = document.getElementById('prog'); if (p) p.classList.remove('on');
+  if (tgApp && tgApp.HapticFeedback && manual) { try { tgApp.HapticFeedback.notificationOccurred('success'); } catch (e) {} }
+}
+load(false);
 </script>
 </body>
 </html>`;
