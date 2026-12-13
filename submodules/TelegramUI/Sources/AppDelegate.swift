@@ -676,7 +676,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         // only the extensions lose access to the data, and PlayCover installs none of them. macOS still returns a path for
         // a group the app is not entitled to, under ~/Library/Group Containers, which the sandbox will not let it create:
         // so the test is whether the folder can be made and written to, not whether a path came back.
-        if let url = maybeAppGroupUrl {
+        // Only on a Mac: on an iPhone the test misfired in 1.0.60 (the group container's root read as not writable), the
+        // app opened an empty folder and every account looked logged out. The real data never moved, so an iPhone always
+        // keeps the app group's container, as Telegram does.
+        if ProcessInfo.processInfo.isiOSAppOnMac, let url = maybeAppGroupUrl {
             let _ = try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             if !FileManager.default.isWritableFile(atPath: url.path) {
                 maybeAppGroupUrl = nil
