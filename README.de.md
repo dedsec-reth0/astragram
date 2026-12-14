@@ -63,6 +63,12 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/sou
 2. Füge die kopierte Adresse ein.
 3. Such AstraGram und tippe auf **Free**.
 
+**Auf einem Mac (Apple Silicon)** — füge in [PlayCover](https://playcover.io) die Quelle unter **Settings → IPA Sources → +** (oder **IPA Library → Add Source**) hinzu:
+
+```
+https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json
+```
+
 > [!NOTE]
 > Die eigenen Bildschirme von AstraGram sind auf Russisch und Englisch; der Rest der App ist die Telegram-Oberfläche in jeder ihrer Sprachen.
 

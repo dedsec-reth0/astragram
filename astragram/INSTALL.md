@@ -37,8 +37,18 @@ gh run watch --repo dedsec-reth0/astragram
    ```
    https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json
    ```
+3. обновляет источник PlayCover (Mac, Apple Silicon), адрес которого тоже не меняется:
 
-Описание сборки для релиза и AltStore берётся из [WHATSNEW.md](WHATSNEW.md): его правят вместе с изменениями.
+   ```
+   https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json
+   ```
+
+   Рядом лежит `playcover-itunes.json` — иконка и описание для PlayCover (в форме ответа iTunes-поиска). PlayCover
+   показывает только последнюю сборку и предлагает обновление, когда её `version` новее установленной (сверяется
+   `CFBundleShortVersionString`, `13.2.<сборка>`). Файл несёт SHA-256 (`digest` ассета релиза), который PlayCover
+   сверяет со скачанным IPA.
+
+Описание сборки для релиза, AltStore и PlayCover берётся из [WHATSNEW.md](WHATSNEW.md): его правят вместе с изменениями.
 
 Обновить оформление источника без новой сборки:
 

@@ -10,6 +10,9 @@
 https://github.com/dedsec-reth0/astragram/releases/latest . Пошагово — на сайте https://dedsec-reth0.github.io/astragram/install/ . Бесплатному Apple ID подходит обычная IPA (без «full»), ей нужен
 1 App ID; для «full» нужно 7 App ID.
 
+## Как установить AstraGram на Mac (без iPhone)?
+На Mac с процессором Apple Silicon (M1 и новее) — через PlayCover (https://playcover.io). Открой PlayCover → Settings → IPA Sources → + (или IPA Library → Add Source) и вставь адрес источника: https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json . Затем найди AstraGram в списке и скачай. PlayCover ставит iOS-приложения на macOS без джейлбрейка; это не AltStore/SideStore, у него отдельный адрес источника. Обновления приходят туда же.
+
 ## Приложение перестало открываться / вылетает сразу при запуске
 Скорее всего, истекла подпись: бесплатный Apple ID подписывает на 7 дней. Откройте AltStore/SideStore и нажмите
 Refresh All (для AltStore компьютер с AltServer должен быть в той же сети). Данные и вход при этом сохраняются. AstraGram сам
@@ -81,6 +84,8 @@ AstraGram — неофициальный клиент Telegram для iPhone с 
 1. Открой AltStore → **Browse** → **Sources** → **+**.
 2. Вставь скопированный адрес.
 3. Найди AstraGram и нажми **Free**.
+
+**На Mac (Apple Silicon)** — в [PlayCover](https://playcover.io) добавь источник в **Settings → IPA Sources → +** (или **IPA Library → Add Source**):
 
 > [!NOTE]
 > Собственные экраны AstraGram — на русском и английском; остальное приложение — интерфейс Telegram на любом его языке.
@@ -167,6 +172,7 @@ AstraGram — неофициальный клиент Telegram. С Telegram не
 
 # Что нового (сверху — самое новое)
 
+• Исправлено: после обновления до 1.0.60 на некоторых iPhone приложение показывало вход, будто все аккаунты вышли — данные были на месте, теперь аккаунты снова открываются
 • 👻 Режим призрака по расписанию (например, 23:00–08:00) и чаты-исключения, где прочтение и «печатает» отправляются как обычно
 • 🔔 «Уведомлять, когда в сети»: уведомление, когда выбранный человек появляется в сети — только если он сам показывает вам своё время
 • 📊 «Моя активность»: сколько вы были в AstraGram и сколько сообщений отправили за неделю, считается только на устройстве

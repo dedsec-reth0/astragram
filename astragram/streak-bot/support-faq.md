@@ -8,6 +8,9 @@
 https://github.com/dedsec-reth0/astragram/releases/latest . Пошагово — на сайте https://dedsec-reth0.github.io/astragram/install/ . Бесплатному Apple ID подходит обычная IPA (без «full»), ей нужен
 1 App ID; для «full» нужно 7 App ID.
 
+## Как установить AstraGram на Mac (без iPhone)?
+На Mac с процессором Apple Silicon (M1 и новее) — через PlayCover (https://playcover.io). Открой PlayCover → Settings → IPA Sources → + (или IPA Library → Add Source) и вставь адрес источника: https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json . Затем найди AstraGram в списке и скачай. PlayCover ставит iOS-приложения на macOS без джейлбрейка; это не AltStore/SideStore, у него отдельный адрес источника. Обновления приходят туда же.
+
 ## Приложение перестало открываться / вылетает сразу при запуске
 Скорее всего, истекла подпись: бесплатный Apple ID подписывает на 7 дней. Откройте AltStore/SideStore и нажмите
 Refresh All (для AltStore компьютер с AltServer должен быть в той же сети). Данные и вход при этом сохраняются. AstraGram сам
