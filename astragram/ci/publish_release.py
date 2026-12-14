@@ -282,8 +282,9 @@ def write_source(repo, workdir, versions, news):
     gh('release', 'edit', SOURCE_TAG, '--repo', repo, '--title', 'Источники AltStore и PlayCover', '--notes', notes, check=False)
 
 
-def asset_sha256(repo, download_url):
-    """The SHA-256 GitHub keeps for a release asset (`digest`), or None: PlayCover checks the download against it."""
+def release_asset(repo, download_url):
+    """The asset named by a release download URL: {url, size, sha256}, or None. PlayCover checks the download
+    against the SHA-256 (GitHub keeps it as the asset's `digest`)."""
     match = re.match(r'^https://github\.com/[^/]+/[^/]+/releases/download/([^/]+)/([^/]+)$', download_url or '')
     if not match:
         return None
@@ -295,18 +296,25 @@ def asset_sha256(repo, download_url):
     except ValueError:
         return None
     for asset in assets:
-        digest = asset.get('digest') or ''
-        if asset.get('name') == match.group(2) and digest.startswith('sha256:'):
-            return digest[len('sha256:'):]
+        if asset.get('name') == match.group(2):
+            digest = asset.get('digest') or ''
+            return {
+                'url': asset.get('browser_download_url') or download_url,
+                'size': asset.get('size') or 0,
+                'sha256': digest[len('sha256:'):] if digest.startswith('sha256:') else None,
+            }
     return None
 
 
-def write_playcover_source(repo, workdir, versions, checksum=None):
+def write_playcover_source(repo, workdir, versions):
     """The PlayCover source: the newest build only, since PlayCover lists a source's apps by bundle id.
 
     PlayCover compares `version` with the installed app's CFBundleShortVersionString (13.2.<build>), so it marks the
     newest build as an update. `itunesLookup` is where PlayCover reads the icon and the description; the app is not on
     the App Store, so it points at a file shaped like an iTunes lookup answer, published next to the source.
+
+    PlayCover gets the FULL IPA (the `-full.ipa`, with the app extensions), not the extension-stripped IPA AltStore
+    gets: PlayCover re-signs the app itself and has no free-Apple-ID App-ID limit, so it wants the complete app.
     Returns the source URL, or None when there is no build to list.
     """
     if not versions:
@@ -322,15 +330,23 @@ def write_playcover_source(repo, workdir, versions, checksum=None):
     raw = 'https://raw.githubusercontent.com/{}/master'.format(repo)
     icon_url = raw + '/astragram/assets/icon.png'
     site_url = 'https://dedsec-reth0.github.io/astragram/'
-    if checksum is None:
-        checksum = asset_sha256(repo, latest['downloadURL'])
+
+    # The full IPA sits next to the stripped one: AstraGram-<v>-<build>.ipa -> AstraGram-<v>-<build>-full.ipa.
+    full_url = re.sub(r'\.ipa$', '-full.ipa', latest['downloadURL'])
+    asset = release_asset(repo, full_url)
+    if not asset:
+        # No full IPA on this release (older builds shipped only the stripped one): fall back to the stripped IPA.
+        asset = release_asset(repo, latest['downloadURL']) or {'url': latest['downloadURL'], 'size': latest.get('size') or 0, 'sha256': None}
+    link = asset['url']
+    checksum = asset.get('sha256')
+    file_size = asset.get('size') or latest.get('size') or 0
 
     app = {
         'bundleID': BUNDLE_ID,
         'name': 'AstraGram',
         'version': version,
         'itunesLookup': lookup_url,
-        'link': latest['downloadURL'],
+        'link': link,
     }
     if checksum:
         app['checksum'] = checksum
@@ -377,7 +393,7 @@ def write_playcover_source(repo, workdir, versions, checksum=None):
             'minimumOsVersion': latest.get('minOSVersion') or '15.0',
             'trackCensoredName': 'AstraGram',
             'languageCodesISO2A': ['RU', 'EN'],
-            'fileSizeBytes': str(latest.get('size') or 0),
+            'fileSizeBytes': str(file_size),
             'sellerUrl': site_url,
             'formattedPrice': 'Free',
             'contentAdvisoryRating': '17+',
