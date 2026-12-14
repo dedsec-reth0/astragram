@@ -12,6 +12,8 @@ The IPA has no API credentials in it (every user enters their own in the app), s
 * The AltStore/SideStore source (source.json) lives as an asset of the pre-release `sidestore-source`, so its URL never
   changes: https://github.com/<repo>/releases/download/sidestore-source/source.json
   AltStore shows "Update" when the source lists a newer build than the installed one.
+* The PlayCover source (Mac, Apple Silicon) is written next to it every time: playcover.json (the newest build) and
+  playcover-itunes.json (icon and description, shaped like an iTunes lookup answer).
 * What a build brings is written in astragram/WHATSNEW.md; the release and the source show only its lines that the
   latest release does not have yet, so an update never repeats what came before.
 * The source lists every released build, newest first, so AltStore can offer any of them. The list is read from
@@ -31,6 +33,13 @@ import zipfile
 
 SOURCE_TAG = 'sidestore-source'
 SOURCE_IDENTIFIER = 'com.github.dedsec-reth0.ayugram'
+# The PlayCover source (Mac with Apple Silicon) is a sibling asset of the same pre-release, so its URL never changes
+# either: https://github.com/<repo>/releases/download/sidestore-source/playcover.json
+# PlayCover 3.1.0 decodes {name, data}; its development branch also requires `id`, a fixed UUID: unknown keys are
+# ignored by both, so the file carries all three.
+PLAYCOVER_FILE = 'playcover.json'
+PLAYCOVER_ITUNES_FILE = 'playcover-itunes.json'
+PLAYCOVER_SOURCE_ID = 'F7972324-9142-4336-8928-EAAFB7FB04EE'
 BUNDLE_ID = 'ph.telegra.Telegraph'
 MAX_NEWS = 5
 # The version people see: 1.0.1, 1.0.2, ... one step per build after MARKETING_BASE, shown via `marketingVersion`.
@@ -264,9 +273,129 @@ def write_source(repo, workdir, versions, news):
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(source, f, ensure_ascii=False, indent=2)
     gh('release', 'upload', SOURCE_TAG, path, '--repo', repo, '--clobber')
-    gh('release', 'edit', SOURCE_TAG, '--repo', repo, '--title', 'Источник AltStore', '--notes',
-       'Источник AstraGram для AltStore и SideStore. Добавьте этот адрес в **Browse → Sources → +**:\n\n```\n{}\n```\n\nФайл обновляется сам после каждой сборки.'.format(source_url), check=False)
     print('source updated:', source_url)
+    playcover_url = write_playcover_source(repo, workdir, versions)
+    notes = 'Источник AstraGram для AltStore и SideStore. Добавьте этот адрес в **Browse → Sources → +**:\n\n```\n{}\n```\n'.format(source_url)
+    if playcover_url:
+        notes += '\nНа Mac с Apple Silicon — источник для [PlayCover](https://playcover.io): **Settings → IPA Sources → +** (или **IPA Library → Add Source**):\n\n```\n{}\n```\n'.format(playcover_url)
+    notes += '\nФайлы обновляются сами после каждой сборки.'
+    gh('release', 'edit', SOURCE_TAG, '--repo', repo, '--title', 'Источники AltStore и PlayCover', '--notes', notes, check=False)
+
+
+def asset_sha256(repo, download_url):
+    """The SHA-256 GitHub keeps for a release asset (`digest`), or None: PlayCover checks the download against it."""
+    match = re.match(r'^https://github\.com/[^/]+/[^/]+/releases/download/([^/]+)/([^/]+)$', download_url or '')
+    if not match:
+        return None
+    result = gh('api', 'repos/{}/releases/tags/{}'.format(repo, match.group(1)), check=False)
+    if result.returncode != 0:
+        return None
+    try:
+        assets = json.loads(result.stdout).get('assets') or []
+    except ValueError:
+        return None
+    for asset in assets:
+        digest = asset.get('digest') or ''
+        if asset.get('name') == match.group(2) and digest.startswith('sha256:'):
+            return digest[len('sha256:'):]
+    return None
+
+
+def write_playcover_source(repo, workdir, versions, checksum=None):
+    """The PlayCover source: the newest build only, since PlayCover lists a source's apps by bundle id.
+
+    PlayCover compares `version` with the installed app's CFBundleShortVersionString (13.2.<build>), so it marks the
+    newest build as an update. `itunesLookup` is where PlayCover reads the icon and the description; the app is not on
+    the App Store, so it points at a file shaped like an iTunes lookup answer, published next to the source.
+    Returns the source URL, or None when there is no build to list.
+    """
+    if not versions:
+        return None
+    latest = versions[0]
+    build = latest['buildVersion']
+    version = latest.get('version') or ''
+    if not version.endswith('.' + build):
+        version = '{}.{}'.format(version or '13.2', build)
+    base = 'https://github.com/{}/releases/download/{}'.format(repo, SOURCE_TAG)
+    playcover_url = '{}/{}'.format(base, PLAYCOVER_FILE)
+    lookup_url = '{}/{}'.format(base, PLAYCOVER_ITUNES_FILE)
+    raw = 'https://raw.githubusercontent.com/{}/master'.format(repo)
+    icon_url = raw + '/astragram/assets/icon.png'
+    site_url = 'https://dedsec-reth0.github.io/astragram/'
+    if checksum is None:
+        checksum = asset_sha256(repo, latest['downloadURL'])
+
+    app = {
+        'bundleID': BUNDLE_ID,
+        'name': 'AstraGram',
+        'version': version,
+        'itunesLookup': lookup_url,
+        'link': latest['downloadURL'],
+    }
+    if checksum:
+        app['checksum'] = checksum
+    source = {'name': 'AstraGram', 'id': PLAYCOVER_SOURCE_ID, 'data': [app]}
+
+    # Every field PlayCover's ITunesResult decodes without `?` must be present, or the whole answer is dropped.
+    date = latest.get('date') or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    itunes = {
+        'resultCount': 1,
+        'results': [{
+            'isGameCenterEnabled': False,
+            'features': [],
+            'advisories': [],
+            'supportedDevices': ['iPhone', 'iPad', 'Mac'],
+            'screenshotUrls': ['{}/astragram/assets/altstore/card-{}.jpg'.format(raw, n) for n in range(1, 6)],
+            'ipadScreenshotUrls': [],
+            'appletvScreenshotUrls': [],
+            'artworkUrl60': icon_url,
+            'artworkUrl512': icon_url,
+            'artworkUrl100': icon_url,
+            'artistViewUrl': 'https://github.com/{}'.format(repo),
+            'kind': 'software',
+            'artistId': 0,
+            'artistName': 'AstraGram',
+            'genres': ['Social Networking'],
+            'price': 0,
+            'releaseNotes': latest.get('localizedDescription') or '',
+            'description': APP_DESCRIPTION,
+            'isVppDeviceBasedLicensingEnabled': False,
+            'primaryGenreName': 'Social Networking',
+            'primaryGenreId': 6005,
+            'bundleId': BUNDLE_ID,
+            'genreIds': ['6005'],
+            'currency': 'USD',
+            'releaseDate': date,
+            'sellerName': 'AstraGram',
+            'trackId': 0,
+            'trackName': 'AstraGram',
+            'currentVersionReleaseDate': date,
+            'averageUserRating': 0,
+            'averageUserRatingForCurrentVersion': 0,
+            'trackViewUrl': site_url,
+            'trackContentRating': '17+',
+            'minimumOsVersion': latest.get('minOSVersion') or '15.0',
+            'trackCensoredName': 'AstraGram',
+            'languageCodesISO2A': ['RU', 'EN'],
+            'fileSizeBytes': str(latest.get('size') or 0),
+            'sellerUrl': site_url,
+            'formattedPrice': 'Free',
+            'contentAdvisoryRating': '17+',
+            'userRatingCountForCurrentVersion': 0,
+            'version': version,
+            'wrapperType': 'software',
+            'userRatingCount': 0,
+        }],
+    }
+    paths = []
+    for name, payload in ((PLAYCOVER_FILE, source), (PLAYCOVER_ITUNES_FILE, itunes)):
+        path = os.path.join(workdir, name)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        paths.append(path)
+    gh('release', 'upload', SOURCE_TAG, *paths, '--repo', repo, '--clobber')
+    print('playcover source updated:', playcover_url)
+    return playcover_url
 
 
 def refresh_source(arguments):
@@ -317,6 +446,7 @@ def main():
     full_name = 'AstraGram-{}-{}-full.ipa'.format(version, build)
     download_url = 'https://github.com/{}/releases/download/{}/{}'.format(repo, tag, asset_name)
     source_url = 'https://github.com/{}/releases/download/{}/source.json'.format(repo, SOURCE_TAG)
+    playcover_url = 'https://github.com/{}/releases/download/{}/{}'.format(repo, SOURCE_TAG, PLAYCOVER_FILE)
     commit_title = subprocess.run(['git', 'log', '-1', '--pretty=%s'], capture_output=True, text=True).stdout.strip()
     # Only what is new since the latest release; the commit title when nothing in WHATSNEW.md is.
     whats_new = only_new(read_notes(WHATSNEW_PATH, ''), repo) or commit_title
@@ -334,6 +464,12 @@ def main():
 
 Или скачайте файл ниже и откройте его в AltStore: **My Apps → +**.
 
+На Mac с Apple Silicon — в [PlayCover](https://playcover.io): **Settings → IPA Sources → +**, адрес источника:
+
+```
+{playcover_url}
+```
+
 | Файл | Для кого |
 | --- | --- |
 | `{asset_name}` | Бесплатный Apple ID: без расширений, нужен 1 App ID |
@@ -342,7 +478,7 @@ def main():
 При первом запуске введите свои API ID и API Hash с [my.telegram.org](https://my.telegram.org).
 
 <sub>Коммит: {commit_title}</sub>
-'''.format(whats_new=whats_new, source_url=source_url, asset_name=asset_name, full_name=full_name, commit_title=commit_title)
+'''.format(whats_new=whats_new, source_url=source_url, playcover_url=playcover_url, asset_name=asset_name, full_name=full_name, commit_title=commit_title)
     # The uploaded file keeps its own name (a `#label` only changes the label), so it is copied under the asset name.
     upload_dir = tempfile.mkdtemp()
     upload_path = os.path.join(upload_dir, asset_name)
