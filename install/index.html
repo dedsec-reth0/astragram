@@ -205,6 +205,11 @@ html.pt-out body{opacity:0;filter:blur(10px);transition:opacity .38s cubic-bezie
     <div class="srcrow"><code id="srcurl"></code><button class="copy" id="copy" data-i="inst.copy"></button></div>
     <ol class="manual"><li><span data-i="inst.manual.0"></span></li><li><span data-i="inst.manual.1"></span></li><li><span data-i="inst.manual.2"></span></li></ol>
    </div>
+   <div class="src pc">
+    <div class="lbl" data-i="inst.pc.lbl"></div>
+    <div class="srcrow"><code id="pcurl"></code><button class="copy" id="pccopy" data-i="inst.copy"></button></div>
+    <ol class="manual"><li><span data-i="inst.pc.manual.0"></span></li><li><span data-i="inst.pc.manual.1"></span></li></ol>
+   </div>
   </div>
  </section>
 
@@ -246,9 +251,11 @@ html.pt-out body{opacity:0;filter:blur(10px);transition:opacity .38s cubic-bezie
 <script>
 (function(){
  var SRC='https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json';
+ var PC='https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json';
  var $=function(s){return document.querySelector(s)};
  var enc=encodeURIComponent(SRC);
  $('#srcurl').textContent=SRC;
+ $('#pcurl').textContent=PC;
  $('#alt').href='altstore://source?url='+enc;
  $('#side').href='sidestore://source?url='+enc;
 
@@ -281,9 +288,10 @@ html.pt-out body{opacity:0;filter:blur(10px);transition:opacity .38s cubic-bezie
 
  /* ---- copy ---- */
  var toast=$('#toast'),tt;
- $('#copy').onclick=function(){var b=this;function ok(){b.textContent=D.inst.done;toast.textContent=D.inst.copied;toast.classList.add('show');clearTimeout(tt);tt=setTimeout(function(){b.textContent=D.inst.copy;toast.classList.remove('show')},1600)}
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(SRC).then(ok,function(){})}
-  else{var t=document.createElement('textarea');t.value=SRC;t.setAttribute('readonly','');t.style.position='absolute';t.style.left='-9999px';document.body.appendChild(t);t.select();try{document.execCommand('copy');ok()}catch(e){}document.body.removeChild(t)}};
+ function copyBtn(btn,text){btn.onclick=function(){var b=this;function ok(){b.textContent=D.inst.done;toast.textContent=D.inst.copied;toast.classList.add('show');clearTimeout(tt);tt=setTimeout(function(){b.textContent=D.inst.copy;toast.classList.remove('show')},1600)}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(ok,function(){})}
+  else{var t=document.createElement('textarea');t.value=text;t.setAttribute('readonly','');t.style.position='absolute';t.style.left='-9999px';document.body.appendChild(t);t.select();try{document.execCommand('copy');ok()}catch(e){}document.body.removeChild(t)}}}
+ copyBtn($('#copy'),SRC);copyBtn($('#pccopy'),PC);
 
  /* ---- latest release: direct IPA links, sizes, version ---- */
  try{fetch('https://api.github.com/repos/dedsec-reth0/astragram/releases/latest').then(function(r){return r.ok?r.json():null}).then(function(j){
