@@ -527,14 +527,18 @@ func openResolvedUrlImpl(
                                 navigationController?.pushViewController(controller)
                             })
                         } else {
-                            let joinLinkPreviewController = JoinLinkPreviewController(context: context, link: link, navigateToPeer: { peer, peekData in
-                                openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: peekData))
-                            }, parentNavigationController: navigationController, resolvedState: resolvedState)
-                            if joinLinkPreviewController.navigationPresentation == .flatModal {
-                                navigationController?.pushViewController(joinLinkPreviewController)
-                            } else {
-                                present(joinLinkPreviewController, nil)
-                            }
+                            astraOpenPublicInviteForReading(context: context, invite: invite, open: { peer in
+                                openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: nil))
+                            }, fallback: {
+                                let joinLinkPreviewController = JoinLinkPreviewController(context: context, link: link, navigateToPeer: { peer, peekData in
+                                    openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: peekData))
+                                }, parentNavigationController: navigationController, resolvedState: resolvedState)
+                                if joinLinkPreviewController.navigationPresentation == .flatModal {
+                                    navigationController?.pushViewController(joinLinkPreviewController)
+                                } else {
+                                    present(joinLinkPreviewController, nil)
+                                }
+                            })
                         }
                     default:
                         let joinLinkPreviewController = JoinLinkPreviewController(context: context, link: link, navigateToPeer: { peer, peekData in
@@ -548,14 +552,39 @@ func openResolvedUrlImpl(
                     }
                 })
             } else {
-                let joinLinkPreviewController = JoinLinkPreviewController(context: context, link: link, navigateToPeer: { peer, peekData in
-                    openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: peekData))
-                }, parentNavigationController: navigationController, resolvedState: nil)
-                if joinLinkPreviewController.navigationPresentation == .flatModal {
-                    navigationController?.pushViewController(joinLinkPreviewController)
-                } else {
-                    present(joinLinkPreviewController, nil)
+                let presentCard: (ExternalJoiningChatState?) -> Void = { [weak navigationController] resolvedState in
+                    let joinLinkPreviewController = JoinLinkPreviewController(context: context, link: link, navigateToPeer: { peer, peekData in
+                        openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: peekData))
+                    }, parentNavigationController: navigationController, resolvedState: resolvedState)
+                    if joinLinkPreviewController.navigationPresentation == .flatModal {
+                        navigationController?.pushViewController(joinLinkPreviewController)
+                    } else {
+                        present(joinLinkPreviewController, nil)
+                    }
                 }
+                // AstraGram: open the chat for reading whenever Telegram allows it (a preview, or a public chat behind an
+                // invite link); the card only when it doesn't.
+                let _ = (context.engine.peers.joinLinkInformation(link)
+                |> map(Optional.init)
+                |> `catch` { _ -> Signal<ExternalJoiningChatState?, NoError> in
+                    return .single(nil)
+                }
+                |> deliverOnMainQueue).startStandalone(next: { resolvedState in
+                    switch resolvedState {
+                    case let .alreadyJoined(peer)?:
+                        openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: nil))
+                    case let .peek(peer, deadline)?:
+                        openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: ChatPeekTimeout(deadline: deadline, linkData: link)))
+                    case let .invite(invite)? where invite.subscriptionPricing == nil:
+                        astraOpenPublicInviteForReading(context: context, invite: invite, open: { peer in
+                            openPeer(peer, .chat(textInputState: nil, subject: nil, peekData: nil))
+                        }, fallback: {
+                            presentCard(resolvedState)
+                        })
+                    default:
+                        presentCard(resolvedState)
+                    }
+                })
             }
         case let .joinCall(link):
             dismissInput()
@@ -2192,4 +2221,47 @@ func openResolvedUrlImpl(
                 navigationController?.pushViewController(controller)
             }
     }
+}
+
+
+/// AstraGram: an invite link to a chat that is also public. Telegram's answer to the link carries no chat id, only the
+/// title, photo and member count, so the public chat is looked up by title and matched by member count; a public
+/// chat can be read without joining, with Join at the bottom. Anything not found for sure gets the usual card.
+private func astraOpenPublicInviteForReading(context: AccountContext, invite: ExternalJoiningChatState.Invite, open: @escaping (EnginePeer) -> Void, fallback: @escaping () -> Void) {
+    guard invite.flags.isPublic, !invite.flags.requestNeeded, invite.subscriptionPricing == nil, !invite.title.isEmpty else {
+        fallback()
+        return
+    }
+    let title = invite.title.lowercased()
+    let members = Int(invite.participantsCount)
+    let _ = (context.engine.contacts.searchRemotePeers(query: invite.title)
+    |> take(1)
+    |> timeout(5.0, queue: .mainQueue(), alternate: .single(([], [])))
+    |> deliverOnMainQueue).startStandalone(next: { local, remote in
+        let candidates = (local + remote).filter { found in
+            guard case let .channel(channel) = found.peer, channel.addressName != nil, channel.title.lowercased() == title else {
+                return false
+            }
+            if channel.flags.contains(.requestToJoin) {
+                return false
+            }
+            switch channel.info {
+            case .broadcast:
+                if !invite.flags.isBroadcast { return false }
+            case .group:
+                if invite.flags.isBroadcast { return false }
+            }
+            guard let subscribers = found.subscribers else {
+                return false
+            }
+            return abs(Int(subscribers) - members) <= max(5, members / 100)
+        }
+        var seen = Set<EnginePeer.Id>()
+        let unique = candidates.filter { seen.insert($0.peer.id).inserted }
+        if unique.count == 1, let peer = unique.first?.peer {
+            open(peer)
+        } else {
+            fallback()
+        }
+    })
 }
