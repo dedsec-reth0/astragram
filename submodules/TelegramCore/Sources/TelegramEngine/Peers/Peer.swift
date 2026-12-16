@@ -392,6 +392,14 @@ public extension EnginePeer.Presence {
         return lastActivity
     }
 
+    /// Stock Telegram: someone whose time is hidden ("recently") shows as online for 30 seconds after
+    /// the app sees them act. The end of that moment, or nil.
+    func stockOnlineUntil(at now: Int32) -> Int32? {
+        guard case .recently = status, lastActivity > 0 else { return nil }
+        let activeUntil = lastActivity + 30
+        return activeUntil >= now ? activeUntil : nil
+    }
+
     func nextStatusRefresh(at now: Int32) -> Double {
         switch status {
         case let .present(until):
@@ -400,6 +408,9 @@ public extension EnginePeer.Presence {
             if age < 3600 { return Double(60 - age % 60) }
             return age < 7 * 86400 ? Double(3600 - age % 3600) : .infinity
         case .recently, .lastWeek, .lastMonth:
+            if let onlineUntil = stockOnlineUntil(at: now) {
+                return Double(onlineUntil - now) + 1
+            }
             guard let observed = observedActivity(at: now), let window = self.activityWindow else { return .infinity }
             let age = now - observed
             let midnight = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: Double(now)))

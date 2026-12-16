@@ -7,7 +7,13 @@ import SwiftSignalKit
 private let localFeedChannelStep = 40
 private let localFeedInitialPostsPerChannel = 10
 private let localFeedPostsPerChannelStep = 10
-private let localFeedMaxPostsPerChannel = 60
+private let localFeedMaxPostsPerChannel = 40
+/// The most channels the feed ever follows, however many the chat list has: each one is a live history view.
+private let localFeedMaxChannels = 120
+/// Channel views are opened (or widened for more posts) at most this many at a time, a batch per interval, so a
+/// step never sends a burst of `messages.getHistory` requests (FLOOD_WAIT).
+private let localFeedOpenBatch = 20
+private let localFeedOpenInterval: Double = 0.75
 /// The window the screen gets (the server feed's pages are this size too): the newest posts of the merged list,
 /// grown by a page on Load older. The rows beyond it stay merged but unlisted, so the list never holds every
 /// channel's every loaded post at once.
@@ -53,13 +59,15 @@ private final class LocalFeedChannel {
     var posts: [FeedPageMessage]?
     /// The view reaches the channel's first post: nothing older is left to load.
     var isExhausted = false
+    /// How many posts its current view asks for; 0 until the view is opened.
+    var requestedCount = 0
 }
 
 /// The Added feed built on the device, without the server's feed: the latest posts of the subscribed broadcast
 /// channels (the chat list's, main and archived), merged by date, newest first. Each channel's history is a plain
 /// Postbox view: its holes are filled with `messages.getHistory`, but the channel is never polled (these are the
-/// chat list's channels, whose new posts arrive as the chat list's do), so 40 channels cost the server nothing
-/// while the feed is open. "Older" asks every channel for more of its posts; there is never anything "newer" than
+/// chat list's channels, whose new posts arrive as the chat list's do), so the followed channels (at most
+/// `localFeedMaxChannels`) cost the server nothing while the feed is open. Views open in small timed batches. "Older" asks every channel for more of its posts; there is never anything "newer" than
 /// the window, which is live.
 final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     private let queue: Queue
@@ -84,6 +92,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     private var hasReadState = false
     private var pendingReadPosition: EngineFeedPosition?
     private var readTimer: SwiftSignalKit.Timer?
+    private var openTimer: SwiftSignalKit.Timer?
 
     private let readStateDisposable = MetaDisposable()
     private let channelsDisposable = MetaDisposable()
@@ -127,6 +136,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         self.readWriteDisposable.dispose()
         self.readTimer?.invalidate()
         self.coalesceTimer?.invalidate()
+        self.openTimer?.invalidate()
     }
 
     private func pushState() {
@@ -178,12 +188,35 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         }))
     }
 
+    /// The channels followed now: the most recently active, never more than `localFeedMaxChannels`.
+    private var followedChannelCount: Int {
+        return min(self.channelCount, localFeedMaxChannels)
+    }
+
+    /// The next channel the feed could follow, if the cap leaves room for it.
+    private var nextUnfollowedChannel: EngineFeedPosition? {
+        guard self.channelCount < localFeedMaxChannels else {
+            return nil
+        }
+        return self.availableChannels.dropFirst(self.channelCount).first
+    }
+
+    private func needsView(_ channel: LocalFeedChannel) -> Bool {
+        return channel.requestedCount == 0 || (channel.requestedCount < self.postsPerChannel && !channel.isExhausted)
+    }
+
+    /// Some followed channel still waits for its view, or for a wider one.
+    private var hasPendingViews: Bool {
+        return self.channels.values.contains(where: { self.needsView($0) })
+    }
+
     /// Follows each channel in `channelIds`: a channel that leaves the list is dropped and one that joins it is
-    /// added, the others keep their views (a reorder changes nothing). `resubscribe` re-opens every view, for a
-    /// new `postsPerChannel`.
+    /// added, the others keep their views (a reorder changes nothing). `resubscribe` drops every view (a new first
+    /// window). A larger `postsPerChannel` needs no resubscription: `openPendingViews` widens the views that can
+    /// still grow, a batch at a time, and each keeps its posts until the wider view answers.
     private func updateChannelSubscriptions(resubscribe: Bool) {
         self.mergeGeneration += 1
-        self.channelIds = self.availableChannels.prefix(self.channelCount).map(\.peerId)
+        self.channelIds = self.availableChannels.prefix(self.followedChannelCount).map(\.peerId)
         let ids = Set(self.channelIds)
         // Remove a hidden, locked or unfollowed channel before waiting on any new history view.
         if self.merged.contains(where: { !ids.contains($0.peerId) }) {
@@ -195,19 +228,56 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
             self.channels.removeValue(forKey: peerId)
         }
         for peerId in self.channelIds where self.channels[peerId] == nil {
-            let channel = LocalFeedChannel()
-            self.channels[peerId] = channel
-            channel.disposable.set((self.channelPosts(peerId: peerId, count: self.postsPerChannel)
-            |> deliverOn(self.queue)).start(next: { [weak self, weak channel] posts, isExhausted in
-                guard let self, let channel else {
-                    return
-                }
-                channel.posts = posts
-                channel.isExhausted = isExhausted
-                self.postsUpdated()
-            }))
+            self.channels[peerId] = LocalFeedChannel()
         }
+        self.openPendingViews()
         self.postsUpdated()
+    }
+
+    /// Opens the views of the channels that have none yet, or widens those that can show more posts, most recently
+    /// active first: a batch now and the rest a batch per `localFeedOpenInterval`.
+    private func openPendingViews() {
+        guard self.openTimer == nil else {
+            return
+        }
+        var opened = 0
+        for peerId in self.channelIds {
+            if opened >= localFeedOpenBatch {
+                break
+            }
+            guard let channel = self.channels[peerId], self.needsView(channel) else {
+                continue
+            }
+            self.openView(peerId: peerId, channel: channel)
+            opened += 1
+        }
+        guard opened > 0 else {
+            return
+        }
+        let timer = SwiftSignalKit.Timer(timeout: localFeedOpenInterval, repeat: false, completion: { [weak self] in
+            guard let self else {
+                return
+            }
+            self.openTimer = nil
+            self.openPendingViews()
+        }, queue: self.queue)
+        self.openTimer = timer
+        timer.start()
+    }
+
+    private func openView(peerId: PeerId, channel: LocalFeedChannel) {
+        let count = self.postsPerChannel
+        channel.requestedCount = count
+        // Replaces (and disposes) a narrower view; its posts stay until this one answers.
+        channel.disposable.set((self.channelPosts(peerId: peerId, count: count)
+        |> deliverOn(self.queue)).start(next: { [weak self, weak channel] posts, isExhausted in
+            guard let self, let channel else {
+                return
+            }
+            channel.posts = posts
+            channel.isExhausted = isExhausted
+            self.postsUpdated()
+        }))
     }
 
     /// A channel's latest `count` posts, newest last, and whether they reach its first post.
@@ -265,9 +335,9 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     private func mergePosts() {
         self.mergeGeneration += 1
         let generation = self.mergeGeneration
-        let atHistoryLimit = self.postsPerChannel >= localFeedMaxPostsPerChannel
-        let lists = self.channels.values.map { ($0.posts ?? [], $0.isExhausted || atHistoryLimit) }
-        let nextChannel = self.availableChannels.dropFirst(self.channelCount).first
+        // A channel still waiting to be widened bounds the page with the posts it has.
+        let lists = self.channels.values.map { ($0.posts ?? [], $0.isExhausted || $0.requestedCount >= localFeedMaxPostsPerChannel) }
+        let nextChannel = self.nextUnfollowedChannel
         self.workQueue.async { [weak self] in
             let (merged, loadMoreChannelsFirst) = mergeLocalFeedPage(lists, nextChannel: nextChannel)
             self?.queue.async {
@@ -275,8 +345,8 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
                     return
                 }
                 self.loadMoreChannelsFirst = loadMoreChannelsFirst
-                if loadMoreChannelsFirst && (merged.isEmpty || (self.state.isLoadingOlder && merged.count <= self.state.entries.count)) {
-                    self.channelCount += localFeedChannelStep
+                if loadMoreChannelsFirst && self.channelCount < localFeedMaxChannels && (merged.isEmpty || (self.state.isLoadingOlder && merged.count <= self.state.entries.count)) {
+                    self.channelCount = min(localFeedMaxChannels, self.channelCount + localFeedChannelStep)
                     self.updateChannelSubscriptions(resubscribe: false)
                     return
                 }
@@ -295,8 +365,9 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         self.state.isLoadingNewer = false
         self.state.hasError = false
         self.state.hasNewer = false
-        let moreHistory = self.postsPerChannel < localFeedMaxPostsPerChannel && self.channels.values.contains { !$0.isExhausted }
-        self.state.hasOlder = self.merged.count > entries.count || self.availableChannels.count > self.channelCount || moreHistory
+        let moreHistory = self.channels.values.contains { !$0.isExhausted && $0.requestedCount < localFeedMaxPostsPerChannel }
+        let moreChannels = min(self.availableChannels.count, localFeedMaxChannels) > self.channelCount
+        self.state.hasOlder = self.merged.count > entries.count || moreChannels || moreHistory
         self.state.newestKnownPosition = entries.first?.position
         if isFirstWindow {
             self.state.windowGeneration += 1
@@ -343,12 +414,16 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         self.pushState()
         if self.merged.count > self.state.entries.count {
             self.applyWindow()
-        } else if self.availableChannels.count > self.channelCount && (self.loadMoreChannelsFirst || self.postsPerChannel >= localFeedMaxPostsPerChannel) {
-            self.channelCount += localFeedChannelStep
+        } else if self.nextUnfollowedChannel != nil && (self.loadMoreChannelsFirst || self.postsPerChannel >= localFeedMaxPostsPerChannel) {
+            self.channelCount = min(localFeedMaxChannels, self.channelCount + localFeedChannelStep)
             self.updateChannelSubscriptions(resubscribe: false)
+        } else if self.hasPendingViews {
+            // The last step's views are still opening in batches: their posts end this load, and a further step
+            // would only queue more requests.
+            self.openPendingViews()
         } else if self.postsPerChannel < localFeedMaxPostsPerChannel {
             self.postsPerChannel = min(localFeedMaxPostsPerChannel, self.postsPerChannel + localFeedPostsPerChannelStep)
-            self.updateChannelSubscriptions(resubscribe: true)
+            self.updateChannelSubscriptions(resubscribe: false)
         } else {
             self.applyWindow()
         }

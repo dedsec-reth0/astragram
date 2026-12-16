@@ -90,7 +90,13 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var contactsTab: Bool
     /// Look: the Calls tab in the tab bar (Telegram's own "Show Calls Tab" switch mirrors it).
     public var callsTab: Bool
-    public var newsTab: Bool = true
+    /// Look: the News tab (posts from subscribed channels). Opt-in. Stored under a new name (1.0.63): 1.0.62 saved
+    /// it as on for everyone, so the old "newsTab" value is ignored and everyone starts with it off.
+    public var newsTabOptIn: Bool = false
+    public var newsTab: Bool {
+        get { return self.newsTabOptIn }
+        set { self.newsTabOptIn = newValue }
+    }
     /// Look: black, white and grays only, in the dark and the light appearance.
     public var monochrome: Bool
     /// Security: cover the screen while the app is not active, so the app switcher shows nothing of it.
@@ -189,6 +195,8 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var relativeLastSeen: Bool = false
     /// Show the latest interaction time when Telegram only supplies an approximate status.
     public var showObservedActivity: Bool = true
+    /// The "Video Note" button in the attachment menu: a video from the gallery sent as a round video message.
+    public var galleryVideoNoteButton: Bool = true
     /// The chat list's title instead of "Chats" (empty: Telegram's).
     public var chatListTitle: String = ""
     /// The own phone number is not shown at the top of Settings.
@@ -547,7 +555,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.musicCapsule = try container.decodeIfPresent(Bool.self, forKey: .musicCapsule) ?? d.musicCapsule
         self.contactsTab = try container.decodeIfPresent(Bool.self, forKey: .contactsTab) ?? d.contactsTab
         self.callsTab = try container.decodeIfPresent(Bool.self, forKey: .callsTab) ?? d.callsTab
-        self.newsTab = try container.decodeIfPresent(Bool.self, forKey: .newsTab) ?? d.newsTab
+        self.newsTabOptIn = try container.decodeIfPresent(Bool.self, forKey: .newsTabOptIn) ?? d.newsTabOptIn
         self.monochrome = try container.decodeIfPresent(Bool.self, forKey: .monochrome) ?? d.monochrome
         self.hideInAppSwitcher = try container.decodeIfPresent(Bool.self, forKey: .hideInAppSwitcher) ?? d.hideInAppSwitcher
         self.blockThirdPartyKeyboards = try container.decodeIfPresent(Bool.self, forKey: .blockThirdPartyKeyboards) ?? d.blockThirdPartyKeyboards
@@ -597,6 +605,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.pauseMediaOnMinimize = try container.decodeIfPresent(Bool.self, forKey: .pauseMediaOnMinimize) ?? d.pauseMediaOnMinimize
         self.relativeLastSeen = try container.decodeIfPresent(Bool.self, forKey: .relativeLastSeen) ?? d.relativeLastSeen
         self.showObservedActivity = try container.decodeIfPresent(Bool.self, forKey: .showObservedActivity) ?? d.showObservedActivity
+        self.galleryVideoNoteButton = try container.decodeIfPresent(Bool.self, forKey: .galleryVideoNoteButton) ?? d.galleryVideoNoteButton
         self.chatListTitle = try container.decodeIfPresent(String.self, forKey: .chatListTitle) ?? d.chatListTitle
         self.hideOwnPhone = try container.decodeIfPresent(Bool.self, forKey: .hideOwnPhone) ?? d.hideOwnPhone
         self.showDataCenter = try container.decodeIfPresent(Bool.self, forKey: .showDataCenter) ?? d.showDataCenter

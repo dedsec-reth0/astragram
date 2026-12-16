@@ -219,18 +219,18 @@ func _internal_translateTexts(network: Network, texts: [(String, [MessageTextEnt
 
 // The API accepts a single tone per request. Group by tone and put each result back
 // at its original index so a casual reply never changes the tone of neighbouring posts.
-func astraTranslateChatTexts(network: Network, texts: [(String, [MessageTextEntity])], toLang: String, tone: TranslationTone = .neutral) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
+func astraTranslateChatTexts(network: Network, texts: [(String, [MessageTextEntity])], toLang: String, tone: TranslationTone = .neutral, fromLang: String? = nil) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
     typealias Text = (String, [MessageTextEntity])
     var output = texts
     var groups: [TranslationTone: [Int]] = [:]
     for (index, item) in texts.enumerated() {
         let (text, entities) = item
         guard !text.isEmpty else { continue }
-        if tone == .neutral, entities.isEmpty, let reply = AstraChatLanguage.shortReply(text, to: toLang) {
+        if tone == .neutral, entities.isEmpty, let reply = AstraChatLanguage.shortReply(text, to: toLang, fromLang: fromLang) {
             output[index] = (reply, [])
             continue
         }
-        let requestedTone = tone == .neutral && AstraChatLanguage.isInformal(text) ? TranslationTone.casual : tone
+        let requestedTone = tone == .neutral && AstraChatLanguage.isInformal(text, fromLang: fromLang) ? TranslationTone.casual : tone
         groups[requestedTone, default: []].append(index)
     }
     guard !groups.isEmpty else { return .single(output) }
@@ -239,7 +239,7 @@ func astraTranslateChatTexts(network: Network, texts: [(String, [MessageTextEnti
         let inputs = indices.map { index -> Text in
             let item = texts[index]
             guard tone == .neutral, requestedTone == .casual, item.1.isEmpty else { return item }
-            return (AstraChatLanguage.expanded(item.0, to: toLang), [])
+            return (AstraChatLanguage.expanded(item.0, to: toLang, fromLang: fromLang), [])
         }
         let request = _internal_translateTexts(network: network, texts: inputs, toLang: toLang, tone: requestedTone)
         return request
@@ -411,7 +411,7 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
                 var start = 0
                 while start < texts.count {
                     let chunk = Array(texts[start ..< min(texts.count, start + chunkSize)])
-                    chunkSignals.append(astraTranslateChatTexts(network: account.network, texts: chunk, toLang: toLang, tone: tone))
+                    chunkSignals.append(astraTranslateChatTexts(network: account.network, texts: chunk, toLang: toLang, tone: tone, fromLang: fromLang))
                     start += chunkSize
                 }
                 msgs = combineLatest(chunkSignals)

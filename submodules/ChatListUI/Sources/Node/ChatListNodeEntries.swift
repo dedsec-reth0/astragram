@@ -620,14 +620,22 @@ struct ChatListContactPeer {
 }
 
 func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, savedMessagesPeer: EnginePeer?, foundPeers: [(EnginePeer, EnginePeer?)], hideArchivedFolderByDefault: Bool, displayArchiveIntro: Bool, mode: ChatListNodeMode, chatListLocation: ChatListControllerLocation, contacts: [ChatListContactPeer], accountPeerId: EnginePeer.Id, isMainTab: Bool) -> (entries: [ChatListNodeEntry], loading: Bool) {
-    let hiddenIds = Set(AstraHiddenChats.all)
+    let hiddenIds = Set(AstraHiddenChats.all(accountPeerId: accountPeerId.toInt64()))
     let foundPeers = foundPeers.filter { !hiddenIds.contains($0.0.id.toInt64()) }
-    // Archive summaries use a separate list and top message, outside the ordinary chat rows.
+    // Archive summaries use a separate list and top message, outside the ordinary chat rows. The postbox leaves hidden
+    // chats out of them (`astraExcludeHiddenChatsFromChatLists`), so the peers and the preview are the visible chats';
+    // the filter below only covers the moment before it applies. The unread count is the group's total, so every
+    // hidden archived unread chat is taken off it, not only those among the few peers listed.
     var groupItems = view.groupItems.map { group -> EngineChatList.GroupItem in
         guard !hiddenIds.isEmpty else { return group }
         let visible = group.items.filter { !hiddenIds.contains($0.peer.peerId.toInt64()) }
         let message = group.topMessage.flatMap { hiddenIds.contains($0.id.peerId.toInt64()) ? nil : $0 }
-        let hiddenUnread = group.items.filter { $0.isUnread && hiddenIds.contains($0.peer.peerId.toInt64()) }.count
+        let hiddenUnread: Int
+        if case .archive = group.id {
+            hiddenUnread = max(state.astraHiddenArchivedUnreadCount, group.items.filter { $0.isUnread && hiddenIds.contains($0.peer.peerId.toInt64()) }.count)
+        } else {
+            hiddenUnread = group.items.filter { $0.isUnread && hiddenIds.contains($0.peer.peerId.toInt64()) }.count
+        }
         return EngineChatList.GroupItem(id: group.id, topMessage: message, items: visible, unreadCount: max(0, group.unreadCount - hiddenUnread))
     }
     if isMainTab && state.archiveStoryState != nil && groupItems.isEmpty {

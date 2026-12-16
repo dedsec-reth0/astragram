@@ -307,7 +307,7 @@ final class AuthorizedApplicationContext {
             ))
             |> map { chatListIndexMap in
                 return messageList.filter { item in
-                    guard let message = item.messages.first, !AstraHiddenChats.isHidden(message.id.peerId.toInt64()) else {
+                    guard let message = item.messages.first, !AstraHiddenChats.isHidden(message.id.peerId.toInt64(), accountPeerId: context.account.peerId.toInt64()) else {
                         return false
                     }
                     if let maybeChatListIndex = chatListIndexMap[message.id.peerId], maybeChatListIndex != nil {
@@ -371,7 +371,7 @@ final class AuthorizedApplicationContext {
                                 return
                             }
                             
-                            guard !locked, !AstraHiddenChats.isHidden(firstMessage.id.peerId.toInt64()) else {
+                            guard !locked, !AstraHiddenChats.isHidden(firstMessage.id.peerId.toInt64(), accountPeerId: strongSelf.context.account.peerId.toInt64()) else {
                                 return
                             }
                             let isMuted = banner.quiet || firstMessage.attributes.contains(where: { attribute in
@@ -422,7 +422,9 @@ final class AuthorizedApplicationContext {
                             if !AstraChatLock.canShow(firstMessage.id.peerId.toInt64()) {
                                 return
                             }
-                            if banner.displayContents && inAppNotificationSettings.displayPreviews {
+                            // As in stock Telegram, "Show Preview" does not hide the in-app banner: a secret chat's banner
+                            // already names no text (ChatMessageNotificationItem), and the banner itself always shows.
+                            if inAppNotificationSettings.displayPreviews {
                                 let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                                 strongSelf.notificationController.enqueue(ChatMessageNotificationItem(context: strongSelf.context, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, messages: messages, threadData: threadData, tapAction: {
                                     if let strongSelf = self {

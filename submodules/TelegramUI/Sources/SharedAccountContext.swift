@@ -826,6 +826,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                     self.activeAccountsValue!.primary?.account.postbox.clearCaches()
                     self.activeAccountsValue!.primary?.account.resetCachedData()
                     self.activeAccountsValue!.primary = primary
+                    // AstraGram: hidden chats are per account; the calls without one act on the primary account.
+                    AstraHiddenChats.setActiveAccount(primary?.account.peerId.toInt64())
                 }
                 if self.activeAccountsValue!.currentAuth?.id != authRecord?.0 {
                     hadUpdates = true

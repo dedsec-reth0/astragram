@@ -67,7 +67,18 @@ final class AstraActivityAndFeedTests: StateSyncTestCase {
             for age: Int32 in [-1, 0, 30, 31, 300, window - 1, window, window + 1] {
                 let timestamp = self.now - age
                 let presence = EnginePeer.Presence(status: status, lastActivity: timestamp)
-                if (0 ..< window).contains(age) {
+                var isRecently = false
+                if case .recently = status { isRecently = true }
+                // Stock Telegram: "online" for 30 seconds after the last activity of a hidden "recently".
+                if isRecently && age <= 30 {
+                    XCTAssertEqual(presence.stockOnlineUntil(at: self.now), timestamp + 30)
+                    XCTAssertEqual(presence.nextStatusRefresh(at: self.now), Double(30 - age + 1))
+                } else {
+                    XCTAssertNil(presence.stockOnlineUntil(at: self.now))
+                }
+                if isRecently && age < 0 {
+                    XCTAssertNil(presence.observedActivity(at: self.now))
+                } else if (0 ..< window).contains(age) {
                     XCTAssertEqual(presence.observedActivity(at: self.now), timestamp)
                     let interval = presence.nextStatusRefresh(at: self.now)
                     XCTAssertGreaterThan(interval, 0)
@@ -80,6 +91,7 @@ final class AstraActivityAndFeedTests: StateSyncTestCase {
         }
         let online = EnginePeer.Presence(status: .present(until: self.now + 35), lastActivity: self.now)
         XCTAssertNil(online.observedActivity(at: self.now))
+        XCTAssertNil(online.stockOnlineUntil(at: self.now))
         XCTAssertEqual(online.nextStatusRefresh(at: self.now), 36)
         XCTAssertNil(EnginePeer.Presence(status: .longTimeAgo, lastActivity: self.now).observedActivity(at: self.now))
         XCTAssertNil(EnginePeer.Presence(status: .recently(isHidden: true), lastActivity: 0).observedActivity(at: self.now))

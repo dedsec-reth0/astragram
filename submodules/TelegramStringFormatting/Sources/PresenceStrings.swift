@@ -354,6 +354,10 @@ public func relativeUserPresenceStatus(_ presence: EnginePeer.Presence, relative
             return .lastSeen(at: statusTimestamp)
         }
     case .recently, .lastWeek, .lastMonth:
+        // Stock Telegram: "online" for 30 seconds after a message from someone whose time is hidden.
+        if let onlineUntil = presence.stockOnlineUntil(at: timestamp) {
+            return .online(at: onlineUntil)
+        }
         if AstraGramSettings.current.showObservedActivity, let activity = presence.observedActivity(at: timestamp) {
             return .lastSeen(at: activity)
         }
@@ -625,12 +629,15 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
             }
         }
     case .recently, .lastWeek, .lastMonth:
-        // Only a server-supplied online status is displayed in green. A recent interaction may
-        // have been sent just before disconnecting.
+        // Stock Telegram: "online" for 30 seconds after a message from someone whose time is hidden
+        // (with or without AstraGram's observed activity, so nothing differs from the official app there).
+        if presence.stockOnlineUntil(at: timestamp) != nil {
+            return (strings.Presence_online, true)
+        }
+        // AstraGram: after that, the moment the app last saw them, marked as an observation rather than a last-seen time.
         if AstraGramSettings.current.showObservedActivity, let activity = presence.observedActivity(at: timestamp) {
             let time = stringForPreciseRelativeTimestamp(strings: strings, relativeTimestamp: activity, relativeTo: timestamp, dateTimeFormat: dateTimeFormat)
-            let label = strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "активность" : "activity"
-            return ("\(label) · \(time)", false)
+            return ("\(observedActivityLabel(strings: strings)) · \(time)", false)
         }
         if case .recently = presence.status {
             return (strings.LastSeen_Lately, false)
@@ -642,6 +649,26 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
     case .longTimeAgo:
         return (strings.LastSeen_ALongTimeAgo, false)
     }
+}
+
+/// AstraGram: the label before an observed activity time, in the interface language (English otherwise).
+private func observedActivityLabel(strings: PresentationStrings) -> String {
+    let code = strings.baseLanguageCode.lowercased()
+    let labels: [(String, String)] = [
+        ("ru", "активность"),
+        ("uk", "активність"),
+        ("be", "актыўнасць"),
+        ("es", "actividad"),
+        ("pt", "atividade"),
+        ("de", "Aktivität"),
+        ("fr", "activité"),
+        ("it", "attività"),
+        ("tr", "etkinlik")
+    ]
+    for (prefix, label) in labels where code.hasPrefix(prefix) {
+        return label
+    }
+    return "activity"
 }
 
 public func peerStatusExpirationString(statusTimestamp: Int32, relativeTo timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat) -> String {

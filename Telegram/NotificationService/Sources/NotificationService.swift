@@ -532,6 +532,8 @@ private struct NotificationContent: CustomStringConvertible {
     var senderImage: INImage?
     
     var isLockedMessage: String?
+    /// AstraGram: set when the push belongs to one of the account's hidden chats; the text shown instead of it.
+    var astraHiddenChatMessage: String?
     
     init(isLockedMessage: String?) {
         self.isLockedMessage = isLockedMessage
@@ -612,6 +614,27 @@ private struct NotificationContent: CustomStringConvertible {
     }
 
     func generate() -> UNNotificationContent {
+        // AstraGram: a hidden chat's push names no sender and shows no text, picture or reply actions. The
+        // user info stays, so the app can still remove the notification when the message is read or deleted.
+        if let astraHiddenChatMessage = self.astraHiddenChatMessage {
+            let content = UNMutableNotificationContent()
+            let hasText = !(self.title ?? "").isEmpty || !(self.subtitle ?? "").isEmpty || !(self.body ?? "").isEmpty
+            if hasText {
+                content.title = "AstraGram"
+                content.body = astraHiddenChatMessage
+                if let sound = self.sound {
+                    content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: sound))
+                }
+            }
+            if let badge = self.badge {
+                content.badge = badge as NSNumber
+            }
+            if !self.userInfo.isEmpty {
+                content.userInfo = self.userInfo
+            }
+            return content
+        }
+
         var content = UNMutableNotificationContent()
         
         //Logger.shared.log("NotificationService", "Generating final content: \(self.description)")
@@ -774,7 +797,7 @@ private final class NotificationServiceHandler {
     // budget started ticking; the connection deadline on the poll path counts from here.
     private let startTimestamp = CFAbsoluteTimeGetCurrent()
 
-    init?(queue: Queue, episode: String, updateCurrentContent: @escaping (NotificationContent) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any]) {
+    init?(queue: Queue, episode: String, updateCurrentContent astraUpdateCurrentContent: @escaping (NotificationContent) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any]) {
         //debug_linker_fail_test()
         self.queue = queue
 
@@ -783,6 +806,17 @@ private final class NotificationServiceHandler {
         // failures under cross-process lock contention produce non-atomic writes and pin the
         // account state, turning the difference polling loop into an infinite livelock.
         setValueBoxStrictErrorHandling(true)
+
+        // AstraGram: once the push is known to belong to a hidden chat, every content handed over from then on is
+        // anonymized, whichever of the paths below builds it.
+        let astraHiddenChatMessage = Atomic<String?>(value: nil)
+        let updateCurrentContent: (NotificationContent) -> Void = { value in
+            var value = value
+            if let message = astraHiddenChatMessage.with({ $0 }) {
+                value.astraHiddenChatMessage = message
+            }
+            astraUpdateCurrentContent(value)
+        }
 
         guard let appBundleIdentifier = Bundle.main.bundleIdentifier, let lastDotRange = appBundleIdentifier.range(of: ".", options: [.backwards]) else {
             return nil
@@ -1088,6 +1122,18 @@ private final class NotificationServiceHandler {
                         }
                     }
                     
+                    if let peerId, AstraHiddenChats.isHiddenInAppGroup(peerId.toInt64(), accountPeerId: accountPeerId.toInt64()) {
+                        let message: String
+                        if let isLockedMessage {
+                            message = isLockedMessage
+                        } else if let data = try? Data(contentsOf: URL(fileURLWithPath: notificationsPresentationDataPath(rootPath: rootPath))), let value = try? JSONDecoder().decode(NotificationsPresentationData.self, from: data) {
+                            message = value.applicationLockedMessageString
+                        } else {
+                            message = "You have a new message"
+                        }
+                        let _ = astraHiddenChatMessage.swap(message)
+                    }
+
                     #if DEBUG
                     if let locKey = payloadJson["loc-key"] as? String, locKey == "CONF_CALL_REQUEST" {
                     }

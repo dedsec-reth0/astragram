@@ -321,6 +321,7 @@ public struct AstraStrings {
     public func seconds(_ value: Int) -> String { self.isRussian ? "\(value) сек" : "\(value) s" }
     public var inlineCalculator: String { t("Калькулятор в поле ввода (2+2=)", "Calculator in Message Field (2+2=)") }
     public var pauseMediaOnMinimize: String { t("Пауза медиа при сворачивании", "Pause Media When Minimized") }
+    public var galleryVideoNoteButton: String { t("Кнопка «Кружок» во вложениях", "Video Note Button in Attachments") }
     public var showObservedActivity: String { t("Активность при «Был недавно»", "Activity for approximate status") }
     public var relativeLastSeen: String { t("«Был(а) 3 ч. назад»", "\u{201C}Last Seen 3 Hours Ago\u{201D}") }
     public var chatListTitle: String { t("Заголовок списка чатов", "Chat List Title") }

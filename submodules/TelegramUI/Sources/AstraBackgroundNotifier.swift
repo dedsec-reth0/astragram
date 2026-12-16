@@ -138,7 +138,7 @@ final class AstraBackgroundNotifier {
         for notification in notifications {
             let message = notification.message
             let key = NotifiedKey(accountId: context.account.id, messageId: message.id)
-            if self.notifiedIds.contains(key) || !message.flags.contains(.Incoming) || AstraGramSettings.shouldHideMessage(message) || AstraHiddenChats.isHidden(message.id.peerId.toInt64()) {
+            if self.notifiedIds.contains(key) || !message.flags.contains(.Incoming) || AstraGramSettings.shouldHideMessage(message) || AstraHiddenChats.isHidden(message.id.peerId.toInt64(), accountPeerId: context.account.peerId.toInt64()) {
                 continue
             }
             self.notifiedIds.insert(key)
@@ -279,7 +279,7 @@ final class AstraBackgroundNotifier {
         let _ = attachment.startStandalone(next: { [weak self] preview, current in
             self?.activePreviews -= 1
             guard let current, self?.application.applicationState == .background, AstraGramSettings.current.backgroundNotifications,
-                  !AstraHiddenChats.isHidden(message.id.peerId.toInt64()), !AstraGramSettings.current.lockedChats.contains(message.id.peerId.toInt64()) else {
+                  !AstraHiddenChats.isHidden(message.id.peerId.toInt64(), accountPeerId: context.account.peerId.toInt64()), !AstraGramSettings.current.lockedChats.contains(message.id.peerId.toInt64()) else {
                 TempBox.shared.dispose(tempFile)
                 return
             }

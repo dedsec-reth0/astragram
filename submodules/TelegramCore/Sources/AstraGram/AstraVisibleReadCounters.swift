@@ -5,7 +5,7 @@ public extension TelegramEngine {
     /// Use the same totals for the application icon, Chats and the back button.
     /// For Back the currently open chat is also excluded, exactly once.
     func astraVisibleReadCounters(excluding currentPeerId: EnginePeer.Id? = nil) -> Signal<EngineTotalReadCounters, NoError> {
-        return AstraHiddenChats.changes
+        return AstraHiddenChats.changes(accountPeerId: self.account.peerId.toInt64())
         |> mapToSignal { [self] hidden -> Signal<EngineTotalReadCounters, NoError> in
             var excluded = Set(hidden.map { PeerId($0) })
             if let currentPeerId {

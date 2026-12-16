@@ -313,6 +313,8 @@ public struct ChatListNodeState: Equatable {
     public var archiveStoryState: StoryState?
     /// AstraGram: `AstraMarks.revision`, so the rows redraw when the AstraGram badge or a streak count changes.
     public var astraRevision: Int = 0
+    /// AstraGram: archived unread chats that are hidden, left out of the Archive row's unread count.
+    public var astraHiddenArchivedUnreadCount: Int = 0
     
     public init(
         presentationData: ChatListPresentationData,
@@ -390,6 +392,9 @@ public struct ChatListNodeState: Equatable {
             return false
         }
         if lhs.astraRevision != rhs.astraRevision {
+            return false
+        }
+        if lhs.astraHiddenArchivedUnreadCount != rhs.astraHiddenArchivedUnreadCount {
             return false
         }
         return true
@@ -1346,6 +1351,8 @@ public final class ChatListNode: ListViewImpl {
     private let chatListLocation = ValuePromise<ChatListNodeLocation>()
     private let chatListDisposable = MetaDisposable()
     private var astraMarksDisposable: Disposable?
+    private var astraHiddenChatsDisposable: Disposable?
+    private var astraHiddenArchivedUnreadDisposable: Disposable?
     private var activityStatusesDisposable: Disposable?
     
     private let scrollToTopOptionPromise = Promise<ChatListGlobalScrollOption>(.none)
@@ -2811,6 +2818,16 @@ public final class ChatListNode: ListViewImpl {
                 return state
             }
         })
+        // AstraGram: hidden chats leave the postbox's chat list views, so the Archive row previews and lists visible
+        // chats only; its unread count is corrected by the hidden archived unread chats.
+        self.astraHiddenChatsDisposable = context.engine.astraExcludeHiddenChatsFromChatLists()
+        self.astraHiddenArchivedUnreadDisposable = (context.engine.astraHiddenArchivedUnreadCount() |> deliverOnMainQueue).startStrict(next: { [weak self] count in
+            self?.updateState { state in
+                var state = state
+                state.astraHiddenArchivedUnreadCount = count
+                return state
+            }
+        })
         
         let initialLocation: ChatListNodeLocation
         switch mode {
@@ -3264,6 +3281,8 @@ public final class ChatListNode: ListViewImpl {
     deinit {
         self.chatListDisposable.dispose()
         self.astraMarksDisposable?.dispose()
+        self.astraHiddenChatsDisposable?.dispose()
+        self.astraHiddenArchivedUnreadDisposable?.dispose()
         self.activityStatusesDisposable?.dispose()
         self.updatedFilterDisposable.dispose()
         self.pollFilterUpdatesDisposable?.dispose()

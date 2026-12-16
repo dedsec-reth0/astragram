@@ -1545,7 +1545,7 @@ public struct AstraInAppNotification {
 /// mentions this account or announces a pin. Check unread and preview settings with the same
 /// policy as the background notifier, before iOS gets a chance to play a sound or vibrate.
 func astraInAppNotification(transaction: Transaction, accountPeerId: PeerId, id: MessageId, regular: (messages: [Message], notify: Bool, sound: PeerMessageSound, displayContents: Bool, threadData: MessageHistoryThreadData?)) -> AstraInAppNotification? {
-    guard !AstraHiddenChats.isHidden(id.peerId.toInt64()) else { return nil }
+    guard !AstraHiddenChats.isHidden(id.peerId.toInt64(), accountPeerId: accountPeerId.toInt64()) else { return nil }
     if id.peerId.namespace == Namespaces.Peer.CloudGroup || id.peerId.namespace == Namespaces.Peer.CloudChannel,
        AstraGramSettings.current.quietMentionsAndPins,
        let message = regular.messages.first ?? transaction.getMessage(id),
@@ -1724,9 +1724,11 @@ private func messagesForNotification(transaction: Transaction, id: MessageId, al
         }
         let settings = AstraGramSettings.current
         var chatNotify = resolvedNotify
-        if message.personal, notificationPeerId != id.peerId, !(peer is TelegramSecretChat) {
-            // Telegram normally substitutes the sender for a personal notification. A muted group
-            // must still stay quiet, and a topic override takes precedence over its parent group.
+        if settings.quietMentionsAndPins, message.personal, notificationPeerId != id.peerId, !(peer is TelegramSecretChat) {
+            // Telegram normally substitutes the sender for a personal notification. With "quiet mentions"
+            // on, a muted group still decides (it then notifies silently below), and a topic override takes
+            // precedence over its parent group. With it off, a reply or mention is judged by the sender's
+            // settings, as the regular pipe does, so it alerts with its normal sound.
             var stack = topicSettings
             if let chat = transaction.getPeerNotificationSettings(id: id.peerId) as? TelegramPeerNotificationSettings {
                 stack.append(chat)

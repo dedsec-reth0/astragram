@@ -298,7 +298,8 @@ extension ChatControllerImpl {
                 if WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable, !isScheduledMessages, banSendText == nil, let user = self.presentationInterfaceState.renderedPeer?.peer as? TelegramUser, user.id != self.context.account.peerId, !user.isDeleted, !isServicePeer(user), user.botInfo == nil, !user.flags.contains(.isSupport), let fileIndex = availableButtons.firstIndex(of: .file) {
                     availableButtons.insert(.money, at: fileIndex + 1)
                 }
-                if self.astraCanSendVideoNote {
+                // AstraGram: a gallery video sent as a round video message (Settings → AstraGram → Chats).
+                if AstraGramSettings.current.galleryVideoNoteButton, self.astraCanSendVideoNote {
                     availableButtons.insert(.astraVideoNote, at: 1)
                 }
                 // AstraGram: the streak (огонёк) with this person.
