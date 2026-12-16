@@ -634,10 +634,10 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
         if presence.stockOnlineUntil(at: timestamp) != nil {
             return (strings.Presence_online, true)
         }
-        // AstraGram: after that, the moment the app last saw them, marked as an observation rather than a last-seen time.
+        // AstraGram: after that, the moment the app last saw them act, in Telegram's own last-seen wording
+        // ("last seen yesterday at 23:56", "last seen 3 hours ago"), so it reads like any other status.
         if AstraGramSettings.current.showObservedActivity, let activity = presence.observedActivity(at: timestamp) {
-            let time = stringForPreciseRelativeTimestamp(strings: strings, relativeTimestamp: activity, relativeTo: timestamp, dateTimeFormat: dateTimeFormat)
-            return ("\(observedActivityLabel(strings: strings)) · \(time)", false)
+            return stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(status: .present(until: min(activity, timestamp - 1)), lastActivity: presence.lastActivity), relativeTo: timestamp, expanded: expanded)
         }
         if case .recently = presence.status {
             return (strings.LastSeen_Lately, false)
@@ -649,26 +649,6 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
     case .longTimeAgo:
         return (strings.LastSeen_ALongTimeAgo, false)
     }
-}
-
-/// AstraGram: the label before an observed activity time, in the interface language (English otherwise).
-private func observedActivityLabel(strings: PresentationStrings) -> String {
-    let code = strings.baseLanguageCode.lowercased()
-    let labels: [(String, String)] = [
-        ("ru", "активность"),
-        ("uk", "активність"),
-        ("be", "актыўнасць"),
-        ("es", "actividad"),
-        ("pt", "atividade"),
-        ("de", "Aktivität"),
-        ("fr", "activité"),
-        ("it", "attività"),
-        ("tr", "etkinlik")
-    ]
-    for (prefix, label) in labels where code.hasPrefix(prefix) {
-        return label
-    }
-    return "activity"
 }
 
 public func peerStatusExpirationString(statusTimestamp: Int32, relativeTo timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat) -> String {
