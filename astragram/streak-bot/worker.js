@@ -1465,7 +1465,43 @@ async function handleCallback(env, callback) {
 // note; the admin answers as before. The admin sees every AI answer in the inbox and can still reply to the
 // forwarded message. /ai off in the admin's chat turns it off. With the day's allowance spent, or the AI binding
 // missing, run() throws and everything goes to the admin.
-const AI_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/google/gemma-3-12b-it'];
+// Tried in order until one answers. A model that is not allowed for the account, removed, or answers with nothing is
+// skipped for a while (kv 'ai_skip'), so one broken model does not make every client wait for it; /resume clears that.
+const AI_MODELS = [
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/google/gemma-4-26b-a4b-it',
+  '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
+  '@cf/meta/llama-3.1-8b-instruct-fast',
+];
+const AI_SKIP_BROKEN = 24 * 3600;
+const AI_SKIP_EMPTY = 6 * 3600;
+
+async function aiSkips(env) {
+  try {
+    const all = JSON.parse((await kvGet(env, 'ai_skip')) || '{}');
+    return Object.fromEntries(Object.entries(all).filter(([, until]) => until > now()));
+  } catch (_) {
+    return {};
+  }
+}
+
+async function aiSkip(env, model, seconds) {
+  const skips = await aiSkips(env);
+  skips[model] = now() + seconds;
+  await kvSet(env, 'ai_skip', JSON.stringify(skips));
+}
+
+// One model run: {text, raw} (text '' when the model said nothing usable). Throws the model's error.
+async function aiRun(env, model, messages, maxTokens) {
+  const raw = await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.3 });
+  return { ...aiParse(aiText(raw)), raw };
+}
+
+// An error that will not pass by itself: the model is not allowed for this account or is gone.
+function aiBrokenModel(error) {
+  return /5018|not allowed|deprecat|not found|no such model|unknown model|5007/i.test(String((error && error.message) || error));
+}
 const AI_MAX_QUESTION = 2000;
 const AI_MAX_ANSWER = 1500;
 const AI_HISTORY_WINDOW = 30 * 60;
@@ -1491,8 +1527,16 @@ function aiText(result) {
   if (!result) return '';
   if (typeof result === 'string') return result;
   if (typeof result.response === 'string') return result.response;
+  const part = (content) => (typeof content === 'string' ? content
+    : Array.isArray(content) ? content.map((c) => (typeof c === 'string' ? c : (c && (c.text || '')) || '')).join('') : '');
   const choice = result.choices && result.choices[0];
-  if (choice && choice.message && typeof choice.message.content === 'string') return choice.message.content;
+  if (choice && choice.message && part(choice.message.content)) return part(choice.message.content);
+  if (choice && typeof choice.text === 'string') return choice.text;
+  // The Responses format (gpt-oss): output[] of messages with content[] of output_text.
+  if (Array.isArray(result.output)) {
+    return result.output.filter((o) => o && o.type === 'message').map((o) => part(o.content)).join('');
+  }
+  if (result.result) return aiText(result.result);
   return '';
 }
 
@@ -1523,13 +1567,17 @@ async function aiAnswer(env, userId, question, ru) {
     }
   } catch (_) {}
   messages.push({ role: 'user', content: question });
+  const skips = await aiSkips(env);
   for (const model of AI_MODELS) {
+    if (skips[model]) continue;
     try {
-      const reply = aiParse(aiText(await env.AI.run(model, { messages, max_tokens: 700, temperature: 0.3 })));
-      if (!reply.text) continue;
-      return reply;
+      const reply = await aiRun(env, model, messages, 700);
+      if (reply.text) return { text: reply.text, human: reply.human };
+      await aiSkip(env, model, AI_SKIP_EMPTY);
+      await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: 'пустой ответ модели' }));
     } catch (error) {
       console.error('ai failed', model, error && error.message);
+      if (aiBrokenModel(error)) await aiSkip(env, model, AI_SKIP_BROKEN);
       await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
     }
   }
@@ -1561,9 +1609,10 @@ function aiErrorHint(e) {
   if (/neuron|quota|limit|429|capacity|exceeded|allocation/.test(text)) {
     return 'Похоже, закончился дневной лимит бесплатного Workers AI. Он обновляется в 00:00 UTC (03:00 по Москве) — после этого ИИ заработает сам, или нажмите «Перезапустить».';
   }
-  if (/deprecat|not found|no such model|unknown model|5007|invalid model/.test(text)) {
-    return 'Похоже, Cloudflare убрал модель. Нужно обновить список моделей в боте (AI_MODELS в worker.js).';
+  if (/5018|not allowed|deprecat|not found|no such model|unknown model|5007|invalid model/.test(text)) {
+    return 'Эта модель недоступна аккаунту Cloudflare. Бот пропускает её и берёт следующую из списка; если не работает ни одна — нажмите «Проверить».';
   }
+  if (/пустой ответ/.test(text)) return 'Модель ответила пустотой. Бот пропускает её 6 часов и берёт следующую.';
   if (/timeout|timed out|network|fetch|502|503|504/.test(text)) return 'Похоже на временный сбой Cloudflare. Обычно проходит сам за несколько минут.';
   return 'Причина неясна. Нажмите «Проверить» — бот покажет ответ каждой модели.';
 }
@@ -1599,19 +1648,30 @@ async function withTyping(env, chatId, work) {
 // each one's answer or error, so a silent AI can be told apart from a missing answer in the knowledge.
 async function adminAiTest(env, question) {
   const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Привязка AI: ${env.AI ? 'есть' : 'НЕТ'}. Выключен командой /ai off: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
+  let ok = 0;
   if (env.AI) {
     const messages = [{ role: 'system', content: aiSystemPrompt(true) }, { role: 'user', content: question }];
+    await kvSet(env, 'ai_skip', '');
     for (const model of AI_MODELS) {
       const started = Date.now();
+      const took = () => ((Date.now() - started) / 1000).toFixed(1);
       try {
-        const reply = aiParse(aiText(await env.AI.run(model, { messages, max_tokens: 700, temperature: 0.3 })));
-        lines.push(`✅ ${model} (${((Date.now() - started) / 1000).toFixed(1)} с)${reply.human ? ' — передаст вам 🙋' : ''}:`, reply.text ? reply.text.slice(0, 1200) : '(пустой ответ)', '');
+        const reply = await aiRun(env, model, messages, 700);
+        if (reply.text) {
+          ok += 1;
+          lines.push(`✅ ${model} (${took()} с)${reply.human ? ' — передаст вам 🙋' : ''}:`, reply.text.slice(0, 700), '');
+        } else {
+          await aiSkip(env, model, AI_SKIP_EMPTY);
+          lines.push(`⚠️ ${model} (${took()} с): пустой ответ, бот пропускает её 6 ч. Что вернула: ${JSON.stringify(reply.raw).slice(0, 300)}`, '');
+        }
       } catch (error) {
-        lines.push(`❌ ${model} (${((Date.now() - started) / 1000).toFixed(1)} с): ${String((error && error.message) || error).slice(0, 500)}`, '');
+        if (aiBrokenModel(error)) await aiSkip(env, model, AI_SKIP_BROKEN);
+        lines.push(`❌ ${model} (${took()} с): ${String((error && error.message) || error).slice(0, 300)}`, '');
       }
     }
   }
-  lines.push('«Передаст вам» — ИИ ответил клиенту и попросил разработчика подключиться (ошибка, оплата, нет ответа в базе).');
+  lines.push(ok ? `Итог: работает моделей ${ok} из ${AI_MODELS.length}, клиентам отвечает первая рабочая (✅ выше всех).` : '🔴 Итог: ни одна модель не ответила — вопросы клиентов идут вам.',
+    '«Передаст вам» — ИИ ответил клиенту и попросил разработчика подключиться (ошибка, оплата, нет ответа в базе).');
   await sendAdminLong(env, lines.join('\n'));
 }
 
@@ -1812,15 +1872,17 @@ async function adminAiStatus(env, note) {
 async function adminAiResume(env) {
   await kvSet(env, 'ai_off', '');
   const live = await liveChats(env);
-  await env.DB.prepare("DELETE FROM kv WHERE key LIKE 'live:%' OR key IN ('ai_last_error', 'ai_fail_alert')").run();
+  await env.DB.prepare("DELETE FROM kv WHERE key LIKE 'live:%' OR key IN ('ai_last_error', 'ai_fail_alert', 'ai_skip')").run();
   let check = '🔴 Проверка: привязки AI нет.';
   if (env.AI) {
     check = '🔴 Проверка: ни одна модель не ответила.';
     for (const model of AI_MODELS) {
       try {
-        const reply = aiParse(aiText(await env.AI.run(model, { messages: [{ role: 'system', content: aiSystemPrompt(true) }, { role: 'user', content: 'Привет' }], max_tokens: 200, temperature: 0.3 })));
-        if (reply.text) { check = `✅ Проверка: ${model} отвечает.`; break; }
+        const reply = await aiRun(env, model, [{ role: 'system', content: aiSystemPrompt(true) }, { role: 'user', content: 'Привет' }], 300);
+        if (reply.text) { check = `✅ Проверка: ${model} отвечает.`; await kvSet(env, 'ai_last_error', ''); break; }
+        await aiSkip(env, model, AI_SKIP_EMPTY);
       } catch (error) {
+        if (aiBrokenModel(error)) await aiSkip(env, model, AI_SKIP_BROKEN);
         await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
       }
     }
