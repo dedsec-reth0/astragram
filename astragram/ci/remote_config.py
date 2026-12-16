@@ -19,7 +19,7 @@ usage:
 Features (AstraRemoteConfig.swift; only these, and only OFF — nothing that protects privacy can be switched):
   settings flags: newsTabOptIn galleryVideoNoteButton quietMentionsAndPins backgroundNotifications keepAliveInBackground
                   liquidGlassBeta musicCapsule foldersAtBottom onDeviceTranscription showObservedActivity
-                  inlineCalculator springPresses wideMessages channelBadge showAstraGiftRibbon
+                  inlineCalculator springPresses wideMessages channelBadge showAstraGiftRibbon showAppStoreRestricted
   other:          bulkSave slangTranslation paidPreview
 Texts: lostMedia.photo.title lostMedia.video.title lostMedia.text bulkSave.off.title bulkSave.off.text
 """
@@ -31,7 +31,7 @@ PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'remote-config.j
 FEATURES = {
     'newsTabOptIn', 'galleryVideoNoteButton', 'quietMentionsAndPins', 'backgroundNotifications', 'keepAliveInBackground',
     'liquidGlassBeta', 'musicCapsule', 'foldersAtBottom', 'onDeviceTranscription', 'showObservedActivity',
-    'inlineCalculator', 'springPresses', 'wideMessages', 'channelBadge', 'showAstraGiftRibbon',
+    'inlineCalculator', 'springPresses', 'wideMessages', 'channelBadge', 'showAstraGiftRibbon', 'showAppStoreRestricted',
     'bulkSave', 'slangTranslation', 'paidPreview',
 }
 

@@ -7318,6 +7318,92 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         })
     }
 
+    /// Telegram's preview of a chat opened from an invite link ("peek") lasts until `deadline`.
+    private func astraStartPeekTimer(peerId: PeerId, peekData: ChatPeekTimeout, deadline: Int32) {
+        let timestamp = Int32(Date().timeIntervalSince1970)
+        let remainingTime = max(1, deadline - timestamp)
+
+        self.peekTimerDisposable.set((
+            combineLatest(
+                self.context.account.postbox.peerView(id: peerId),
+                Signal<Bool, NoError>.single(true)
+                |> suspendAwareDelay(Double(remainingTime), granularity: 2.0, queue: .mainQueue())
+            )
+            |> deliverOnMainQueue
+        ).startStrict(next: { [weak self] peerView, _ in
+            guard let strongSelf = self, let peer = peerViewMainPeer(peerView) else {
+                return
+            }
+            if let peer = peer as? TelegramChannel {
+                switch peer.participationStatus {
+                case .member:
+                    return
+                default:
+                    break
+                }
+            }
+            // AstraGram: the preview ran out. Check the link again: while it still allows a preview the chat stays open
+            // for reading with Join at the bottom, instead of the stock alert that closes it.
+            strongSelf.peekTimerDisposable.set((strongSelf.context.engine.peers.joinLinkInformation(peekData.linkData)
+            |> map(Optional.init)
+            |> `catch` { _ -> Signal<ExternalJoiningChatState?, NoError> in
+                return .single(nil)
+            }
+            |> deliverOnMainQueue).startStrict(next: { [weak self] state in
+                guard let strongSelf = self else {
+                    return
+                }
+                if case let .peek(_, newDeadline)? = state, newDeadline > Int32(Date().timeIntervalSince1970) {
+                    strongSelf.astraStartPeekTimer(peerId: peerId, peekData: peekData, deadline: newDeadline)
+                    return
+                }
+                if case .alreadyJoined? = state {
+                    return
+                }
+                strongSelf.astraPresentPeekExpired(peekData: peekData, peer: peer)
+            }))
+        }))
+    }
+
+    /// The preview is over and the link no longer allows one: Telegram's own alert (join, or close the chat).
+    private func astraPresentPeekExpired(peekData: ChatPeekTimeout, peer: Peer) {
+        self.present(textAlertController(
+            context: self.context,
+            title: self.presentationData.strings.Conversation_PrivateChannelTimeLimitedAlertTitle,
+            text: self.presentationData.strings.Conversation_PrivateChannelTimeLimitedAlertText,
+            actions: [
+                TextAlertAction(type: .genericAction, title: self.presentationData.strings.Conversation_PrivateChannelTimeLimitedAlertJoin, action: { [weak self] in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    strongSelf.peekTimerDisposable.set(
+                        (strongSelf.context.engine.peers.joinChatInteractively(with: peekData.linkData)
+                        |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+                            guard let strongSelf = self else {
+                                return
+                            }
+                            switch result {
+                            case let .joined(peer):
+                                if peer == nil {
+                                    strongSelf.dismiss()
+                                }
+                            case let .webView(webView):
+                                strongSelf.context.sharedContext.openJoinChatWebView(context: strongSelf.context, parentController: strongSelf, updatedPresentationData: strongSelf.updatedPresentationData, webView: webView, chatTitle: EnginePeer(peer).compactDisplayTitle)
+                            }
+                        }, error: { [weak self] _ in
+                            self?.dismiss()
+                        })
+                    )
+                }),
+                TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_Cancel, action: { [weak self] in
+                    self?.dismiss()
+                })
+            ],
+            actionLayout: .vertical,
+            dismissOnOutsideTap: false
+        ), in: .window(.root))
+    }
+
     deinit {
         let _ = ChatControllerCount.modify { value in
             return value - 1
@@ -8357,69 +8443,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
         
         if let peekData = self.peekData, case let .peer(peerId) = self.chatLocation {
-            let timestamp = Int32(Date().timeIntervalSince1970)
-            let remainingTime = max(1, peekData.deadline - timestamp)
-            self.peekTimerDisposable.set((
-                combineLatest(
-                    self.context.account.postbox.peerView(id: peerId),
-                    Signal<Bool, NoError>.single(true)
-                    |> suspendAwareDelay(Double(remainingTime), granularity: 2.0, queue: .mainQueue())
-                )
-                |> deliverOnMainQueue
-            ).startStrict(next: { [weak self] peerView, _ in
-                guard let strongSelf = self, let peer = peerViewMainPeer(peerView) else {
-                    return
-                }
-                if let peer = peer as? TelegramChannel {
-                    switch peer.participationStatus {
-                    case .member:
-                        return
-                    default:
-                        break
-                    }
-                }
-                strongSelf.present(textAlertController(
-                    context: strongSelf.context,
-                    title: strongSelf.presentationData.strings.Conversation_PrivateChannelTimeLimitedAlertTitle,
-                    text: strongSelf.presentationData.strings.Conversation_PrivateChannelTimeLimitedAlertText,
-                    actions: [
-                        TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Conversation_PrivateChannelTimeLimitedAlertJoin, action: {
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            strongSelf.peekTimerDisposable.set(
-                                (strongSelf.context.engine.peers.joinChatInteractively(with: peekData.linkData)
-                                |> deliverOnMainQueue).startStrict(next: { [weak self] result in
-                                    guard let strongSelf = self else {
-                                        return
-                                    }
-                                    switch result {
-                                    case let .joined(peer):
-                                        if peer == nil {
-                                            strongSelf.dismiss()
-                                        }
-                                    case let .webView(webView):
-                                        strongSelf.context.sharedContext.openJoinChatWebView(context: strongSelf.context, parentController: strongSelf, updatedPresentationData: strongSelf.updatedPresentationData, webView: webView, chatTitle: EnginePeer(peer).compactDisplayTitle)
-                                    }
-                                }, error: { _ in
-                                    guard let strongSelf = self else {
-                                        return
-                                    }
-                                    strongSelf.dismiss()
-                                })
-                            )
-                        }),
-                        TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            strongSelf.dismiss()
-                        })
-                    ],
-                    actionLayout: .vertical,
-                    dismissOnOutsideTap: false
-                ), in: .window(.root))
-            }))
+            AstraPeekLinks.set(peekData.linkData, for: peerId)
+            self.astraStartPeekTimer(peerId: peerId, peekData: peekData, deadline: peekData.deadline)
         }
         
         self.checksTooltipDisposable.set((self.context.engine.notices.getServerProvidedSuggestions()

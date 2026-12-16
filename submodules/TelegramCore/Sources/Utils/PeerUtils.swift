@@ -6,16 +6,36 @@ public let anonymousSavedMessagesId: Int64 = 2666000
 public extension RestrictionRule {
     // The server may join several platforms with a dash ("ios-android").
     func appliesTo(platform: String, contentSettings: ContentSettings) -> Bool {
+        let lifted = self.astraIsLiftedAppStoreRule(platform: platform)
         return self.platform.split(separator: "-").contains(where: { component in
             let component = String(component)
+            if lifted && component == platform {
+                return false
+            }
             return component == "all" || component == platform || contentSettings.addContentRestrictionReasons.contains(component)
         })
+    }
+
+    /// AstraGram: a rule the server sets for the iOS platform only ("ios"), which Telegram uses for what Apple's App Store
+    /// rules forbid (guideline 1.1). AstraGram is installed through AltStore, not the App Store, so with
+    /// "App Store–restricted channels" on it shows them as Telegram for Windows or Android does. Rules for every platform
+    /// ("all") and the server's own additions stay in force, and the lifted content is handled as sensitive (18+): media
+    /// stays blurred and age verification applies where Telegram requires it.
+    func astraIsLiftedAppStoreRule(platform: String) -> Bool {
+        guard platform == "ios", self.reason != "sensitive", AstraGramSettings.current.showAppStoreRestricted else {
+            return false
+        }
+        let components = self.platform.split(separator: "-").map(String.init)
+        return components.contains("ios") && !components.contains("all")
     }
 }
 
 extension Array where Element == RestrictionRule {
     func containsSensitiveRule(platform: String, contentSettings: ContentSettings) -> Bool {
         return self.contains(where: { rule in
+            if rule.astraIsLiftedAppStoreRule(platform: platform) {
+                return true
+            }
             return rule.reason == "sensitive" && rule.appliesTo(platform: platform, contentSettings: contentSettings)
         })
     }

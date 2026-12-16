@@ -197,6 +197,10 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var showObservedActivity: Bool = true
     /// The "Video Note" button in the attachment menu: a video from the gallery sent as a round video message.
     public var galleryVideoNoteButton: Bool = true
+    /// Show channels and bots that Telegram blocks only for the iOS App Store build (guideline 1.1), when the server
+    /// gives out their history. AstraGram is not distributed through the App Store. 18+ content stays behind Telegram's
+    /// sensitive-content setting and age verification.
+    public var showAppStoreRestricted: Bool = true
     /// The chat list's title instead of "Chats" (empty: Telegram's).
     public var chatListTitle: String = ""
     /// The own phone number is not shown at the top of Settings.
@@ -606,6 +610,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.relativeLastSeen = try container.decodeIfPresent(Bool.self, forKey: .relativeLastSeen) ?? d.relativeLastSeen
         self.showObservedActivity = try container.decodeIfPresent(Bool.self, forKey: .showObservedActivity) ?? d.showObservedActivity
         self.galleryVideoNoteButton = try container.decodeIfPresent(Bool.self, forKey: .galleryVideoNoteButton) ?? d.galleryVideoNoteButton
+        self.showAppStoreRestricted = try container.decodeIfPresent(Bool.self, forKey: .showAppStoreRestricted) ?? d.showAppStoreRestricted
         self.chatListTitle = try container.decodeIfPresent(String.self, forKey: .chatListTitle) ?? d.chatListTitle
         self.hideOwnPhone = try container.decodeIfPresent(Bool.self, forKey: .hideOwnPhone) ?? d.hideOwnPhone
         self.showDataCenter = try container.decodeIfPresent(Bool.self, forKey: .showDataCenter) ?? d.showDataCenter

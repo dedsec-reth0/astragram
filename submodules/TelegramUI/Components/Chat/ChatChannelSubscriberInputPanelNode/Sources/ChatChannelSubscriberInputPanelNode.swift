@@ -455,7 +455,8 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
             let _ = self.updateLayout(width: width, leftInset: leftInset, rightInset: rightInset, bottomInset: bottomInset, additionalSideInsets: additionalSideInsets, maxHeight: maxHeight, maxOverlayHeight: maxOverlayHeight, isSecondary: isSecondary, transition: .immediate, interfaceState: presentationInterfaceState, metrics: metrics, deviceMetrics: deviceMetrics, force: true)
         }
         var didJoin = false
-        var joinSignal = context.peerChannelMemberCategoriesContextsManager.join(engine: context.engine, peerId: peer.id, hash: nil)
+        // AstraGram: a chat read in preview from an invite link joins through that link (a private chat has no other way).
+        var joinSignal = context.peerChannelMemberCategoriesContextsManager.join(engine: context.engine, peerId: peer.id, hash: AstraPeekLinks.hash(for: peer.id))
         if muteAfterJoin {
             let peerId = peer.id
             joinSignal = joinSignal

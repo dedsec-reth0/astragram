@@ -29,7 +29,7 @@ public enum AstraRemoteConfig {
     static let switchableSettings: Set<String> = [
         "newsTabOptIn", "galleryVideoNoteButton", "quietMentionsAndPins", "backgroundNotifications", "keepAliveInBackground",
         "liquidGlassBeta", "musicCapsule", "foldersAtBottom", "onDeviceTranscription", "showObservedActivity",
-        "inlineCalculator", "springPresses", "wideMessages", "channelBadge", "showAstraGiftRibbon"
+        "inlineCalculator", "springPresses", "wideMessages", "channelBadge", "showAstraGiftRibbon", "showAppStoreRestricted"
     ]
 
     /// Features without a settings flag, checked with `isOff(_:)`.
