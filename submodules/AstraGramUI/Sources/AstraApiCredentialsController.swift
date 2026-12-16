@@ -97,6 +97,12 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
         linkButton.addTarget(self, action: #selector(self.openSitePressed), for: .touchUpInside)
         self.stackView.addArrangedSubview(linkButton)
 
+        let guideButton = UIButton(type: .system)
+        guideButton.setTitle(self.t("Установка и подпись", "Installation and Signing"), for: .normal)
+        guideButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .subheadline)
+        guideButton.addTarget(self, action: #selector(self.openGuide), for: .touchUpInside)
+        self.stackView.addArrangedSubview(guideButton)
+
         self.configure(field: self.apiIdField, placeholder: "API ID (1234567)", keyboardType: .numberPad)
         self.configure(field: self.apiHashField, placeholder: "API Hash (0123456789abcdef…)", keyboardType: .asciiCapable)
 
@@ -140,6 +146,12 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
         field.heightAnchor.constraint(equalToConstant: 48.0).isActive = true
         field.delegate = self
         self.stackView.addArrangedSubview(field)
+    }
+
+    @objc private func openGuide() {
+        let guide = UINavigationController(rootViewController: AstraInstallationController(russian: self.isRussian))
+        guide.modalPresentationStyle = .formSheet
+        self.present(guide, animated: true)
     }
 
     @objc private func openSitePressed() {

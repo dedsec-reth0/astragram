@@ -46,9 +46,9 @@ public enum AstraSignatureExpiry {
         return AstraSignatureExpiry.expirationDate(profileData: data)
     }()
 
-    public static func formatted(_ date: Date) -> String {
+    public static func formatted(_ date: Date, russian: Bool? = nil) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: AstraSignatureExpiry.isRussian ? "ru_RU" : "en_US")
+        formatter.locale = Locale(identifier: (russian ?? AstraSignatureExpiry.isRussian) ? "ru_RU" : "en_US")
         formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMMHHmm")
         return formatter.string(from: date)
     }
@@ -93,7 +93,7 @@ public enum AstraSignatureExpiry {
             ),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: AstraSignatureExpiry.t("Открыть AltStore", "Open AltStore"), style: .default, handler: { _ in
+        alert.addAction(UIAlertAction(title: AstraSignatureExpiry.t("Продлить подпись", "Refresh signature"), style: .default, handler: { _ in
             AstraSignatureExpiry.openSigningApp()
         }))
         alert.addAction(UIAlertAction(title: AstraSignatureExpiry.t("Позже", "Later"), style: .cancel))
@@ -101,10 +101,13 @@ public enum AstraSignatureExpiry {
     }
 
     /// Opens AltStore, else SideStore. Only an installed app answers its scheme.
-    public static func openSigningApp() {
+    public static func openSigningApp(russian: Bool? = nil) {
         let urls = ["altstore://", "sidestore://"].compactMap(URL.init(string:))
         func open(_ index: Int) {
             guard index < urls.count else {
+                if let url = URL(string: AstraLinks.installPage(russian: russian ?? AstraSignatureExpiry.isRussian)) {
+                    UIApplication.shared.open(url)
+                }
                 return
             }
             UIApplication.shared.open(urls[index], options: [:], completionHandler: { success in

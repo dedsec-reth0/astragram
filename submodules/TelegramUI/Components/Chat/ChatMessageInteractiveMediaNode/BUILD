@@ -46,6 +46,7 @@ swift_library(
         "//submodules/MediaResources",
         "//submodules/UIKitRuntimeUtils",
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
+        "//submodules/TinyThumbnail",
     ],
     visibility = [
         "//visibility:public",

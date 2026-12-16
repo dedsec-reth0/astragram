@@ -144,7 +144,7 @@ public enum AstraAIAction {
         let answerLanguage = "Answer in \(languageName)."
         switch self {
         case .translate:
-            return "Translate the user's message into \(languageName). Reply with the translation only."
+            return "Translate the user's message into \(languageName). Translate slang, abbreviations, idioms and swear words by meaning in context. Match the intensity and register of a native speaker in a chat, including the difference between an insult, a joke and an intensifier. Avoid literal calques, censorship, and adding profanity. Keep names, links, mentions, emoji and line breaks intact. Reply with the translation only."
         case .summarize:
             return "Summarize the user's message in 1-3 short sentences. \(answerLanguage)"
         case .explain:

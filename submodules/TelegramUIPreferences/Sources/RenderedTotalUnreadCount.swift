@@ -16,12 +16,10 @@ public func renderedTotalUnreadCount(inAppSettings: InAppNotificationSettings, t
     return (totalUnreadState.count(for: inAppSettings.totalUnreadCountDisplayStyle.category, in: inAppSettings.totalUnreadCountDisplayCategory.statsType, with: inAppSettings.totalUnreadCountIncludeTags), type)
 }
 
-public func renderedTotalUnreadCount(accountManager: AccountManager<TelegramAccountManagerTypes>, engine: TelegramEngine) -> Signal<(Int32, RenderedTotalUnreadCountType), NoError> {
+public func renderedTotalUnreadCount(accountManager: AccountManager<TelegramAccountManagerTypes>, engine: TelegramEngine, excluding peerId: EnginePeer.Id? = nil) -> Signal<(Int32, RenderedTotalUnreadCountType), NoError> {
     return combineLatest(
         accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.inAppNotificationSettings]),
-        engine.data.subscribe(
-            TelegramEngine.EngineData.Item.Messages.TotalReadCounters()
-        )
+        engine.astraVisibleReadCounters(excluding: peerId)
     )
     |> map { sharedData, totalReadCounters -> (Int32, RenderedTotalUnreadCountType) in
         let inAppSettings: InAppNotificationSettings
@@ -30,12 +28,7 @@ public func renderedTotalUnreadCount(accountManager: AccountManager<TelegramAcco
         } else {
             inAppSettings = .defaultSettings
         }
-        let type: RenderedTotalUnreadCountType
-        switch inAppSettings.totalUnreadCountDisplayStyle {
-            case .filtered:
-                type = .filtered
-        }
-        return (totalReadCounters.count(for: inAppSettings.totalUnreadCountDisplayStyle.category, in: inAppSettings.totalUnreadCountDisplayCategory.statsType, with: inAppSettings.totalUnreadCountIncludeTags), type)
+        return renderedTotalUnreadCount(inAppSettings: inAppSettings, totalUnreadState: totalReadCounters._asCounters())
     }
     |> distinctUntilChanged(isEqual: { lhs, rhs in
         return lhs == rhs

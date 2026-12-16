@@ -371,6 +371,9 @@ public func currentAccount(allocateIfNotExists: Bool, networkArguments: NetworkI
 
 public func logoutFromAccount(id: AccountRecordId, accountManager: AccountManager<TelegramAccountManagerTypes>, alreadyLoggedOutRemotely: Bool) -> Signal<Void, NoError> {
     Logger.shared.log("AccountManager", "logoutFromAccount \(id)")
+    if AstraStudio.isOffline {
+        return .complete()   // the promo studio's made-up account stays
+    }
     return accountManager.transaction { transaction -> Void in
         transaction.updateRecord(id, { current in
             if alreadyLoggedOutRemotely {

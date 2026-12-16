@@ -240,7 +240,38 @@ private class ExtendedMediaOverlayNode: ASDisplayNode {
     private var randomId: Int32?
     var isRevealed = false
     var tapped: () -> Void = {}
-    
+
+    private var astraPreviewView: UIImageView?
+    private var astraPreviewTapped: (() -> Void)?
+    var isAstraClearPreview: Bool { return self.astraPreviewView != nil }
+
+    func astraSetClearPreview(_ preview: AstraPaidPreview, russian: Bool, open: @escaping () -> Void) {
+        let view: UIImageView
+        if let current = self.astraPreviewView {
+            view = current
+        } else {
+            view = UIImageView()
+            view.contentMode = .scaleAspectFill
+            view.isUserInteractionEnabled = true
+            view.isAccessibilityElement = true
+            view.accessibilityTraits = .button
+            view.layer.mask = CAShapeLayer()
+            setLayerDisableScreenshots(view.layer, true)
+            // The payment button is a sibling above this view, never a descendant
+            // of the zoom gesture's view. Its touchUpInside stays independent.
+            view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.astraPreviewTap)))
+            self.view.insertSubview(view, at: 0)
+            self.astraPreviewView = view
+        }
+        view.image = preview.image
+        view.accessibilityLabel = preview.title(russian: russian)
+        self.astraPreviewTapped = open
+    }
+
+    @objc private func astraPreviewTap() {
+        self.astraPreviewTapped?()
+    }
+
     init(context: AccountContext, hasImageOverlay: Bool, icon: Icon?, enableAnimations: Bool) {
         self.context = context
         
@@ -315,6 +346,7 @@ private class ExtendedMediaOverlayNode: ASDisplayNode {
     }
     
     func reveal(animated: Bool = false) {
+        guard !self.isAstraClearPreview else { return }
         self.isRevealed = true
         if animated {
             self.dustNode.revealOnTap = true
@@ -327,7 +359,7 @@ private class ExtendedMediaOverlayNode: ASDisplayNode {
     
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let result = super.hitTest(point, with: event)
-        if self.isRevealed {
+        if self.isRevealed && self.astraPreviewView == nil {
             return nil
         }
         return result
@@ -417,6 +449,12 @@ private class ExtendedMediaOverlayNode: ASDisplayNode {
         }
         let rect = CGRect(origin: CGPoint(x: leftOffset, y: 0.0), size: CGSize(width: size.width - leftOffset - rightOffset, height: size.height))
         let path = UIBezierPath(roundRect: rect, topLeftRadius: corners.topLeft.radius, topRightRadius: corners.topRight.radius, bottomLeftRadius: corners.bottomLeft.radius, bottomRightRadius: corners.bottomRight.radius)
+        if let preview = self.astraPreviewView {
+            preview.frame = CGRect(origin: .zero, size: size)
+            (preview.layer.mask as? CAShapeLayer)?.path = path.cgPath
+            self.blurredImageNode.isHidden = true
+            self.dustNode.isHidden = true
+        }
         let buttonPath = UIBezierPath(roundedRect: self.buttonNode.frame, cornerRadius: 16.0)
         path.append(buttonPath)
         path.usesEvenOddFillRule = true
@@ -3058,6 +3096,24 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                     }
             }
         }
+        // AstraGram: a message kept as deleted whose media never reached the cache cannot be downloaded any more (the
+        // server no longer renews its file reference), so after the rescue's first two minutes it shows "unavailable"
+        // rather than a spinner that never ends.
+        if let deletedAt = message.astraDeletedAt, Int32(Date().timeIntervalSince1970) - deletedAt > 120, let astraFetchStatus = self.fetchStatus {
+            var isLost = false
+            switch astraFetchStatus {
+            case .Remote, .Paused:
+                isLost = true
+            case let .Fetching(_, progress):
+                isLost = progress <= 0.0
+            case .Local:
+                break
+            }
+            if isLost, let icon = UIImage(systemName: "eye.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .semibold))?.withTintColor(messageTheme.mediaOverlayControlColors.foregroundColor, renderingMode: .alwaysOriginal) {
+                state = .customIcon(icon)
+                mediaDownloadState = nil
+            }
+        }
         if isPreview, let file = self.media?._asMedia() as? TelegramMediaFile {
             if let duration = file.duration, !file.isVideoSticker {
                 let durationString = file.isAnimated ? gifTitle : stringForDuration(Int32(duration), position: nil)
@@ -3224,6 +3280,20 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         }
         
         if displaySpoiler, let context = self.context {
+            // Invoices have their own purchase flow. Preserve Telegram's overlays
+            // for spoilers, restricted media, ephemeral messages and menu previews.
+            var preview: AstraPaidPreview?
+            if invoice == nil, paidContent != nil, let extendedMedia,
+               !isPreview, !isSecretMedia, !message.isSelfExpiring, !message.isCopyProtectedAtSource,
+               !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute || $0 is RestrictedContentMessageAttribute }),
+               !message.isSensitiveContent(platform: "ios", contentSettings: context.currentContentSettings.with { $0 }) {
+                preview = AstraPaidPreview(extendedMedia)
+            }
+            // Never reuse a hidden dust layer or a paid tap handler for a regular spoiler.
+            if let current = self.extendedMediaOverlayNode, current.isAstraClearPreview != (preview != nil) {
+                current.removeFromSupernode()
+                self.extendedMediaOverlayNode = nil
+            }
             let extendedMediaOverlayNode: ExtendedMediaOverlayNode
             if let current = self.extendedMediaOverlayNode {
                 extendedMediaOverlayNode = current
@@ -3278,9 +3348,28 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                 }
                 extendedMediaOverlayNode.dustNode.revealOnTap = true
             }
+            if let preview, let paidContent {
+                let russian = strings.baseLanguageCode.lowercased().hasPrefix("ru")
+                let selected = self.mediaIndex ?? 0
+                extendedMediaOverlayNode.astraSetClearPreview(preview, russian: russian) { [weak self] in
+                    guard let self, let context = self.context,
+                          let viewer = AstraPaidPreviewViewController(media: paidContent.extendedMedia, selected: selected, russian: russian) else {
+                        return
+                    }
+                    context.sharedContext.mainWindow?.presentNative(viewer)
+                }
+                extendedMediaOverlayNode.isUserInteractionEnabled = true
+                extendedMediaOverlayNode.dustNode.revealOnTap = false
+                extendedMediaOverlayNode.tapped = { [weak self] in
+                    self?.activateLocalContent(.default)
+                }
+            }
             extendedMediaOverlayNode.update(size: self.imageNode.frame.size, text: viewText, imageSignal: self.currentBlurredImageSignal, imageFrame: self.imageNode.view.convert(self.imageNode.bounds, to: extendedMediaOverlayNode.view), corners: self.currentImageArguments?.corners)
         } else if let extendedMediaOverlayNode = self.extendedMediaOverlayNode {
             self.extendedMediaOverlayNode = nil
+            if extendedMediaOverlayNode.isAstraClearPreview {
+                extendedMediaOverlayNode.isUserInteractionEnabled = false
+            }
             extendedMediaOverlayNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.3, removeOnCompletion: false, completion: { [weak extendedMediaOverlayNode] _ in
                 extendedMediaOverlayNode?.removeFromSupernode()
             })
@@ -3765,6 +3854,9 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         if let extendedMediaOverlayNode = self.extendedMediaOverlayNode {
             let convertedPoint = self.view.convert(point, to: extendedMediaOverlayNode.view)
             if extendedMediaOverlayNode.buttonNode.frame.contains(convertedPoint) {
+                return true
+            }
+            if extendedMediaOverlayNode.isAstraClearPreview && extendedMediaOverlayNode.bounds.contains(convertedPoint) {
                 return true
             }
         }

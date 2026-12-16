@@ -800,6 +800,11 @@ public extension TelegramEngine {
             return EngineMessageReactionListContext(account: self.account, message: message, readStats: readStats, reaction: reaction)
         }
         
+        public func astraTranslateChatText(text: String, toLang: String, entities: [MessageTextEntity]) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
+            return astraTranslateChatTexts(network: self.account.network, texts: [(text, entities)], toLang: toLang)
+            |> map { $0.first }
+        }
+
         public func translate(text: String, toLang: String, entities: [MessageTextEntity] = [], tone: TranslationTone = .neutral, messageId: EngineMessage.Id? = nil) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
             if let messageId = messageId {
                 return self.account.postbox.transaction { transaction -> Api.InputPeer? in

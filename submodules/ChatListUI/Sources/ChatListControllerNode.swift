@@ -1198,6 +1198,13 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var tapRecognizer: UITapGestureRecognizer?
     var navigationBar: NavigationBar?
     let navigationBarView = ComponentView<Empty>()
+    private var bottomFolderPanel: ComponentView<Empty>?
+
+    var folderTabsView: HorizontalTabsComponent.View? {
+        let navigationBar = self.navigationBarView.view as? ChatListNavigationBar.View
+        let panel = (self.bottomFolderPanel?.view ?? navigationBar?.headerPanels) as? HeaderPanelContainerComponent.View
+        return panel?.tabs as? HorizontalTabsComponent.View
+    }
     weak var controller: ChatListControllerImpl?
     
     private var toolbar: ComponentView<Empty>?
@@ -1467,7 +1474,36 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.searchDisplayController?.updatePresentationData(presentationData)
     }
     
-    private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
+    private func updateBottomFolderPanel(tabs: AnyComponent<Empty>?, layout: ContainerViewLayout, transition: ComponentTransition) -> CGFloat {
+        guard let tabs, self.isSearchDisplayControllerActive == nil else {
+            self.bottomFolderPanel?.view?.removeFromSuperview()
+            self.bottomFolderPanel = nil
+            return 0.0
+        }
+
+        // Keep the native glass background and the overlay used by the draggable selection.
+        let panel = self.bottomFolderPanel ?? ComponentView<Empty>()
+        let panelTransition = self.bottomFolderPanel == nil ? transition.withAnimation(.none) : transition
+        self.bottomFolderPanel = panel
+        let width = layout.size.width - layout.safeInsets.left - layout.safeInsets.right
+        let size = panel.update(
+            transition: panelTransition,
+            component: AnyComponent(HeaderPanelContainerComponent(theme: self.presentationData.theme, tabs: tabs, panels: [])),
+            environment: {},
+            containerSize: CGSize(width: width, height: layout.size.height)
+        )
+        let spacing: CGFloat = 8.0
+        if let view = panel.view {
+            if view.superview == nil {
+                self.view.addSubview(view)
+            }
+            let bottom = layout.size.height - layout.insets(options: [.input]).bottom - spacing
+            panelTransition.setFrame(view: view, frame: CGRect(origin: CGPoint(x: layout.safeInsets.left, y: bottom - size.height), size: size))
+        }
+        return size.height + spacing
+    }
+
+    private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat, folderInset: CGFloat) {
         let headerContent = self.controller?.updateHeaderContent()
         
         var panels: [HeaderPanelContainerComponent.Panel] = []
@@ -1571,6 +1607,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         
         var navigationHeaderPanels: AnyComponent<Empty>?
+        var bottomTabs: AnyComponent<Empty>?
         if self.controller?.tabContainerData != nil || !panels.isEmpty {
             var tabs: AnyComponent<Empty>?
             if let tabContainerData = self.controller?.tabContainerData, tabContainerData.0.count > 1 {
@@ -1715,12 +1752,19 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 ))
             }
                 
-            navigationHeaderPanels = AnyComponent(HeaderPanelContainerComponent(
-                theme: self.presentationData.theme,
-                tabs: tabs,
-                panels: panels
-            ))
+            if AstraGramSettings.current.foldersAtBottom {
+                bottomTabs = tabs
+                tabs = nil
+            }
+            if tabs != nil || !panels.isEmpty {
+                navigationHeaderPanels = AnyComponent(HeaderPanelContainerComponent(
+                    theme: self.presentationData.theme,
+                    tabs: tabs,
+                    panels: panels
+                ))
+            }
         }
+        let folderInset = self.updateBottomFolderPanel(tabs: bottomTabs, layout: layout, transition: transition)
         
         var effectiveStorySubscriptions: EngineStorySubscriptions?
         if let controller = self.controller, case .forum = controller.location {
@@ -1823,9 +1867,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
             transition.setFrame(view: navigationBarComponentView, frame: CGRect(origin: CGPoint(), size: navigationBarSize))
             
-            return (navigationBarSize.height, 0.0)
+            return (navigationBarSize.height, 0.0, folderInset)
         } else {
-            return (0.0, 0.0)
+            return (0.0, 0.0, folderInset)
         }
     }
     
@@ -1940,6 +1984,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         
         var insets = layout.insets(options: [.input])
         insets.top += navigationBarHeight
+        insets.bottom += navigationBarLayout.folderInset
         insets.left += layout.safeInsets.left
         insets.right += layout.safeInsets.right
         

@@ -28,7 +28,7 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
     if let lockedPeerIdValue = params.chatLocation.asChatLocation.peerId, AstraChatLock.needsAuthentication(lockedPeerIdValue.toInt64()) {
         let lockedPeerId = lockedPeerIdValue.toInt64()
         let isRussian = params.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.lowercased().hasPrefix("ru")
-        AstraBiometrics.authenticate(reason: isRussian ? "Открыть защищённый чат" : "Open the locked chat", completion: { success in
+        AstraBiometrics.authenticate(reason: isRussian ? "Открыть защищённый чат" : "Open the locked chat", requireDeviceOwner: AstraHiddenChats.isHidden(lockedPeerId), completion: { success in
             if success {
                 AstraChatLock.markUnlocked(lockedPeerId)
                 navigateToChatControllerImpl(params)

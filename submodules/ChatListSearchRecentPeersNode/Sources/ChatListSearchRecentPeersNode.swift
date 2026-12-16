@@ -308,10 +308,10 @@ public final class ChatListSearchRecentPeersNode: ASDisplayNode {
         
         let previous: Atomic<[ChatListSearchRecentPeersEntry]> = Atomic(value: [])
         let firstTime:Atomic<Bool> = Atomic(value: true)
-        peersDisposable.add((combineLatest(queue: .mainQueue(), recent, self.itemCustomWidthValuePromise.get(), self.themeAndStringsPromise.get()) |> deliverOnMainQueue).startStrict(next: { [weak self] peers, itemCustomWidth, themeAndStrings in
+        peersDisposable.add((combineLatest(queue: .mainQueue(), recent, self.itemCustomWidthValuePromise.get(), self.themeAndStringsPromise.get(), AstraHiddenChats.changes) |> deliverOnMainQueue).startStrict(next: { [weak self] peers, itemCustomWidth, themeAndStrings, hidden in
             if let strongSelf = self {
                 var entries: [ChatListSearchRecentPeersEntry] = []
-                for peer in peers.0 {
+                for peer in peers.0 where !hidden.contains(peer.id.toInt64()) {
                     entries.append(ChatListSearchRecentPeersEntry(index: entries.count, peer: peer, presence: peers.2[peer.id], unreadBadge: displayUnreadBadges ? peers.1[peer.id] : nil, theme: themeAndStrings.0, strings: themeAndStrings.1, itemCustomWidth: itemCustomWidth))
                 }
                 

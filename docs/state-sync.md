@@ -329,7 +329,7 @@ the latter. `replayFinalState` runs, in order:
    logged. A rejection logs "failed to verify final state" and returns nil before any write; callers see only nil.
 2. `ReplayPrepass.prepare`: stores `preCachedStories`; computes each previous-state hole start
    (`synchronizedUntilMessageId + 1` for a cloud namespace with a `ChannelState`, else stored top + 1, else 1); scans
-   the unbatched log for `.AddMessages` at `.UpperHistoryBlock` (incoming ids, author activity, conference invitations,
+   the unbatched log for `.AddMessages` at `.UpperHistoryBlock` (incoming ids, author activity excluding automatic, scheduled and service messages, conference invitations,
    was-scheduled ids); takes the cloud read maxima from `cloudReadInboxMarks`, which leaves out the operations step 5
    skips, judging each channel by the batch's final peers, then the stored ones (so it disagrees with step 5 when the
    batch changes that channel's membership after the operation; only forum-topic counting reads it); keeps only
@@ -401,14 +401,15 @@ later value, read maxima, `updatedMaxMessageId`, `updatedQts`, `delayNotificaton
 and `updatedMaxMessageId` stay as its terms (`testOwnPresenceOnlyBatchStillQueuesProcessEvents`,
 `testAnotherUsersPresenceOnlyBatchQueuesNoProcessEvents`).
 
-`AccountStateEventHub` (built in `Impl.init`, no reference back) has 25 `ValuePipe`s (no replay), 3 replaying `Promise`s
+`AccountStateEventHub` (built in `Impl.init`, no reference back) has 27 `ValuePipe`s (no replay), 3 replaying `Promise`s
 (`termsOfServiceUpdate`, `appUpdateInfo`, `contactBirthdays`) and 6 subscriber contexts (`grep -c '= ValuePipe<'` and
 `grep -c '= Promise<'` on the file). `dispatch(_:completed:)` (1) starts the transaction that reads the notification
 messages; (2) before returning, in order: `reactionNotificationsPipe` (always; only reactions younger than 20 s),
 `displayAlertsPipe`, `dismissBotWebViewsPipe`, `joinChatWebViewDecisionsPipe`, `externallyUpdatedPeerIdsPipe`,
 `authorizationListUpdatesPipe`, `deletedMessagesPipe` (each only when non-empty), `updateConfigRequested`,
 `isPremiumUpdated`; (3) on the queue, one `notificationMessagesPipe` value per dispatch (empty included: each incoming
-id's `messagesForNotification`, then the was-scheduled messages as one entry), then `completed()`.
+id's `messagesForNotification`, then the was-scheduled messages as one entry), then a separate `astraInAppMessages` batch with resolved sound and preview flags, followed by incoming ids when non-empty on
+`astraIncomingIds` for background local notification resolution, then `completed()`.
 `dispatchAfterNotificationMessages(_:)` then delivers typing, web pages (a nil page included), balances, wallet updates, agent
 settings, revenue and auction states, emoji game info (a Postbox write), calls, call signaling, group calls, stories, thread read
 states, sent scheduled ids, delivery reports and conference invitations, in that order (`AccountStateEventHubTests` pins

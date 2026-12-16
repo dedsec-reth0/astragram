@@ -4,7 +4,6 @@ import TelegramCore
 import SwiftSignalKit
 import AccountContext
 import AstraGramUI
-import PeerPresenceStatusManager
 import TelegramStringFormatting
 import TelegramPresentationData
 import PeerAvatarGalleryUI
@@ -1272,95 +1271,69 @@ func peerInfoScreenData(
                 case bot(subscriberCount: Int32?)
                 case support
             }
-            let status = Signal<PeerInfoStatusData?, NoError> { subscriber in
-                class Manager {
-                    var currentValue: TelegramUserPresence? = nil
-                    var updateManager: QueueLocalObject<PeerPresenceStatusManager>? = nil
+            let input = context.account.viewTracker.peerView(userPeerId, updateData: false)
+            |> map { view -> StatusInputData in
+                guard let user = view.peers[userPeerId] as? TelegramUser else {
+                    return .none
                 }
-                let manager = Atomic<Manager>(value: Manager())
-                let notify: () -> Void = {
-                    let data = manager.with { manager -> PeerInfoStatusData? in
-                        if let presence = manager.currentValue {
-                            let timestamp = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970
-                            let (text, isActivity) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(presence), relativeTo: Int32(timestamp), expanded: true)
-                            var isHiddenStatus = false
-                            switch presence.status {
-                            case .recently(let isHidden), .lastWeek(let isHidden), .lastMonth(let isHidden):
-                                isHiddenStatus = isHidden
-                            default:
-                                break
-                            }
-                            return PeerInfoStatusData(text: text, isActivity: isActivity, isHiddenStatus: isHiddenStatus, key: nil)
-                        } else {
-                            return nil
-                        }
-                    }
-                    subscriber.putNext(data)
+                if user.id == context.account.peerId {
+                    return .none
                 }
-                let disposable = (context.account.viewTracker.peerView(userPeerId, updateData: false)
-                |> map { view -> StatusInputData in
-                    guard let user = view.peers[userPeerId] as? TelegramUser else {
-                        return .none
-                    }
-                    if user.id == context.account.peerId {
-                        return .none
-                    }
-                    if user.isDeleted {
-                        return .none
-                    }
-                    if user.flags.contains(.isSupport) {
-                        return .support
-                    }
-                    if user.botInfo != nil {
-                        return .bot(subscriberCount: user.subscriberCount)
-                    }
-                    guard let presence = view.peerPresences[userPeerId] as? TelegramUserPresence else {
-                        return .none
-                    }
-                    return .presence(presence)
+                if user.isDeleted {
+                    return .none
                 }
-                |> distinctUntilChanged).start(next: { inputData in
-                    switch inputData {
-                    case let .bot(subscriberCount):
-                        if let subscriberCount, subscriberCount > 0 {
-                            subscriber.putNext(PeerInfoStatusData(text: strings.Conversation_StatusBotSubscribers(subscriberCount), isActivity: false, key: nil))
-                        } else {
-                            subscriber.putNext(PeerInfoStatusData(text: strings.Bot_GenericBotStatus, isActivity: false, key: nil))
-                        }
-                    case .support:
-                        subscriber.putNext(PeerInfoStatusData(text: strings.Bot_GenericSupportStatus, isActivity: false, key: nil))
-                    default:
-                        var presence: TelegramUserPresence?
-                        if case let .presence(value) = inputData {
-                            presence = value
-                        }
-                        let _ = manager.with { manager -> Void in
-                            manager.currentValue = presence
-                            if let presence = presence {
-                                let updateManager: QueueLocalObject<PeerPresenceStatusManager>
-                                if let current = manager.updateManager {
-                                    updateManager = current
-                                } else {
-                                    updateManager = QueueLocalObject<PeerPresenceStatusManager>(queue: .mainQueue(), generate: {
-                                        return PeerPresenceStatusManager(update: {
-                                            notify()
-                                        })
-                                    })
-                                }
-                                updateManager.with { updateManager in
-                                    updateManager.reset(presence: EnginePeer.Presence(presence))
-                                }
-                            } else if let _ = manager.updateManager {
-                                manager.updateManager = nil
-                            }
-                        }
-                        notify()
-                    }
-                })
-                return disposable
+                if user.flags.contains(.isSupport) {
+                    return .support
+                }
+                if user.botInfo != nil {
+                    return .bot(subscriberCount: user.subscriberCount)
+                }
+                guard let presence = view.peerPresences[userPeerId] as? TelegramUserPresence else {
+                    return .none
+                }
+                return .presence(presence)
             }
             |> distinctUntilChanged
-            
+
+            let displayOptions = AstraGramSettings.signal
+            |> map { [$0.showObservedActivity, $0.relativeLastSeen] }
+            |> distinctUntilChanged
+            let status = combineLatest(input, displayOptions)
+            |> mapToSignal { inputData, _ -> Signal<PeerInfoStatusData?, NoError> in
+                switch inputData {
+                case let .bot(subscriberCount):
+                    if let subscriberCount, subscriberCount > 0 {
+                        return .single(PeerInfoStatusData(text: strings.Conversation_StatusBotSubscribers(subscriberCount), isActivity: false, key: nil))
+                    }
+                    return .single(PeerInfoStatusData(text: strings.Bot_GenericBotStatus, isActivity: false, key: nil))
+                case .support:
+                    return .single(PeerInfoStatusData(text: strings.Bot_GenericSupportStatus, isActivity: false, key: nil))
+                case .none:
+                    return .single(nil)
+                case let .presence(value):
+                    let presence = EnginePeer.Presence(value)
+                    let isHidden: Bool
+                    switch presence.status {
+                    case let .recently(hidden), let .lastWeek(hidden), let .lastMonth(hidden):
+                        isHidden = hidden
+                    default:
+                        isHidden = false
+                    }
+                    // Reschedule at each display boundary, even if the server doesn't send another status.
+                    // Switching peer data or closing the profile disposes the pending delay.
+                    return deferred { () -> Signal<PeerInfoStatusData?, NoError> in
+                        let now = Int32(Date().timeIntervalSince1970)
+                        let (text, isActivity) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: presence, relativeTo: now, expanded: true)
+                        let value = PeerInfoStatusData(text: text, isActivity: isActivity, isHiddenStatus: isHidden, key: nil)
+                        let interval = presence.nextStatusRefresh(at: now)
+                        let next: Signal<PeerInfoStatusData?, NoError> = interval.isFinite ? (.complete() |> suspendAwareDelay(max(1, interval), queue: .mainQueue())) : .never()
+                        return .single(value) |> then(next)
+                    }
+                    |> restart
+                }
+            }
+            |> distinctUntilChanged
+
             var secretChatKeyFingerprint: Signal<EngineSecretChatKeyFingerprint?, NoError> = .single(nil)
             if let secretChatId {
                 secretChatKeyFingerprint = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.SecretChatKeyFingerprint(id: secretChatId))

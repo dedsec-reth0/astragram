@@ -1265,6 +1265,9 @@ func fetchMessageHistoryHole(accountPeerId: PeerId, source: FetchMessageHistoryH
                         }
                         
                         updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
+                        if case let .direct(peerId, nil) = peerInput, case .everywhere = space, namespace == Namespaces.Message.Cloud {
+                            backfillChatActivity(transaction: transaction, accountPeerId: accountPeerId, peerId: peerId)
+                        }
 
                         var removedIndices = IndexSet(integersIn: Int(closedRange.lowerBound) ... Int(closedRange.upperBound))
                         var strictRemovedIndices = closedStrictFilledIndices

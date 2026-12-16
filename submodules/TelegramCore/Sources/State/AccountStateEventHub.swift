@@ -50,6 +50,7 @@ final class AccountStateEventHub {
     private let queue: Queue
     private let postbox: Postbox
     private let network: Network
+    private let accountPeerId: PeerId?
     private let callSessionManager: CallSessionManager?
     private let peerInputActivityManager: PeerInputActivityManager?
     private let updateConfigRequested: (() -> Void)?
@@ -59,6 +60,11 @@ final class AccountStateEventHub {
     var notificationMessages: Signal<[([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], NoError> {
         return self.notificationMessagesPipe.signal()
     }
+
+    // The local notifier resolves each incoming id separately. The regular notification pipe
+    // omits muted chats and also carries read messages and previously delivered album members.
+    let astraIncomingIds = ValuePipe<[MessageId]>()
+    let astraInAppMessages = ValuePipe<[AstraInAppNotification]>()
 
     private let reactionNotificationsPipe = ValuePipe<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)]>()
     var reactionNotifications: Signal<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)], NoError> {
@@ -201,10 +207,11 @@ final class AccountStateEventHub {
     private let reportMessageDeliveryDisposable = DisposableSet()
     private let updateEmojiGameInfoDisposable = MetaDisposable()
 
-    init(queue: Queue, postbox: Postbox, network: Network, callSessionManager: CallSessionManager?, peerInputActivityManager: PeerInputActivityManager?, updateConfigRequested: (() -> Void)?, isPremiumUpdated: (() -> Void)?) {
+    init(queue: Queue, postbox: Postbox, network: Network, accountPeerId: PeerId? = nil, callSessionManager: CallSessionManager?, peerInputActivityManager: PeerInputActivityManager?, updateConfigRequested: (() -> Void)?, isPremiumUpdated: (() -> Void)?) {
         self.queue = queue
         self.postbox = postbox
         self.network = network
+        self.accountPeerId = accountPeerId
         self.callSessionManager = callSessionManager
         self.peerInputActivityManager = peerInputActivityManager
         self.updateConfigRequested = updateConfigRequested
@@ -228,16 +235,20 @@ final class AccountStateEventHub {
     /// result reaches `notificationMessages` on the queue and is followed there by `completed`, then hands the
     /// events that need no storage read to their pipes.
     func dispatch(_ events: AccountFinalStateEvents, completed: @escaping () -> Void) {
-        let signal = self.postbox.transaction { transaction -> [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] in
+        let signal = self.postbox.transaction { transaction -> ([([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], [AstraInAppNotification]) in
+            var banners: [AstraInAppNotification] = []
             var messageList: [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] = []
 
             // AstraGram: round videos and voice messages are downloaded on arrival, so a deleted one can be kept.
             AstraDeletedMediaRescue.noteReceived(transaction: transaction, ids: Array(events.addedIncomingMessageIds), mediaBox: self.postbox.mediaBox)
 
             for id in events.addedIncomingMessageIds {
-                let (messages, notify, _, _, threadData) = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
-                if !messages.isEmpty {
-                    messageList.append((messages, .root, notify, threadData))
+                let result = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
+                if !result.messages.isEmpty {
+                    messageList.append((result.messages, .root, result.notify, result.threadData))
+                }
+                if let accountPeerId = self.accountPeerId, let banner = astraInAppNotification(transaction: transaction, accountPeerId: accountPeerId, id: id, regular: result) {
+                    banners.append(banner)
                 }
             }
             var wasScheduledMessages: [Message] = []
@@ -257,14 +268,19 @@ final class AccountStateEventHub {
                     }
                 }
                 messageList.append((wasScheduledMessages, .root, true, threadData))
+                banners.append(AstraInAppNotification(messages: wasScheduledMessages, quiet: false, displayContents: true, threadData: threadData))
             }
-            return messageList
+            return (messageList, banners)
         }
 
         let _ = (signal
-        |> deliverOn(self.queue)).start(next: { [weak self] messages in
+        |> deliverOn(self.queue)).start(next: { [weak self] messages, banners in
             if let strongSelf = self {
                 strongSelf.notificationMessagesPipe.putNext(messages)
+                strongSelf.astraInAppMessages.putNext(banners)
+                if !events.addedIncomingMessageIds.isEmpty {
+                    strongSelf.astraIncomingIds.putNext(Array(events.addedIncomingMessageIds))
+                }
             }
         }, completed: {
             completed()

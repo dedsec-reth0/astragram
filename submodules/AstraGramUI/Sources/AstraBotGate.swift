@@ -31,7 +31,7 @@ public enum AstraBotGate {
 
     /// Shows the screen over the app when this account has not started the bot yet (and it is not already shown).
     public static func presentIfNeeded(context: AccountContext, window: UIWindow?) {
-        guard AstraStreakBot.isAvailable, !AstraBotGate.isDone(accountPeerId: context.account.peerId) else {
+        guard AstraStreakBot.isAvailable, !AstraStudio.isOffline, !AstraBotGate.isDone(accountPeerId: context.account.peerId) else {   // not on the promo studio's offline account
             return
         }
         if let presented = AstraBotGate.presented, presented.presentingViewController != nil {

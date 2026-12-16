@@ -89,7 +89,9 @@ struct ReplayPrepass {
                                             }
                                         }
                                     }
-                                    if !isAutomatic {
+                                    // An automated delivery, scheduled send or service event can arrive
+                                    // long after the sender left the app. It is not evidence of presence.
+                                    if !isAutomatic && !message.flags.contains(.WasScheduled) && !message.media.contains(where: { $0 is TelegramMediaAction }) {
                                         recordPeerActivityTimestamp(peerId: authorId, timestamp: message.timestamp, into: &peerActivityTimestamps)
                                     }
                                 }

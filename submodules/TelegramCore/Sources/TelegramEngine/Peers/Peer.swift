@@ -375,6 +375,42 @@ public extension EnginePeer.StatusSettings {
 }
 
 public extension EnginePeer.Presence {
+    static let recentActivityWindow: Int32 = 3 * 24 * 60 * 60
+
+    internal var activityWindow: Int32? {
+        switch status {
+        case .recently: return Self.recentActivityWindow
+        case .lastWeek: return 7 * 86400
+        case .lastMonth: return 30 * 86400
+        default: return nil
+        }
+    }
+
+    // A message or a read receipt gives a lower bound, never a logout time.
+    func observedActivity(at now: Int32) -> Int32? {
+        guard let window = self.activityWindow, lastActivity > 0, lastActivity <= now, now - lastActivity < window else { return nil }
+        return lastActivity
+    }
+
+    func nextStatusRefresh(at now: Int32) -> Double {
+        switch status {
+        case let .present(until):
+            if until >= now { return Double(until - now) + 1 }
+            let age = Int64(now) - Int64(until)
+            if age < 3600 { return Double(60 - age % 60) }
+            return age < 7 * 86400 ? Double(3600 - age % 3600) : .infinity
+        case .recently, .lastWeek, .lastMonth:
+            guard let observed = observedActivity(at: now), let window = self.activityWindow else { return .infinity }
+            let age = now - observed
+            let midnight = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: Double(now)))
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: midnight)
+            let untilTomorrow = (tomorrow?.timeIntervalSince1970 ?? Double(now) + 86400) - Double(now)
+            return min(untilTomorrow, Double(window - age))
+        case .longTimeAgo:
+            return .infinity
+        }
+    }
+
     init(_ presence: PeerPresence) {
         if let presence = presence as? TelegramUserPresence {
             let mappedStatus: Status

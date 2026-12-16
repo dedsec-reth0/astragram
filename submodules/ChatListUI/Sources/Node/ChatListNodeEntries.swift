@@ -620,7 +620,16 @@ struct ChatListContactPeer {
 }
 
 func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, savedMessagesPeer: EnginePeer?, foundPeers: [(EnginePeer, EnginePeer?)], hideArchivedFolderByDefault: Bool, displayArchiveIntro: Bool, mode: ChatListNodeMode, chatListLocation: ChatListControllerLocation, contacts: [ChatListContactPeer], accountPeerId: EnginePeer.Id, isMainTab: Bool) -> (entries: [ChatListNodeEntry], loading: Bool) {
-    var groupItems = view.groupItems
+    let hiddenIds = Set(AstraHiddenChats.all)
+    let foundPeers = foundPeers.filter { !hiddenIds.contains($0.0.id.toInt64()) }
+    // Archive summaries use a separate list and top message, outside the ordinary chat rows.
+    var groupItems = view.groupItems.map { group -> EngineChatList.GroupItem in
+        guard !hiddenIds.isEmpty else { return group }
+        let visible = group.items.filter { !hiddenIds.contains($0.peer.peerId.toInt64()) }
+        let message = group.topMessage.flatMap { hiddenIds.contains($0.id.peerId.toInt64()) ? nil : $0 }
+        let hiddenUnread = group.items.filter { $0.isUnread && hiddenIds.contains($0.peer.peerId.toInt64()) }.count
+        return EngineChatList.GroupItem(id: group.id, topMessage: message, items: visible, unreadCount: max(0, group.unreadCount - hiddenUnread))
+    }
     if isMainTab && state.archiveStoryState != nil && groupItems.isEmpty {
         groupItems.append(EngineChatList.GroupItem(
             id: .archive,
@@ -640,7 +649,7 @@ func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, 
         }
         
         for contact in contacts {
-            if existingPeerIds.contains(contact.peer.id) {
+            if existingPeerIds.contains(contact.peer.id) || hiddenIds.contains(contact.peer.id.toInt64()) {
                 continue
             }
             result.append(.ContactEntry(ChatListNodeEntry.ContactEntryData(
@@ -666,7 +675,7 @@ func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, 
     }
     
     let filteredAdditionalItemEntries = view.additionalItems.filter { item -> Bool in
-        return item.item.renderedPeer.peerId != state.hiddenPsaPeerId
+        return item.item.renderedPeer.peerId != state.hiddenPsaPeerId && !hiddenIds.contains(item.item.renderedPeer.peerId.toInt64())
     }
     
     var foundPeerIds = Set<EnginePeer.Id>()
@@ -699,6 +708,10 @@ func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, 
             continue loop
         }
         if let peerId = peerId, state.pendingRemovalItemIds.contains(ChatListNodeState.ItemId(peerId: peerId, threadId: threadId)) {
+            continue loop
+        }
+        // AstraGram: a hidden chat (Settings > Hidden chats) is not in the list at all.
+        if let peerId, threadId == nil, hiddenIds.contains(peerId.toInt64()) {
             continue loop
         }
         var updatedMessages = entry.messages

@@ -33,7 +33,7 @@ final class NewsAddedFeedBinding {
 
     let feed: AddedFeedContext
     private(set) var state: AddedFeedContext.State?
-    private var messages: [EngineMessage.Id: EngineMessage] = [:]
+    private(set) var messages: [EngineMessage.Id: EngineMessage] = [:]
     /// The read mark when the current window opened: the list opens there, and it stays put while reading.
     private var readMarkPosition: EngineFeedPosition?
     private var appliedGeneration = -1
@@ -55,9 +55,7 @@ final class NewsAddedFeedBinding {
     var updated: ((_ windowReplaced: Bool) -> Void)?
 
     init(context: AccountContext) {
-        // Without the server's feed (not a dev account) the page is built on the device from the subscribed channels.
-        let serverAvailable = isNewsFeedServerAvailable(appConfiguration: context.currentAppConfiguration.with { $0 })
-        self.feed = context.engine.feed.addedFeedContext(filterId: 0, source: serverAvailable ? .server : .localChannels)
+        self.feed = context.engine.feed.addedFeedContext(filterId: 0, source: .localChannels)
         let engine = context.engine
         let state = self.feed.state
         let ids = state

@@ -17,11 +17,11 @@ public func chatListFilterItems(context: AccountContext) -> Signal<(Int, [(ChatL
     //
     // The folder users' secret chats are observed (`associatedPeerIds`), so one created later is picked up in
     // the transaction that stores it. A secret chat a folder names keeps the user it was created with.
-    return context.engine.peers.updatedChatListFilters()
-    |> distinctUntilChanged
-    |> mapToSignal { filters -> Signal<([ChatListFilter], ChatListFilterBadgeSecretChats), NoError> in
+    return combineLatest(context.engine.peers.updatedChatListFilters() |> distinctUntilChanged, AstraHiddenChats.changes)
+    |> mapToSignal { filters, hidden -> Signal<([ChatListFilter], ChatListFilterBadgeSecretChats, Set<EnginePeer.Id>), NoError> in
+        let hiddenPeerIds = Set(hidden.map { EnginePeer.Id($0) })
         var folderUserIds = Set<EnginePeer.Id>()
-        var folderSecretChatIds = Set<EnginePeer.Id>()
+        var folderSecretChatIds = hiddenPeerIds.filter { $0.namespace == Namespaces.Peer.SecretChat }
         for case let .filter(_, _, _, data) in filters {
             for peerId in data.includePeers.peers + data.includePeers.pinnedPeers + data.excludePeers {
                 if peerId.namespace == Namespaces.Peer.CloudUser {
@@ -47,11 +47,11 @@ public func chatListFilterItems(context: AccountContext) -> Signal<(Int, [(ChatL
         }
         |> distinctUntilChanged
         return combineLatest(userIdsOfFolderSecretChats, associatedPeerIds)
-        |> map { userIdsOfFolderSecretChats, associatedPeerIds -> ([ChatListFilter], ChatListFilterBadgeSecretChats) in
-            return (filters, ChatListFilterBadgeSecretChats(userIds: folderUserIds, associatedPeerIds: associatedPeerIds, userIdsOfFolderSecretChats: userIdsOfFolderSecretChats))
+        |> map { userIdsOfFolderSecretChats, associatedPeerIds -> ([ChatListFilter], ChatListFilterBadgeSecretChats, Set<EnginePeer.Id>) in
+            return (filters, ChatListFilterBadgeSecretChats(userIds: folderUserIds, associatedPeerIds: associatedPeerIds, userIdsOfFolderSecretChats: userIdsOfFolderSecretChats), hiddenPeerIds)
         }
     }
-    |> mapToSignal { filters, secretChats -> Signal<(Int, [(ChatListFilter, Int, Bool)]), NoError> in
+    |> mapToSignal { filters, secretChats, hiddenPeerIds -> Signal<(Int, [(ChatListFilter, Int, Bool)]), NoError> in
         let secretChatsByUserId = secretChats.secretChatsByUserId
         let userIdBySecretChatId = secretChats.userIdBySecretChatId
         
@@ -61,7 +61,7 @@ public func chatListFilterItems(context: AccountContext) -> Signal<(Int, [(ChatL
         
         var unreadCountItems: [EngineRawUnreadMessageCountsItem] = []
         unreadCountItems.append(.totalInGroup(.root))
-        var additionalPeerIds = Set<EnginePeer.Id>()
+        var additionalPeerIds = hiddenPeerIds
         var additionalGroupIds = Set<EnginePeerGroupId>()
         for case let .filter(_, _, _, data) in filters {
             additionalPeerIds.formUnion(expand(data.includePeers.peers))
@@ -210,7 +210,7 @@ public func chatListFilterItems(context: AccountContext) -> Signal<(Int, [(ChatL
                             }
                         }
                     }
-                    let correction = chatListFilterBadgeCorrection(data: data, unreadChats: unreadChats, secretChatsByUserId: secretChatsByUserId, userIdBySecretChatId: userIdBySecretChatId)
+                    let correction = chatListFilterBadgeCorrection(data: data, unreadChats: unreadChats, secretChatsByUserId: secretChatsByUserId, userIdBySecretChatId: userIdBySecretChatId, hiddenPeerIds: hiddenPeerIds)
                     count += correction.count
                     unmutedUnreadCount += correction.unmuted
                 }
@@ -309,7 +309,7 @@ func chatListFilterBadgeCategoryTags(_ categories: ChatListFilterPeerCategories)
 /// Two differences come from the totals and stay for chats the folder does not name: a community is counted as a
 /// non-contact while the list files it under groups, and with Exclude Muted the list keeps a muted chat with an unseen
 /// mention, which no total counts.
-func chatListFilterBadgeCorrection(data: ChatListFilterData, unreadChats: [EnginePeer.Id: ChatListFilterBadgeChat], secretChatsByUserId: [EnginePeer.Id: [EnginePeer.Id]], userIdBySecretChatId: [EnginePeer.Id: EnginePeer.Id]) -> (count: Int, unmuted: Int) {
+func chatListFilterBadgeCorrection(data: ChatListFilterData, unreadChats: [EnginePeer.Id: ChatListFilterBadgeChat], secretChatsByUserId: [EnginePeer.Id: [EnginePeer.Id]], userIdBySecretChatId: [EnginePeer.Id: EnginePeer.Id], hiddenPeerIds: Set<EnginePeer.Id> = []) -> (count: Int, unmuted: Int) {
     let tags = chatListFilterBadgeCategoryTags(data.categories)
     let pinnedPeerIds = Set(data.includePeers.pinnedPeers)
     let includePeerIds = Set(data.includePeers.peers).subtracting(pinnedPeerIds)
@@ -317,7 +317,10 @@ func chatListFilterBadgeCorrection(data: ChatListFilterData, unreadChats: [Engin
     
     var count = 0
     var unmuted = 0
-    for peerId in chatListFilterBadgePeerIds(data.includePeers.peers + data.includePeers.pinnedPeers + data.excludePeers, secretChatsByUserId: secretChatsByUserId) {
+    // A hidden peer may already contribute to the category total, even if the folder never names it.
+    // Hide only the selected chat, independently of any secret chats linked to the same user.
+    let namedPeerIds = chatListFilterBadgePeerIds(data.includePeers.peers + data.includePeers.pinnedPeers + data.excludePeers, secretChatsByUserId: secretChatsByUserId)
+    for peerId in Set(namedPeerIds).union(hiddenPeerIds) {
         guard let chat = unreadChats[peerId] else {
             continue
         }
@@ -334,7 +337,9 @@ func chatListFilterBadgeCorrection(data: ChatListFilterData, unreadChats: [Engin
         
         let identity = userIdBySecretChatId[peerId] ?? peerId
         let isShown: Bool
-        if pinnedPeerIds.contains(peerId) {
+        if hiddenPeerIds.contains(peerId) {
+            isShown = false
+        } else if pinnedPeerIds.contains(peerId) {
             isShown = true
         } else if !isGroupListed || excludePeerIds.contains(identity) {
             isShown = false

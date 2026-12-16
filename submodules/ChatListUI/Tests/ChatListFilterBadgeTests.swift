@@ -40,9 +40,42 @@ final class ChatListFilterBadgeTests: XCTestCase {
         return [self.secretChatId(10): self.userId(1)]
     }
 
-    private func correction(_ data: ChatListFilterData, _ unreadChats: [EnginePeer.Id: ChatListFilterBadgeChat]) -> [Int] {
-        let value = chatListFilterBadgeCorrection(data: data, unreadChats: unreadChats, secretChatsByUserId: self.secretChatsByUserId, userIdBySecretChatId: self.userIdBySecretChatId)
+    private func correction(_ data: ChatListFilterData, _ unreadChats: [EnginePeer.Id: ChatListFilterBadgeChat], hidden: Set<EnginePeer.Id> = []) -> [Int] {
+        let value = chatListFilterBadgeCorrection(data: data, unreadChats: unreadChats, secretChatsByUserId: self.secretChatsByUserId, userIdBySecretChatId: self.userIdBySecretChatId, hiddenPeerIds: hidden)
         return [value.count, value.unmuted]
+    }
+
+    func testHiddenPeerCorrectsCategoryAndExplicitListsOnlyOnce() {
+        let id = self.userId(2)
+        let unread = [id: self.unread(.nonContact)]
+        for data in [
+            self.folder(categories: [.nonContacts]),
+            self.folder(categories: [.nonContacts], pinned: [id]),
+            self.folder(categories: [.nonContacts], exclude: [id])
+        ] {
+            XCTAssertEqual(self.correction(data, unread, hidden: [id]), [-1, -1])
+        }
+        XCTAssertEqual(self.correction(self.folder(include: [id]), unread, hidden: [id]), [0, 0])
+        XCTAssertEqual(self.correction(self.folder(pinned: [id]), unread, hidden: [id]), [0, 0])
+    }
+
+    func testHiddenPeerDoesNotSubtractAnAlreadyExcludedArchiveOrMute() {
+        let id = self.userId(2)
+        let unread = [id: self.unread(.nonContact, groupId: Namespaces.PeerGroup.archive, isMuted: true)]
+        XCTAssertEqual(self.correction(self.folder(categories: [.nonContacts]), unread, hidden: [id]), [-1, 0])
+        XCTAssertEqual(self.correction(self.folder(categories: [.nonContacts], excludeMuted: true), unread, hidden: [id]), [0, 0])
+        XCTAssertEqual(self.correction(self.folder(categories: [.nonContacts], excludeArchived: true), unread, hidden: [id]), [0, 0])
+    }
+
+    func testHiddenChatAndItsAssociatedPeerRemainIndependent() {
+        let user = self.userId(1)
+        let secret = self.secretChatId(10)
+        let unread = [user: self.unread(.contact), secret: self.unread(.contact)]
+        let data = self.folder(include: [user])
+        XCTAssertEqual(self.correction(data, unread, hidden: [user]), [1, 1])
+        XCTAssertEqual(self.correction(data, unread, hidden: [secret]), [1, 1])
+        XCTAssertEqual(self.correction(data, unread, hidden: [user, secret]), [0, 0])
+        XCTAssertEqual(self.correction(self.folder(categories: [.contacts]), unread, hidden: [user]), [-1, -1])
     }
 
     // MARK: - Pinned chats are shown whatever else the folder says

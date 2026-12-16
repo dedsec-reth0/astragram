@@ -33,7 +33,6 @@ import PhoneNumberFormat
 import AttachmentUI
 import MinimizedContainer
 import BrowserUI
-import NewsFeedSupport
 
 final class UnauthorizedApplicationContext {
     let sharedContext: SharedAccountContextImpl
@@ -170,7 +169,7 @@ final class AuthorizedApplicationContext {
         self.context = context
 
         self.showCallsTab = showCallsTab
-        self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 })
+        self.showNewsTab = AstraGramSettings.current.newsTab
         
         self.notificationController = NotificationContainerController(context: context)
         
@@ -295,11 +294,11 @@ final class AuthorizedApplicationContext {
         }))
 
         let engine = context.engine
-        self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessages
+        self.notificationMessagesDisposable.set((context.account.stateManager.astraInAppNotifications
         |> mapToSignal { messageList in
             return engine.data.get(EngineDataMap(
                 messageList.compactMap { item -> TelegramEngine.EngineData.Item.Messages.ChatListIndex? in
-                    if let message = item.0.first {
+                    if let message = item.messages.first {
                         return TelegramEngine.EngineData.Item.Messages.ChatListIndex(id: message.id.peerId)
                     } else {
                         return nil
@@ -308,7 +307,7 @@ final class AuthorizedApplicationContext {
             ))
             |> map { chatListIndexMap in
                 return messageList.filter { item in
-                    guard let message = item.0.first else {
+                    guard let message = item.messages.first, !AstraHiddenChats.isHidden(message.id.peerId.toInt64()) else {
                         return false
                     }
                     if let maybeChatListIndex = chatListIndexMap[message.id.peerId], maybeChatListIndex != nil {
@@ -324,7 +323,9 @@ final class AuthorizedApplicationContext {
                 return
             }
 
-            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {
+            if let strongSelf = self, let banner = messageList.last, let firstMessage = banner.messages.first {
+                let messages = banner.messages
+                let threadData = banner.threadData
                 if UIApplication.shared.applicationState == .active {
                     let chatLocation: NavigateToChatControllerParams.Location
                     if let _ = threadData, let threadId = firstMessage.threadId {
@@ -343,10 +344,6 @@ final class AuthorizedApplicationContext {
                         if topController.chatLocation.peerId == firstMessage.id.peerId, (topController.chatLocation.threadId == nil || topController.chatLocation.threadId == firstMessage.threadId) {
                             chatIsVisible = true
                         }
-                    }
-                    
-                    if !notify {
-                        chatIsVisible = true
                     }
                     
                     if !chatIsVisible {
@@ -374,10 +371,10 @@ final class AuthorizedApplicationContext {
                                 return
                             }
                             
-                            guard !locked else {
+                            guard !locked, !AstraHiddenChats.isHidden(firstMessage.id.peerId.toInt64()) else {
                                 return
                             }
-                            let isMuted = firstMessage.attributes.contains(where: { attribute in
+                            let isMuted = banner.quiet || firstMessage.attributes.contains(where: { attribute in
                                 if let attribute = attribute as? NotificationInfoMessageAttribute {
                                     return attribute.flags.contains(.muted)
                                 } else {
@@ -425,7 +422,7 @@ final class AuthorizedApplicationContext {
                             if !AstraChatLock.canShow(firstMessage.id.peerId.toInt64()) {
                                 return
                             }
-                            if inAppNotificationSettings.displayPreviews {
+                            if banner.displayContents && inAppNotificationSettings.displayPreviews {
                                 let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                                 strongSelf.notificationController.enqueue(ChatMessageNotificationItem(context: strongSelf.context, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, messages: messages, threadData: threadData, tapAction: {
                                     if let strongSelf = self {
@@ -831,10 +828,8 @@ final class AuthorizedApplicationContext {
             }
         })
 
-        self.showNewsTabDisposable = (context.appConfiguration
-        |> map { appConfiguration -> Bool in
-            return isNewsFeedEnabled(appConfiguration: appConfiguration)
-        }
+        self.showNewsTabDisposable = (AstraGramSettings.signal
+        |> map { $0.newsTab }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] value in
             guard let self, self.showNewsTab != value else {

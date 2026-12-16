@@ -76,7 +76,7 @@ public enum AstraUpdateChecker {
 
     /// Checks at launch (at most twice a day) when "Check for updates" is on.
     public static func checkOnLaunch(window: UIWindow?) {
-        guard AstraGramSettings.current.checkForUpdates else {
+        guard AstraGramSettings.current.checkForUpdates, !AstraStudio.isOffline else {   // not over the promo studio's films
             return
         }
         let now = Date().timeIntervalSince1970

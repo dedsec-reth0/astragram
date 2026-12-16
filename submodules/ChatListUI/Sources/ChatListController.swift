@@ -58,7 +58,6 @@ import AdsInfoScreen
 import AdsReportScreen
 import SearchBarNode
 import ChatListFilterTabContainerNode
-import HeaderPanelContainerComponent
 import HorizontalTabsComponent
 import GlobalControlPanelsContext
 import AlertComponent
@@ -809,7 +808,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                     return
                 }
                 
-                if let navigationBarView = strongSelf.chatListDisplayNode.navigationBarView.view as? ChatListNavigationBar.View, let headerPanelsView = navigationBarView.headerPanels as? HeaderPanelContainerComponent.View, let tabsView = headerPanelsView.tabs as? HorizontalTabsComponent.View {
+                if let tabsView = strongSelf.chatListDisplayNode.folderTabsView {
                     tabsView.updateTabSwitchFraction(fraction: fraction, isDragging: strongSelf.chatListDisplayNode.mainContainerNode.isSwitchingCurrentItemFilterByDragging, transition: ComponentTransition(transition))
                 }
             }
@@ -3750,7 +3749,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         let _ = defaultFilterIds
         
         var reorderedFilterIdsValue: [Int32]?
-        if let navigationBarView = self.chatListDisplayNode.navigationBarView.view as? ChatListNavigationBar.View, let headerPanelsView = navigationBarView.headerPanels as? HeaderPanelContainerComponent.View, let tabsView = headerPanelsView.tabs as? HorizontalTabsComponent.View, let reorderedItemIds = tabsView.reorderedItemIds {
+        if let reorderedItemIds = self.chatListDisplayNode.folderTabsView?.reorderedItemIds {
             reorderedFilterIdsValue = reorderedItemIds.compactMap { item -> Int32? in
                 guard let value = item.base as? Int32 else {
                     return nil
@@ -7396,10 +7395,10 @@ private final class ChatListLocationContext {
             }
         })
 
-        // AstraGram: the ghost mode button follows changes made in the settings too.
+        // The ghost button and folder bar can change while the list is offscreen.
         self.astraSettingsDisposable = (AstraGramSettings.signal
-        |> map { $0.isGhostModeFullyEnabled }
-        |> distinctUntilChanged
+        |> map { ($0.isGhostModeFullyEnabled, $0.foldersAtBottom, $0.hideFolderCounters) }
+        |> distinctUntilChanged(isEqual: { $0 == $1 })
         |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
             self?.parentController?.requestLayout(transition: .immediate)
         })

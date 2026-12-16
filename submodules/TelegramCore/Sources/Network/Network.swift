@@ -627,7 +627,14 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                 ]
             }
             
+            // AstraGram promo studio: the made-up offline account must never reach a server (it would be logged out), so
+            // every datacenter is 127.0.0.1:9, where nothing listens, and no backup addresses are looked up below.
+            let astraStudioOffline = AstraStudio.isOffline
             for (id, ips) in seedAddressList {
+                if astraStudioOffline {
+                    context.setSeedAddressSetForDatacenterWithId(id, seedAddressSet: MTDatacenterAddressSet(addressList: [MTDatacenterAddress(ip: "127.0.0.1", port: 9, preferForMedia: false, restrictToTcp: true, cdn: false, preferForProxy: false, secret: nil)]))
+                    continue
+                }
                 context.setSeedAddressSetForDatacenterWithId(id, seedAddressSet: MTDatacenterAddressSet(addressList: ips.map { MTDatacenterAddress(ip: $0, port: 443, preferForMedia: false, restrictToTcp: false, cdn: false, preferForProxy: false, secret: nil) }))
             }
             
@@ -658,7 +665,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             }
             #endif
             
-            if !supplementary {
+            if !supplementary && !astraStudioOffline {
                 context.setDiscoverBackupAddressListSignal(MTBackupAddressSignals.fetchBackupIps(testingEnvironment, currentContext: context, additionalSource: wrappedAdditionalSource, phoneNumber: phoneNumber, mainDatacenterId: datacenterId))
                 let externalRequestVerificationStream = arguments.externalRequestVerificationStream
                 context.setExternalRequestVerification({ nonce in
@@ -702,6 +709,9 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             #endif*/
             
             var rustDisabledReason = networkEngineRustDisabledReason(appConfiguration: appConfiguration, engineState: networkEngine.state, appVersion: arguments.appVersion, timestamp: Int32(Date().timeIntervalSince1970))
+            if astraStudioOffline {
+                rustDisabledReason = "astra_studio_offline"   // the engine whose addresses were just pinned to 127.0.0.1
+            }
             #if os(macOS)
             if rustDisabledReason == nil {
                 rustDisabledReason = networkLivenessDisabledReason()

@@ -175,6 +175,7 @@ public struct AstraStrings {
     public var hideBlocked: String { t("Скрывать сообщения заблокированных", "Hide Messages of Blocked Users") }
     public var hideSimilarChannels: String { t("Скрывать похожие каналы", "Hide Similar Channels") }
     public var hideFolderCounters: String { t("Скрывать счётчики на папках", "Hide Folder Unread Counters") }
+    public var foldersAtBottom: String { t("Папки внизу", "Folders at the Bottom") }
     public var hideAllChatsFolder: String { t("Скрывать папку «Все чаты»", "Hide the \"All Chats\" Folder") }
     public var increaseRecentStickers: String { t("До 100 недавних стикеров", "Up to 100 Recent Stickers") }
     public var showServiceTime: String { t("Время служебных сообщений", "Service Message Time") }
@@ -209,6 +210,7 @@ public struct AstraStrings {
     public var checkUpdatesNow: String { t("Проверить обновления сейчас", "Check for Updates Now") }
     public var notificationsHeader: String { t("УВЕДОМЛЕНИЯ", "NOTIFICATIONS") }
     public var backgroundNotifications: String { t("Уведомления без push", "Notifications Without Push") }
+    public var quietMentionsAndPins: String { t("Тихие упоминания и закрепы", "Quiet Mentions and Pins") }
     public var keepAliveInBackground: String { t("Держать соединение в фоне", "Stay Connected in Background") }
     public var backgroundNotificationsFooter: String { t("Push-уведомления не приходят в приложения из AltStore. «Держать соединение в фоне» доставляет сообщения сразу, но тратит больше заряда.", "Push notifications don't reach apps from AltStore. Staying connected delivers messages at once but uses more battery.") }
     public var shortcutGhostOn: String { t("Включить режим призрака", "Turn On Ghost Mode") }
@@ -277,6 +279,7 @@ public struct AstraStrings {
     public var profileMusicCapsule: String { t("Музыка капсулой в профиле", "Profile Music as a Capsule") }
     public var contactsTab: String { t("Вкладка «Контакты»", "Contacts Tab") }
     public var callsTab: String { t("Вкладка «Звонки»", "Calls Tab") }
+    public var newsTab: String { t("Вкладка «Новости»", "News Tab") }
     public var monochrome: String { t("Монохромное оформление", "Monochrome Look") }
     public var lookFooter: String { t("Монохром оставляет только чёрный, белый и серые. Значок AstraGram виден у тех, у кого он тоже включён. Часть изменений применяется после перезапуска.", "Monochrome keeps only black, white and grays. The AstraGram badge is seen by people who have it on too. Some changes apply after a restart.") }
     public var restartApp: String { t("Перезапустить AstraGram", "Restart AstraGram") }
@@ -318,6 +321,7 @@ public struct AstraStrings {
     public func seconds(_ value: Int) -> String { self.isRussian ? "\(value) сек" : "\(value) s" }
     public var inlineCalculator: String { t("Калькулятор в поле ввода (2+2=)", "Calculator in Message Field (2+2=)") }
     public var pauseMediaOnMinimize: String { t("Пауза медиа при сворачивании", "Pause Media When Minimized") }
+    public var showObservedActivity: String { t("Активность при «Был недавно»", "Activity for approximate status") }
     public var relativeLastSeen: String { t("«Был(а) 3 ч. назад»", "\u{201C}Last Seen 3 Hours Ago\u{201D}") }
     public var chatListTitle: String { t("Заголовок списка чатов", "Chat List Title") }
     public var chatListTitleDefault: String { t("Чаты", "Chats") }
@@ -346,6 +350,16 @@ public struct AstraStrings {
     public var securityHeader: String { t("БЕЗОПАСНОСТЬ", "SECURITY") }
     public var securityCheck: String { t("Проверка безопасности", "Security Check") }
     public var lockedChats: String { t("Чаты под Face ID", "Chats Locked with Face ID") }
+    public var bulkSave: String { t("Сохранить медиа и файлы", "Save Media and Files") }
+    public var installation: String { t("Установка и подпись", "Installation and Signing") }
+    public var hiddenChats: String { t("Скрытые чаты", "Hidden Chats") }
+    public var hiddenChatsReason: String { t("Открыть скрытые чаты", "Open hidden chats") }
+    public var hiddenChatsEmpty: String { t("Скрытых чатов нет.", "No hidden chats.") }
+    public var hiddenChatsNote: String { t("Скрытые чаты не видны в списке и поиске. Уведомления отключены. Для входа нужен Face ID, Touch ID или код устройства. Удерживайте чат, чтобы вернуть его в список.", "Hidden chats are excluded from the list, search and notifications. Use Face ID, Touch ID or the device passcode to open them. Touch and hold a chat to unhide it.") }
+    public var hiddenChatsNeedsPasscode: String { t("Сначала установите код-пароль в настройках устройства. Он понадобится для доступа к скрытым чатам.", "Set a passcode in your device settings first. You’ll need it to access hidden chats.") }
+    public var unhideChat: String { t("Показать чат", "Unhide Chat") }
+    public var unhideChatConfirm: String { t("Вернуть чат в список и поиск? Уведомления снова будут зависеть от настроек чата.", "Show this chat in the list and search again? Its usual notification settings will apply.") }
+    public var hiddenChatsEdit: String { t("Изменить список", "Edit list") }
     public var lockedChatsNone: String { t("Нет", "None") }
     public var lockedChatsReason: String { t("Изменить список защищённых чатов", "Change the list of locked chats") }
     public var biometricForAstraGram: String { t("Face ID для настроек AstraGram", "Face ID for AstraGram Settings") }

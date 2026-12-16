@@ -327,6 +327,10 @@ filegroup(
 )
 
 alternate_icon_folders = [
+    "Aurora",
+    "Ember",
+    "Frost",
+    "Onyx",
     "BlackIcon",
     "BlackClassicIcon",
     "BlackFilledIcon",

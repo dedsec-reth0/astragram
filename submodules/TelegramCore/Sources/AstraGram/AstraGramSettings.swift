@@ -57,6 +57,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var hideFolderCounters: Bool
     /// Hide the "All Chats" folder tab.
     public var hideAllChatsFolder: Bool
+    public var foldersAtBottom: Bool
     /// Keep up to 100 recently used stickers.
     public var increaseRecentStickers: Bool
     /// Ask before sending any message.
@@ -73,6 +74,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var checkForUpdates: Bool
     /// Notifications without push: local notifications for messages that arrive in the background, and background app refresh.
     public var backgroundNotifications: Bool
+    public var quietMentionsAndPins: Bool = true
     /// Stay connected in the background (plays silence so iOS does not suspend the app), so messages arrive and are notified at once. Uses more battery.
     public var keepAliveInBackground: Bool
     /// DEDSEC: notifications and sounds of all groups and channels are off (chats with their own exception still notify; new groups and channels are silent too).
@@ -88,6 +90,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var contactsTab: Bool
     /// Look: the Calls tab in the tab bar (Telegram's own "Show Calls Tab" switch mirrors it).
     public var callsTab: Bool
+    public var newsTab: Bool = true
     /// Look: black, white and grays only, in the dark and the light appearance.
     public var monochrome: Bool
     /// Security: cover the screen while the app is not active, so the app switcher shows nothing of it.
@@ -184,6 +187,8 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var pauseMediaOnMinimize: Bool = false
     /// "Last seen 3 hours ago", "2 days ago" instead of a time or a date, for up to a week.
     public var relativeLastSeen: Bool = false
+    /// Show the latest interaction time when Telegram only supplies an approximate status.
+    public var showObservedActivity: Bool = true
     /// The chat list's title instead of "Chats" (empty: Telegram's).
     public var chatListTitle: String = ""
     /// The own phone number is not shown at the top of Settings.
@@ -296,6 +301,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         hideSimilarChannels: false,
         hideFolderCounters: false,
         hideAllChatsFolder: false,
+        foldersAtBottom: false,
         increaseRecentStickers: true,
         confirmMessageSend: false,
         localPremium: false,
@@ -371,6 +377,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         hideSimilarChannels: Bool,
         hideFolderCounters: Bool,
         hideAllChatsFolder: Bool,
+        foldersAtBottom: Bool = false,
         increaseRecentStickers: Bool,
         confirmMessageSend: Bool,
         localPremium: Bool,
@@ -444,6 +451,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.hideSimilarChannels = hideSimilarChannels
         self.hideFolderCounters = hideFolderCounters
         self.hideAllChatsFolder = hideAllChatsFolder
+        self.foldersAtBottom = foldersAtBottom
         self.increaseRecentStickers = increaseRecentStickers
         self.confirmMessageSend = confirmMessageSend
         self.localPremium = localPremium
@@ -522,6 +530,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.hideSimilarChannels = try container.decodeIfPresent(Bool.self, forKey: .hideSimilarChannels) ?? d.hideSimilarChannels
         self.hideFolderCounters = try container.decodeIfPresent(Bool.self, forKey: .hideFolderCounters) ?? d.hideFolderCounters
         self.hideAllChatsFolder = try container.decodeIfPresent(Bool.self, forKey: .hideAllChatsFolder) ?? d.hideAllChatsFolder
+        self.foldersAtBottom = try container.decodeIfPresent(Bool.self, forKey: .foldersAtBottom) ?? d.foldersAtBottom
         self.increaseRecentStickers = try container.decodeIfPresent(Bool.self, forKey: .increaseRecentStickers) ?? d.increaseRecentStickers
         self.confirmMessageSend = try container.decodeIfPresent(Bool.self, forKey: .confirmMessageSend) ?? d.confirmMessageSend
         self.localPremium = try container.decodeIfPresent(Bool.self, forKey: .localPremium) ?? d.localPremium
@@ -530,6 +539,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.channelBadge = try container.decodeIfPresent(Bool.self, forKey: .channelBadge) ?? d.channelBadge
         self.checkForUpdates = try container.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? d.checkForUpdates
         self.backgroundNotifications = try container.decodeIfPresent(Bool.self, forKey: .backgroundNotifications) ?? d.backgroundNotifications
+        self.quietMentionsAndPins = try container.decodeIfPresent(Bool.self, forKey: .quietMentionsAndPins) ?? d.quietMentionsAndPins
         self.keepAliveInBackground = try container.decodeIfPresent(Bool.self, forKey: .keepAliveInBackground) ?? d.keepAliveInBackground
         self.dedsecSilence = try container.decodeIfPresent(Bool.self, forKey: .dedsecSilence) ?? d.dedsecSilence
         self.liquidGlassBeta = try container.decodeIfPresent(Bool.self, forKey: .liquidGlassBeta) ?? d.liquidGlassBeta
@@ -537,6 +547,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.musicCapsule = try container.decodeIfPresent(Bool.self, forKey: .musicCapsule) ?? d.musicCapsule
         self.contactsTab = try container.decodeIfPresent(Bool.self, forKey: .contactsTab) ?? d.contactsTab
         self.callsTab = try container.decodeIfPresent(Bool.self, forKey: .callsTab) ?? d.callsTab
+        self.newsTab = try container.decodeIfPresent(Bool.self, forKey: .newsTab) ?? d.newsTab
         self.monochrome = try container.decodeIfPresent(Bool.self, forKey: .monochrome) ?? d.monochrome
         self.hideInAppSwitcher = try container.decodeIfPresent(Bool.self, forKey: .hideInAppSwitcher) ?? d.hideInAppSwitcher
         self.blockThirdPartyKeyboards = try container.decodeIfPresent(Bool.self, forKey: .blockThirdPartyKeyboards) ?? d.blockThirdPartyKeyboards
@@ -585,6 +596,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.inlineCalculator = try container.decodeIfPresent(Bool.self, forKey: .inlineCalculator) ?? d.inlineCalculator
         self.pauseMediaOnMinimize = try container.decodeIfPresent(Bool.self, forKey: .pauseMediaOnMinimize) ?? d.pauseMediaOnMinimize
         self.relativeLastSeen = try container.decodeIfPresent(Bool.self, forKey: .relativeLastSeen) ?? d.relativeLastSeen
+        self.showObservedActivity = try container.decodeIfPresent(Bool.self, forKey: .showObservedActivity) ?? d.showObservedActivity
         self.chatListTitle = try container.decodeIfPresent(String.self, forKey: .chatListTitle) ?? d.chatListTitle
         self.hideOwnPhone = try container.decodeIfPresent(Bool.self, forKey: .hideOwnPhone) ?? d.hideOwnPhone
         self.showDataCenter = try container.decodeIfPresent(Bool.self, forKey: .showDataCenter) ?? d.showDataCenter

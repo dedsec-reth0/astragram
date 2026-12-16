@@ -1069,7 +1069,7 @@ extension ChatControllerImpl {
                     if entities.contains(where: { if case .TextMention = $0.type { return true } else { return false } }) {
                         return .single(message)
                     }
-                    return strongSelf.context.engine.messages.translate(text: text, toLang: toLang, entities: entities)
+                    return strongSelf.context.engine.messages.astraTranslateChatText(text: text, toLang: toLang, entities: entities)
                     |> map { result -> EnqueueMessage in
                         guard let (translated, translatedEntities) = result, !translated.isEmpty, !AstraOutgoingTranslation.isRefusal(original: text, translated: translated) else {
                             return message
@@ -5107,29 +5107,15 @@ extension ChatControllerImpl {
                     self.chatUnreadCountDisposable?.dispose()
                     // A chat opened from News returns to the feed: there are no unread chats behind Back.
                     if self.showsUnreadChatsBackBadge {
-                        self.chatUnreadCountDisposable = (self.context.engine.data.subscribe(
-                            TelegramEngine.EngineData.Item.Messages.PeerUnreadCount(id: peerId),
-                            TelegramEngine.EngineData.Item.Messages.TotalReadCounters(),
-                            TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: peerId)
+                        self.chatUnreadCountDisposable = (renderedTotalUnreadCount(
+                            accountManager: self.context.sharedContext.accountManager,
+                            engine: self.context.engine,
+                            excluding: peerId
                         )
-                        |> deliverOnMainQueue).startStrict(next: { [weak self] peerUnreadCount, totalReadCounters, notificationSettings in
+                        |> deliverOnMainQueue).startStrict(next: { [weak self] globalRemainingUnreadChatCount, _ in
                             guard let strongSelf = self else {
                                 return
                             }
-                            let unreadCount: Int32 = Int32(peerUnreadCount)
-                            
-                            let inAppSettings = strongSelf.context.sharedContext.currentInAppNotificationSettings.with { $0 }
-                            let totalChatCount: Int32 = renderedTotalUnreadCount(inAppSettings: inAppSettings, totalUnreadState: totalReadCounters._asCounters()).0
-                            
-                            var globalRemainingUnreadChatCount = totalChatCount
-                            if !notificationSettings._asNotificationSettings().isRemovedFromTotalUnreadCount(default: false) && unreadCount > 0 {
-                                if case .messages = inAppSettings.totalUnreadCountDisplayCategory {
-                                    globalRemainingUnreadChatCount -= unreadCount
-                                } else {
-                                    globalRemainingUnreadChatCount -= 1
-                                }
-                            }
-                            
                             if globalRemainingUnreadChatCount > 0 {
                                 strongSelf.navigationItem.badge = "\(globalRemainingUnreadChatCount)"
                             } else {

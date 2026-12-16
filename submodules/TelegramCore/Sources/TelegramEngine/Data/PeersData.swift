@@ -2372,11 +2372,17 @@ public extension TelegramEngine.EngineData.Item {
             public typealias Result = Bool
 
             fileprivate var id: EnginePeer.Id
+            private let respectLocalOverride: Bool
             public var mapKey: EnginePeer.Id {
                 return self.id
             }
 
             public init(id: EnginePeer.Id) {
+                self.init(id: id, respectLocalOverride: true)
+            }
+
+            public init(id: EnginePeer.Id, respectLocalOverride: Bool) {
+                self.respectLocalOverride = respectLocalOverride
                 self.id = id
             }
 
@@ -2389,10 +2395,10 @@ public extension TelegramEngine.EngineData.Item {
                     preconditionFailure()
                 }
                 guard let peer = peerViewMainPeer(view) else {
-                    return false
+                    return !self.respectLocalOverride
                 }
                 // AstraGram: "Remove copy restrictions".
-                if AstraGramSettings.current.removeCopyRestrictions {
+                if self.respectLocalOverride && AstraGramSettings.current.removeCopyRestrictions {
                     return false
                 }
                 if let cachedPeerData = view.cachedData as? CachedUserData {

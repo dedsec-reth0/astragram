@@ -2055,7 +2055,8 @@ extension ChatControllerImpl {
                     strongSelf.initialInterfaceState = (ChatInterfaceState(), nil)
                 }
                 
-                if let readStateData = combinedInitialData.readStateData {
+                // The preloaded raw total includes hidden peers. Wait for the adjusted live value in that case.
+                if AstraHiddenChats.all.isEmpty, let readStateData = combinedInitialData.readStateData {
                     if case let .peer(peerId) = chatLocation, let peerReadStateData = readStateData[peerId], let notificationSettings = peerReadStateData.notificationSettings {
                         
                         let inAppSettings = context.sharedContext.currentInAppNotificationSettings.with { $0 }

@@ -13,12 +13,12 @@ public enum AstraBiometrics {
     }
 
     /// Asks the owner of the device to authenticate; `completion` is called on the main queue.
-    /// A device with no passcode cannot ask anything: the answer is then yes, or what is locked could never be opened.
-    public static func authenticate(reason: String, completion: @escaping (Bool) -> Void) {
+    /// Existing settings can still be recovered without a passcode. Hidden chats require authentication.
+    public static func authenticate(reason: String, requireDeviceOwner: Bool = false, completion: @escaping (Bool) -> Void) {
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
             DispatchQueue.main.async {
-                completion(true)
+                completion(!requireDeviceOwner)
             }
             return
         }
@@ -35,9 +35,14 @@ public enum AstraChatLock {
     private static var unlocked = Set<Int64>()
     /// AstraGram's own settings, when they are behind Face ID too.
     public static var settingsUnlocked: Bool = false
+    static var hiddenListUnlocked = false
+
+    fileprivate static var hasHiddenContent: Bool {
+        return hiddenListUnlocked || unlocked.contains(where: AstraHiddenChats.isHidden)
+    }
 
     public static func isLocked(_ peerId: Int64) -> Bool {
-        return AstraGramSettings.current.lockedChats.contains(peerId)
+        return AstraHiddenChats.isHidden(peerId) || AstraGramSettings.current.lockedChats.contains(peerId)
     }
 
     public static func needsAuthentication(_ peerId: Int64) -> Bool {
@@ -50,12 +55,13 @@ public enum AstraChatLock {
 
     /// Whether a locked chat or the locked settings were opened since the last relock.
     static var hasUnlocked: Bool {
-        return !AstraChatLock.unlocked.isEmpty || AstraChatLock.settingsUnlocked
+        return !AstraChatLock.unlocked.isEmpty || AstraChatLock.settingsUnlocked || hiddenListUnlocked
     }
 
     public static func relock() {
         AstraChatLock.unlocked.removeAll()
         AstraChatLock.settingsUnlocked = false
+        hiddenListUnlocked = false
     }
 
     /// Whether anything of this chat (its messages, media, notifications, bookmarks) may be shown right now.
@@ -90,7 +96,7 @@ public enum AstraChatLock {
         if isPreview {
             return
         }
-        AstraBiometrics.authenticate(reason: AstraChatLock.isRussian ? "Открыть защищённый чат" : "Open the locked chat", completion: { success in
+        AstraBiometrics.authenticate(reason: AstraChatLock.isRussian ? "Открыть защищённый чат" : "Open the locked chat", requireDeviceOwner: AstraHiddenChats.isHidden(peerId), completion: { success in
             if success {
                 AstraChatLock.markUnlocked(peerId)
                 cover.removeFromSuperview()
@@ -115,6 +121,7 @@ public enum AstraSecurityRuntime {
     private static let lockTag = 0x4153_4C4B
     /// A locked chat or the settings were open when the app left the screen: they stay covered until Face ID.
     private static var pendingReauth = false
+    private static var requiresDeviceOwner = false
     private static var isAuthenticating = false
     /// Face ID is asked by itself once per return; after a failed try only a tap on the cover asks again (the Face ID
     /// sheet itself makes the app inactive and active again, which would otherwise ask in a loop).
@@ -132,6 +139,7 @@ public enum AstraSecurityRuntime {
             // A locked chat (or the settings) still on screen is covered now, so the next person to open the app sees
             // nothing of it before Face ID.
             if AstraChatLock.hasUnlocked {
+                AstraSecurityRuntime.requiresDeviceOwner = AstraSecurityRuntime.requiresDeviceOwner || AstraChatLock.hasHiddenContent
                 AstraSecurityRuntime.pendingReauth = true
                 AstraSecurityRuntime.autoPrompt = true
                 AstraSecurityRuntime.setLockCoverVisible(true)
@@ -164,9 +172,13 @@ public enum AstraSecurityRuntime {
         AstraSecurityRuntime.isAuthenticating = true
         AstraSecurityRuntime.autoPrompt = false
         let isRussian = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
-        AstraBiometrics.authenticate(reason: isRussian ? "Разблокировать чат" : "Unlock the chat", completion: { success in
+        AstraBiometrics.authenticate(reason: isRussian ? "Разблокировать чат" : "Unlock the chat", requireDeviceOwner: requiresDeviceOwner, completion: { success in
             AstraSecurityRuntime.isAuthenticating = false
             if success {
+                if AstraSecurityRuntime.requiresDeviceOwner {
+                    AstraChatLock.hiddenListUnlocked = true
+                }
+                AstraSecurityRuntime.requiresDeviceOwner = false
                 AstraSecurityRuntime.pendingReauth = false
                 AstraSecurityRuntime.setLockCoverVisible(false)
             }

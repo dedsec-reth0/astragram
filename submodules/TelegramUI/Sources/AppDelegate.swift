@@ -354,13 +354,24 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     // AstraGram: the cleanup background task was registered by the first-launch screen's pass through launch.
     private var astraDidRegisterCleanupTask = false
 
+    // AstraGram: the promo studio (promo/studio). A debug build launched with --studio runs on Telegram's test servers,
+    // as the UI tests do, but keeps its data between launches, so the seeded test account stays logged in and its chats
+    // can be filmed. Release builds ignore the flag.
+    private static let astraStudioMode: Bool = {
+        #if DEBUG
+        return CommandLine.arguments.contains("--studio")
+        #else
+        return false
+        #endif
+    }()
+
     var astraIsWaitingForApiCredentials: Bool {
         return self.astraApiSetupWindow != nil
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // AstraGram: nothing starts until the user has entered their API ID and hash.
-        if !BuildConfig.astraHasApiCredentials(baseAppBundleId: Bundle.main.bundleIdentifier!) && !CommandLine.arguments.contains("--ui-test") {
+        if !BuildConfig.astraHasApiCredentials(baseAppBundleId: Bundle.main.bundleIdentifier!) && !CommandLine.arguments.contains("--ui-test") && !AppDelegate.astraStudioMode {
             let window = UIWindow(frame: UIScreen.main.bounds)
             window.rootViewController = AstraApiCredentialsController(baseAppBundleId: Bundle.main.bundleIdentifier!, isInitialSetup: true, completion: { [weak self] in
                 // Only once: the launch below must not run twice.
@@ -834,6 +845,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         let isUITest = CommandLine.arguments.contains("--ui-test")
+        if AppDelegate.astraStudioMode {
+            AstraStudio.isOffline = true
+            AstraStudio.localizationFile = appGroupUrl.path + "/studio-localization.json"
+        }
 
         // AstraGram's UI tests pass the settings to test as base64-encoded JSON.
         if isUITest, let index = CommandLine.arguments.firstIndex(of: "--astra-settings"), index + 1 < CommandLine.arguments.count, let data = Data(base64Encoded: CommandLine.arguments[index + 1]) {
@@ -842,14 +857,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
 
         let rootPath: String
-        if isUITest {
+        if AppDelegate.astraStudioMode {
+            rootPath = rootPathForBasePath(appGroupUrl.path + "/telegram-studio-data")
+        } else if isUITest {
             let testDataPath = appGroupUrl.path + "/telegram-ui-tests-data"
             let _ = try? FileManager.default.removeItem(atPath: testDataPath)
             rootPath = rootPathForBasePath(testDataPath)
         } else {
             rootPath = rootPathForBasePath(appGroupUrl.path)
         }
-        if !isUITest {
+        if !isUITest && !AppDelegate.astraStudioMode {
             performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
         }
         
@@ -1126,6 +1143,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             if #available(iOS 10.3, *) {
                 var icons = [
                     PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon", isDefault: buildConfig.isAppStoreBuild),
+                    PresentationAppIcon(name: "Aurora", imageName: "Aurora"),
+                    PresentationAppIcon(name: "Ember", imageName: "Ember"),
+                    PresentationAppIcon(name: "Frost", imageName: "Frost"),
+                    PresentationAppIcon(name: "Onyx", imageName: "Onyx"),
                     PresentationAppIcon(name: "New2", imageName: "New2"),
                     PresentationAppIcon(name: "New1", imageName: "New1"),
                     PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
@@ -1284,7 +1305,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         self.mainWindow.coveringView = nil
                     }
                 }
-            }, appDelegate: self, testingEnvironment: isUITest)
+            }, appDelegate: self, testingEnvironment: isUITest || AppDelegate.astraStudioMode)
             navigationBarOverflowMenuPresenter = { [weak sharedContext] sourceView, items in
                 guard let sharedContext, let mainWindow = sharedContext.mainWindow else {
                     return
@@ -1589,6 +1610,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
             |> deliverOnMainQueue
             |> map { accountAndSettings -> UnauthorizedApplicationContext? in
+                // AstraGram promo studio: no sign-in screen, the made-up offline account is created instead
+                if AppDelegate.astraStudioMode, let (account, _) = accountAndSettings {
+                    let _ = astraStudioLogIn(accountManager: sharedApplicationContext.sharedContext.accountManager, account: account).start()
+                    return nil
+                }
                 return accountAndSettings.flatMap { account, otherAccountPhoneNumbers in
                     return UnauthorizedApplicationContext(apiId: buildConfig.apiId, apiHash: buildConfig.apiHash, sharedContext: sharedApplicationContext.sharedContext, account: account, otherAccountPhoneNumbers: otherAccountPhoneNumbers)
                 }
@@ -3454,6 +3480,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     private func registerForNotifications(replyString: String, messagePlaceholderString: String, hiddenContentString: String, hiddenReactionContentString: String, hiddenStoryContentString: String, hiddenStoryReactionContentString: String, callUnlockVideoString: String, includeNames: Bool, authorize: Bool = true, completion: @escaping (Bool) -> Void = { _ in }) {
+        if AppDelegate.astraStudioMode {
+            return   // the promo studio films the app: no permission prompt over the frame
+        }
         let notificationCenter = UNUserNotificationCenter.current()
         Logger.shared.log("App \(self.episodeId)", "register for notifications: get settings (authorize: \(authorize))")
         notificationCenter.getNotificationSettings(completionHandler: { settings in

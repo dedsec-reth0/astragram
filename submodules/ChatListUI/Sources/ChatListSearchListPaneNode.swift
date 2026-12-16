@@ -469,6 +469,23 @@ public enum ChatListSearchEntry: Comparable, Identifiable {
     case emptyMessagesFooter(ChatListPresentationData, TelegramSearchPeersScope, String?)
     case addContact(String, PresentationTheme, PresentationStrings)
 
+    fileprivate func isHiddenChat(_ ids: Set<Int64>) -> Bool {
+        guard !ids.isEmpty else { return false }
+        switch self.stableId {
+        case let .localPeerId(id), let .globalPeerId(id):
+            return ids.contains(id.toInt64())
+        case let .messageId(id, _):
+            return ids.contains(id.peerId.toInt64())
+        case .threadId:
+            if case let .topic(peer, _, _, _, _, _) = self {
+                return ids.contains(peer.id.toInt64())
+            }
+            return false
+        default:
+            return false
+        }
+    }
+
     public var stableId: ChatListSearchEntryStableId {
         switch self {
         case let .topic(_, threadInfo, _, _, _, _):
@@ -3867,10 +3884,14 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
         })
 
 
-        self.searchDisposable.set((foundItems |> mapToSignal { items -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
-            guard let (items, isSearching, query) = items else {
+        // Apply to every source (including local results, downloads and public posts), and react to edits
+        // while the search controller remains on the navigation stack.
+        self.searchDisposable.set((combineLatest(foundItems, AstraHiddenChats.changes) |> mapToSignal { found, hidden -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
+            guard let (allItems, isSearching, query) = found else {
                 return .single(nil)
             }
+            let hiddenIds = Set(hidden)
+            let items = hiddenIds.isEmpty ? allItems : allItems.filter { !$0.isHiddenChat(hiddenIds) }
             var storyStatsIds: [EnginePeer.Id] = []
             var requiresPremiumForMessagingPeerIds: [EnginePeer.Id] = []
             for item in items {
@@ -4117,11 +4138,11 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
         } else if case .apps = key {
             hasRecentPeers = .single(false)
         } else {
-            hasRecentPeers = context.engine.peers.recentPeers()
-            |> map { value -> Bool in
+            hasRecentPeers = combineLatest(context.engine.peers.recentPeers(), AstraHiddenChats.changes)
+            |> map { value, hidden -> Bool in
                 switch value {
                 case let .peers(peers):
-                    return !peers.isEmpty
+                    return peers.contains(where: { !hidden.contains($0.id.toInt64()) })
                 case .disabled:
                     return false
                 }
@@ -4572,9 +4593,22 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
 
         self.recentDisposable.set((combineLatest(queue: .mainQueue(),
             presentationDataPromise.get(),
-            recentItems
+            recentItems,
+            AstraHiddenChats.changes
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData, recentItems in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData, unfilteredItems, hidden in
+            var recentItems = unfilteredItems
+            if !hidden.isEmpty {
+                let hiddenIds = Set(hidden)
+                recentItems.entries.removeAll { item in
+                    if case let .peer(_, peer, _, _, _, _, _, _, _, _, _) = item {
+                        return hiddenIds.contains(peer.peer.peerId.toInt64())
+                    }
+                    return false
+                }
+                recentItems.recommendedChannelOrder.removeAll { hiddenIds.contains($0.toInt64()) }
+                if recentItems.entries.isEmpty { recentItems.isEmpty = true }
+            }
             if let strongSelf = self {
                 let previousRecentItems = previousRecentItemsValue.swap(recentItems)
 

@@ -315,6 +315,9 @@ private final class AttachButtonComponent: CombinedComponent {
             case .astraStreak:
                 name = strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Огонёк" : "Streak"
                 imageName = "Chat/Attach Menu/Streak"
+            case .astraVideoNote:
+                name = strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Кружок" : "Video Note"
+                imageName = "Chat/Context Menu/VideoCall"
             case .astraTranslate:
                 name = strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Перевод" : "Translate"
                 imageName = "Chat/Context Menu/Translate"
@@ -2311,6 +2314,8 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
                 accessibilityTitle = self.presentationData.strings.Attachment_Article
             case .astraStreak:
                 accessibilityTitle = self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Огонёк" : "Streak"
+            case .astraVideoNote:
+                accessibilityTitle = self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Кружок из галереи" : "Video Note from Gallery"
             case .astraTranslate:
                 accessibilityTitle = self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Перевод моих сообщений" : "Translate My Messages"
             }

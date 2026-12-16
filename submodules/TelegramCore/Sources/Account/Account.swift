@@ -1289,6 +1289,9 @@ public class Account {
     
     private let networkStateValue = Promise<AccountNetworkState>(.waitingForNetwork)
     public var networkState: Signal<AccountNetworkState, NoError> {
+        if AstraStudio.isOffline {
+            return .single(.online(proxy: nil))   // the promo studio's offline account shows no "Connecting…"
+        }
         return self.networkStateValue.get()
     }
     
@@ -1408,6 +1411,9 @@ public class Account {
         
         self.network.loggedOut = { [weak self] in
             Logger.shared.log("Account", "network logged out")
+            if AstraStudio.isOffline {
+                return   // the promo studio's made-up account stays
+            }
             if let strongSelf = self {
                 strongSelf._loggedOut.set(true)
                 strongSelf.callSessionManager.dropAll()

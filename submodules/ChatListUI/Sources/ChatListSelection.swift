@@ -28,7 +28,7 @@ func chatListSelectionOptions(context: AccountContext, peerIds: Set<EnginePeer.I
             }
             |> distinctUntilChanged
         } else {
-            return context.engine.data.subscribe(TelegramEngine.EngineData.Item.Messages.TotalReadCounters())
+            return context.engine.astraVisibleReadCounters()
             |> map { readCounters -> ChatListSelectionOptions in
                 var hasUnread = false
                 if readCounters.count(for: .raw, in: .chats, with: .all) != 0 {

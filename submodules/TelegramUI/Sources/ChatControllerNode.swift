@@ -5286,7 +5286,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                             }
                         }
                     }
-                    let _ = (self.context.engine.messages.translate(text: original, toLang: toLang, entities: entities)
+                    let _ = (self.context.engine.messages.astraTranslateChatText(text: original, toLang: toLang, entities: entities)
                     |> deliverOnMainQueue).startStandalone(next: { result in
                         finish(result)
                     }, error: { _ in

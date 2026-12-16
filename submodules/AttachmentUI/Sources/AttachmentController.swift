@@ -41,6 +41,7 @@ public enum AttachmentButtonType: Equatable {
     case astraStreak
     /// AstraGram: translate the user's messages in this chat before they are sent.
     case astraTranslate
+    case astraVideoNote
 
     public var key: String {
         switch self {
@@ -78,6 +79,8 @@ public enum AttachmentButtonType: Equatable {
             return "standalone"
         case .astraStreak:
             return "astraStreak"
+        case .astraVideoNote:
+            return "astraVideoNote"
         case .astraTranslate:
             return "astraTranslate"
         }
@@ -187,6 +190,9 @@ public enum AttachmentButtonType: Equatable {
             } else {
                 return false
             }
+        case .astraVideoNote:
+            if case .astraVideoNote = rhs { return true }
+            return false
         case .astraTranslate:
             if case .astraTranslate = rhs {
                 return true

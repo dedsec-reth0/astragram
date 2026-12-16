@@ -353,20 +353,11 @@ public func relativeUserPresenceStatus(_ presence: EnginePeer.Presence, relative
         } else {
             return .lastSeen(at: statusTimestamp)
         }
-    case .recently:
-        let activeUntil = presence.lastActivity + 30
-        if activeUntil >= timestamp {
-            return .online(at: activeUntil)
-        } else if presence.lastActivity > 0 {
-            // AstraGram: the last moment the app saw them (see stringAndActivityForUserPresence).
-            return .lastSeen(at: presence.lastActivity)
-        } else {
-            return .recently
+    case .recently, .lastWeek, .lastMonth:
+        if AstraGramSettings.current.showObservedActivity, let activity = presence.observedActivity(at: timestamp) {
+            return .lastSeen(at: activity)
         }
-    case .lastWeek, .lastMonth:
-        if presence.lastActivity > 0 && timestamp - presence.lastActivity < 30 * 24 * 60 * 60 {
-            return .lastSeen(at: presence.lastActivity)
-        }
+        if case .recently = presence.status { return .recently }
         if case .lastWeek = presence.status {
             return .lastWeek
         }
@@ -633,20 +624,16 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
                 }
             }
         }
-    case .recently:
-        let activeUntil = presence.lastActivity + 30
-        if activeUntil >= timestamp {
-            return (strings.Presence_online, true)
-        } else if presence.lastActivity > 0 {
-            // AstraGram: the time is hidden (by them, or because ours is hidden without Premium), but the app saw them
-            // last: a message from them, or them reading ours. That moment is shown instead of "recently".
-            return stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(status: .present(until: presence.lastActivity), lastActivity: presence.lastActivity), relativeTo: timestamp, expanded: expanded)
-        } else {
-            return (strings.LastSeen_Lately, false)
+    case .recently, .lastWeek, .lastMonth:
+        // Only a server-supplied online status is displayed in green. A recent interaction may
+        // have been sent just before disconnecting.
+        if AstraGramSettings.current.showObservedActivity, let activity = presence.observedActivity(at: timestamp) {
+            let time = stringForPreciseRelativeTimestamp(strings: strings, relativeTimestamp: activity, relativeTo: timestamp, dateTimeFormat: dateTimeFormat)
+            let label = strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "активность" : "activity"
+            return ("\(label) · \(time)", false)
         }
-    case .lastWeek, .lastMonth:
-        if presence.lastActivity > 0 && timestamp - presence.lastActivity < 30 * 24 * 60 * 60 {
-            return stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(status: .present(until: presence.lastActivity), lastActivity: presence.lastActivity), relativeTo: timestamp, expanded: expanded)
+        if case .recently = presence.status {
+            return (strings.LastSeen_Lately, false)
         }
         if case .lastWeek = presence.status {
             return (strings.LastSeen_WithinAWeek, false)
@@ -682,33 +669,7 @@ public func peerStatusExpirationString(statusTimestamp: Int32, relativeTo timest
 }
 
 public func userPresenceStringRefreshTimeout(_ presence: TelegramUserPresence, relativeTo timestamp: Int32) -> Double {
-    switch presence.status {
-    case let .present(statusTimestamp):
-        if statusTimestamp >= timestamp {
-            return Double(statusTimestamp - timestamp)
-        } else {
-            let difference = timestamp - statusTimestamp
-            if difference < 30 {
-                return Double((30 - difference) + 1)
-            } else if difference < 60 * 60 {
-                return Double((difference % 60) + 1)
-            } else {
-                return Double.infinity
-            }
-        }
-    case .recently:
-        let activeUntil = presence.lastActivity + 30
-        if activeUntil >= timestamp {
-            return Double(activeUntil - timestamp + 1)
-        } else if presence.lastActivity > 0 && timestamp - presence.lastActivity < 60 * 60 {
-            // AstraGram: "N minutes ago" from the app's own last sighting is kept current.
-            return Double(((timestamp - presence.lastActivity) % 60) + 1)
-        } else {
-            return Double.infinity
-        }
-    case .none, .lastWeek, .lastMonth:
-        return Double.infinity
-    }
+    return EnginePeer.Presence(presence).nextStatusRefresh(at: timestamp)
 }
 
 

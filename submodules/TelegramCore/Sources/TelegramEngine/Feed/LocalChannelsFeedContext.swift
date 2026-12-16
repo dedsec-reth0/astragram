@@ -4,7 +4,7 @@ import SwiftSignalKit
 
 /// How many channels the local feed follows (the most recently active ones), and how many of each one's latest
 /// posts it shows: the first window, each Load older step, and the most it ever asks for.
-private let localFeedChannelLimit = 40
+private let localFeedChannelStep = 40
 private let localFeedInitialPostsPerChannel = 10
 private let localFeedPostsPerChannelStep = 10
 private let localFeedMaxPostsPerChannel = 60
@@ -16,6 +16,35 @@ private let localFeedWindowPage = 100
 private let localFeedCoalesceInterval: Double = 0.4
 /// The local feed's own read mark, apart from the server feed's filters (which are never negative).
 let localChannelsFeedFilterId: Int32 = -1
+
+/// The newest unseen channel and the shortest loaded history both bound the chronological page.
+/// Keeping this merge independent of Postbox makes page transitions deterministic and testable.
+func mergeLocalFeedPage(_ lists: [([FeedPageMessage], Bool)], nextChannel: EngineFeedPosition?) -> (entries: [EngineFeedEntry], loadChannelsFirst: Bool) {
+    func position(_ message: FeedPageMessage) -> EngineFeedPosition {
+        return EngineFeedPosition(date: message.timestamp, peerId: message.id.peerId, id: message.id.id)
+    }
+    var frontier: EngineFeedPosition?
+    for (posts, isExhausted) in lists where !isExhausted {
+        if let oldest = posts.map(position).min(), frontier.flatMap({ oldest <= $0 }) != true {
+            frontier = oldest
+        }
+    }
+    // The first unopened channel bounds the next page just like an older history page.
+    // Reaching the per-channel limit must not permanently hide quieter channels.
+    let loadMoreChannelsFirst = nextChannel.map { next in
+        frontier.map { next >= $0 } ?? true
+    } ?? false
+    if loadMoreChannelsFirst {
+        frontier = nextChannel
+    }
+    var messages = lists.flatMap { $0.0 }
+    if let frontier {
+        messages = messages.filter { position($0) >= frontier }
+    }
+    let newestFirst = messages.sorted(by: { position($0) > position($1) })
+    let merged = groupFeedMessages(newestFirst).sorted(by: { $0.position > $1.position })
+    return (merged, loadMoreChannelsFirst)
+}
 
 /// One followed channel's latest posts.
 private final class LocalFeedChannel {
@@ -43,7 +72,10 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
 
     private var postsPerChannel = localFeedInitialPostsPerChannel
     private var windowSize = localFeedWindowPage
+    private var channelCount = localFeedChannelStep
+    private var availableChannels: [EngineFeedPosition] = []
     private var channelIds: [PeerId] = []
+    private var loadMoreChannelsFirst = false
     private var channels: [PeerId: LocalFeedChannel] = [:]
     private var merged: [EngineFeedEntry] = []
     private var mergeGeneration = 0
@@ -105,30 +137,43 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     private func subscribeChannels() {
         let account = self.account
         let summaryComponents = ChatListEntrySummaryComponents()
-        let groupIds: [PeerGroupId] = [.root, Namespaces.PeerGroup.archive]
-        let channels = combineLatest(queue: self.workQueue, groupIds.map { groupId -> Signal<[(ChatListIndex, PeerId)], NoError> in
-            return account.postbox.tailChatListView(groupId: groupId, filterPredicate: nil, count: 500, summaryComponents: summaryComponents, extractCachedData: nil, accountPeerId: account.peerId)
-            |> map { view, _ -> [(ChatListIndex, PeerId)] in
-                var result: [(ChatListIndex, PeerId)] = []
-                for entry in view.entries {
-                    if case let .MessageEntry(data) = entry, let channel = data.renderedPeer.peer as? TelegramChannel, case .broadcast = channel.info {
-                        result.append((data.index, channel.id))
-                    }
-                }
-                return result
+        // Filter before limiting the view. Private chats and groups should never push a subscription
+        // out of the index. The histories themselves are opened in small batches as the reader scrolls.
+        let filter = ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageTagSummary: nil, includeAdditionalPeerGroupIds: [Namespaces.PeerGroup.archive], include: { peer, _, _, _, _ in
+            guard let channel = peer as? TelegramChannel, case .broadcast = channel.info else {
+                return false
             }
+            return channel.participationStatus == .member
         })
-        |> map { lists -> [PeerId] in
-            let sorted = lists.flatMap { $0 }.sorted(by: { $0.0 > $1.0 })
-            return Array(sorted.prefix(localFeedChannelLimit).map(\.1))
+        let list = account.postbox.tailChatListView(groupId: .root, filterPredicate: filter, count: 1000, summaryComponents: summaryComponents, extractCachedData: nil, accountPeerId: account.peerId)
+        |> map { view, _ -> [EngineFeedPosition] in
+            var positions: [EngineFeedPosition] = []
+            for entry in view.entries {
+                if case let .MessageEntry(data) = entry, let channel = data.renderedPeer.peer as? TelegramChannel,
+                   case .broadcast = channel.info, channel.participationStatus == .member {
+                    let index = data.index.messageIndex
+                    positions.append(EngineFeedPosition(date: index.timestamp, peerId: channel.id, id: index.id.id))
+                }
+            }
+            return positions.sorted(by: >)
+        }
+        |> distinctUntilChanged
+        let excluded = combineLatest(AstraGramSettings.signal, AstraHiddenChats.changes)
+        |> map { settings, hidden -> Set<Int64> in
+            return Set(settings.lockedChats).union(hidden)
+        }
+        |> distinctUntilChanged
+        let channels = combineLatest(list, excluded)
+        |> deliverOn(self.workQueue)
+        |> map { positions, excluded -> [EngineFeedPosition] in
+            var seen = Set<PeerId>()
+            return positions.filter { !excluded.contains($0.peerId.toInt64()) && seen.insert($0.peerId).inserted }
         }
         |> distinctUntilChanged
         self.channelsDisposable.set((channels
-        |> deliverOn(self.queue)).start(next: { [weak self] channelIds in
-            guard let self else {
-                return
-            }
-            self.channelIds = channelIds
+        |> deliverOn(self.queue)).start(next: { [weak self] positions in
+            guard let self else { return }
+            self.availableChannels = positions
             self.updateChannelSubscriptions(resubscribe: false)
         }))
     }
@@ -137,7 +182,14 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     /// added, the others keep their views (a reorder changes nothing). `resubscribe` re-opens every view, for a
     /// new `postsPerChannel`.
     private func updateChannelSubscriptions(resubscribe: Bool) {
+        self.mergeGeneration += 1
+        self.channelIds = self.availableChannels.prefix(self.channelCount).map(\.peerId)
         let ids = Set(self.channelIds)
+        // Remove a hidden, locked or unfollowed channel before waiting on any new history view.
+        if self.merged.contains(where: { !ids.contains($0.peerId) }) {
+            self.merged.removeAll { !ids.contains($0.peerId) }
+            self.applyWindow()
+        }
         for (peerId, channel) in self.channels where !ids.contains(peerId) || resubscribe {
             channel.disposable.dispose()
             self.channels.removeValue(forKey: peerId)
@@ -213,25 +265,19 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     private func mergePosts() {
         self.mergeGeneration += 1
         let generation = self.mergeGeneration
-        let lists = self.channels.values.map { ($0.posts ?? [], $0.isExhausted) }
+        let atHistoryLimit = self.postsPerChannel >= localFeedMaxPostsPerChannel
+        let lists = self.channels.values.map { ($0.posts ?? [], $0.isExhausted || atHistoryLimit) }
+        let nextChannel = self.availableChannels.dropFirst(self.channelCount).first
         self.workQueue.async { [weak self] in
-            func position(_ message: FeedPageMessage) -> EngineFeedPosition {
-                return EngineFeedPosition(date: message.timestamp, peerId: message.id.peerId, id: message.id.id)
-            }
-            var frontier: EngineFeedPosition?
-            for (posts, isExhausted) in lists where !isExhausted {
-                if let oldest = posts.map(position).min(), frontier.flatMap({ oldest <= $0 }) != true {
-                    frontier = oldest
-                }
-            }
-            var messages = lists.flatMap { $0.0 }
-            if let frontier {
-                messages = messages.filter { position($0) >= frontier }
-            }
-            let newestFirst = messages.sorted(by: { position($0) > position($1) })
-            let merged = groupFeedMessages(newestFirst).sorted(by: { $0.position > $1.position })
+            let (merged, loadMoreChannelsFirst) = mergeLocalFeedPage(lists, nextChannel: nextChannel)
             self?.queue.async {
                 guard let self, self.mergeGeneration == generation else {
+                    return
+                }
+                self.loadMoreChannelsFirst = loadMoreChannelsFirst
+                if loadMoreChannelsFirst && (merged.isEmpty || (self.state.isLoadingOlder && merged.count <= self.state.entries.count)) {
+                    self.channelCount += localFeedChannelStep
+                    self.updateChannelSubscriptions(resubscribe: false)
                     return
                 }
                 self.merged = merged
@@ -249,7 +295,8 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         self.state.isLoadingNewer = false
         self.state.hasError = false
         self.state.hasNewer = false
-        self.state.hasOlder = !entries.isEmpty && (self.merged.count > entries.count || self.postsPerChannel < localFeedMaxPostsPerChannel)
+        let moreHistory = self.postsPerChannel < localFeedMaxPostsPerChannel && self.channels.values.contains { !$0.isExhausted }
+        self.state.hasOlder = self.merged.count > entries.count || self.availableChannels.count > self.channelCount || moreHistory
         self.state.newestKnownPosition = entries.first?.position
         if isFirstWindow {
             self.state.windowGeneration += 1
@@ -264,6 +311,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         self.state.hasError = false
         self.pushState()
         self.postsPerChannel = localFeedInitialPostsPerChannel
+        self.channelCount = localFeedChannelStep
         self.windowSize = localFeedWindowPage
         if self.hasReadState {
             self.updateChannelSubscriptions(resubscribe: true)
@@ -291,16 +339,18 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
             return
         }
         self.windowSize += localFeedWindowPage
-        if self.merged.count >= self.windowSize || self.postsPerChannel >= localFeedMaxPostsPerChannel {
-            // Enough is merged already, or the channels are exhausted: just widen the window.
-            self.state.isLoadingOlder = true
-            self.pushState()
+        self.state.isLoadingOlder = true
+        self.pushState()
+        if self.merged.count > self.state.entries.count {
             self.applyWindow()
-        } else {
+        } else if self.availableChannels.count > self.channelCount && (self.loadMoreChannelsFirst || self.postsPerChannel >= localFeedMaxPostsPerChannel) {
+            self.channelCount += localFeedChannelStep
+            self.updateChannelSubscriptions(resubscribe: false)
+        } else if self.postsPerChannel < localFeedMaxPostsPerChannel {
             self.postsPerChannel = min(localFeedMaxPostsPerChannel, self.postsPerChannel + localFeedPostsPerChannelStep)
-            self.state.isLoadingOlder = true
-            self.pushState()
             self.updateChannelSubscriptions(resubscribe: true)
+        } else {
+            self.applyWindow()
         }
     }
 

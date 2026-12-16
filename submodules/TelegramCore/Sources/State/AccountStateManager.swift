@@ -396,6 +396,7 @@ public final class AccountStateManager {
                 queue: queue,
                 postbox: postbox,
                 network: network,
+                accountPeerId: accountPeerId,
                 callSessionManager: callSessionManager,
                 peerInputActivityManager: peerInputActivityManager,
                 updateConfigRequested: updateConfigRequested,
@@ -964,6 +965,30 @@ public final class AccountStateManager {
         }
     }
     
+    public var astraInAppNotifications: Signal<[AstraInAppNotification], NoError> {
+        return self.impl.signalWith { impl, subscriber in
+            return impl.eventHub.astraInAppMessages.signal().start(next: subscriber.putNext)
+        }
+    }
+
+    public var astraIncomingMessageIds: Signal<[MessageId], NoError> {
+        return self.impl.signalWith { impl, subscriber in
+            return impl.eventHub.astraIncomingIds.signal().start(next: subscriber.putNext)
+        }
+    }
+
+    /// The app requests these only in the background. Resolve at delivery time, including late media previews.
+    public func astraNotifications(ids: [MessageId]) -> Signal<[AstraLocalNotification], NoError> {
+        let accountPeerId = self.accountPeerId
+        return self.postbox.transaction { transaction in
+            return ids.compactMap { id -> AstraLocalNotification? in
+                let result = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false, astraAccountPeerId: accountPeerId)
+                guard result.notify, let message = result.messages.first else { return nil }
+                return AstraLocalNotification(message: message, quiet: result.sound == .none, displayContents: result.displayContents)
+            }
+        }
+    }
+
     public var reactionNotifications: Signal<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)], NoError> {
         return self.impl.signalWith { impl, subscriber in
             return impl.reactionNotifications.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
@@ -1509,7 +1534,71 @@ func resolveNotificationSettings(list: [TelegramPeerNotificationSettings], defau
     return (sound, notify, displayContents)
 }
 
+public struct AstraInAppNotification {
+    public let messages: [Message]
+    public let quiet: Bool
+    public let displayContents: Bool
+    public let threadData: MessageHistoryThreadData?
+}
+
+/// Leave the regular signal intact. Only reconsider a muted group notification if it really
+/// mentions this account or announces a pin. Check unread and preview settings with the same
+/// policy as the background notifier, before iOS gets a chance to play a sound or vibrate.
+func astraInAppNotification(transaction: Transaction, accountPeerId: PeerId, id: MessageId, regular: (messages: [Message], notify: Bool, sound: PeerMessageSound, displayContents: Bool, threadData: MessageHistoryThreadData?)) -> AstraInAppNotification? {
+    guard !AstraHiddenChats.isHidden(id.peerId.toInt64()) else { return nil }
+    if id.peerId.namespace == Namespaces.Peer.CloudGroup || id.peerId.namespace == Namespaces.Peer.CloudChannel,
+       AstraGramSettings.current.quietMentionsAndPins,
+       let message = regular.messages.first ?? transaction.getMessage(id),
+       astraMentionOrPin(message, accountPeerId: accountPeerId, transaction: transaction) {
+        let local = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false, astraAccountPeerId: accountPeerId)
+        guard local.notify else { return nil }
+        return AstraInAppNotification(messages: regular.messages.isEmpty ? local.messages : regular.messages, quiet: local.sound == .none, displayContents: local.displayContents, threadData: local.threadData)
+    }
+    guard regular.notify, !regular.messages.isEmpty else { return nil }
+    return AstraInAppNotification(messages: regular.messages, quiet: regular.sound == .none, displayContents: regular.displayContents, threadData: regular.threadData)
+}
+
+public struct AstraLocalNotification {
+    public let message: Message
+    public let quiet: Bool
+    public let displayContents: Bool
+}
+
+private func astraMentionOrPin(_ message: Message, accountPeerId: PeerId, transaction: Transaction) -> Bool {
+    for media in message.media {
+        if let action = media as? TelegramMediaAction, case .pinnedMessageUpdated = action.action {
+            return true
+        }
+    }
+    for attribute in message.attributes {
+        guard let entities = attribute as? TextEntitiesMessageAttribute else { continue }
+        for entity in entities.entities {
+            switch entity.type {
+            case let .TextMention(peerId) where peerId == accountPeerId:
+                return true
+            case .Mention:
+                // Telegram offsets are UTF-16. A user can have multiple active public names.
+                guard entity.range.lowerBound >= 0, entity.range.upperBound <= message.text.utf16.count,
+                      let range = Range(NSRange(entity.range), in: message.text),
+                      message.text[range].first == "@",
+                      let user = transaction.getPeer(accountPeerId) as? TelegramUser else { continue }
+                let name = message.text[range].dropFirst().lowercased()
+                if !name.isEmpty && (user.username?.lowercased() == name || user.usernames.contains(where: { $0.isActive && $0.username.lowercased() == name })) {
+                    return true
+                }
+            default:
+                break
+            }
+        }
+    }
+    return false
+}
+
 public func messagesForNotification(transaction: Transaction, id: MessageId, alwaysReturnMessage: Bool) -> (messages: [Message], notify: Bool, sound: PeerMessageSound, displayContents: Bool, threadData: MessageHistoryThreadData?) {
+    return messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: alwaysReturnMessage, astraAccountPeerId: nil)
+}
+
+private func messagesForNotification(transaction: Transaction, id: MessageId, alwaysReturnMessage: Bool, astraAccountPeerId: PeerId?) -> (messages: [Message], notify: Bool, sound: PeerMessageSound, displayContents: Bool, threadData: MessageHistoryThreadData?) {
     if id.namespace == Namespaces.Message.EphemeralLocal || Namespaces.Message.allWelcomeMessages.contains(id.namespace) {
         return ([], false, defaultCloudPeerNotificationSound, false, nil)
     }
@@ -1544,6 +1633,7 @@ public func messagesForNotification(transaction: Transaction, id: MessageId, alw
         if let action = media as? TelegramMediaAction {
             switch action.action {
                 case .groupMigratedToChannel, .channelMigratedFromGroup:
+                    if astraAccountPeerId != nil { return ([], false, .none, false, nil) }
                     notify = false
                 default:
                     break
@@ -1567,8 +1657,10 @@ public func messagesForNotification(transaction: Transaction, id: MessageId, alw
         notificationSettingsStack.append(threadData.notificationSettings)
     }
     
-    if let notificationSettings = transaction.getPeerNotificationSettings(id: notificationPeerId) as? TelegramPeerNotificationSettings {
-        notificationSettingsStack.append(notificationSettings)
+    let peerSettings = transaction.getPeerNotificationSettings(id: notificationPeerId) as? TelegramPeerNotificationSettings
+    let topicSettings = notificationSettingsStack
+    if let peerSettings {
+        notificationSettingsStack.append(peerSettings)
     }
     
     let globalNotificationSettings = transaction.getPreferencesEntry(key: PreferencesKeys.globalNotifications)?.get(GlobalNotificationSettings.self) ?? GlobalNotificationSettings.defaultSettings
@@ -1624,6 +1716,44 @@ public func messagesForNotification(transaction: Transaction, id: MessageId, alw
         Logger.shared.log("AccountStateManager", "read state for \(id.peerId) is undefined")
     }
     
+    if let accountPeerId = astraAccountPeerId {
+        // Only this incoming id, never an old album member. A muted message and a read one both yield
+        // notify=false upstream, so evaluate read state independently before considering exceptions.
+        guard isUnread, message.flags.contains(.Incoming), (threadData?.maxIncomingReadId ?? 0) < id.id else {
+            return ([], false, sound, false, threadData)
+        }
+        let settings = AstraGramSettings.current
+        var chatNotify = resolvedNotify
+        if message.personal, notificationPeerId != id.peerId, !(peer is TelegramSecretChat) {
+            // Telegram normally substitutes the sender for a personal notification. A muted group
+            // must still stay quiet, and a topic override takes precedence over its parent group.
+            var stack = topicSettings
+            if let chat = transaction.getPeerNotificationSettings(id: id.peerId) as? TelegramPeerNotificationSettings {
+                stack.append(chat)
+            }
+            let chat = resolveNotificationSettings(list: stack, defaultSettings: defaultNotificationSettings)
+            chatNotify = chat.notify
+            displayContents = displayContents && chat.displayContents
+            if chat.sound == .none { sound = .none }
+            if let peerSettings, case let .muted(until) = peerSettings.muteState, Double(until) > Date().timeIntervalSince1970 {
+                return ([], false, sound, false, threadData)
+            }
+            // An unmuted group exception also applies to an author who inherits the defaults.
+            if (peerSettings?.muteState ?? .default) == .default {
+                notify = chat.notify
+            }
+        }
+        if !chatNotify {
+            if settings.quietMentionsAndPins && astraMentionOrPin(message, accountPeerId: accountPeerId, transaction: transaction) {
+                notify = true
+                sound = .none
+            } else {
+                notify = settings.keywordAlerts.contains { !$0.isEmpty && message.text.localizedCaseInsensitiveContains($0) }
+            }
+        }
+        return ([message], notify, sound, displayContents, threadData)
+    }
+
     var resultMessages: [Message] = [message]
     
     var messageGroup: [Message]?

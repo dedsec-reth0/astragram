@@ -9,7 +9,7 @@ import GlassBackgroundComponent
 import HorizontalTabsComponent
 import NewsFeedSupport
 
-/// The For you | Added tabs: the same glass `HorizontalTabsComponent` the Peer Info media tabs use
+/// The local channel feed title: the same glass `HorizontalTabsComponent` the Peer Info media tabs use
 /// (`PeerInfoPaneContainerNode`), on a `GlassBackgroundView` inside a `GlassBackgroundContainerView`, in its `.fill`
 /// layout so each tab gets half. The header sizes and places it as the mockup's island (Feed2 FeedScreen.swift:216-249).
 final class NewsSegmentNode: ASDisplayNode {
@@ -33,7 +33,7 @@ final class NewsSegmentNode: ASDisplayNode {
     }
 
     private func tabsComponent(context: AccountContext, theme: PresentationTheme, strings: PresentationStrings, selectedIndex: Int, layout: HorizontalTabsComponent.Layout, liftWhileSwitching: Bool, action: @escaping (Int) -> Void) -> HorizontalTabsComponent {
-        let titles = [strings.News_Segment_ForYou, strings.News_Segment_Added]
+        let titles = [strings.News_Title]
         return HorizontalTabsComponent(
             context: context,
             theme: theme,
@@ -43,11 +43,11 @@ final class NewsSegmentNode: ASDisplayNode {
                     content: .title(HorizontalTabsComponent.Tab.Title(text: title, entities: [], enableAnimations: false)),
                     badge: nil,
                     action: {
-                        action(index)
+                        action(1)
                     }
                 )
             },
-            selectedTab: AnyHashable(selectedIndex),
+            selectedTab: AnyHashable(0),
             isEditing: false,
             layout: layout,
             liftWhileSwitching: liftWhileSwitching

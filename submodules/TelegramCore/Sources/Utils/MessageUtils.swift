@@ -537,9 +537,11 @@ public extension Message {
     
     func isCopyProtected() -> Bool {
         // AstraGram: "Remove copy restrictions".
-        if AstraGramSettings.current.removeCopyRestrictions {
-            return false
-        }
+        return !AstraGramSettings.current.removeCopyRestrictions && self.isCopyProtectedAtSource
+    }
+
+    /// The original Telegram flags, independent of how the local context menu is displayed.
+    var isCopyProtectedAtSource: Bool {
         if self.flags.contains(.CopyProtected) {
             return true
         } else if let group = self.peers[self.id.peerId] as? TelegramGroup, group.flags.contains(.copyProtectionEnabled) {
@@ -551,6 +553,15 @@ public extension Message {
         }
     }
     
+    /// A notification attachment and a bulk export both put a file outside the chat.
+    var allowsAstraMediaExport: Bool {
+        return self.id.peerId.namespace != Namespaces.Peer.SecretChat
+            && !self.isSelfExpiring && !self.isCopyProtectedAtSource
+            && !self.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaInvoice })
+            && !self.attributes.contains(where: { $0 is RestrictedContentMessageAttribute })
+            && !AstraGramSettings.shouldHideMessage(self)
+    }
+
     func isSensitiveContent(platform: String, contentSettings: ContentSettings) -> Bool {
         if let rules = self.restrictedContentAttribute?.rules, rules.containsSensitiveRule(platform: platform, contentSettings: contentSettings) {
             return true

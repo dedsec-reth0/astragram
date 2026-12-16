@@ -3,34 +3,10 @@ import SwiftSignalKit
 import TelegramCore
 
 private func suggestedUserPresenceStringRefreshTimeout(_ presence: EnginePeer.Presence, relativeTo timestamp: Int32, isOnline: Bool?) -> Double {
-    switch presence.status {
-    case let .present(statusTimestamp):
-        if statusTimestamp >= timestamp {
-            return max(1.0, Double(statusTimestamp - timestamp))
-        } else {
-            if let isOnline = isOnline, isOnline {
-                return 1.0
-            } else {
-                let difference = timestamp - statusTimestamp
-                if difference < 30 {
-                    return Double((30 - difference) + 1)
-                } else if difference < 60 * 60 {
-                    return Double((difference % 60) + 1)
-                } else {
-                    return Double.infinity
-                }
-            }
-        }
-    case .recently:
-        let activeUntil = presence.lastActivity + 30
-        if activeUntil >= timestamp {
-            return Double(activeUntil - timestamp + 1)
-        } else {
-            return Double.infinity
-        }
-    case .longTimeAgo, .lastWeek, .lastMonth:
-        return Double.infinity
+    if isOnline == true, case let .present(until) = presence.status, until < timestamp {
+        return 1.0
     }
+    return presence.nextStatusRefresh(at: timestamp)
 }
 
 public final class PeerPresenceStatusManager {

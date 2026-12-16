@@ -518,6 +518,34 @@ func updatePeerPresencesClean(transaction: Transaction, accountPeerId: PeerId, p
     })
 }
 
+// Live updates already record activity. Seed the same field on a fresh install or
+// after loading a conversation from disk, using only recent direct messages.
+func backfillChatActivity(transaction: Transaction, accountPeerId: PeerId, peerId: PeerId) {
+    guard peerId.namespace == Namespaces.Peer.CloudUser, peerId != accountPeerId,
+          let presence = transaction.getPeerPresence(peerId: peerId) as? TelegramUserPresence,
+          let window = EnginePeer.Presence(presence).activityWindow,
+          let user = transaction.getPeer(peerId) as? TelegramUser, user.botInfo == nil, !user.isDeleted, !user.flags.contains(.isSupport) else {
+        return
+    }
+    let now = Int32(Date().timeIntervalSince1970)
+    let cutoff = max(presence.lastActivity, now - window)
+    let namespace = Namespaces.Message.Cloud
+    guard let topId = transaction.getTopPeerMessageId(peerId: peerId, namespace: namespace),
+          let top = transaction.getMessage(topId), top.timestamp > cutoff else {
+        return
+    }
+    let messages = transaction.getMessages(peerId: peerId, namespace: namespace, from: top.index, includeFrom: true, to: .upperBound(peerId: peerId, timestamp: cutoff, namespace: namespace), limit: 32)
+    let incoming = messages.lazy.filter { message in
+        message.timestamp > cutoff && message.timestamp <= now &&
+        message.author?.id == peerId && message.flags.contains(.Incoming) && !message.flags.contains(.WasScheduled) &&
+        !message.media.contains(where: { $0 is TelegramMediaAction }) &&
+        !message.attributes.contains(where: { ($0 as? NotificationInfoMessageAttribute)?.flags.contains(.automaticMessage) == true })
+    }
+    if let latest = incoming.map({ $0.timestamp }).max() {
+        updatePeerPresenceLastActivities(transaction: transaction, accountPeerId: accountPeerId, activities: [peerId: latest])
+    }
+}
+
 func updatePeerPresenceLastActivities(transaction: Transaction, accountPeerId: PeerId, activities: [PeerId: Int32]) {
     var activities = activities
     if activities[accountPeerId] != nil {

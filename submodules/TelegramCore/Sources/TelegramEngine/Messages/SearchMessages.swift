@@ -336,6 +336,18 @@ func _internal_searchMessages(account: Account, location: SearchMessagesLocation
     let remoteSearchResult: Signal<(Api.messages.Messages?, Api.messages.Messages?), NoError>
     switch location {
         case let .peer(peerId, fromId, tags, reactions, threadId, minDate, maxDate):
+            #if DEBUG
+            // The offline studio has no remote history. Its short, complete histories fit one page.
+            if AstraStudio.isOffline, query.isEmpty, let tags, fromId == nil, reactions == nil, threadId == nil, minDate == nil, maxDate == nil {
+                return account.postbox.transaction { transaction -> (SearchMessagesResult, SearchMessagesState) in
+                    let namespace = Namespaces.Message.Cloud
+                    let messages = transaction.getMessages(peerId: peerId, namespace: namespace, from: .upperBound(peerId: peerId, namespace: namespace), includeFrom: false, to: .lowerBound(peerId: peerId, namespace: namespace), limit: 100).filter { !$0.tags.intersection(tags).isEmpty }
+                    let total = Int32(messages.count)
+                    let page = SearchMessagesPeerState(messages: messages, readStates: [:], threadInfo: [:], totalCount: total, completed: true, nextRate: nil)
+                    return (SearchMessagesResult(messages: messages, readStates: [:], threadInfo: [:], totalCount: total, completed: true), SearchMessagesState(main: page, additional: nil))
+                }
+            }
+            #endif
             if peerId.namespace == Namespaces.Peer.SecretChat {
                 return account.postbox.transaction { transaction -> (SearchMessagesResult, SearchMessagesState) in
                     var readStates: [PeerId: CombinedPeerReadState] = [:]

@@ -217,6 +217,54 @@ func _internal_translateTexts(network: Network, texts: [(String, [MessageTextEnt
     }
 }
 
+// The API accepts a single tone per request. Group by tone and put each result back
+// at its original index so a casual reply never changes the tone of neighbouring posts.
+func astraTranslateChatTexts(network: Network, texts: [(String, [MessageTextEntity])], toLang: String, tone: TranslationTone = .neutral) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
+    typealias Text = (String, [MessageTextEntity])
+    var output = texts
+    var groups: [TranslationTone: [Int]] = [:]
+    for (index, item) in texts.enumerated() {
+        let (text, entities) = item
+        guard !text.isEmpty else { continue }
+        if tone == .neutral, entities.isEmpty, let reply = AstraChatLanguage.shortReply(text, to: toLang) {
+            output[index] = (reply, [])
+            continue
+        }
+        let requestedTone = tone == .neutral && AstraChatLanguage.isInformal(text) ? TranslationTone.casual : tone
+        groups[requestedTone, default: []].append(index)
+    }
+    guard !groups.isEmpty else { return .single(output) }
+
+    let requests = groups.map { requestedTone, indices -> Signal<[(Int, Text)], TranslationError> in
+        let inputs = indices.map { index -> Text in
+            let item = texts[index]
+            guard tone == .neutral, requestedTone == .casual, item.1.isEmpty else { return item }
+            return (AstraChatLanguage.expanded(item.0, to: toLang), [])
+        }
+        let request = _internal_translateTexts(network: network, texts: inputs, toLang: toLang, tone: requestedTone)
+        return request
+        |> `catch` { error -> Signal<[Text], TranslationError> in
+            // Some accounts/languages only support the default tone.
+            guard requestedTone != tone, case .generic = error else { return .fail(error) }
+            return _internal_translateTexts(network: network, texts: inputs, toLang: toLang, tone: tone)
+        }
+        |> map { translations -> [(Int, Text)] in
+            guard translations.count == indices.count else { return [] }
+            return Array(zip(indices, translations))
+        }
+    }
+    return combineLatest(requests)
+    |> map { results -> [Text] in
+        var translations = output
+        for group in results {
+            for (index, translation) in group where !translation.0.isEmpty {
+                translations[index] = translation
+            }
+        }
+        return translations
+    }
+}
+
 func _internal_translateMessages(account: Account, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, tone: TranslationTone = .neutral, byText: Bool = false) -> Signal<Never, TranslationError> {
     var signals: [Signal<Void, TranslationError>] = []
     for (peerId, messageIds) in messagesIdsGroupedByPeerId(messageIds) {
@@ -363,20 +411,7 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
                 var start = 0
                 while start < texts.count {
                     let chunk = Array(texts[start ..< min(texts.count, start + chunkSize)])
-                    if chunk.allSatisfy({ $0.0.isEmpty }) {
-                        chunkSignals.append(.single(chunk))
-                    } else {
-                        chunkSignals.append(_internal_translateTexts(network: account.network, texts: chunk, toLang: toLang, tone: tone)
-                        |> map { translated -> [(String, [MessageTextEntity])] in
-                            // Keeps one result per text, so the results stay matched to their messages.
-                            return chunk.enumerated().map { index, original in
-                                if index < translated.count, !translated[index].0.isEmpty {
-                                    return translated[index]
-                                }
-                                return original
-                            }
-                        })
-                    }
+                    chunkSignals.append(astraTranslateChatTexts(network: account.network, texts: chunk, toLang: toLang, tone: tone))
                     start += chunkSize
                 }
                 msgs = combineLatest(chunkSignals)

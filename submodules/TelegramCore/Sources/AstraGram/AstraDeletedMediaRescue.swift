@@ -31,9 +31,12 @@ public final class AstraDeletedMediaRescue {
     /// Round videos and voice messages larger than this are not downloaded on arrival.
     static let maxPrefetchSize: Int64 = 20 * 1024 * 1024
 
-    /// Called from inside the transaction that stores newly received messages. Round videos and voice messages in
-    /// private chats and small groups are downloaded at once: they are small, and one that is deleted before it was
-    /// opened could otherwise not be saved, because the server no longer renews its file reference (bug report #8).
+    /// Called from inside the transaction that stores newly received messages. Media that cannot be saved once the
+    /// message is deleted is downloaded at once: after a deletion the server no longer renews the file reference, so
+    /// a photo nobody opened before it was deleted would spin forever (bug report #8 for round videos, and a channel
+    /// post's photo deleted minutes after posting).
+    /// - Photos, in every chat anti-delete covers (broadcast channels only with "also in channels").
+    /// - Round videos and voice messages up to `maxPrefetchSize`, in private chats and groups.
     static func noteReceived(transaction: Transaction, ids: [MessageId], mediaBox: MediaBox) {
         let settings = AstraGramSettings.current
         guard settings.keepDeletedMessagesInChat else {
@@ -41,24 +44,56 @@ public final class AstraDeletedMediaRescue {
         }
         var messages: [Message] = []
         for id in ids where id.namespace == Namespaces.Message.Cloud {
-            guard id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup else {
-                continue
-            }
             guard let message = transaction.getMessage(id), message.flags.contains(.Incoming) else {
                 continue
             }
-            if message.media.contains(where: { media in
-                guard let file = media as? TelegramMediaFile, file.isInstantVideo || file.isVoice else {
-                    return false
-                }
-                return (file.size ?? 0) <= AstraDeletedMediaRescue.maxPrefetchSize
-            }) {
+            let isBroadcast: Bool
+            if let channel = message.peers[id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+                isBroadcast = true
+            } else {
+                isBroadcast = false
+            }
+            if isBroadcast && !settings.saveDeletedInChannels {
+                continue
+            }
+            if !AstraDeletedMediaRescue.prefetchResources(of: message, isBroadcast: isBroadcast).isEmpty {
                 messages.append(message)
             }
         }
         if !messages.isEmpty {
             prefetchPipe.putNext((mediaBox.basePath, messages))
         }
+    }
+
+    /// What `noteReceived` downloads for a message on arrival.
+    static func prefetchResources(of message: Message, isBroadcast: Bool) -> [(Media, MediaResource, MediaResourceUserContentType)] {
+        guard message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.isSelfExpiring, !message.isCopyProtectedAtSource else {
+            return []
+        }
+        var result: [(Media, MediaResource, MediaResourceUserContentType)] = []
+        func add(_ media: Media) {
+            if let image = media as? TelegramMediaImage {
+                if let representation = largestImageRepresentation(image.representations) {
+                    result.append((image, representation.resource, .image))
+                }
+            } else if !isBroadcast, let file = media as? TelegramMediaFile, file.isInstantVideo || file.isVoice {
+                if (file.size ?? 0) <= AstraDeletedMediaRescue.maxPrefetchSize {
+                    result.append((file, file.resource, file.isVoice ? .audio : .video))
+                }
+            }
+        }
+        for media in message.media {
+            if let paid = media as? TelegramMediaPaidContent {
+                for item in paid.extendedMedia {
+                    if case let .full(fullMedia) = item {
+                        add(fullMedia)
+                    }
+                }
+            } else {
+                add(media)
+            }
+        }
+        return result
     }
     private static let restorePipe = ValuePipe<Void>()
 
@@ -165,12 +200,15 @@ public final class AstraDeletedMediaRescue {
                 return
             }
             for message in messages {
-                for media in message.media {
-                    guard let file = media as? TelegramMediaFile, file.isInstantVideo || file.isVoice else {
-                        continue
-                    }
-                    let reference = AnyMediaReference.message(message: MessageReference(message), media: file).resourceReference(file.resource)
-                    self.fetches.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: file.isVoice ? .audio : .video, reference: reference).start())
+                let isBroadcast: Bool
+                if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+                    isBroadcast = true
+                } else {
+                    isBroadcast = false
+                }
+                for (media, resource, contentType) in AstraDeletedMediaRescue.prefetchResources(of: message, isBroadcast: isBroadcast) {
+                    let reference = AnyMediaReference.message(message: MessageReference(message), media: media).resourceReference(resource)
+                    self.fetches.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: contentType, reference: reference).start())
                 }
             }
         })
@@ -258,6 +296,9 @@ public final class AstraDeletedMediaRescue {
     }
 
     private static func resources(of message: Message) -> [(Media, MediaResource, MediaResourceUserContentType)] {
+        guard message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.isSelfExpiring, !message.isCopyProtectedAtSource else {
+            return []
+        }
         var result: [(Media, MediaResource, MediaResourceUserContentType)] = []
         func add(_ media: Media) {
             if let image = media as? TelegramMediaImage {
