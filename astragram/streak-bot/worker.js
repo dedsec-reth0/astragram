@@ -1288,7 +1288,8 @@ async function handleMessage(env, message) {
   // chose "write to support" (/support or the menu button); otherwise the bot answers with its menu.
   const isStreakEntry = text === '/streaks' || text === '/start' || /^\/start f\d{1,20}$/.test(text);
   if (!isStreakEntry && !isAdmin(from.id)) {
-    const inSupport = await takeSupportMode(env, from.id, t);
+    const mode = await takeSupportMode(env, from.id, t);
+    const inSupport = mode === true;
     if (inSupport || (await isLive(env, from.id))) {
       const forwarded = await handleSupport(env, message);
       if (await isLive(env, from.id)) {
@@ -1304,7 +1305,7 @@ async function handleMessage(env, message) {
       // inbox). When the AI is off or every model failed, a real question (text of 3+ characters, not a command) goes
       // to the admin as with /support, so nothing is lost; anything else gets the menu.
       const question = (message.text || message.caption || '').trim();
-      if (question.length >= 3 && !question.startsWith('/')) {
+      if (mode !== 'cancelled' && question.length >= 3 && !question.startsWith('/')) {
         await handleSupport(env, message);
         await tg(env, 'sendMessage', supportSentNote(from.id, ru));
       } else {
@@ -1371,11 +1372,16 @@ async function openSupport(env, userId, ru, payment = false) {
   });
 }
 
+// true: the user chose "write to support" and this message is for it. 'cancelled': they pressed "Cancel" on that
+// prompt, so this one message must not reach support either. Both are used once.
 async function takeSupportMode(env, userId, t) {
-  const since = Number(await kvGet(env, `sup:${userId}`)) || 0;
-  if (!since) return false;
+  const raw = await kvGet(env, `sup:${userId}`);
+  if (!raw) return false;
   await env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`sup:${userId}`).run();
-  return t - since <= SUPPORT_WINDOW;
+  const cancelled = raw.startsWith('x');
+  const since = Number(cancelled ? raw.slice(1) : raw) || 0;
+  if (t - since > SUPPORT_WINDOW) return false;
+  return cancelled ? 'cancelled' : true;
 }
 
 async function handleUserCallback(env, callback, ru) {
@@ -1386,7 +1392,7 @@ async function handleUserCallback(env, callback, ru) {
       await openSupport(env, from.id, ru);
       return;
     case 'u:cancel':
-      await env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`sup:${from.id}`).run();
+      await kvSet(env, `sup:${from.id}`, `x${now()}`);
       if (callback.message) await tg(env, 'editMessageText', { chat_id: from.id, message_id: callback.message.message_id, text: ru ? 'Отменено.' : 'Cancelled.' });
       return;
     case 'u:human':

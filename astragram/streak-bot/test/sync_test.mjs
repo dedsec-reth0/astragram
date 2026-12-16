@@ -663,16 +663,21 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   await update({ message_id: 301, from: { id: 830, first_name: 'D', language_code: 'ru' }, chat: { id: 830, type: 'private' }, text: '/donate' });
   check('/donate works like the link', sent.filter((m) => m.method === 'sendMessage' && m.chat_id === 830).length, 1);
-  // 13. A free message goes to support only after the user chose "write to support"; otherwise the menu answers.
+  // 13. Support without the AI (this env has no AI binding, as when /ai off): a free message of 3+ characters goes to
+  // support too, so no question is lost; shorter ones and the message right after "Cancel" get the menu.
   const user = { id: 810, first_name: 'U', language_code: 'ru' };
   const say = (text, id) => update({ message_id: id, from: user, chat: { id: 810, type: 'private' }, text });
   const clicks = (data) => worker.fetch({ url: 'https://bot.example/tg', method: 'POST',
     headers: { get: (k) => (k === 'x-telegram-bot-api-secret-token' ? WEBHOOK : null) },
     json: async () => ({ update_id: 2, callback_query: { id: 'cb', from: user, data, message: { message_id: 1, chat: { id: 810 } } } }) }, env);
   sent.length = 0;
+  await say('ок', 99);
+  check('short free message: not forwarded', sent.filter((m) => m.method === 'forwardMessage').length, 0);
+  check('short free message: menu shown', sent.some((m) => m.chat_id === 810 && JSON.stringify(m.reply_markup || {}).includes('u:support')), true);
+  sent.length = 0;
   await say('привет', 100);
-  check('free message: not forwarded', sent.filter((m) => m.method === 'forwardMessage').length, 0);
-  check('free message: menu shown', sent.some((m) => m.chat_id === 810 && JSON.stringify(m.reply_markup || {}).includes('u:support')), true);
+  check('free question without AI: forwarded', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [100]);
+  check('free question without AI: confirmed', sent.some((m) => m.chat_id === 810 && /Отправлено/.test(m.text || '')), true);
   sent.length = 0;
   await clicks('u:support');
   await say('не работает перевод', 101);
@@ -680,7 +685,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('support mode: confirmed', sent.some((m) => m.chat_id === 810 && /Отправлено/.test(m.text || '')), true);
   sent.length = 0;
   await say('и ещё', 102);
-  check('support mode ends after one message', sent.filter((m) => m.method === 'forwardMessage').length, 0);
+  check('next free message without AI: forwarded too', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [102]);
   sent.length = 0;
   await say('/support', 103);
   await clicks('u:cancel');
@@ -689,7 +694,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q("INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('sup:810', '1', 1)");
   sent.length = 0;
   await say('поздно', 105);
-  check('old support mode expired', sent.filter((m) => m.method === 'forwardMessage').length, 0);
+  check('after an old support mode: forwarded as a free question', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [105]);
 
   // 14. "Delete my data": every table, proven by the token or by signed web-app data.
   q("INSERT OR REPLACE INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (200, 'C', '', 'c', 1)");
