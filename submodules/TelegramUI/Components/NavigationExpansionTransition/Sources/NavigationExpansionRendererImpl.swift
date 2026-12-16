@@ -341,7 +341,9 @@ public final class NavigationExpansionRendererImpl: NavigationExpansionRenderer 
             self.labelHosts.append(host)
         }
         // The upper screen's labels the lower screen does not show, on the places measured for them above.
-        for index in sourceLoan.labels.count ..< destinationLoan.labels.count {
+        // The lower screen can show MORE labels than the upper one (a chat header's name and status line over a profile
+        // that shows only the name): then there is nothing to add here, and `a ..< b` with a > b would trap.
+        for index in min(sourceLoan.labels.count, destinationLoan.labels.count) ..< destinationLoan.labels.count {
             let destinationLabel = destinationLoan.labels[index]
             let destinationColor = index < destinationLoan.labelColors.count ? destinationLoan.labelColors[index] : .white
             let host = LabelHost(source: nil, destination: destinationLabel, destinationColor: destinationColor)
@@ -566,6 +568,12 @@ public final class NavigationExpansionRendererImpl: NavigationExpansionRenderer 
             originContent.layer.transform = placement.transform
             originContent.alpha = f.originContent
         }
+        // A lower-screen label the upper screen has no place for (a chat's status line over a profile that shows only the
+        // name) has no path: it stays where it is and fades with the rest of the lower screen's header.
+        for (index, host) in self.labelHosts.enumerated() where index >= f.labels.count {
+            host.sourceHost.alpha = f.originContent
+            host.destinationHost.alpha = 0.0
+        }
         for (index, host) in self.labelHosts.enumerated() where index < f.labels.count {
             let label = f.labels[index]
             host.sourceHost.layer.position = label.center
@@ -753,6 +761,12 @@ public final class NavigationExpansionRendererImpl: NavigationExpansionRenderer 
 
         // The labels.
         for (index, host) in self.labelHosts.enumerated() {
+            // No path for this label (see the single-frame `apply`): it only fades with the lower screen's header.
+            guard frames.allSatisfy({ index < $0.labels.count }) else {
+                add(host.sourceHost.layer, "opacity", frames.map { number($0.originContent) })
+                add(host.destinationHost.layer, "opacity", frames.map { _ in number(0.0) })
+                continue
+            }
             let labels = frames.map { $0.labels[index] }
             add(host.sourceHost.layer, "position", labels.map { point($0.center) })
             add(host.sourceHost.layer, "transform", labels.map { NSValue(caTransform3D: CATransform3DMakeScale($0.sourceScale, $0.sourceScale, 1.0)) })
