@@ -1533,7 +1533,39 @@ async function aiAnswer(env, userId, question, ru) {
       await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
     }
   }
+  await aiFailAlert(env);
   return { text: '', human: true };
+}
+
+// Every model failed: the client's question went to the admin instead. The admin hears about it at most once in
+// AI_ALERT_EVERY, with what happened and the commands that check and restart the helper.
+const AI_ALERT_EVERY = 3 * 3600;
+
+async function aiFailAlert(env) {
+  try {
+    if (now() - (Number(await kvGet(env, 'ai_fail_alert')) || 0) < AI_ALERT_EVERY) return;
+    await kvSet(env, 'ai_fail_alert', String(now()));
+    const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
+    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: '⚠️ ИИ-помощник сейчас не отвечает: вопросы клиентов приходят вам без автоответа.\n\n'
+      + `Ошибка: ${e ? e.error.slice(0, 300) : 'неизвестна'}\n\n${aiErrorHint(e)}\n\n`
+      + 'Что сделать:\n/ai — состояние ИИ\n/resume — перезапустить ИИ (включить, вернуть все чаты ИИ и проверить)\n/aitest — задать ИИ пробный вопрос',
+      reply_markup: aiControlKeyboard(false) });
+  } catch (error) {
+    console.error('ai alert failed', error && error.message);
+  }
+}
+
+// What the last error most likely means, in words.
+function aiErrorHint(e) {
+  const text = e ? String(e.error).toLowerCase() : '';
+  if (/neuron|quota|limit|429|capacity|exceeded|allocation/.test(text)) {
+    return 'Похоже, закончился дневной лимит бесплатного Workers AI. Он обновляется в 00:00 UTC (03:00 по Москве) — после этого ИИ заработает сам, или нажмите «Перезапустить».';
+  }
+  if (/deprecat|not found|no such model|unknown model|5007|invalid model/.test(text)) {
+    return 'Похоже, Cloudflare убрал модель. Нужно обновить список моделей в боте (AI_MODELS в worker.js).';
+  }
+  if (/timeout|timed out|network|fetch|502|503|504/.test(text)) return 'Похоже на временный сбой Cloudflare. Обычно проходит сам за несколько минут.';
+  return 'Причина неясна. Нажмите «Проверить» — бот покажет ответ каждой модели.';
 }
 
 async function aiRemember(env, userId, question, answer) {
@@ -1729,6 +1761,73 @@ async function handleTakeover(env, callback) {
   }
 }
 
+// The admin's buttons under the AI status.
+function aiControlKeyboard(off) {
+  return { inline_keyboard: [
+    [{ text: '🔄 Перезапустить ИИ', callback_data: 'bc:ai_resume' }],
+    [off ? { text: '▶️ Включить', callback_data: 'bc:ai_on' } : { text: '⏸ Выключить', callback_data: 'bc:ai_off' },
+      { text: '🧪 Проверить', callback_data: 'bc:ai_test' }],
+    [{ text: '💬 Диалоги', callback_data: 'bc:ai_dialogs' }],
+  ] };
+}
+
+// Chats the admin took over, where the AI stays silent: [{id, until}].
+async function liveChats(env) {
+  const rows = (await env.DB.prepare("SELECT key, value FROM kv WHERE key LIKE 'live:%'").all()).results || [];
+  return rows.map((r) => ({ id: Number(r.key.slice(5)), until: Number(r.value) || 0 })).filter((r) => r.until > now());
+}
+
+// /ai: everything that decides whether the AI answers, in one message, with buttons to change it.
+async function adminAiStatus(env, note) {
+  const off = (await kvGet(env, 'ai_off')) === '1';
+  const lines = [];
+  if (note) lines.push(note, '');
+  if (!env.AI) lines.push('🔴 ИИ не подключён к боту (нет привязки AI в wrangler.toml). Команды здесь не помогут.');
+  else if (off) lines.push('⏸ ИИ-помощник ВЫКЛЮЧЕН: все вопросы клиентов идут вам без автоответа.');
+  else lines.push('🟢 ИИ-помощник включён: отвечает клиентам сам, сложное передаёт вам.');
+  const live = await liveChats(env);
+  if (live.length) {
+    lines.push('', `🧑‍💻 Чаты у вас (ИИ в них молчит): ${live.length}`);
+    for (const chat of live.slice(0, 10)) {
+      const p = await env.DB.prepare('SELECT first_name, username FROM profiles WHERE tg_id = ?').bind(chat.id).first().catch(() => null);
+      lines.push(`• ${p ? cleanName(p.first_name) + (p.username ? ' @' + p.username : '') : 'id ' + chat.id} — до ${aiLogTime(chat.until)}`);
+    }
+  }
+  const day = (await env.DB.prepare("SELECT SUM(handed_off = 0) AS ok, SUM(handed_off = 1 AND answer = '') AS failed FROM ai_log WHERE created_at > ?").bind(now() - 86400).first().catch(() => null)) || {};
+  lines.push('', `За сутки: ИИ ответил ${day.ok || 0}, не смог ответить ${day.failed || 0}.`);
+  try {
+    const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
+    if (e) lines.push('', `Последняя ошибка (${aiLogTime(e.t)}, ${e.model}): ${e.error.slice(0, 300)}`, aiErrorHint(e));
+  } catch (_) {}
+  lines.push('', 'Команды:',
+    '/resume — перезапустить ИИ: включить, вернуть ему все чаты и проверить',
+    '/ai_on — включить, /ai_off — выключить',
+    '/aitest вопрос — что ИИ ответит клиенту',
+    '/dialogs — последние диалоги, /dialog id — переписка с человеком');
+  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: lines.join('\n').slice(0, 4000), reply_markup: aiControlKeyboard(off) });
+}
+
+// /resume: the AI answers everyone again. Turns it on, gives every taken-over chat back to it, forgets the last error
+// and asks one model a test question, so the admin sees at once whether it works.
+async function adminAiResume(env) {
+  await kvSet(env, 'ai_off', '');
+  const live = await liveChats(env);
+  await env.DB.prepare("DELETE FROM kv WHERE key LIKE 'live:%' OR key IN ('ai_last_error', 'ai_fail_alert')").run();
+  let check = '🔴 Проверка: привязки AI нет.';
+  if (env.AI) {
+    check = '🔴 Проверка: ни одна модель не ответила.';
+    for (const model of AI_MODELS) {
+      try {
+        const reply = aiParse(aiText(await env.AI.run(model, { messages: [{ role: 'system', content: aiSystemPrompt(true) }, { role: 'user', content: 'Привет' }], max_tokens: 200, temperature: 0.3 })));
+        if (reply.text) { check = `✅ Проверка: ${model} отвечает.`; break; }
+      } catch (error) {
+        await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
+      }
+    }
+  }
+  await adminAiStatus(env, `🔄 ИИ перезапущен: включён${live.length ? `, ему возвращено чатов: ${live.length}` : ''}.\n${check}`);
+}
+
 // Sends `text` to the admin in pieces that fit a Telegram message.
 async function sendAdminLong(env, text) {
   const lines = text.split('\n');
@@ -1907,11 +2006,12 @@ async function drainBroadcast(env) {
 
 function adminPanel() {
   return {
-    text: '🛠 <b>Панель администратора</b>\n\n• Ответьте <b>reply</b> на пересланное сообщение пользователя, чтобы написать ему.\n• «Новый пост» — рассылка всем.',
+    text: '🛠 <b>Панель администратора</b>\n\n• Ответьте <b>reply</b> на пересланное сообщение пользователя, чтобы написать ему.\n• «Новый пост» — рассылка всем.\n• Если ИИ перестал отвечать — /resume.',
     parse_mode: 'HTML',
     reply_markup: { inline_keyboard: [
       [{ text: '📢 Новый пост', callback_data: 'bc:new' }],
       [{ text: '📊 Статистика', callback_data: 'bc:stats' }],
+      [{ text: '🤖 ИИ-помощник', callback_data: 'bc:ai' }],
       ...(workerOrigin ? [[{ text: '🛡 Админ-панель', web_app: { url: `${workerOrigin}/admin` } }]] : []),
     ] },
   };
@@ -2025,8 +2125,11 @@ async function handleAdminMessage(env, message) {
       { command: 'post', description: '📢 Новый пост (рассылка)' },
       { command: 'stats', description: '📊 Статистика' },
       { command: 'dialogs', description: '💬 Диалоги клиентов с ИИ' },
-      { command: 'aitest', description: '🧪 Проверить ИИ-помощника' },
-      { command: 'ai', description: '🤖 ИИ-помощник поддержки: вкл/выкл' },
+      { command: 'ai', description: '🤖 Состояние ИИ-помощника и кнопки управления' },
+      { command: 'resume', description: '🔄 Перезапустить ИИ (если перестал отвечать)' },
+      { command: 'ai_on', description: '▶️ Включить ИИ' },
+      { command: 'ai_off', description: '⏸ Выключить ИИ' },
+      { command: 'aitest', description: '🧪 Задать ИИ пробный вопрос' },
       { command: 'admin', description: '🛡 Админ-панель (мини-приложение)' },
       { command: 'menu', description: 'Панель администратора' },
     ] });
@@ -2057,15 +2160,19 @@ async function handleAdminMessage(env, message) {
     await adminDialog(env, Number(dialogMatch[1]));
     return true;
   }
-  if (text === '/ai' || text === '/ai on' || text === '/ai off') {
-    if (text !== '/ai') await kvSet(env, 'ai_off', text === '/ai off' ? '1' : '');
-    const off = (await kvGet(env, 'ai_off')) === '1';
-    let lastError = '';
-    try {
-      const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
-      if (e) lastError = `\n\nПоследняя ошибка ИИ (${aiLogTime(e.t)}, ${e.model}): ${e.error}`;
-    } catch (_) {}
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: (off ? '🤖 ИИ-помощник поддержки выключен: все вопросы идут вам.' : '🤖 ИИ-помощник поддержки включён: отвечает сам, если ответ есть в базе знаний, остальное — вам.') + '\n\n/ai on — включить, /ai off — выключить.\n/dialogs — последние диалоги, /dialog <id> — вся переписка с человеком.\n/aitest <вопрос> — проверить, что ИИ ответит клиенту.' + lastError });
+  const command = text.replace(/@\w+$/, '').toLowerCase();
+  if (['/resume', '/ai_resume', '/restart', '/ai restart', '/ai resume'].includes(command)) {
+    await adminAiResume(env);
+    return true;
+  }
+  if (['/ai on', '/ai_on', '/ai off', '/ai_off'].includes(command)) {
+    const off = command.endsWith('off');
+    await kvSet(env, 'ai_off', off ? '1' : '');
+    await adminAiStatus(env, off ? '⏸ ИИ выключен.' : '▶️ ИИ включён.');
+    return true;
+  }
+  if (command === '/ai' || command === '/ai_status' || command === '/status') {
+    await adminAiStatus(env);
     return true;
   }
   if (text === '/admin') {
@@ -2088,7 +2195,7 @@ async function handleAdminMessage(env, message) {
     return false;
   }
 
-  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: 'Ответьте (reply) на пересланное сообщение, чтобы написать пользователю.\n\n/post — рассылка\n/stats — статистика\n/menu — панель' });
+  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: 'Не знаю такой команды. Чтобы написать пользователю, ответьте (reply) на его пересланное сообщение.\n\n🤖 ИИ-помощник:\n/ai — состояние и кнопки\n/resume — перезапустить, если ИИ перестал отвечать\n/ai_on, /ai_off — включить или выключить\n/aitest вопрос — проверить ответ ИИ\n/dialogs — диалоги клиентов\n\n📢 Остальное:\n/post — рассылка\n/stats — статистика\n/menu — панель' });
   return true;
 }
 
@@ -2102,6 +2209,18 @@ async function handleAdminCallback(env, callback) {
   if (data === 'bc:stats') {
     await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id });
     await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...(await adminStats(env)) });
+    return true;
+  }
+  if (data.startsWith('bc:ai')) {
+    const action = data.replace(/^bc:ai_?/, '');
+    await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: action === 'resume' || action === 'test' ? 'Секунду, проверяю…' : undefined });
+    if (action === 'resume') await adminAiResume(env);
+    else if (action === 'on' || action === 'off') {
+      await kvSet(env, 'ai_off', action === 'off' ? '1' : '');
+      await adminAiStatus(env, action === 'off' ? '⏸ ИИ выключен.' : '▶️ ИИ включён.');
+    } else if (action === 'test') await adminAiTest(env, 'Приложение перестало открываться, что делать?');
+    else if (action === 'dialogs') await adminDialogs(env);
+    else await adminAiStatus(env);
     return true;
   }
   if (data === 'bc:cancel') {
