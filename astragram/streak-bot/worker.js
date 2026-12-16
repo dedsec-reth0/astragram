@@ -1298,15 +1298,18 @@ async function handleMessage(env, message) {
         return;
       }
       if (await aiSupportReply(env, message, ru, forwarded)) return;
-      await tg(env, 'sendMessage', {
-        chat_id: from.id,
-        text: ru ? '✅ Отправлено в поддержку AstraGram. Ответ придёт сюда.' : '✅ Sent to AstraGram support. The reply will come here.',
-        reply_markup: { inline_keyboard: [[{ text: ru ? '💬 Написать ещё' : '💬 Write more', callback_data: 'u:support' }]] },
-      });
+      await tg(env, 'sendMessage', supportSentNote(from.id, ru));
     } else if (!(await aiSupportReply(env, message, ru, null))) {
       // A question typed without /support: the AI answers it when it can (the admin sees question and answer in the
-      // inbox); otherwise the menu answers, as before, and nothing reaches the admin.
-      await tg(env, 'sendMessage', { chat_id: from.id, ...userMenu(ru, true) });
+      // inbox). When the AI is off or every model failed, a real question (text of 3+ characters, not a command) goes
+      // to the admin as with /support, so nothing is lost; anything else gets the menu.
+      const question = (message.text || message.caption || '').trim();
+      if (question.length >= 3 && !question.startsWith('/')) {
+        await handleSupport(env, message);
+        await tg(env, 'sendMessage', supportSentNote(from.id, ru));
+      } else {
+        await tg(env, 'sendMessage', { chat_id: from.id, ...userMenu(ru, true) });
+      }
     }
     return;
   }
@@ -1458,6 +1461,15 @@ async function handleCallback(env, callback) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tech support and broadcasts
+
+// The client's confirmation that a message reached support.
+function supportSentNote(chatId, ru) {
+  return {
+    chat_id: chatId,
+    text: ru ? '✅ Отправлено в поддержку AstraGram. Ответ придёт сюда.' : '✅ Sent to AstraGram support. The reply will come here.',
+    reply_markup: { inline_keyboard: [[{ text: ru ? '💬 Написать ещё' : '💬 Write more', callback_data: 'u:support' }]] },
+  };
+}
 
 // AI support helper. After a support message reaches the admin, Workers AI (free plan: 10,000 neurons a day, about a
 // hundred answers) answers it from knowledge.txt (built by build_knowledge.py from the project's docs and
