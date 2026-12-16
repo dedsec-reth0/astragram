@@ -32,6 +32,16 @@ jobs:
           q "SELECT created_at FROM support ORDER BY created_at DESC LIMIT 8"
           q "SELECT updated_at FROM profiles ORDER BY updated_at DESC LIMIT 8"
           q "SELECT (SELECT value FROM kv WHERE key = 'inbox') IS NOT NULL AS has_inbox_group"
+          # Visual gifts: counts and ages only. "meta_without_list" = gifts whose list row is gone while their
+          # settings stayed (unlink and the 90-day cleanup drop the list but not the settings).
+          q "SELECT COUNT(*) AS lists, SUM(gifts = '[]') AS empty, SUM(json_array_length(gifts)) AS gifts, MIN(strftime('%s','now') - updated_at) / 3600 AS freshest_h, MAX(strftime('%s','now') - updated_at) / 86400 AS oldest_d, SUM(changed_at > strftime('%s','now') - 7 * 86400) AS changed_7d FROM visual_gifts"
+          q "SELECT COUNT(DISTINCT tg_id) AS accounts, COUNT(*) AS refs FROM visual_gift_meta WHERE ref LIKE 'o%' AND tg_id NOT IN (SELECT tg_id FROM visual_gifts)"
+          q "SELECT COUNT(DISTINCT m.tg_id) AS accounts FROM visual_gift_meta m JOIN visual_gifts v ON v.tg_id = m.tg_id WHERE m.ref LIKE 'o%' AND NOT EXISTS (SELECT 1 FROM json_each(v.gifts) j WHERE 'o' || j.value = m.ref)"
+          q "SELECT COUNT(*) AS received, MAX(strftime('%s','now') - created_at) / 86400 AS oldest_d FROM visual_gift_received"
+          q "SELECT COUNT(*) AS owners, SUM(last_sync < strftime('%s','now') - 7 * 86400) AS silent_7d, SUM(tg_id IN (SELECT tg_id FROM visual_gifts)) AS with_gifts FROM owners"
+          q "SELECT COUNT(*) AS admin_devices, MAX(strftime('%s','now') - last_sync) / 3600 AS admin_silent_h FROM owners WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
+          q "SELECT json_array_length(gifts) AS admin_gifts, (strftime('%s','now') - updated_at) / 3600 AS updated_h, (strftime('%s','now') - changed_at) / 3600 AS changed_h FROM visual_gifts WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
+          q "SELECT COUNT(*) AS admin_meta FROM visual_gift_meta WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
       - name: Models
         # Asks each candidate support model one test question through the REST API and prints its raw reply (no user
         # data: the question is fixed), so a model that returns nothing or is not allowed shows before the bot uses it.
