@@ -107,6 +107,20 @@ public enum AstraVisualGifts {
         return "astra.visualGifts.synced.\(accountPeerId.toInt64())"
     }
 
+    private static func mergeKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astra.visualGifts.mergeAfterLink.\(accountPeerId.toInt64())"
+    }
+
+    /// After the account connects with a new token, the next server list is merged with the gifts on this device rather
+    /// than taken over them (bug: gifts vanished after reconnecting, as the server had deleted them on the unlink and
+    /// sent back an empty list, which then replaced the device's). Merged, not sent as they are, so a device with an
+    /// older list does not take off what another device of the account put on meanwhile.
+    static func markUnsentAfterLink(accountPeerId: EnginePeer.Id) {
+        if !AstraVisualGifts.mine(accountPeerId: accountPeerId).isEmpty {
+            UserDefaults.standard.set(true, forKey: AstraVisualGifts.mergeKey(accountPeerId))
+        }
+    }
+
     private static func isUnsent(_ accountPeerId: EnginePeer.Id) -> Bool {
         if UserDefaults.standard.bool(forKey: AstraVisualGifts.unsentKey(accountPeerId)) {
             return true
@@ -951,7 +965,18 @@ public enum AstraVisualGifts {
                         UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
                     } else if let serverMine = result.mine, !AstraVisualGifts.isUnsent(accountPeerId) {
                         UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
-                        if serverMine != AstraVisualGifts.mine(accountPeerId: accountPeerId) {
+                        let local = AstraVisualGifts.mine(accountPeerId: accountPeerId)
+                        if UserDefaults.standard.bool(forKey: AstraVisualGifts.mergeKey(accountPeerId)), AstraStreakBot.isLinked(accountPeerId: accountPeerId) {
+                            // The first list after a new connection: the device's gifts the server lacks go back to it.
+                            UserDefaults.standard.removeObject(forKey: AstraVisualGifts.mergeKey(accountPeerId))
+                            let merged = serverMine + local.filter { !serverMine.contains($0) }
+                            if merged != serverMine {
+                                AstraVisualGifts.setMine(context: context, ids: merged, completion: { _ in })
+                                completion(!sendMine || send)
+                                return
+                            }
+                        }
+                        if serverMine != local {
                             // Another device of this account changed the account's own list.
                             UserDefaults.standard.set(serverMine.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
                             AstraVisualGifts.changed()

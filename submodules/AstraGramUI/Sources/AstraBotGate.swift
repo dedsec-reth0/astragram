@@ -27,11 +27,34 @@ public enum AstraBotGate {
         UserDefaults.standard.set(true, forKey: AstraBotGate.doneKey(accountPeerId))
     }
 
+    private static func declinedKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astragram.botGate.declined.\(accountPeerId.toInt64())"
+    }
+
+    /// "Don't Connect" on this account: it is not connected, while the device's other accounts stay as they are.
+    public static func isDeclined(accountPeerId: EnginePeer.Id) -> Bool {
+        return UserDefaults.standard.bool(forKey: AstraBotGate.declinedKey(accountPeerId))
+    }
+
+    static func markDeclined(accountPeerId: EnginePeer.Id) {
+        UserDefaults.standard.set(true, forKey: AstraBotGate.declinedKey(accountPeerId))
+    }
+
+    static func clearDeclined(accountPeerId: EnginePeer.Id) {
+        UserDefaults.standard.removeObject(forKey: AstraBotGate.declinedKey(accountPeerId))
+    }
+
     private static weak var presented: AstraBotGateController?
 
     /// Shows the screen over the app when this account has not started the bot yet (and it is not already shown).
     public static func presentIfNeeded(context: AccountContext, window: UIWindow?) {
         guard AstraStreakBot.isAvailable, !AstraStudio.isOffline, !AstraBotGate.isDone(accountPeerId: context.account.peerId) else {   // not on the promo studio's offline account
+            return
+        }
+        // An account connected before this screen existed has said yes already: asking again only offered a "Don't
+        // Connect" that deleted its gifts and streaks from the server.
+        if AstraStreakBot.isLinked(accountPeerId: context.account.peerId) {
+            AstraBotGate.markDone(accountPeerId: context.account.peerId)
             return
         }
         if let presented = AstraBotGate.presented, presented.presentingViewController != nil {
@@ -231,9 +254,18 @@ final class AstraBotGateController: UIViewController {
         guard !self.isWorking else {
             return
         }
-        AstraGramSettings.update { $0.serverConnection = false }
-        AstraStreakBot.unlinkEveryAccountOnDevice()
-        AstraBotGate.markDone(accountPeerId: self.context.account.peerId)
+        // Only this account says no. With another account of this device connected, that one stays connected and keeps
+        // its gifts and streaks (before, this unlinked every account and the server deleted all their data). With
+        // none, the app keeps off the server altogether, as before.
+        let accountPeerId = self.context.account.peerId
+        AstraBotGate.markDone(accountPeerId: accountPeerId)
+        AstraBotGate.markDeclined(accountPeerId: accountPeerId)
+        if AstraStreakBot.anotherAccountLinked(than: accountPeerId) {
+            AstraStreakBot.unlink(accountPeerId: accountPeerId)
+        } else {
+            AstraGramSettings.update { $0.serverConnection = false }
+            AstraStreakBot.unlinkEveryAccountOnDevice()
+        }
         self.dismiss(animated: true)
     }
 

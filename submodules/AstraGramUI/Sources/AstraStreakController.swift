@@ -108,6 +108,9 @@ public enum AstraStreakBot {
         guard let token = token else {
             return
         }
+        // A new connection: the server may have dropped this account's gifts while it was off (an unlink deletes
+        // them), and its empty list must not replace the gifts still on this device: they are sent to it instead.
+        AstraVisualGifts.markUnsentAfterLink(accountPeerId: accountPeerId)
         var attributes = query
         attributes[kSecValueData as String] = token.data(using: .utf8)
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -138,7 +141,7 @@ public enum AstraStreakBot {
     /// (`isAvailable`). Main queue only.
     public static func register(context: AccountContext) {
         // Only after the user agreed on the bot screen (or connected the bot themselves): nothing before consent.
-        guard AstraStreakBot.isAvailable, AstraBotGate.isDone(accountPeerId: context.account.peerId) || AstraStreakBot.isLinked(accountPeerId: context.account.peerId) else {
+        guard AstraStreakBot.isAvailable, (AstraBotGate.isDone(accountPeerId: context.account.peerId) && !AstraBotGate.isDeclined(accountPeerId: context.account.peerId)) || AstraStreakBot.isLinked(accountPeerId: context.account.peerId) else {
             return
         }
         let peerId = context.account.peerId
@@ -334,6 +337,21 @@ public enum AstraStreakBot {
 
     /// Turning the server connection off: every account on this device unlinks (the server deletes its streaks, badge,
     /// gifts and look) and forgets its token, so nothing is linked again until the user turns the connection back on.
+    /// Whether another account on this device than `accountPeerId` is connected to the server.
+    static func anotherAccountLinked(than accountPeerId: EnginePeer.Id) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "org.astragram.streakbot",
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [[String: Any]] else {
+            return false
+        }
+        return items.contains(where: { ($0[kSecAttrAccount as String] as? String).flatMap(Int64.init) != accountPeerId.toInt64() })
+    }
+
     static func unlinkEveryAccountOnDevice() {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -1293,6 +1311,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
             showAlert(title: isRussian ? "Подключить бота огоньков?" : "Connect the streak bot?", text: isRussian ? "Бот покажет огонёк тем, у кого нет AstraGram, напомнит им написать и примет их восстановления. Для этого AstraGram будет отправлять на сервер бота ID собеседников с огоньком, счёт и сколько сообщений написано сегодня. Тексты сообщений не отправляются." : "The bot shows the streak to people without AstraGram, reminds them to write, and takes their restores. For this AstraGram sends the bot's server the IDs of people you have a streak with, the count, and how many messages were written today. Message texts are not sent.", actionTitle: isRussian ? "Подключить" : "Connect", action: {
                 // Connecting is the user's choice: it turns the server connection back on if it was off.
                 AstraGramSettings.update { $0.serverConnection = true }
+                AstraBotGate.clearDeclined(accountPeerId: accountPeerId)
                 AstraStreakBot.linkSilently(context: context, completion: { linked in
                     if linked {
                         botLinked.set(true)

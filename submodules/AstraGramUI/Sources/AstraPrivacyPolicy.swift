@@ -154,6 +154,7 @@ public func astraPrivacyPolicyController(context: AccountContext) -> ViewControl
     }, toggleConnection: { value in
         if value {
             AstraGramSettings.update { $0.serverConnection = true }
+            AstraBotGate.clearDeclined(accountPeerId: context.account.peerId)
             AstraStreakBot.register(context: context)
             return
         }
