@@ -136,6 +136,38 @@ public enum AstraUpdateChecker {
         controller.present(alert, animated: true)
     }
 
+    // MARK: Remote settings
+
+    private static let seenNoticeKey = "astragram.remoteConfig.seenNotice"
+
+    /// At launch: downloads the remote settings (at most once an hour) and shows their notice, once per notice id.
+    public static func checkRemoteConfig(window: UIWindow?) {
+        AstraUpdateChecker.showRemoteNoticeIfNeeded(window: window)
+        AstraRemoteConfig.refresh(completion: {
+            AstraUpdateChecker.showRemoteNoticeIfNeeded(window: window)
+        })
+    }
+
+    private static func showRemoteNoticeIfNeeded(window: UIWindow?) {
+        guard !AstraStudio.isOffline || AstraRemoteConfig.isLocalOverride, let notice = AstraRemoteConfig.notice(russian: AstraUpdateChecker.isRussian),
+              UserDefaults.standard.string(forKey: AstraUpdateChecker.seenNoticeKey) != notice.id else {
+            return
+        }
+        // Not over another alert (an update offer, "What's new"): the next launch shows it.
+        guard let controller = AstraUpdateChecker.topViewController(window), !(controller is UIAlertController) else {
+            return
+        }
+        UserDefaults.standard.set(notice.id, forKey: AstraUpdateChecker.seenNoticeKey)
+        let alert = UIAlertController(title: notice.title ?? "AstraGram", message: notice.text, preferredStyle: .alert)
+        if let link = notice.url, let url = URL(string: link), url.scheme == "https" || url.scheme == "tg" {
+            alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Подробнее", "Learn More"), style: .default, handler: { _ in
+                UIApplication.shared.open(url)
+            }))
+        }
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        controller.present(alert, animated: true)
+    }
+
     // MARK: What's new
 
     private static let lastSeenBuildKey = "astragram.whatsNew.lastSeenBuild"

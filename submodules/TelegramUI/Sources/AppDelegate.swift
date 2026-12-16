@@ -511,9 +511,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         astraSetScreenshotProtectionDisabled(AstraGramSettings.current.allowScreenshots)
         // AstraGram plugins (JavaScript).
         AstraPluginManager.shared.start()
+        // AstraGram: remote settings (features switched off, texts, a notice) without a new build; fetched now so a
+        // remote switch-off applies from the next launch even if this one is short.
+        AstraRemoteConfig.refresh()
         // AstraGram: online updates (installed through SideStore).
         let astraUpdateWindow = window
         Queue.mainQueue().after(10.0, {
+            AstraUpdateChecker.checkRemoteConfig(window: astraUpdateWindow)
             AstraUpdateChecker.checkOnLaunch(window: astraUpdateWindow)
             // AstraGram: what changed, once after an update.
             AstraUpdateChecker.showWhatsNewIfUpdated(window: astraUpdateWindow)
@@ -522,6 +526,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         })
         let _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
             Queue.mainQueue().after(2.0, {
+                AstraUpdateChecker.checkRemoteConfig(window: astraUpdateWindow)
                 AstraSignatureExpiry.check(window: astraUpdateWindow)
             })
             // AstraGram: media of deleted messages that a cache cleanup removed comes back from its kept copy.

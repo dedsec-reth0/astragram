@@ -59,6 +59,10 @@ enum AstraChatLanguage {
 
     /// Whether Cyrillic text reads as Russian. `fromLang` is the chat's detected language, when known.
     static func isRussian(_ text: String, fromLang: String? = nil) -> Bool {
+        // Slang handling can be turned off remotely if it misreads text: everything then goes to plain translation.
+        if AstraRemoteConfig.isOff("slangTranslation") {
+            return false
+        }
         if let fromLang, !fromLang.isEmpty, !fromLang.lowercased().hasPrefix("ru") {
             return false
         }

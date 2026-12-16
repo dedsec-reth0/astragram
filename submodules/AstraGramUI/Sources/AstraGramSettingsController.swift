@@ -979,6 +979,16 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 guide.modalPresentationStyle = .formSheet
                 presentNativeControllerImpl?(guide)
             case .bulkSave:
+                if AstraRemoteConfig.isOff("bulkSave") {
+                    let russian = strings.isRussian
+                    let alert = UIAlertController(
+                        title: AstraRemoteConfig.text("bulkSave.off.title", russian: russian, fallback: russian ? "Временно недоступно" : "Temporarily Unavailable"),
+                        message: AstraRemoteConfig.text("bulkSave.off.text", russian: russian, fallback: russian ? "Сохранение медиа ненадолго выключено, пока мы исправляем ошибку. Включится само, обновлять AstraGram не нужно." : "Saving media is turned off for a while as we fix a bug. It comes back on its own, no update needed."),
+                        preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    presentNativeControllerImpl?(alert)
+                    break
+                }
                 let excluded = AstraHiddenChats.all + AstraGramSettings.current.lockedChats
                 let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(
                     context: context,

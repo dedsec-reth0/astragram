@@ -806,7 +806,19 @@ public final class AstraGramSettings {
     })
 
     private static let state: Atomic<AstraGramSettingsValues> = Atomic(value: AstraGramSettings.load())
-    private static let promise: ValuePromise<AstraGramSettingsValues> = ValuePromise(AstraGramSettings.state.with { $0 }, ignoreRepeated: true)
+    /// What the app sees: the stored settings with the features turned off remotely (AstraRemoteConfig) set to false.
+    /// Kept apart so a remote switch is never saved as the user's own choice.
+    private static let effectiveState: Atomic<AstraGramSettingsValues> = Atomic(value: AstraRemoteConfig.apply(to: AstraGramSettings.state.with { $0 }))
+    private static let promise: ValuePromise<AstraGramSettingsValues> = ValuePromise(AstraGramSettings.effectiveState.with { $0 }, ignoreRepeated: true)
+    private static let remoteConfigDisposable: Disposable = AstraRemoteConfig.changes.start(next: { _ in
+        AstraGramSettings.publish(AstraGramSettings.state.with { $0 })
+    })
+
+    private static func publish(_ stored: AstraGramSettingsValues) {
+        let effective = AstraRemoteConfig.apply(to: stored)
+        let _ = AstraGramSettings.effectiveState.swap(effective)
+        AstraGramSettings.promise.set(effective)
+    }
 
     /// The settings live in the app group's defaults, so the app extensions (the notification service extension
     /// applies deletions while the app is not running) see the same values as the app.
@@ -875,16 +887,18 @@ public final class AstraGramSettings {
     public static func reload() {
         let value = AstraGramSettings.load()
         let _ = AstraGramSettings.state.swap(value)
-        AstraGramSettings.promise.set(value)
+        AstraGramSettings.publish(value)
     }
 
     /// The current settings. Safe to call from any queue.
     public static var current: AstraGramSettingsValues {
-        return AstraGramSettings.state.with { $0 }
+        let _ = AstraGramSettings.remoteConfigDisposable
+        return AstraGramSettings.effectiveState.with { $0 }
     }
 
     /// The current settings, followed by every change.
     public static var signal: Signal<AstraGramSettingsValues, NoError> {
+        let _ = AstraGramSettings.remoteConfigDisposable
         return AstraGramSettings.promise.get()
     }
 
@@ -899,7 +913,7 @@ public final class AstraGramSettings {
         if !AstraGramSettings.loadFailed.with({ $0 }), let data = AstraGramSettings.encodeForStorage(updated) {
             AstraGramSettings.defaults.set(data, forKey: AstraGramSettings.defaultsKey)
         }
-        AstraGramSettings.promise.set(updated)
+        AstraGramSettings.publish(updated)
     }
 
     /// Replaces the settings with values encoded as JSON (keys left out keep their default values). Used by the

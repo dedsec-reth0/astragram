@@ -718,6 +718,10 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     }
     
     private func progressPressed(canActivate: Bool) {
+        if self.astraMediaIsLost() {
+            self.astraExplainLostMedia()
+            return
+        }
         if let _ = self.attributes?.updatingMedia {
             if let message = self.message?._asMessage() {
                 self.context?.account.pendingUpdateMessageManager.cancel(messageId: message.id)
@@ -789,9 +793,51 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         return result
     }
     
+    /// AstraGram: media of a message kept as deleted that never reached the cache. The server no longer gives out the
+    /// file of a deleted message, so it can never be downloaded: see the "unavailable" icon in the status update.
+    private func astraMediaIsLost() -> Bool {
+        guard let message = self.message?._asMessage(), let deletedAt = message.astraDeletedAt,
+              Int32(Date().timeIntervalSince1970) - deletedAt > 120, let fetchStatus = self.fetchStatus else {
+            return false
+        }
+        switch fetchStatus {
+        case .Remote, .Paused:
+            return true
+        case let .Fetching(_, progress):
+            return progress <= 0.0
+        case .Local:
+            return false
+        }
+    }
+
+    /// Tapping lost media explains why it can't be opened, instead of starting a download that never ends.
+    private func astraExplainLostMedia() {
+        guard let context = self.context else { return }
+        let russian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        var isVideo = false
+        if let file = self.media?._asMedia() as? TelegramMediaFile, file.isVideo {
+            isVideo = true
+        }
+        let title = russian ? (isVideo ? "Видео не сохранилось" : "Фото не сохранилось") : (isVideo ? "Video Wasn't Saved" : "Photo Wasn't Saved")
+        let text = russian
+            ? "Сообщение удалили раньше, чем AstraGram успел скачать \(isVideo ? "видео" : "фото"). Так бывает, если приложение было закрыто или без интернета в момент удаления, или автозагрузка медиа в этом чате выключена.\n\nПосле удаления Telegram больше не отдаёт этот файл никому, поэтому восстановить его нельзя. Видна только размытая миниатюра, которая пришла вместе с сообщением.\n\nЧтобы медиа сохранялось, включите автозагрузку: «Настройки → Данные и память»."
+            : "The message was deleted before AstraGram could download the \(isVideo ? "video" : "photo"). This happens when the app was closed or offline at that moment, or media auto-download is off for this chat.\n\nOnce a message is deleted, Telegram no longer serves its file to anyone, so it can't be recovered. Only the blurred thumbnail that came with the message is left.\n\nTo keep media, turn on auto-download in Settings → Data and Storage."
+        // Both can be reworded remotely (AstraRemoteConfig) without a new build.
+        let alert = UIAlertController(
+            title: AstraRemoteConfig.text(isVideo ? "lostMedia.video.title" : "lostMedia.photo.title", russian: russian, fallback: title),
+            message: AstraRemoteConfig.text("lostMedia.text", russian: russian, fallback: text),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        context.sharedContext.mainWindow?.presentNative(alert)
+    }
+
     @objc private func imageTap(_ recognizer: UITapGestureRecognizer) {
         if case .ended = recognizer.state {
             let point = recognizer.location(in: self.imageNode.view)
+            if self.astraMediaIsLost() {
+                self.astraExplainLostMedia()
+                return
+            }
             if let _ = self.attributes?.updatingMedia {
                 if let statusNode = self.statusNode, statusNode.frame.contains(point) {
                     self.progressPressed(canActivate: true)
@@ -3099,17 +3145,8 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         // AstraGram: a message kept as deleted whose media never reached the cache cannot be downloaded any more (the
         // server no longer renews its file reference), so after the rescue's first two minutes it shows "unavailable"
         // rather than a spinner that never ends.
-        if let deletedAt = message.astraDeletedAt, Int32(Date().timeIntervalSince1970) - deletedAt > 120, let astraFetchStatus = self.fetchStatus {
-            var isLost = false
-            switch astraFetchStatus {
-            case .Remote, .Paused:
-                isLost = true
-            case let .Fetching(_, progress):
-                isLost = progress <= 0.0
-            case .Local:
-                break
-            }
-            if isLost, let icon = UIImage(systemName: "eye.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .semibold))?.withTintColor(messageTheme.mediaOverlayControlColors.foregroundColor, renderingMode: .alwaysOriginal) {
+        do {
+            if self.astraMediaIsLost(), let icon = UIImage(systemName: "eye.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .semibold))?.withTintColor(messageTheme.mediaOverlayControlColors.foregroundColor, renderingMode: .alwaysOriginal) {
                 state = .customIcon(icon)
                 mediaDownloadState = nil
             }
@@ -3287,7 +3324,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                !isPreview, !isSecretMedia, !message.isSelfExpiring, !message.isCopyProtectedAtSource,
                !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute || $0 is RestrictedContentMessageAttribute }),
                !message.isSensitiveContent(platform: "ios", contentSettings: context.currentContentSettings.with { $0 }) {
-                preview = AstraPaidPreview(extendedMedia)
+                preview = AstraRemoteConfig.isOff("paidPreview") ? nil : AstraPaidPreview(extendedMedia)
             }
             // Never reuse a hidden dust layer or a paid tap handler for a regular spoiler.
             if let current = self.extendedMediaOverlayNode, current.isAstraClearPreview != (preview != nil) {
