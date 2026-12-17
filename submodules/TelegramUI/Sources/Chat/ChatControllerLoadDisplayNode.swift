@@ -1035,7 +1035,7 @@ extension ChatControllerImpl {
             let astraToLang: String? = strongSelf.chatLocation.peerId.flatMap { AstraOutgoingTranslation.language(peerId: $0) }
             let astraNeedsTranslation = astraToLang != nil && messages.contains(where: { message in
                 if case let .message(text, _, _, _, _, _, _, _, _, _) = message {
-                    return !text.isEmpty && !strongSelf.astraPretranslatedTexts.contains(text)
+                    return !text.isEmpty && !strongSelf.astraPretranslatedTexts.contains(text) && !(astraToLang.map { AstraOutgoingTranslation.isAlready(text, in: $0) } ?? false)
                 }
                 return false
             })
@@ -1060,7 +1060,7 @@ extension ChatControllerImpl {
                     return
                 }
                 let signals: [Signal<EnqueueMessage, NoError>] = messages.map { message in
-                    guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty else {
+                    guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty, !AstraOutgoingTranslation.isAlready(text, in: toLang) else {
                         return .single(message)
                     }
                     let entities = attributes.compactMap({ $0 as? TextEntitiesMessageAttribute }).first?.entities ?? []

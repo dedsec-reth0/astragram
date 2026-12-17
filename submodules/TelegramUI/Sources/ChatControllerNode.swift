@@ -5244,7 +5244,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 let inputText = trimChatInputText(expandedInputStateAttributedString(attributedString(from: content)))
                 let entities = generateTextEntities(inputText.string, enabledTypes: .all, currentEntities: generateChatInputTextEntities(inputText, maxAnimatedEmojisInText: 0))
                 let hasTextMention = entities.contains(where: { if case .TextMention = $0.type { return true } else { return false } })
-                if inputText.length != 0, !hasTextMention, !controller.astraPretranslatedTexts.contains(inputText.string) {
+                if inputText.length != 0, !hasTextMention, !controller.astraPretranslatedTexts.contains(inputText.string), !AstraOutgoingTranslation.isAlready(inputText.string, in: toLang) {
                     self.astraTranslatingInput = true
                     textInputPanelNode.astraBeginTranslating()
                     let original = inputText.string

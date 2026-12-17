@@ -47,6 +47,12 @@ public enum AstraGhostMode {
         if name.contains("updateStatus") {
             return false
         }
+        // A call's handshake and media setup send dozens of these within seconds; answering each with two
+        // "offline" requests only competes with the call for the connection. Starting or accepting the call
+        // still counts as activity.
+        if ["phone.sendSignalingData", "phone.saveCallDebug", "phone.saveCallLog", "phone.setCallRating", "phone.receivedCall"].contains(where: { name.hasPrefix($0) }) {
+            return false
+        }
         for active in AstraGhostMode.activeReads where name.hasPrefix(active) {
             return true
         }

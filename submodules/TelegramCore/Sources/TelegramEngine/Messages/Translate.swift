@@ -235,12 +235,40 @@ func astraTranslateChatTexts(network: Network, texts: [(String, [MessageTextEnti
     }
     guard !groups.isEmpty else { return .single(output) }
 
-    let requests = groups.map { requestedTone, indices -> Signal<[(Int, Text)], TranslationError> in
-        let inputs = indices.map { index -> Text in
-            let item = texts[index]
-            guard tone == .neutral, requestedTone == .casual, item.1.isEmpty else { return item }
-            return (AstraChatLanguage.expanded(item.0, to: toLang, fromLang: fromLang), [])
+    // What is sent for each text: chat shorthand is spelled out ("lwk" → "lowkey", "мб" → "может быть"), which the
+    // server's translation otherwise leaves as it is. Texts with entities are sent as written: their ranges would move.
+    func input(_ index: Int) -> Text {
+        let item = texts[index]
+        guard tone == .neutral, item.1.isEmpty else { return item }
+        return (AstraChatLanguage.expanded(item.0, to: toLang, fromLang: fromLang), [])
+    }
+    // An answer that is a refusal or a list of synonyms is asked for again, once, as a sentence and in the default
+    // tone; if that is wrong too the text stays as written (the caller then sends or shows the original).
+    func checked(_ index: Int, _ translation: Text, requestedTone: TranslationTone) -> Signal<Text, NoError> {
+        let original = texts[index].0
+        guard AstraChatLanguage.isWrongTranslation(original: original, translated: translation.0) else {
+            return .single(translation)
         }
+        let sent = input(index)
+        let sentence = sent.1.isEmpty ? AstraChatLanguage.asSentence(sent.0) : nil
+        if sentence == nil && requestedTone == .neutral {
+            return .single(texts[index])
+        }
+        return _internal_translateTexts(network: network, texts: [(sentence ?? sent.0, sent.1)], toLang: toLang, tone: .neutral)
+        |> map { results -> Text in
+            guard var retried = results.first, !retried.0.isEmpty else { return texts[index] }
+            if sentence != nil {
+                retried = (AstraChatLanguage.removingAddedStop(retried.0), retried.1)
+            }
+            return AstraChatLanguage.isWrongTranslation(original: original, translated: retried.0) ? texts[index] : retried
+        }
+        |> `catch` { _ -> Signal<Text, NoError> in
+            return .single(texts[index])
+        }
+    }
+
+    let requests = groups.map { requestedTone, indices -> Signal<[(Int, Text)], TranslationError> in
+        let inputs = indices.map { input($0) }
         let request = _internal_translateTexts(network: network, texts: inputs, toLang: toLang, tone: requestedTone)
         return request
         |> `catch` { error -> Signal<[Text], TranslationError> in
@@ -248,9 +276,12 @@ func astraTranslateChatTexts(network: Network, texts: [(String, [MessageTextEnti
             guard requestedTone != tone, case .generic = error else { return .fail(error) }
             return _internal_translateTexts(network: network, texts: inputs, toLang: toLang, tone: tone)
         }
-        |> map { translations -> [(Int, Text)] in
-            guard translations.count == indices.count else { return [] }
-            return Array(zip(indices, translations))
+        |> mapToSignal { translations -> Signal<[(Int, Text)], TranslationError> in
+            guard translations.count == indices.count else { return .single([]) }
+            let checks = zip(indices, translations).map { index, translation -> Signal<(Int, Text), NoError> in
+                return checked(index, translation, requestedTone: requestedTone) |> map { (index, $0) }
+            }
+            return combineLatest(checks) |> take(1) |> castError(TranslationError.self)
         }
     }
     return combineLatest(requests)
