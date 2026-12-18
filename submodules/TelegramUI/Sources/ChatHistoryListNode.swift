@@ -3130,7 +3130,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                             guard message.author?.id != self.context.account.peerId else {
                                 continue
                             }
-                            if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage {
+                            if astraHasUsableTranslation(messageId: message.id, text: message.text, translation: message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, toLang: translateToLanguage) {
                                 continue
                             }
                             if !message.text.isEmpty || message.richText != nil {
@@ -3148,7 +3148,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                                 guard message.author?.id != self.context.account.peerId else {
                                     continue
                                 }
-                                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage {
+                                if astraHasUsableTranslation(messageId: message.id, text: message.text, translation: message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, toLang: translateToLanguage) {
                                     continue
                                 }
                                 if !message.text.isEmpty || message.richText != nil {

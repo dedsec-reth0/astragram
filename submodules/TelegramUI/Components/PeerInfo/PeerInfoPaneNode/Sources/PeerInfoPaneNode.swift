@@ -75,14 +75,18 @@ public struct PeerInfoStatusData: Equatable {
     public var isHiddenStatus: Bool
     public var hasHiddenCommunityPrefix: Bool
     public var key: PeerInfoPaneKey?
+    /// AstraGram: when the last seen is hidden, the moment the app last saw this person act (a profile line of its own).
+    public var astraObservedActivity: String?
     
     public init(
         text: String,
         isActivity: Bool,
         isHiddenStatus: Bool = false,
         hasHiddenCommunityPrefix: Bool = false,
-        key: PeerInfoPaneKey?
+        key: PeerInfoPaneKey?,
+        astraObservedActivity: String? = nil
     ) {
+        self.astraObservedActivity = astraObservedActivity
         self.text = text
         self.isActivity = isActivity
         self.isHiddenStatus = isHiddenStatus

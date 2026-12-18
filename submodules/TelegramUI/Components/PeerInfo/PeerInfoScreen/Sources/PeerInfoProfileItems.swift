@@ -967,6 +967,13 @@ func infoItems(
         }, requestLayout: { animated in
             interaction.requestLayout(animated)
         }))
+        // AstraGram: when Telegram hides their last seen, the moment the app last saw them act (their message to us,
+        // their reading ours). The status above stays Telegram's own.
+        if let observed = data.status?.astraObservedActivity {
+            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.observedActivity", label: isRussian ? "Последняя активность (замечено AstraGram)" : "Last activity (seen by AstraGram)", text: observed, textColor: .primary, action: nil, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
         // AstraGram: a free visual gift for this person, from AstraGram's gift shop.
         let giftPeer = EnginePeer(user)
         items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.gift", label: isRussian ? "Подарок AstraGram" : "AstraGram Gift", text: isRussian ? "Подарить бесплатно" : "Give for Free", textColor: .accent, action: { _, _ in

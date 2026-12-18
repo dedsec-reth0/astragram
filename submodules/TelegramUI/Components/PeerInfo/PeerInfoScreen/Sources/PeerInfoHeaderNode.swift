@@ -2641,9 +2641,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                             self.openUniqueGift?(self.view, gift.slug)
                         }
                     },
-                    astraBubbleGifts: self.isSettings ? nil : self.astraBubbleGiftsSignal(peerId: peer.id, giftsContext: profileGiftsContext),
+                    // AstraGram: on the Settings header too: the user's own AstraGram gifts float around their avatar there
+                    // (under the buttons, which keep their touches).
+                    astraBubbleGifts: self.astraBubbleGiftsSignal(peerId: peer.id, giftsContext: profileGiftsContext),
                     astraBubbleTouched: { [weak self] gift in
-                        self?.astraTintWithGift(gift)
+                        guard let self, !self.isSettings else {
+                            return
+                        }
+                        self.astraTintWithGift(gift)
                     },
                     astraTintChanged: { [weak self] color in
                         self?.astraApplyFlowTint(color)
@@ -3240,7 +3245,11 @@ extension PeerInfoHeaderNode {
         }
         let signal = astraVisualGiftsState(context: self.context, peerId: peerId, state: giftsContext.state)
         |> map { state -> [ProfileGiftsContext.State.StarGift] in
-            return state.gifts.filter { $0.pinnedToTop }
+            // Pinned gifts first, then every AstraGram gift shown on the profile: one added in the gift shop is not
+            // pinned, and it was never seen around the avatar.
+            let pinned = state.gifts.filter { $0.pinnedToTop }
+            let visual = state.gifts.filter { !$0.pinnedToTop && $0.astraIsVisual && $0.savedToProfile }
+            return pinned + visual
         }
         |> distinctUntilChanged(isEqual: { lhs, rhs in
             return lhs == rhs

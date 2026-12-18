@@ -1324,7 +1324,7 @@ func peerInfoScreenData(
                     return deferred { () -> Signal<PeerInfoStatusData?, NoError> in
                         let now = Int32(Date().timeIntervalSince1970)
                         let (text, isActivity) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: presence, relativeTo: now, expanded: true)
-                        let value = PeerInfoStatusData(text: text, isActivity: isActivity, isHiddenStatus: isHidden, key: nil)
+                        let value = PeerInfoStatusData(text: text, isActivity: isActivity, isHiddenStatus: isHidden, key: nil, astraObservedActivity: astraObservedActivityString(strings: strings, dateTimeFormat: dateTimeFormat, presence: presence, relativeTo: now))
                         let interval = presence.nextStatusRefresh(at: now)
                         let next: Signal<PeerInfoStatusData?, NoError> = interval.isFinite ? (.complete() |> suspendAwareDelay(max(1, interval), queue: .mainQueue())) : .never()
                         return .single(value) |> then(next)

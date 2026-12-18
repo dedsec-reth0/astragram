@@ -236,6 +236,37 @@ public func updateChatTranslationStateInteractively(engine: TelegramEngine, peer
 @available(iOS 12.0, *)
 private let languageRecognizer = NLLanguageRecognizer()
 
+/// AstraGram: whether a message's stored translation into `toLang` can stay. A "translation" that is the text itself
+/// is what earlier versions stored for chat slang the server left as it was ("lwk", "fym", "wya"): such a message is
+/// asked again, once per launch, so it gets what the slang handling gives now.
+private let astraRetranslated = Atomic<Set<EngineMessage.Id>>(value: Set())
+
+public func astraTranslationIsText(_ translation: TranslationMessageAttribute, text: String) -> Bool {
+    let stored = translation.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let original = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return !original.isEmpty && stored == original
+}
+
+public func astraHasUsableTranslation(messageId: EngineMessage.Id, text: String, translation: TranslationMessageAttribute?, toLang: String) -> Bool {
+    guard let translation, translation.toLang == toLang else {
+        return false
+    }
+    guard astraTranslationIsText(translation, text: text) else {
+        return true
+    }
+    var firstTime = false
+    let _ = astraRetranslated.modify { set in
+        if set.contains(messageId) {
+            return set
+        }
+        firstTime = true
+        var set = set
+        set.insert(messageId)
+        return set
+    }
+    return !firstTime
+}
+
 public func translateMessageIds(context: AccountContext, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String) -> Signal<Never, NoError> {
     return context.account.postbox.transaction { transaction -> Signal<Never, NoError> in
         var messageIdsToTranslate: [EngineMessage.Id] = []
@@ -256,7 +287,8 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
                 guard message.author?.id != context.account.peerId else {
                     continue
                 }
-                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == toLang {
+                // The list asks for a message with a stale translation (the text itself) once per launch.
+                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == toLang, !astraTranslationIsText(translation, text: message.text) {
                     continue
                 }
                 
