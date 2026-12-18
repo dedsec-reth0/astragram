@@ -103,12 +103,20 @@ jobs:
             -d '{"description":"Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения после /support читает разработчик.\n\nЧто хранится и как удалить: /privacy\nhttps://dedsec-reth0.github.io/astragram/privacy/"}' > /dev/null
           curl -fsS "$API/setMyShortDescription" -H 'content-type: application/json' \
             -d '{"short_description":"Новости AstraGram, огоньки и поддержка. Какие данные хранит бот — /privacy"}' > /dev/null
+          # The admin's own command menu (scope: the admin's chat only), set by the worker's /setup, then checked.
+          curl -fsS "$URL/setup" > setup.json || true
+          ADMIN_CHAT=$((800000000 + 80000000 + 7000000 + 825713))
+          ADMIN_MENU=$(curl -fsS "$API/getMyCommands" -H 'content-type: application/json' \
+            -d "{\"scope\":{\"type\":\"chat\",\"chat_id\":$ADMIN_CHAT}}" | jq -r '.result | length' || echo 0)
+          echo "Admin menu: $ADMIN_MENU commands"
+          [ "${ADMIN_MENU:-0}" -gt 0 ] || echo "::warning::The admin's command menu is empty: $(jq -c .adminCommands setup.json 2>/dev/null)"
           USERNAME=$(curl -fsS "$API/getMe" | jq -r .result.username)
           {
             echo "### Streak bot is live"
             echo ""
             echo "- Bot: @$USERNAME"
             echo "- Server: $URL"
+            echo "- Admin menu: $ADMIN_MENU commands (only in the admin's chat)"
             echo ""
             echo "AstraGram settings: streakBotUsername = \`$USERNAME\`, streakBotURL = \`$URL\`"
           } >> "$GITHUB_STEP_SUMMARY"

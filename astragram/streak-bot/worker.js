@@ -2401,8 +2401,44 @@ async function handleModeration(env, text, targetId, where) {
   return true;
 }
 
+// The admin's own "/" menu: set for the admin's chat only (scope chat), so nobody else ever sees these commands; they
+// work only from the admin's ID anyway (isAdmin). Set at every deploy (/setup) and again whenever the list changed.
+const ADMIN_COMMANDS = [
+  { command: 'post', description: '📢 Новый пост (рассылка)' },
+  { command: 'stats', description: '📊 Статистика' },
+  { command: 'dialogs', description: '💬 Диалоги клиентов с ИИ' },
+  { command: 'ai', description: '🤖 Состояние ИИ-помощника и кнопки управления' },
+  { command: 'resume', description: '🔄 Перезапустить ИИ (если перестал отвечать)' },
+  { command: 'ai_on', description: '▶️ Включить ИИ' },
+  { command: 'ai_off', description: '⏸ Выключить ИИ' },
+  { command: 'aitest', description: '🧪 Задать ИИ пробный вопрос' },
+  { command: 'ban', description: '⛔ Заблокировать: /ban ID причина (или ответом)' },
+  { command: 'unban', description: '✅ Разблокировать: /unban ID' },
+  { command: 'mute', description: '🔇 Мут на время: /mute ID 2ч причина' },
+  { command: 'unmute', description: '🔊 Снять мут: /unmute ID' },
+  { command: 'banlist', description: '📋 Кто заблокирован и в муте' },
+  { command: 'user', description: '👤 Карточка человека: /user ID' },
+  { command: 'msg', description: '✉️ Написать человеку: /msg ID текст' },
+  { command: 'admin', description: '🛡 Админ-панель (мини-приложение)' },
+  { command: 'menu', description: 'Панель администратора' },
+  { command: 'cancel', description: '✖️ Отменить рассылку' },
+  { command: 'streaks', description: '🔥 Мои огоньки' },
+];
+
+async function setAdminCommands(env) {
+  const res = await tg(env, 'setMyCommands', { scope: { type: 'chat', chat_id: ADMIN_ID }, commands: ADMIN_COMMANDS });
+  if (res.ok) await kvSet(env, 'admin_commands', JSON.stringify(ADMIN_COMMANDS));
+  return res;
+}
+
+// Before handling an admin message: the menu is refreshed when this deploy's list is not the one last set.
+async function ensureAdminCommands(env) {
+  if ((await kvGet(env, 'admin_commands')) !== JSON.stringify(ADMIN_COMMANDS)) await setAdminCommands(env);
+}
+
 async function handleAdminMessage(env, message) {
   const text = (message.text || '').trim();
+  await ensureAdminCommands(env);
 
   // A reply to a forwarded support message → relay it to that user (a moderation command is handled below instead).
   if (message.reply_to_message && !/^\/(ban|unban|mute|unmute|banlist|bans|user|msg)\b/i.test(text)) {
@@ -2429,25 +2465,7 @@ async function handleAdminMessage(env, message) {
   }
 
   if (text === '/start' || text === '/menu') {
-    await tg(env, 'setMyCommands', { scope: { type: 'chat', chat_id: ADMIN_ID }, commands: [
-      { command: 'post', description: '📢 Новый пост (рассылка)' },
-      { command: 'stats', description: '📊 Статистика' },
-      { command: 'dialogs', description: '💬 Диалоги клиентов с ИИ' },
-      { command: 'ai', description: '🤖 Состояние ИИ-помощника и кнопки управления' },
-      { command: 'resume', description: '🔄 Перезапустить ИИ (если перестал отвечать)' },
-      { command: 'ai_on', description: '▶️ Включить ИИ' },
-      { command: 'ai_off', description: '⏸ Выключить ИИ' },
-      { command: 'aitest', description: '🧪 Задать ИИ пробный вопрос' },
-      { command: 'ban', description: '⛔ Заблокировать: /ban ID причина (или ответом)' },
-      { command: 'unban', description: '✅ Разблокировать: /unban ID' },
-      { command: 'mute', description: '🔇 Мут на время: /mute ID 2ч причина' },
-      { command: 'unmute', description: '🔊 Снять мут: /unmute ID' },
-      { command: 'banlist', description: '📋 Кто заблокирован и в муте' },
-      { command: 'user', description: '👤 Карточка человека: /user ID' },
-      { command: 'msg', description: '✉️ Написать человеку: /msg ID текст' },
-      { command: 'admin', description: '🛡 Админ-панель (мини-приложение)' },
-      { command: 'menu', description: 'Панель администратора' },
-    ] });
+    await setAdminCommands(env);
     await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...adminPanel() });
     return true;
   }
@@ -2670,9 +2688,10 @@ async function handleSetup(url, env) {
     { command: 'stop', description: 'Выключить напоминания и новости' },
     { command: 'paysupport', description: 'Помощь с оплатой' },
   ] });
+  const admin = await setAdminCommands(env);
   await tg(env, 'setMyDescription', { description: BOT_DESCRIPTION });
   await tg(env, 'setMyShortDescription', { short_description: BOT_SHORT_DESCRIPTION });
-  return json({ ok: hook.ok === true, username: me.result.username, server: url.origin });
+  return json({ ok: hook.ok === true, username: me.result.username, server: url.origin, adminCommands: admin.ok === true ? ADMIN_COMMANDS.length : (admin.description || 'failed') });
 }
 
 export default {
