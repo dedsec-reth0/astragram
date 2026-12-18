@@ -1243,6 +1243,19 @@ async function handleMessage(env, message) {
     if (await handleAdminMessage(env, message)) return;
   }
 
+  // A banned person gets nothing from the bot; a muted one cannot reach support or the AI (the menu, streaks, /help,
+  // /privacy and /stop still work).
+  if (!isAdmin(from.id)) {
+    const restriction = await restrictionOf(env, from.id, t);
+    if (restriction) {
+      const allowed = ['/start', '/menu', '/streaks', '/help', '/privacy', '/stop', '/donate', '/start donate'].includes(text) || /^\/start f\d{1,20}$/.test(text);
+      if (restriction.kind === 'ban' || !allowed) {
+        await tellRestricted(env, from.id, restriction, ru);
+        return;
+      }
+    }
+  }
+
   if (text === '/donate' || text === '/start donate') {
     await sendDonateMenu(env, from.id, ru);
     return;
@@ -1416,6 +1429,13 @@ async function handleCallback(env, callback) {
   if (isAdmin(from.id) && /^ai:(take|give):\d{1,20}$/.test(callback.data || '')) {
     await handleTakeover(env, callback);
     return;
+  }
+  if (!isAdmin(from.id) && (callback.data || '').startsWith('u:')) {
+    const restriction = await restrictionOf(env, from.id);
+    if (restriction && (restriction.kind === 'ban' || callback.data === 'u:support')) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: restrictionNote(restriction, ru).slice(0, 190), show_alert: true });
+      return;
+    }
   }
   if ((callback.data || '').startsWith('u:')) {
     await handleUserCallback(env, callback, ru);
@@ -2006,7 +2026,8 @@ async function handleSupport(env, message) {
 // Everyone the bot can reach: people who started it and AstraGram users who linked it (the admin excluded).
 async function broadcastRecipients(env) {
   const rows = (await env.DB.prepare('SELECT tg_id FROM friends WHERE stopped = 0 UNION SELECT tg_id FROM owners WHERE tg_id NOT IN (SELECT tg_id FROM friends WHERE stopped = 1)').all()).results || [];
-  return rows.map((r) => r.tg_id).filter((id) => id !== ADMIN_ID);
+  const banned = new Set(((await env.DB.prepare("SELECT tg_id FROM bot_bans WHERE kind = 'ban' AND (until = 0 OR until > ?)").bind(now()).all()).results || []).map((r) => r.tg_id));
+  return rows.map((r) => r.tg_id).filter((id) => id !== ADMIN_ID && !banned.has(id));
 }
 
 async function enqueueBroadcast(env, fromChat, msgId) {
@@ -2172,9 +2193,12 @@ async function handleInboxMessage(env, message) {
     return;
   }
   const box = await inbox(env);
+  // Moderation typed in the inbox group without a reply (/banlist, /ban ID …).
+  if (box && box.chat === chat && !message.reply_to_message && await handleModeration(env, text, null, { chat_id: chat, message_thread_id: message.message_thread_id })) return;
   if (!box || box.chat !== chat || !message.reply_to_message) return;
   const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(INBOX_KEY + message.reply_to_message.message_id).first();
   if (!row) return;
+  if (await handleModeration(env, text, row.user_id, { chat_id: chat, message_thread_id: message.message_thread_id, reply_parameters: { message_id: message.message_id } })) return;
   const res = await tg(env, 'copyMessage', { chat_id: row.user_id, from_chat_id: chat, message_id: message.message_id, reply_markup: SUPPORT_REPLY_BUTTON });
   await tg(env, 'setMessageReaction', { chat_id: chat, message_id: message.message_id, reaction: [{ type: 'emoji', emoji: res.ok ? '👍' : '👎' }] });
   if (res.ok) await onAdminRelay(env, row.user_id, message);
@@ -2183,11 +2207,205 @@ async function handleInboxMessage(env, message) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Moderation: the admin bans or mutes people in the bot (table bot_bans). A ban: the bot ignores the person (no
+// support, no AI, no menu, no news, no reminders) and says so at most once a day. A mute: for a while the person cannot
+// write to support or the AI; streaks and the menu still work. Commands (in the admin's chat, or as a reply to a
+// forwarded support message there or in the inbox group): /ban, /unban, /mute, /unmute, /banlist, /user, /msg.
+
+const MAX_MUTE = 365 * 86400;
+const DURATION_UNITS = { m: 60, min: 60, 'м': 60, 'мин': 60, h: 3600, 'ч': 3600, d: 86400, 'д': 86400, w: 7 * 86400, 'н': 7 * 86400 };
+
+// "30m", "2h", "1d", "1w" (or м, ч, д, н) → seconds; null when it is not a duration.
+function parseDuration(value) {
+  const match = String(value || '').toLowerCase().match(/^(\d{1,4})\s*(m|min|h|d|w|м|мин|ч|д|н)$/);
+  if (!match) return null;
+  const seconds = Number(match[1]) * DURATION_UNITS[match[2]];
+  return seconds > 0 ? Math.min(seconds, MAX_MUTE) : null;
+}
+
+// "2 ч 30 мин", "3 д" — how long is left.
+function durationText(seconds, ru = true) {
+  seconds = Math.max(60, Math.round(seconds));
+  const days = Math.floor(seconds / 86400), hours = Math.floor((seconds % 86400) / 3600), minutes = Math.floor((seconds % 3600) / 60);
+  const parts = [];
+  if (days) parts.push(ru ? `${days} д` : `${days} d`);
+  if (hours) parts.push(ru ? `${hours} ч` : `${hours} h`);
+  if (minutes && !days) parts.push(ru ? `${minutes} мин` : `${minutes} min`);
+  return parts.join(' ') || (ru ? '1 мин' : '1 min');
+}
+
+// The person's restriction now ({ kind, until, reason }) or null; an expired one is removed on the way.
+async function restrictionOf(env, userId, t = now()) {
+  const row = await env.DB.prepare('SELECT kind, until, reason FROM bot_bans WHERE tg_id = ?').bind(userId).first();
+  if (!row) return null;
+  if (row.until > 0 && row.until <= t) {
+    await env.DB.prepare('DELETE FROM bot_bans WHERE tg_id = ? AND until = ?').bind(userId, row.until).run();
+    return null;
+  }
+  return row;
+}
+
+function restrictionNote(row, ru, t = now()) {
+  const reason = row.reason ? (ru ? `\nПричина: ${row.reason}` : `\nReason: ${row.reason}`) : '';
+  if (row.kind === 'ban') {
+    return (ru ? '⛔ Доступ к боту AstraGram для вас ограничен.' : '⛔ Your access to the AstraGram bot is restricted.') + reason;
+  }
+  const left = row.until > 0 ? durationText(row.until - t, ru) : null;
+  return (ru
+    ? `🔇 Вы пока не можете писать в поддержку${left ? ` (ещё ${left})` : ''}.`
+    : `🔇 You cannot write to support for now${left ? ` (${left} left)` : ''}.`) + reason;
+}
+
+// A banned person hears about it at most once a day, so a flood of messages gets no flood of replies.
+async function tellRestricted(env, userId, row, ru) {
+  const key = `bannote:${userId}`;
+  const t = now();
+  if (row.kind === 'ban' && Number(await kvGet(env, key)) > t - 86400) return;
+  if (row.kind === 'ban') await kvSet(env, key, String(t));
+  await tg(env, 'sendMessage', { chat_id: userId, text: restrictionNote(row, ru, t) });
+}
+
+async function profileLine(env, userId) {
+  const p = await env.DB.prepare('SELECT first_name, last_name, username FROM profiles WHERE tg_id = ?').bind(userId).first();
+  const name = p ? [p.first_name, p.last_name].filter(Boolean).join(' ') : '';
+  return `${escapeHtml(cleanName(name || 'без имени'))}${p && p.username ? ' @' + escapeHtml(p.username) : ''} (<code>${userId}</code>)`;
+}
+
+function escapeHtml(value) {
+  return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// A moderation command. `targetId`: the person of the forwarded message it replies to, or null (then the ID comes
+// from the text). `where`: where to answer. Returns false when the text is not a moderation command.
+async function handleModeration(env, text, targetId, where) {
+  const match = text.match(/^\/(ban|unban|mute|unmute|banlist|bans|user|msg)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  if (!match) return false;
+  const command = match[1].toLowerCase();
+  let args = (match[2] || '').trim();
+  const say = (body) => tg(env, 'sendMessage', { ...where, parse_mode: 'HTML', disable_web_page_preview: true, text: body });
+  const t = now();
+
+  if (command === 'banlist' || command === 'bans') {
+    await env.DB.prepare('DELETE FROM bot_bans WHERE until > 0 AND until <= ?').bind(t).run();
+    const rows = (await env.DB.prepare('SELECT tg_id, kind, until, reason FROM bot_bans ORDER BY kind, created_at DESC LIMIT 50').all()).results || [];
+    if (rows.length === 0) {
+      await say('Никто не заблокирован и не в муте.');
+      return true;
+    }
+    const lines = [];
+    for (const row of rows) {
+      const kind = row.kind === 'ban' ? '⛔' : '🔇';
+      const left = row.until > 0 ? ` — ещё ${durationText(row.until - t)}` : (row.kind === 'ban' ? '' : ' — бессрочно');
+      lines.push(`${kind} ${await profileLine(env, row.tg_id)}${left}${row.reason ? ` · ${escapeHtml(row.reason)}` : ''}`);
+    }
+    await say(`<b>Ограничения (${rows.length})</b>\n\n${lines.join('\n')}\n\n/unban ID, /unmute ID — снять.`);
+    return true;
+  }
+
+  // The person: the replied-to message's author, or the first word as an ID.
+  let userId = targetId;
+  if (!userId) {
+    const idMatch = args.match(/^(\d{1,20})(?:\s+([\s\S]*))?$/);
+    if (!idMatch) {
+      await say({
+        ban: 'Как: <code>/ban ID причина</code> — или ответьте <code>/ban причина</code> на пересланное сообщение человека.',
+        unban: 'Как: <code>/unban ID</code> — или ответом на его сообщение.',
+        mute: 'Как: <code>/mute ID 2ч причина</code> — время: 30м, 2ч, 1д, 1н (или 30m, 2h, 1d, 1w). Или ответом на его сообщение: <code>/mute 1д спам</code>.',
+        unmute: 'Как: <code>/unmute ID</code> — или ответом на его сообщение.',
+        user: 'Как: <code>/user ID</code> — или ответом на его сообщение.',
+        msg: 'Как: <code>/msg ID текст</code> — или ответьте на его сообщение (тогда команда не нужна).',
+      }[command]);
+      return true;
+    }
+    userId = Number(idMatch[1]);
+    args = (idMatch[2] || '').trim();
+  }
+  if (isAdmin(userId)) {
+    await say('Это вы 🙂');
+    return true;
+  }
+  const who = await profileLine(env, userId);
+
+  if (command === 'user') {
+    const friend = await env.DB.prepare('SELECT started_at, stopped FROM friends WHERE tg_id = ?').bind(userId).first();
+    const owner = await env.DB.prepare('SELECT MIN(created_at) AS joined, MAX(last_sync) AS seen FROM owners WHERE tg_id = ?').bind(userId).first();
+    const asked = (await env.DB.prepare('SELECT COUNT(*) AS c FROM support WHERE user_id = ?').bind(userId).first()).c;
+    const row = await restrictionOf(env, userId, t);
+    const date = (s) => s ? new Date(s * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—';
+    const lines = [
+      `👤 ${who}`,
+      `AstraGram подключён: ${owner && owner.joined ? `да, с ${date(owner.joined)}; на связи ${date(owner.seen)}` : 'нет'}`,
+      `Бот: ${friend ? (friend.stopped ? 'остановлен (/stop)' : `запущен ${date(friend.started_at)}`) : 'не запускал'}`,
+      `Обращений в поддержку: ${asked}`,
+      `Ограничение: ${row ? (row.kind === 'ban' ? '⛔ бан' : '🔇 мут') + (row.until > 0 ? `, ещё ${durationText(row.until - t)}` : ', бессрочно') + (row.reason ? ` · ${escapeHtml(row.reason)}` : '') : 'нет'}`,
+      '',
+      `<code>/ban ${userId}</code> · <code>/mute ${userId} 1д</code> · <code>/msg ${userId} текст</code>`,
+    ];
+    await say(lines.join('\n'));
+    return true;
+  }
+
+  if (command === 'msg') {
+    if (!args) {
+      await say('Напишите текст после ID: <code>/msg ID текст</code>.');
+      return true;
+    }
+    const sent = await tg(env, 'sendMessage', { chat_id: userId, text: args, reply_markup: SUPPORT_REPLY_BUTTON });
+    await say(sent.ok ? `✉️ Отправлено: ${who}` : `⚠️ Не доставлено ${who} — человек не запускал бота или остановил его.`);
+    return true;
+  }
+
+  if (command === 'unban' || command === 'unmute') {
+    const kind = command === 'unban' ? 'ban' : 'mute';
+    const removed = await env.DB.prepare('DELETE FROM bot_bans WHERE tg_id = ? AND kind = ?').bind(userId, kind).run();
+    if (!(removed.meta && removed.meta.changes)) {
+      await say(`У ${who} нет ${kind === 'ban' ? 'бана' : 'мута'}.`);
+      return true;
+    }
+    await kvSet(env, `bannote:${userId}`, '');
+    await tg(env, 'sendMessage', { chat_id: userId, text: kind === 'ban' ? '✅ Доступ к боту AstraGram снова открыт.' : '✅ Вы снова можете писать в поддержку.' });
+    await say(`${kind === 'ban' ? '✅ Разблокирован' : '🔊 Мут снят'}: ${who}`);
+    return true;
+  }
+
+  // ban / mute
+  let until = 0;
+  if (command === 'mute') {
+    const [first, ...rest] = args.split(/\s+/);
+    const seconds = parseDuration(first);
+    if (seconds) {
+      until = t + seconds;
+      args = rest.join(' ');
+    } else {
+      until = t + 3600;
+    }
+  } else {
+    // A ban may have a time too: /ban ID 7д причина.
+    const [first, ...rest] = args.split(/\s+/);
+    const seconds = parseDuration(first);
+    if (seconds) {
+      until = t + seconds;
+      args = rest.join(' ');
+    }
+  }
+  const reason = clip(args.trim(), 200) || '';
+  await env.DB.prepare('INSERT INTO bot_bans (tg_id, kind, until, reason, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET kind = excluded.kind, until = excluded.until, reason = excluded.reason, created_at = excluded.created_at')
+    .bind(userId, command, until, reason, t).run();
+  // A banned or muted person's chat is no longer taken over by the admin, nor in support mode.
+  await kvSet(env, `live:${userId}`, '');
+  await kvSet(env, `bannote:${userId}`, command === 'ban' ? String(t) : '');
+  await tg(env, 'sendMessage', { chat_id: userId, text: restrictionNote({ kind: command, until, reason }, true, t) });
+  const term = until > 0 ? `на ${durationText(until - t)}` : 'бессрочно';
+  await say(`${command === 'ban' ? '⛔ Заблокирован' : '🔇 Мут'} ${term}: ${who}${reason ? `\nПричина: ${escapeHtml(reason)}` : ''}\n\nСнять: <code>/${command === 'ban' ? 'unban' : 'unmute'} ${userId}</code>`);
+  return true;
+}
+
 async function handleAdminMessage(env, message) {
   const text = (message.text || '').trim();
 
-  // A reply to a forwarded support message → relay it to that user.
-  if (message.reply_to_message) {
+  // A reply to a forwarded support message → relay it to that user (a moderation command is handled below instead).
+  if (message.reply_to_message && !/^\/(ban|unban|mute|unmute|banlist|bans|user|msg)\b/i.test(text)) {
     const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(message.reply_to_message.message_id).first();
     if (row) {
       const res = await tg(env, 'copyMessage', { chat_id: row.user_id, from_chat_id: ADMIN_ID, message_id: message.message_id, reply_markup: SUPPORT_REPLY_BUTTON });
@@ -2200,6 +2418,16 @@ async function handleAdminMessage(env, message) {
     }
   }
 
+  // Moderation, by ID or as a reply to a forwarded message.
+  if (/^\/(ban|unban|mute|unmute|banlist|bans|user|msg)\b/i.test(text)) {
+    let targetId = null;
+    if (message.reply_to_message) {
+      const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(message.reply_to_message.message_id).first();
+      if (row) targetId = row.user_id;
+    }
+    if (await handleModeration(env, text, targetId, { chat_id: ADMIN_ID })) return true;
+  }
+
   if (text === '/start' || text === '/menu') {
     await tg(env, 'setMyCommands', { scope: { type: 'chat', chat_id: ADMIN_ID }, commands: [
       { command: 'post', description: '📢 Новый пост (рассылка)' },
@@ -2210,6 +2438,13 @@ async function handleAdminMessage(env, message) {
       { command: 'ai_on', description: '▶️ Включить ИИ' },
       { command: 'ai_off', description: '⏸ Выключить ИИ' },
       { command: 'aitest', description: '🧪 Задать ИИ пробный вопрос' },
+      { command: 'ban', description: '⛔ Заблокировать: /ban ID причина (или ответом)' },
+      { command: 'unban', description: '✅ Разблокировать: /unban ID' },
+      { command: 'mute', description: '🔇 Мут на время: /mute ID 2ч причина' },
+      { command: 'unmute', description: '🔊 Снять мут: /unmute ID' },
+      { command: 'banlist', description: '📋 Кто заблокирован и в муте' },
+      { command: 'user', description: '👤 Карточка человека: /user ID' },
+      { command: 'msg', description: '✉️ Написать человеку: /msg ID текст' },
       { command: 'admin', description: '🛡 Админ-панель (мини-приложение)' },
       { command: 'menu', description: 'Панель администратора' },
     ] });
@@ -2275,7 +2510,7 @@ async function handleAdminMessage(env, message) {
     return false;
   }
 
-  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: 'Не знаю такой команды. Чтобы написать пользователю, ответьте (reply) на его пересланное сообщение.\n\n🤖 ИИ-помощник:\n/ai — состояние и кнопки\n/resume — перезапустить, если ИИ перестал отвечать\n/ai_on, /ai_off — включить или выключить\n/aitest вопрос — проверить ответ ИИ\n/dialogs — диалоги клиентов\n\n📢 Остальное:\n/post — рассылка\n/stats — статистика\n/menu — панель' });
+  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: 'Не знаю такой команды. Чтобы написать пользователю, ответьте (reply) на его пересланное сообщение.\n\n🤖 ИИ-помощник:\n/ai — состояние и кнопки\n/resume — перезапустить, если ИИ перестал отвечать\n/ai_on, /ai_off — включить или выключить\n/aitest вопрос — проверить ответ ИИ\n/dialogs — диалоги клиентов\n\n🛡 Модерация (по ID или ответом на сообщение человека):\n/ban ID причина — заблокировать\n/unban ID — разблокировать\n/mute ID 2ч причина — мут (30м, 2ч, 1д, 1н)\n/unmute ID — снять мут\n/banlist — список\n/user ID — карточка\n/msg ID текст — написать\n\n📢 Остальное:\n/post — рассылка\n/stats — статистика\n/menu — панель' });
   return true;
 }
 
@@ -2363,8 +2598,9 @@ async function remind(env) {
      JOIN ${LATEST_OWNER} o ON o.tg_id = p.owner_id
      JOIN friends f ON f.tg_id = p.friend_id AND f.stopped = 0
      WHERE p.updated_at > ? AND p.today_done = 0 AND p.theirs < p.need AND p.reminded_day < p.day AND (p.count > 0 OR p.lost_count > 0)
-       AND NOT EXISTS (SELECT 1 FROM muted m WHERE m.friend_id = p.friend_id AND m.owner_id = p.owner_id)`
-  ).bind(t - 36 * 3600).all()).results || [];
+       AND NOT EXISTS (SELECT 1 FROM muted m WHERE m.friend_id = p.friend_id AND m.owner_id = p.owner_id)
+       AND NOT EXISTS (SELECT 1 FROM bot_bans b WHERE b.tg_id = p.friend_id AND b.kind = 'ban' AND (b.until = 0 OR b.until > ?))`
+  ).bind(t - 36 * 3600, t).all()).results || [];
   const due = rows.filter((row) => {
     const localHour = Math.floor(((t + row.tz) % 86400) / 3600);
     const localDay = Math.floor((t + row.tz) / 86400);
@@ -2395,6 +2631,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM streak_list WHERE updated_at < ?').bind(stale),
     env.DB.prepare('DELETE FROM restore_requests WHERE created_at < ?').bind(t - 3 * 86400),
     env.DB.prepare('DELETE FROM ai_log WHERE created_at < ?').bind(stale),
+    env.DB.prepare('DELETE FROM bot_bans WHERE until > 0 AND until <= ?').bind(t),
     env.DB.prepare('DELETE FROM owners WHERE last_sync < ? AND created_at < ?').bind(stale, stale),
     env.DB.prepare('DELETE FROM badges WHERE updated_at < ?').bind(t - BADGE_DAYS * 86400),
     env.DB.prepare('DELETE FROM visual_gifts WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),

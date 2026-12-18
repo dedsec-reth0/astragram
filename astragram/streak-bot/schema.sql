@@ -239,3 +239,14 @@ CREATE TABLE IF NOT EXISTS ai_log (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ai_log_user ON ai_log(user_id, created_at);
+
+-- People the admin restricted in the bot: kind 'ban' (the bot ignores them: no support, no AI, no menu, no news, no
+-- reminders) or 'mute' (they cannot write to support or the AI until `until`; streaks and the menu still work).
+-- until = 0: until lifted by hand (/unban, /unmute). Expired rows are removed by the hourly cleanup.
+CREATE TABLE IF NOT EXISTS bot_bans (
+  tg_id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  until INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
