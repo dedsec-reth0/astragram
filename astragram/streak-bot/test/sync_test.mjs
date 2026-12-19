@@ -696,6 +696,23 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await say('поздно', 105);
   check('after an old support mode: forwarded as a free question', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [105]);
 
+  // 13b. The AI's daily allowance is spent: a common question gets the playbook's own answer, the rest go to the admin.
+  globalThis.console = globalThis.console || {};
+  console.error = console.error || (() => {});
+  globalThis.setTimeout = globalThis.setTimeout || ((done) => Promise.resolve().then(done));
+  env.AI = { run: async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } };
+  sent.length = 0;
+  await say('не приходят уведомления', 106);
+  check('no neurons: ready answer', sent.some((m) => m.method === 'sendMessage' && m.chat_id === 810 && /Уведомления без push/.test(m.text || '')), true);
+  check('no neurons: no notes to the bot in it', sent.some((m) => m.chat_id === 810 && /Боту:|Слова:/.test(m.text || '')), false);
+  sent.length = 0;
+  await say('у меня странная полоска сверху', 107);
+  check('no neurons: unknown question forwarded', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [107]);
+  sent.length = 0;
+  await say('я задонатил звезды и ничего', 108);
+  check('no neurons: money reaches the developer', sent.some((m) => m.chat_id === 810 && /Передал разработчику/.test(m.text || '')), true);
+  delete env.AI;
+
   // 14. "Delete my data": every table, proven by the token or by signed web-app data.
   q("INSERT OR REPLACE INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (200, 'C', '', 'c', 1)");
   q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (200, 0, 0)');

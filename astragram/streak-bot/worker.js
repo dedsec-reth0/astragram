@@ -1580,7 +1580,74 @@ const AI_EXAMPLES = [
 // Questions the developer must see whatever the model decides: money, and requests for a feature.
 const AI_ALWAYS_HUMAN = /донат|зв[её]зд|оплат|верните|возврат|refund|donat|payment|\bstars\b|добавьте|добавь(?![а-яё])|сделайте(?![а-яё])|please add|add (?:a )?(?:feature|support)/i;
 
-function aiSystemPrompt(ru) {
+// The knowledge by parts: the playbook's entries (support-faq.md), the settings rows, the English names and the news.
+const PLAYBOOK = KNOWLEDGE.split('\n# ВСЕ НАСТРОЙКИ')[0].split(/^## /m).slice(1).map((block) => {
+  const [title, ...lines] = block.trim().split('\n');
+  const line = (prefix) => (lines.find((l) => l.startsWith(prefix)) || '').slice(prefix.length).trim();
+  return {
+    title,
+    words: aiStems(line('Слова:') || title),
+    hasWords: !!line('Слова:'),
+    note: line('Боту:'),
+    answer: lines.filter((l) => !/^(Слова|Боту):/.test(l)).join('\n').trim(),
+  };
+});
+
+// The beginnings of the words in a text, so "уведомления" meets "уведомление". Endings are all Russian needs cut off.
+function aiStems(text) {
+  return new Set((text.toLowerCase().replace(/ё/g, 'е').match(/[a-zа-я0-9.]+/g) || [])
+    .map((w) => w.replace(/^\.+|\.+$/g, '')).filter((w) => w.length > 2 || /^\d$/.test(w)).map((w) => w.slice(0, 5)));
+}
+
+const AI_STOP_STEMS = aiStems('как что это для или если они она меня мне мой моя вас вам ваш есть чтобы когда можно почему нужно сделать делать просто очень опять его так там при без тебя astragram астраграм астрограм привет здравствуйте подскажите пожалуйста приложение работает странный сколько создал включить');
+
+// The playbook's entries closest to a question, best first: [{entry, score}]. A word that few entries have says more.
+function aiRank(question) {
+  const stems = [...aiStems(question)].filter((w) => !AI_STOP_STEMS.has(w));
+  const weight = new Map(stems.map((w) => [w, Math.log(1 + PLAYBOOK.length / (PLAYBOOK.filter((e) => e.words.has(w)).length || Infinity))]));
+  return PLAYBOOK.map((entry) => ({ entry, score: stems.reduce((sum, w) => sum + (entry.words.has(w) ? weight.get(w) : 0), 0) }))
+    .filter((r) => r.score > 0).sort((a, b) => b.score - a.score);
+}
+
+// The playbook's own answer, for when no model answers (the free daily allowance is spent): only to a short question
+// that clearly meets one entry, else null and the developer answers.
+function aiReadyAnswer(question) {
+  if (question.length > 160 || !/[а-яё]/i.test(question)) return null;
+  const [best, next] = aiRank(question).filter((r) => r.entry.hasWords);
+  if (!best || best.score < 2.2 || (next && best.score < next.score * 1.35)) return null;
+  return { text: best.entry.answer, human: AI_ALWAYS_HUMAN.test(question) || /Всегда ставить/.test(best.entry.note), title: best.entry.title };
+}
+
+// What of the knowledge goes with a question. Every character costs neurons, so a Russian question gets the closest
+// playbook entries and only the settings rows that share a word with it; one that meets little of it gets the whole
+// playbook. Other languages get everything.
+const AI_TOP_ENTRIES = 10;
+
+function aiKnowledge(question, ru) {
+  const print = (entries) => entries.map((e) => `## ${e.title}\n${e.answer}${e.note ? `\nБоту: ${e.note}` : ''}`).join('\n\n');
+  const rest = KNOWLEDGE.slice(KNOWLEDGE.indexOf('\n# ВСЕ НАСТРОЙКИ'));
+  if (!ru) return `# РЕГЛАМЕНТ\n\n${print(PLAYBOOK)}\n${rest}`;
+  const ranked = aiRank(question);
+  if (/^[^а-яёa-z]*(привет|здравствуй|добр(ый|ое|ой)|хай|салам|спасибо|благодар|ок(ей)?(?![а-яё]))/i.test(question) && !ranked.length) {
+    return `Ты умеешь помочь с такими вопросами:\n${PLAYBOOK.map((e) => e.title).join('\n')}`;
+  }
+  const entries = ranked.length && ranked[0].score >= 2.2 ? ranked.slice(0, AI_TOP_ENTRIES).map((r) => r.entry) : PLAYBOOK;
+  const [settings, news] = rest.split('\n# SETTINGS NAMES IN ENGLISH').map((part, i) => (i ? part.slice(part.indexOf('\n# ЧТО НОВОГО')) : part));
+  const stems = [...aiStems(question)].filter((w) => !AI_STOP_STEMS.has(w));
+  const meets = (line) => { const own = aiStems(line); return stems.some((w) => own.has(w)); };
+  let page = '';
+  const rows = [];
+  for (const line of settings.split('\n')) {
+    if (line.startsWith('## ')) page = line.slice(3);
+    else if (line && page && meets(line)) rows.push(`${page} → ${line}`);
+  }
+  const newest = (news || '').split('\n').filter((l) => l.startsWith('•'));
+  const fresh = /обнов|верси|нов(ое|ого|ая|ые)|релиз/i.test(question) ? newest.slice(0, 12) : newest.filter(meets).slice(0, 4);
+  return [`# РЕГЛАМЕНТ\n\n${print(entries)}`, rows.length ? `# ПОДХОДЯЩИЕ НАСТРОЙКИ\n\n${rows.slice(0, 15).join('\n')}` : '',
+    fresh.length ? `# ЧТО НОВОГО\n\n${fresh.join('\n')}` : ''].filter(Boolean).join('\n\n');
+}
+
+function aiSystemPrompt(ru, question) {
   return [
     'Ты — помощник поддержки AstraGram, неофициального клиента Telegram для iPhone. Ты переписываешься с клиентом в Telegram-боте. После твоего ответа человек должен чувствовать, что ему рады, его поняли и вопрос решён. Разработчик видит переписку и может подключиться.',
     '',
@@ -1599,8 +1666,8 @@ function aiSystemPrompt(ru) {
     '',
     'ФАКТЫ',
     '- В базе ниже сначала идёт РЕГЛАМЕНТ: вопросы и готовые ответы. Найди вопрос, самый близкий по смыслу, и ответь по нему: сохрани факты, ограничения, пути и ссылки, а слова подстрой под то, что спросил человек. Отвечай только на то, что он спросил.',
-    '- Если в регламенте нет, ищи в разделах «ВСЕ НАСТРОЙКИ» и «ЧТО НОВОГО». Не выдумывай функции, пункты настроек, ссылки, цены и сроки.',
-    '- Не подставляй ответ про другую, лишь похожую функцию. Примечания в скобках в регламенте — для тебя, клиенту их не пиши.',
+    '- Если в регламенте нет, ищи в разделах о настройках и «ЧТО НОВОГО». Не выдумывай функции, пункты настроек, ссылки, цены и сроки.',
+    '- Не подставляй ответ про другую, лишь похожую функцию. Строки «Боту:» — указания тебе, клиенту их не пиши.',
     '- Если ответа нет нигде, скажи об этом по-доброму и передай вопрос разработчику с меткой [HUMAN].',
     '',
     'КОГДА НУЖЕН РАЗРАБОТЧИК',
@@ -1617,7 +1684,7 @@ function aiSystemPrompt(ru) {
     ...AI_EXAMPLES,
     '',
     'БАЗА ЗНАНИЙ',
-    KNOWLEDGE,
+    aiKnowledge(question, ru),
   ].join('\n');
 }
 
@@ -1654,16 +1721,19 @@ const AI_HISTORY_TURNS = 4;
 // failed; null when the AI is off.
 async function aiAnswer(env, userId, question, ru) {
   if (!env.AI || (await kvGet(env, 'ai_off')) === '1') return null;
-  const messages = [{ role: 'system', content: aiSystemPrompt(ru) }];
+  const messages = [];
+  let topic = question;
   try {
     let history = JSON.parse((await kvGet(env, `aih:${userId}`)) || 'null');
     if (history && !Array.isArray(history.turns)) history = { turns: [{ q: history.q, a: history.a }], t: history.t };
     if (history && now() - history.t <= AI_HISTORY_WINDOW) {
       for (const turn of history.turns.slice(-AI_HISTORY_TURNS)) {
         messages.push({ role: 'user', content: turn.q }, { role: 'assistant', content: turn.a });
+        topic += ' ' + turn.q; // "а как включить?" is about the question before it
       }
     }
   } catch (_) {}
+  messages.unshift({ role: 'system', content: aiSystemPrompt(ru, topic) });
   messages.push({ role: 'user', content: question });
   const skips = await aiSkips(env);
   for (const model of AI_MODELS) {
@@ -1680,7 +1750,7 @@ async function aiAnswer(env, userId, question, ru) {
     }
   }
   await aiFailAlert(env);
-  return { text: '', human: true };
+  return aiReadyAnswer(question) || { text: '', human: true };
 }
 
 // Every model failed: the client's question went to the admin instead. The admin hears about it at most once in
@@ -1692,7 +1762,7 @@ async function aiFailAlert(env) {
     if (now() - (Number(await kvGet(env, 'ai_fail_alert')) || 0) < AI_ALERT_EVERY) return;
     await kvSet(env, 'ai_fail_alert', String(now()));
     const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: '⚠️ ИИ-помощник сейчас не отвечает: вопросы клиентов приходят вам без автоответа.\n\n'
+    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: '⚠️ ИИ-помощник сейчас не отвечает: на частые вопросы бот отвечает готовыми ответами, остальные приходят вам без автоответа.\n\n'
       + `Ошибка: ${e ? e.error.slice(0, 300) : 'неизвестна'}\n\n${aiErrorHint(e)}\n\n`
       + 'Что сделать:\n/ai — состояние ИИ\n/resume — перезапустить ИИ (включить, вернуть все чаты ИИ и проверить)\n/aitest — задать ИИ пробный вопрос',
       reply_markup: aiControlKeyboard(false) });
@@ -1748,7 +1818,7 @@ async function adminAiTest(env, question) {
   const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Привязка AI: ${env.AI ? 'есть' : 'НЕТ'}. Выключен командой /ai off: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
   let ok = 0;
   if (env.AI) {
-    const messages = [{ role: 'system', content: aiSystemPrompt(true) }, { role: 'user', content: question }];
+    const messages = [{ role: 'system', content: aiSystemPrompt(true, question) }, { role: 'user', content: question }];
     await kvSet(env, 'ai_skip', '');
     for (const model of AI_MODELS) {
       const started = Date.now();
@@ -1993,7 +2063,7 @@ async function adminAiResume(env) {
     check = '🔴 Проверка: ни одна модель не ответила.';
     for (const model of AI_MODELS) {
       try {
-        const reply = await aiRun(env, model, [{ role: 'system', content: aiSystemPrompt(true) }, { role: 'user', content: 'Привет' }], 300);
+        const reply = await aiRun(env, model, [{ role: 'system', content: aiSystemPrompt(true, 'Как установить') }, { role: 'user', content: 'Привет' }], 300);
         if (reply.text) { check = `✅ Проверка: ${model} отвечает.`; await kvSet(env, 'ai_last_error', ''); break; }
         await aiSkip(env, model, AI_SKIP_EMPTY);
       } catch (error) {

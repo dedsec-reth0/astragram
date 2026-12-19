@@ -1,7 +1,7 @@
 // Asks the support AI's models the questions clients really ask, with the bot's own prompt and knowledge, and prints
 // the answers for a person to read. Run by support-ai-eval.yml through the deployed
 // bot's /api/ai-check, as only the bot has access to Workers AI.
-// Every question costs about 200 of the day's 10,000 free neurons, which the live bot shares.
+// A question costs about 100-300 of the day's 10,000 free neurons, which the live bot shares.
 import { readFile, writeFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
@@ -37,7 +37,7 @@ for (const question of questions) {
   for (const model of models) {
     const started = Date.now();
     try {
-      const reply = await ask(model, [{ role: 'system', content: aiSystemPrompt(ru) }, { role: 'user', content: question }]);
+      const reply = await ask(model, [{ role: 'system', content: aiSystemPrompt(ru, question) }, { role: 'user', content: question }]);
       console.log(`--- ${model} ${((Date.now() - started) / 1000).toFixed(1)}s${reply.human ? ' [HUMAN]' : ''}\n${reply.text || 'EMPTY ' + JSON.stringify(reply.raw).slice(0, 300)}`);
       if (!reply.text) failed++;
     } catch (error) {
