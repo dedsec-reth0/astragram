@@ -106,8 +106,8 @@ main{position:relative;z-index:3;max-width:1180px;margin:0 auto;padding:0 clamp(
 .step a.ext{display:inline-flex;align-items:center;gap:6px;margin-top:12px;font-weight:600;font-size:14px;color:#fff;padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
 
 /* files */
-.files{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:44px}
-@media (max-width:700px){.files{grid-template-columns:1fr}}
+.files{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:44px}
+@media (max-width:900px){.files{grid-template-columns:1fr}}
 .file{border-radius:28px;padding:26px;display:flex;flex-direction:column;gap:12px;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .5s var(--ease)}
 .file .top{display:flex;align-items:center;justify-content:space-between}
 .file .badge{font:700 12px var(--mono);letter-spacing:.1em;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.1)}
@@ -228,7 +228,8 @@ html.pt-out body{opacity:0;filter:blur(10px);transition:opacity .38s cubic-bezie
   <div class="eyebrow rv" data-i="inst.filesEyebrow"></div>
   <h2 class="h2 rv d1" data-i="inst.filesH"></h2>
   <div class="files">
-   <div class="file glass rv"><div class="top"><span class="badge">IPA</span><span class="size" id="size0"></span></div><h3 data-i="inst.files.0.0"></h3><p data-i="inst.files.0.1"></p><div class="name" id="name0"></div><a class="btn white" id="dl0" href="https://github.com/dedsec-reth0/astragram/releases/latest" data-i="inst.dl"></a></div>
+   <div class="file glass rv"><div class="top"><span class="badge">NEW</span><span class="size" id="sizeS"></span></div><h3 data-i="inst.sepFile.0"></h3><p data-i="inst.sepFile.1"></p><div class="name" id="nameS"></div><a class="btn white" id="dlS" href="https://github.com/dedsec-reth0/astragram/releases/tag/separate" data-i="inst.dl"></a></div>
+   <div class="file glass rv"><div class="top"><span class="badge">IPA</span><span class="size" id="size0"></span></div><h3 data-i="inst.files.0.0"></h3><p data-i="inst.files.0.1"></p><div class="name" id="name0"></div><a class="btn glass" id="dl0" href="https://github.com/dedsec-reth0/astragram/releases/latest" data-i="inst.dl"></a></div>
    <div class="file glass rv d1"><div class="top"><span class="badge">FULL</span><span class="size" id="size1"></span></div><h3 data-i="inst.files.1.0"></h3><p data-i="inst.files.1.1"></p><div class="name" id="name1"></div><a class="btn glass" id="dl1" href="https://github.com/dedsec-reth0/astragram/releases/latest" data-i="inst.dl"></a></div>
   </div>
  </section>
@@ -246,7 +247,7 @@ html.pt-out body{opacity:0;filter:blur(10px);transition:opacity .38s cubic-bezie
 <div class="toast glass" id="toast"></div>
 
 <script src="../i18n.js?v=4"></script>
-<script src="../i18n-install.js?v=3"></script>
+<script src="../i18n-install.js?v=4"></script>
 <script src="../scene.js?v=4"></script>
 <script>
 (function(){
@@ -301,6 +302,12 @@ html.pt-out body{opacity:0;filter:blur(10px);transition:opacity .38s cubic-bezie
   [std,full].forEach(function(a,i){if(!a)return;$('#dl'+i).href=a.browser_download_url;$('#size'+i).textContent=Math.round(a.size/1048576)+' MB';$('#name'+i).textContent=a.name});
   if(std)$('#ipa').href=std.browser_download_url;
   if(location.hash==='#ipa'&&std)location.href=std.browser_download_url;
+ }).catch(function(){})}catch(e){}
+ /* ---- the build that installs next to Telegram: its newest file ---- */
+ try{fetch('https://api.github.com/repos/dedsec-reth0/astragram/releases/tags/separate').then(function(r){return r.ok?r.json():null}).then(function(j){
+  var num=function(x){return +(x.name.match(/-(\d+)-separate\.ipa$/)||[])[1]||0};
+  var a=((j&&j.assets)||[]).filter(num).sort(function(x,y){return num(y)-num(x)})[0];if(!a)return;
+  $('#dlS').href=a.browser_download_url;$('#sizeS').textContent=Math.round(a.size/1048576)+' MB';$('#nameS').textContent=a.name;
  }).catch(function(){})}catch(e){}
  // From the channel's AltStore button: offer to open AltStore at once (iOS asks "Open in AltStore?").
  if(location.hash==='#altstore')setTimeout(function(){location.href=$('#alt').href},450);
