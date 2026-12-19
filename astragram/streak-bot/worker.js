@@ -1507,10 +1507,11 @@ function supportSentNote(chatId, ru) {
 // skipped for a while (kv 'ai_skip'), so one broken model does not make every client wait for it; /resume clears that.
 const AI_MODELS = [
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  '@cf/google/gemma-4-26b-a4b-it',
   '@cf/mistralai/mistral-small-3.1-24b-instruct',
   '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/meta/llama-3.1-8b-instruct-fast',
+  // Last: it spends the whole answer on reasoning and often returns nothing after 17 seconds (19.12.2026).
+  '@cf/google/gemma-4-26b-a4b-it',
 ];
 const AI_SKIP_BROKEN = 24 * 3600;
 const AI_SKIP_EMPTY = 6 * 3600;
