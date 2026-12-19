@@ -1,0 +1,38 @@
+name: Support AI check
+
+# Asks the support bot's AI sample questions with the prompt and knowledge of the chosen branch and prints the answers.
+# Deploys nothing and writes to nobody. The log is public: never put a client's own words here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      questions:
+        description: 'Questions, separated by |'
+        required: true
+      models:
+        description: 'Models, separated by commas (empty: the first one the bot uses)'
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Ask
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          QUESTIONS: ${{ inputs.questions }}
+          MODELS: ${{ inputs.models }}
+        run: |
+          python3 astragram/streak-bot/build_knowledge.py
+          node astragram/streak-bot/test/ai_eval.mjs

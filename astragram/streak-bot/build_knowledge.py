@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Builds knowledge.txt, what the support bot's AI answers from, out of the project's own docs.
+"""Builds knowledge.txt, what the support bot's AI answers from.
 
 Run before every deploy (the Streak Bot workflow does), so the bot knows the latest release:
     python3 astragram/streak-bot/build_knowledge.py
 
-Sources, in order: support-faq.md (answers written by hand, edit it to teach the bot), README.ru.md, the user part of
-INSTALL.md and the newest entries of WHATSNEW.md. The total is capped (MAX_CHARS): every character is sent with every
-question, and the free Workers AI plan counts them.
+Sources, in order: support-faq.md (the answers written by hand: edit it to teach the bot), every switch of the AstraGram
+settings with its exact path and what it does (from the app's own sources, so the bot never invents a path), and the
+newest entries of WHATSNEW.md. The README is left out on purpose: the model repeated its slogans instead of answering.
+The total is capped (MAX_CHARS): every character is sent with every question, and the free Workers AI plan counts them.
 """
 import os
 import re
@@ -14,6 +15,8 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
 MAX_CHARS = 30000
+NEWS_CHARS = 3500
+UI = os.path.join(REPO, 'submodules', 'AstraGramUI', 'Sources')
 
 
 def read(path):
@@ -31,28 +34,39 @@ def clean_markdown(text):
     return text.strip()
 
 
+def settings_reference():
+    """One line per settings row: «title»: what it does, grouped by the page it is on."""
+    strings = dict(re.findall(r'public var (\w+): String \{ t\("((?:[^"\\]|\\.)*)"', read(os.path.join(UI, 'AstraStrings.swift'))))
+    notes = dict(re.findall(r'case (\d+): return ru \? "((?:[^"\\]|\\.)*)"', read(os.path.join(UI, 'AstraFeatureDescriptions.swift'))))
+    controller = read(os.path.join(UI, 'AstraGramSettingsController.swift'))
+    page_of = {}
+    for cases, page in re.findall(r'case ((?:\.\w+,? ?)+):\s+return \.(\w+)', controller):
+        for section in re.findall(r'\.(\w+)', cases):
+            page_of.setdefault(section, page)
+    pages = {}
+    for row, section, title in re.findall(r'\.(?:flag|button)\(id: (\d+), section: \.(\w+), title: strings\.(\w+)', controller):
+        page = strings.get('page' + page_of.get(section, '').capitalize())
+        if page and title in strings:
+            note = notes.get(row, '').replace('\\"', '"')
+            pages.setdefault(page, []).append(f'«{strings[title]}»' + (f': {note}' if note else ''))
+    if sum(map(len, pages.values())) < 80:
+        raise SystemExit('settings_reference: the settings sources changed shape, only %d rows read' % sum(map(len, pages.values())))
+    return '\n\n'.join(f'## Настройки → AstraGram → {page}\n' + '\n'.join(rows) for page, rows in pages.items())
+
+
 def main():
-    parts = []
-    faq = os.path.join(HERE, 'support-faq.md')
-    if os.path.exists(faq):
-        parts.append('# Ответы поддержки\n\n' + clean_markdown(read(faq)))
-    parts.append('# README\n\n' + clean_markdown(read(os.path.join(REPO, 'README.ru.md'))))
-    install = read(os.path.join(REPO, 'astragram', 'INSTALL.md'))
-    start = install.find('## Ограничения установки')
-    if start >= 0:
-        parts.append('# Установка и настройки\n\n' + clean_markdown(install[start:]))
-    body = '\n\n'.join(parts)
-    budget = MAX_CHARS - len(body) - 200
-    news = read(os.path.join(REPO, 'astragram', 'WHATSNEW.md'))
-    if budget > 1000:
-        lines, used = [], 0
-        for line in news.splitlines():
-            if used + len(line) + 1 > budget:
-                break
-            lines.append(line)
-            used += len(line) + 1
-        body += '\n\n# Что нового (сверху — самое новое)\n\n' + '\n'.join(lines)
-    body = body[:MAX_CHARS]
+    body = clean_markdown(read(os.path.join(HERE, 'support-faq.md')).split('\n## ', 1)[1])
+    body = '# РЕГЛАМЕНТ: вопросы и готовые ответы\n\n## ' + body
+    body += '\n\n# ВСЕ НАСТРОЙКИ\n\n' + settings_reference()
+    body += '\n\n# ЧТО НОВОГО (сверху самое новое)\n'
+    budget = min(NEWS_CHARS, MAX_CHARS - len(body))
+    for line in read(os.path.join(REPO, 'astragram', 'WHATSNEW.md')).splitlines():
+        budget -= len(line) + 1
+        if budget < 0:
+            break
+        body += '\n' + line
+    if len(body) > MAX_CHARS:
+        raise SystemExit(f'knowledge.txt would be {len(body)} characters, over {MAX_CHARS}: shorten support-faq.md')
     with open(os.path.join(HERE, 'knowledge.txt'), 'w', encoding='utf-8') as f:
         f.write(body + '\n')
     print(f'knowledge.txt: {len(body)} characters')
