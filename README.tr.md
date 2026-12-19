@@ -59,7 +59,7 @@ Tek dokunuşla AltStore, AstraGram kaynağını eklemeyi önerir. Güncellemeler
 https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json
 ```
 
-1. AltStore → **Browse** → **Sources** → **+** yolunu aç.
+1. AltStore → **Sources** → **+** yolunu aç.
 2. Kopyalanan adresi yapıştır.
 3. AstraGram’ı bul ve **Free**’ye dokun.
 

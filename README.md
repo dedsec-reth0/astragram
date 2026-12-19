@@ -59,7 +59,7 @@ One tap, and AltStore offers to add the AstraGram source. Updates will arrive th
 https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json
 ```
 
-1. Open AltStore → **Browse** → **Sources** → **+**.
+1. Open AltStore → **Sources** → **+**.
 2. Paste the copied address.
 3. Find AstraGram and tap **Free**.
 

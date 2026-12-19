@@ -59,7 +59,7 @@ Un toque y AltStore te ofrece añadir la fuente de AstraGram. Las actualizacione
 https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json
 ```
 
-1. Abre AltStore → **Browse** → **Sources** → **+**.
+1. Abre AltStore → **Sources** → **+**.
 2. Pega la dirección copiada.
 3. Busca AstraGram y toca **Free**.
 

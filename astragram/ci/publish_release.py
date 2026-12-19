@@ -332,7 +332,7 @@ def write_source(repo, workdir, versions, news):
     gh('release', 'upload', SOURCE_TAG, path, '--repo', repo, '--clobber')
     print('source updated:', source_url)
     playcover_url = write_playcover_source(repo, workdir, versions)
-    notes = 'Источник AstraGram для AltStore и SideStore. Добавьте этот адрес в **Browse → Sources → +**:\n\n```\n{}\n```\n'.format(source_url)
+    notes = 'Источник AstraGram для AltStore и SideStore. Добавьте этот адрес в **Sources → +**:\n\n```\n{}\n```\n'.format(source_url)
     if playcover_url:
         notes += '\nНа Mac с Apple Silicon — источник для [PlayCover](https://playcover.io): **Settings → IPA Sources → +** (или **IPA Library → Add Source**):\n\n```\n{}\n```\n'.format(playcover_url)
     notes += '\nФайлы обновляются сами после каждой сборки.'
@@ -530,7 +530,7 @@ def main():
 
 ## Установка
 
-В AltStore: **Browse → Sources → +**, адрес источника:
+В AltStore: **Sources → +**, адрес источника:
 
 ```
 {source_url}

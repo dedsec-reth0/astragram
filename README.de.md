@@ -59,7 +59,7 @@ Ein Tipp, und AltStore bietet an, die AstraGram-Quelle hinzuzufügen. Dort komme
 https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json
 ```
 
-1. Öffne AltStore → **Browse** → **Sources** → **+**.
+1. Öffne AltStore → **Sources** → **+**.
 2. Füge die kopierte Adresse ein.
 3. Such AstraGram und tippe auf **Free**.
 

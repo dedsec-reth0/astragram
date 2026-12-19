@@ -59,7 +59,7 @@
 https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json
 ```
 
-1. Відкрий AltStore → **Browse** → **Sources** → **+**.
+1. Відкрий AltStore → **Sources** → **+**.
 2. Встав скопійовану адресу.
 3. Знайди AstraGram і натисни **Free**.
 
