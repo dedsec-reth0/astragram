@@ -76,6 +76,7 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/pla
 
 | | IPA | App ID |
 | --- | --- | --- |
+| **Telegram’ın yanında** | [`AstraGram-<version>-<build>-separate.ipa`](https://github.com/dedsec-reth0/astragram/releases/tag/separate) | İlk kurulum: normal Telegram’ı silmen gerekmez. Ücretsiz Apple kimliği, 1 App ID. |
 | **Standart** | `AstraGram-<version>-<build>.ipa` | Ücretsiz Apple kimliği. Uzantı yok — widget ve Paylaş yok. 1 App ID gerekir. |
 | **Full** | `AstraGram-<version>-<build>-full.ipa` | Ücretli geliştirici hesabı. Tüm uzantılar dahil. 7 App ID gerekir. |
 

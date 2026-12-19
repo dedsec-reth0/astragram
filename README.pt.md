@@ -76,6 +76,7 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/pla
 
 | | IPA | App ID |
 | --- | --- | --- |
+| **Ao lado do Telegram** | [`AstraGram-<version>-<build>-separate.ipa`](https://github.com/dedsec-reth0/astragram/releases/tag/separate) | Primeira instalação: não é preciso apagar o Telegram normal. Apple ID gratuito, 1 App ID. |
 | **Padrão** | `AstraGram-<version>-<build>.ipa` | Apple ID gratuito. Sem extensões — sem widgets nem Compartilhar. Precisa de 1 App ID. |
 | **Full** | `AstraGram-<version>-<build>-full.ipa` | Conta de desenvolvedor paga. Com todas as extensões. Precisa de 7 App IDs. |
 

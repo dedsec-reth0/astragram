@@ -31,7 +31,13 @@ import re
 import tempfile
 import zipfile
 
+import separate_ipa
+
 SOURCE_TAG = 'sidestore-source'
+# The same builds under AstraGram's own bundle ID, which install next to the official Telegram (separate_ipa.py). They
+# are assets of one pre-release of their own and never of a build's release: installed apps up to 1.0.70 take any .ipa
+# there that does not end in -full.ipa as their update, and this one would open as a second, empty app.
+SEPARATE_TAG = 'separate'
 SOURCE_IDENTIFIER = 'com.github.dedsec-reth0.ayugram'
 # The PlayCover source (Mac with Apple Silicon) is a sibling asset of the same pre-release, so its URL never changes
 # either: https://github.com/<repo>/releases/download/sidestore-source/playcover.json
@@ -83,6 +89,19 @@ AI через любой OpenAI-совместимый API со своим кл�
 Введите свои API ID и API Hash с my.telegram.org: в сборке ключей нет.
 
 Неофициальный клиент. Push-уведомления при закрытом приложении не приходят.'''
+SEPARATE_NAME = 'AstraGram рядом с Telegram'
+SEPARATE_SUBTITLE = 'Ставится, не удаляя обычный Telegram'
+SEPARATE_DESCRIPTION = '''Та же сборка AstraGram, но со своим ID приложения: обычный Telegram удалять не нужно.
+
+Уже пользуетесь AstraGram? Обновляйте запись «AstraGram»: эта версия ставится отдельным приложением, в неё нужно войти заново, а сохранённые сообщения и настройки остаются в прежней.
+
+''' + APP_DESCRIPTION
+SEPARATE_NOTES = '''AstraGram со своим ID приложения: ставится рядом с обычным Telegram, удалять его не нужно. Берите файл с самым большим номером сборки.
+
+- `…-separate.ipa` — бесплатный Apple ID, без расширений, нужен 1 App ID
+- `…-separate-full.ipa` — платный аккаунт разработчика, все расширения, нужно 7 App ID
+
+Если AstraGram у вас уже стоит, это будет второе приложение: в него нужно войти заново. Чтобы просто обновиться, берите файл из [последнего релиза](https://github.com/dedsec-reth0/astragram/releases/latest).'''
 SOURCE_DESCRIPTION = '''Сборки AstraGram для iOS: Telegram с режимом призрака, сохранением удалённых сообщений и плагинами.
 
 Каждая сборка выходит здесь сразу после GitHub Actions. В ней нет ключей Telegram API: при первом запуске введите свои с my.telegram.org.'''
@@ -195,6 +214,39 @@ def release_versions(repo, known):
     return versions
 
 
+def separate_name(version, build, full=False):
+    # AstraUpdateChecker.swift builds the same name.
+    return 'AstraGram-{}-{}-separate{}.ipa'.format(version, build, '-full' if full else '')
+
+
+def separate_versions(repo, versions):
+    """The builds of `versions` that have an IPA with AstraGram's own bundle ID, pointing at it."""
+    result = gh('api', 'repos/{}/releases/tags/{}'.format(repo, SEPARATE_TAG), check=False)
+    if result.returncode != 0:
+        return []
+    assets = {a['name']: a for a in json.loads(result.stdout).get('assets') or []}
+    found = []
+    for version in versions:
+        build = version['buildVersion']
+        asset = next((a for name, a in assets.items() if name.endswith('-{}-separate.ipa'.format(build))), None)
+        if asset:
+            found.append(dict(version, downloadURL=asset['browser_download_url'], size=asset['size']))
+    return found
+
+
+def publish_separate(repo, ipa, version, build):
+    """Uploads the build's IPAs with AstraGram's own bundle ID. Before the release, so no update offer comes first."""
+    workdir = tempfile.mkdtemp()
+    full = os.path.join(workdir, separate_name(version, build, full=True))
+    light = os.path.join(workdir, separate_name(version, build))
+    separate_ipa.make_separate(ipa, full)
+    strip_extensions(full, light)
+    if gh('release', 'view', SEPARATE_TAG, '--repo', repo, check=False).returncode != 0:
+        gh('release', 'create', SEPARATE_TAG, '--repo', repo, '--title', 'AstraGram рядом с Telegram', '--prerelease', '--notes', SEPARATE_NOTES)
+    gh('release', 'upload', SEPARATE_TAG, light, full, '--repo', repo, '--clobber')
+    print('separate IPAs uploaded')
+
+
 def write_source(repo, workdir, versions, news):
     raw = 'https://raw.githubusercontent.com/{}/master'.format(repo)
     source_url = 'https://github.com/{}/releases/download/{}/source.json'.format(repo, SOURCE_TAG)
@@ -269,6 +321,11 @@ def write_source(repo, workdir, versions, news):
         }],
         'news': news,
     }
+    separate = separate_versions(repo, versions)
+    if separate:
+        # Second, so that apps[0] stays the app whose versions and texts load_source reads back.
+        source['apps'].append(dict(source['apps'][0], name=SEPARATE_NAME, bundleIdentifier=separate_ipa.NEW_ID, subtitle=SEPARATE_SUBTITLE, localizedDescription=SEPARATE_DESCRIPTION, versions=separate))
+        source['featuredApps'].append(separate_ipa.NEW_ID)
     path = os.path.join(workdir, 'source.json')
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(source, f, ensure_ascii=False, indent=2)
@@ -463,6 +520,7 @@ def main():
     download_url = 'https://github.com/{}/releases/download/{}/{}'.format(repo, tag, asset_name)
     source_url = 'https://github.com/{}/releases/download/{}/source.json'.format(repo, SOURCE_TAG)
     playcover_url = 'https://github.com/{}/releases/download/{}/{}'.format(repo, SOURCE_TAG, PLAYCOVER_FILE)
+    separate_base = 'https://github.com/{}/releases/download/{}/'.format(repo, SEPARATE_TAG)
     commit_title = subprocess.run(['git', 'log', '-1', '--pretty=%s'], capture_output=True, text=True).stdout.strip()
     # Only what is new since the latest release; the commit title when nothing in WHATSNEW.md is.
     whats_new = only_new(read_notes(WHATSNEW_PATH, ''), repo) or commit_title
@@ -488,13 +546,15 @@ def main():
 
 | Файл | Для кого |
 | --- | --- |
-| `{asset_name}` | Бесплатный Apple ID: без расширений, нужен 1 App ID |
-| `{full_name}` | Платный аккаунт разработчика: все расширения, нужно 7 App ID |
+| [{separate}]({separate_url}) | **Ставите впервые:** рядом с обычным Telegram, удалять его не нужно |
+| `{asset_name}` | **Уже пользуетесь AstraGram:** обновление, вход и данные сохраняются. Встаёт на место обычного Telegram |
+
+Это файлы для бесплатного Apple ID: без расширений, нужен 1 App ID. Для платного аккаунта разработчика, со всеми расширениями и 7 App ID: [{separate_full}]({separate_full_url}) и `{full_name}`.
 
 При первом запуске введите свои API ID и API Hash с [my.telegram.org](https://my.telegram.org).
 
 <sub>Коммит: {commit_title}</sub>
-'''.format(whats_new=whats_new, source_url=source_url, playcover_url=playcover_url, asset_name=asset_name, full_name=full_name, commit_title=commit_title)
+'''.format(separate=separate_name(version, build), separate_url=separate_base + separate_name(version, build), separate_full=separate_name(version, build, full=True), separate_full_url=separate_base + separate_name(version, build, full=True), whats_new=whats_new, source_url=source_url, playcover_url=playcover_url, asset_name=asset_name, full_name=full_name, commit_title=commit_title)
     # The uploaded file keeps its own name (a `#label` only changes the label), so it is copied under the asset name.
     upload_dir = tempfile.mkdtemp()
     upload_path = os.path.join(upload_dir, asset_name)
@@ -502,6 +562,7 @@ def main():
     # The untouched build, with the share extension, widgets and the rest, for those with a paid developer account.
     full_path = os.path.join(upload_dir, full_name)
     shutil.copyfile(ipa, full_path)
+    publish_separate(repo, ipa, version, build)
     target = ['--target', os.environ['GITHUB_SHA']] if os.environ.get('GITHUB_SHA') else []
     gh('release', 'create', tag, upload_path, full_path, '--repo', repo, *target, '--title', 'AstraGram {} Alpha ({})'.format(marketing_version(build), build), '--notes', notes, '--latest')
     print('released', tag)

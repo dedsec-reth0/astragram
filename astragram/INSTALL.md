@@ -32,7 +32,10 @@ gh run watch --repo dedsec-reth0/astragram
 1. создаёт релиз `v<версия>-<сборка>` с двумя файлами:
    - `AstraGram-<версия>-<сборка>.ipa` — без расширений приложения, нужен 1 App ID (бесплатный Apple ID);
    - `AstraGram-<версия>-<сборка>-full.ipa` — со всеми расширениями, нужно 7 App ID;
-2. обновляет источник AltStore, адрес которого не меняется:
+   Обычный IPA носит ID официального Telegram, поэтому iOS не ставит его рядом с Telegram; менять ID нельзя, иначе
+   у нынешних пользователей обновление встанет пустым приложением. Для новых [separate_ipa.py](ci/separate_ipa.py)
+   делает ту же сборку с ID `com.astragram.ios`: файлы `…-separate.ipa` и `…-separate-full.ipa` в пре-релизе `separate`;
+2. обновляет источник AltStore (в нём две записи: «AstraGram» и «AstraGram рядом с Telegram»), адрес которого не меняется:
 
    ```
    https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/source.json

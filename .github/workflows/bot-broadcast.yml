@@ -1,0 +1,65 @@
+name: Bot Broadcast
+
+# Sends a post from the AstraGram bot to everyone it can reach, the same way the admin's «Новый пост» does: the post
+# goes to the admin's chat first, then its copies are queued in D1 and the worker's cron sends them (20 a minute) and
+# reports to the admin. Run by hand with the name of a file in astragram/streak-bot/broadcasts (Telegram HTML).
+# Prints only counts: this repository's logs are public.
+
+on:
+  workflow_dispatch:
+    inputs:
+      post:
+        description: 'File name without .html, e.g. 1.0.71'
+        required: true
+
+concurrency:
+  group: bot-broadcast
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  broadcast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BOT_TOKEN: ${{ secrets.STREAK_BOT_TOKEN }}
+      WRANGLER: npx --yes wrangler@4.155.0
+      POST: ${{ inputs.post }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Queue the post
+        run: |
+          set -euo pipefail
+          [[ "$POST" =~ ^[0-9A-Za-z.-]+$ ]] || { echo "::error::bad post name"; exit 1; }
+          file="astragram/streak-bot/broadcasts/$POST.html"
+          [ -f "$file" ] || { echo "::error::no such post"; exit 1; }
+          key="broadcast:$POST"
+          d1() { $WRANGLER d1 execute astragram-streaks --remote --json --command "$1"; }
+          sent=$(d1 "SELECT COUNT(*) AS n FROM kv WHERE key = '$key'" | jq -r '.[0].results[0].n')
+          [ "$sent" = "0" ] || { echo "::error::this post was already sent"; exit 1; }
+          admin=$(node -e 'const s=require("fs").readFileSync("astragram/streak-bot/worker.js","utf8");const m=s.match(/const ADMIN_ID = ([0-9_+ ]+);/);if(!m)process.exit(1);console.log(eval(m[1]))')
+          echo "::add-mask::$admin"
+          res=$(curl -sS -X POST "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" --form-string "chat_id=$admin" \
+            --form-string "text=$(cat "$file")" --form-string parse_mode=HTML --form-string 'link_preview_options={"is_disabled":true}')
+          echo "$res" | jq -e .ok > /dev/null || { echo "::error::$(echo "$res" | jq -r .description)"; exit 1; }
+          msg=$(echo "$res" | jq -r .result.message_id)
+          # RECIPIENTS: the same people as broadcastRecipients in worker.js.
+          who="SELECT tg_id FROM (SELECT tg_id FROM friends WHERE stopped = 0 UNION SELECT tg_id FROM owners WHERE tg_id NOT IN (SELECT tg_id FROM friends WHERE stopped = 1)) WHERE tg_id != $admin AND tg_id NOT IN (SELECT tg_id FROM bot_bans WHERE kind = 'ban' AND (until = 0 OR until > CAST(strftime('%s','now') AS INTEGER)))"
+          t="CAST(strftime('%s','now') AS INTEGER)"
+          d1 "INSERT INTO kv (key, value, updated_at) VALUES ('$key', '$msg', $t); INSERT INTO broadcasts (total, created_at) SELECT COUNT(*), $t FROM ($who); INSERT INTO broadcast_queue (broadcast_id, chat_id, from_chat, msg_id, created_at) SELECT (SELECT MAX(id) FROM broadcasts), tg_id, $admin, $msg, $t FROM ($who);" > /dev/null
+          d1 "SELECT total, delivered, failed FROM broadcasts ORDER BY id DESC LIMIT 1" | jq -c '.[0].results'
+      - name: Wait for the delivery
+        run: |
+          for _ in $(seq 1 16); do
+            sleep 30
+            row=$($WRANGLER d1 execute astragram-streaks --remote --json --command "SELECT total, delivered, failed, done FROM broadcasts ORDER BY id DESC LIMIT 1" | jq -c '.[0].results[0]')
+            echo "$row"
+            [ "$(echo "$row" | jq -r .done)" = "1" ] && break
+          done

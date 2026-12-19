@@ -76,6 +76,7 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/pla
 
 | | IPA | App ID |
 | --- | --- | --- |
+| **Рядом с Telegram** | [`AstraGram-<version>-<build>-separate.ipa`](https://github.com/dedsec-reth0/astragram/releases/tag/separate) | Ставишь впервые: обычный Telegram удалять не нужно. Бесплатный Apple ID, 1 App ID. |
 | **Обычный** | `AstraGram-<version>-<build>.ipa` | Бесплатный Apple ID. Без расширений — виджетов и «Поделиться». Нужен 1 App ID. |
 | **Full** | `AstraGram-<version>-<build>-full.ipa` | Платный аккаунт разработчика. Со всеми расширениями. Нужно 7 App ID. |
 

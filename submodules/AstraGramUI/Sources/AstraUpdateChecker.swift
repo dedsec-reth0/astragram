@@ -36,6 +36,12 @@ public enum AstraUpdateChecker {
         return Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
     }
 
+    /// The build under AstraGram's own bundle ID, which installs next to the official Telegram. The IPA is marked by
+    /// astragram/ci/separate_ipa.py; a signer may change the ID itself.
+    private static var hasSeparateId: Bool {
+        return Bundle.main.infoDictionary?["AstraSeparateID"] as? Bool ?? false
+    }
+
     private static func fetchLatest(completion: @escaping (Release?) -> Void) {
         guard let url = URL(string: "https://api.github.com/repos/\(AstraUpdateChecker.repository)/releases/latest") else {
             completion(nil)
@@ -55,7 +61,11 @@ public enum AstraUpdateChecker {
                     // publish_release.py does for the AltStore source. Older releases have only one .ipa.
                     let ipas = assets.compactMap { $0["browser_download_url"] as? String }.filter { $0.hasSuffix(".ipa") }
                     let ipaUrl = ipas.first(where: { !$0.hasSuffix("-full.ipa") }) ?? ipas.first
-                    if let ipaUrl = ipaUrl {
+                    if AstraUpdateChecker.hasSeparateId {
+                        // Uploaded by publish_release.py before the release itself, to a pre-release of its own.
+                        let ipaUrl = "https://github.com/\(AstraUpdateChecker.repository)/releases/download/separate/AstraGram-\(parts[0])-\(build)-separate.ipa"
+                        release = Release(version: String(parts[0]), build: build, ipaUrl: ipaUrl, pageUrl: object["html_url"] as? String ?? "", notes: object["body"] as? String ?? "")
+                    } else if let ipaUrl = ipaUrl {
                         release = Release(version: String(parts[0]), build: build, ipaUrl: ipaUrl, pageUrl: object["html_url"] as? String ?? "", notes: object["body"] as? String ?? "")
                     }
                 }

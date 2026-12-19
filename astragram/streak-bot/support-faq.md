@@ -8,6 +8,12 @@
 https://github.com/dedsec-reth0/astragram/releases/latest . Пошагово — на сайте https://dedsec-reth0.github.io/astragram/install/ . Бесплатному Apple ID подходит обычная IPA (без «full»), ей нужен
 1 App ID; для «full» нужно 7 App ID.
 
+## iOS пишет «Приложение „Telegram“ уже установлено», ID пакета такой же. Нужно ли удалять обычный Telegram?
+Нет, начиная с 1.0.71. Поставьте версию со своим ID: в источнике AltStore/SideStore это «AstraGram рядом с Telegram», файлом —
+AstraGram-…-separate.ipa отсюда: https://github.com/dedsec-reth0/astragram/releases/tag/separate . Она встаёт рядом с обычным
+Telegram. Если AstraGram уже стоит, она будет вторым приложением: войти в неё нужно заново, сохранённые сообщения и настройки
+остаются в прежней. Чтобы просто обновиться, берите обычную запись «AstraGram» — вход и данные сохраняются.
+
 ## Как установить AstraGram на Mac (без iPhone)?
 На Mac с процессором Apple Silicon (M1 и новее) — через PlayCover (https://playcover.io). Открой PlayCover → Settings → IPA Sources → + (или IPA Library → Add Source) и вставь адрес источника: https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json . Затем найди AstraGram в списке и скачай. PlayCover ставит iOS-приложения на macOS без джейлбрейка; это не AltStore/SideStore, у него отдельный адрес источника. Обновления приходят туда же.
 
