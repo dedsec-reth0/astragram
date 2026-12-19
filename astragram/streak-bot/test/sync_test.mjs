@@ -713,6 +713,12 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('no neurons: money reaches the developer', sent.some((m) => m.chat_id === 810 && /Передал разработчику/.test(m.text || '')), true);
   delete env.AI;
 
+  // 13c. The widget's numbers: sums only, kept for a while, and no failure when YouTube does not answer.
+  r = await worker.fetch({ url: 'https://bot.example/api/stats', method: 'GET', headers: { get: () => null } }, env);
+  const stats = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
+  check('stats: accounts', stats.users, q('SELECT COUNT(*) AS c FROM (SELECT tg_id FROM owners UNION SELECT tg_id FROM badges)')[0].c);
+  check('stats: only numbers', Object.entries(stats).every(([k, v]) => k === 'youtube' || typeof v === 'number'), true);
+
   // 14. "Delete my data": every table, proven by the token or by signed web-app data.
   q("INSERT OR REPLACE INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (200, 'C', '', 'c', 1)");
   q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (200, 0, 0)');

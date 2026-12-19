@@ -470,6 +470,53 @@ async function handleStatus(env) {
   return json({ blocked: true, message: row.message || '', messageEn: row.message_en || '', url: row.url || '' });
 }
 
+// GET /api/stats: AstraGram in numbers, for the owner's Home Screen widget. Only sums, nothing about any person. Open to
+// everybody like /api/status, so it is kept for 10 minutes (kv 'stats') and a flood costs one small read a request.
+const STATS_KEEP = 600;
+const YOUTUBE_KEEP = 3600;
+const YOUTUBE_CHANNEL = 'UCcvDjSQVALu6hPBJ-wfRG9g';
+
+async function youtubeStats() {
+  const response = await fetch(`https://www.youtube.com/channel/${YOUTUBE_CHANNEL}/about?hl=en`, {
+    headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'accept-language': 'en', cookie: 'SOCS=CAI' },
+  });
+  const page = await response.text();
+  const number = (key) => { const m = page.match(new RegExp(`"${key}":"([\\d,]+) `)); return m ? Number(m[1].replace(/,/g, '')) : null; };
+  const views = number('viewCountText');
+  if (views === null) throw new Error(`no view count on the page (HTTP ${response.status}, ${page.length} characters)`);
+  return { views, subscribers: number('subscriberCountText'), videos: number('videoCountText') };
+}
+
+async function handleStats(env) {
+  const t = now(), day = 86400;
+  let kept = null;
+  try { kept = JSON.parse((await kvGet(env, 'stats')) || 'null'); } catch (_) {}
+  if (kept && t - kept.at < STATS_KEEP) return json(kept);
+  const count = async (sql, ...args) => (await env.DB.prepare(sql).bind(...args).first()).c;
+  let youtube = (kept && kept.youtube) || null;
+  if (!youtube || t - (youtube.at || 0) >= YOUTUBE_KEEP) {
+    try {
+      youtube = { ...(await youtubeStats()), at: t };
+    } catch (error) {
+      console.error('youtube stats failed', error && error.message);   // the last numbers stay
+    }
+  }
+  const stats = {
+    at: t,
+    // As in the admin panel: accounts linked to the bot, or with the badge on.
+    users: await count('SELECT COUNT(*) AS c FROM (SELECT tg_id FROM owners UNION SELECT tg_id FROM badges)'),
+    active1: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - day),
+    active7: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - 7 * day),
+    new7: await count('SELECT COUNT(*) AS c FROM (SELECT tg_id FROM owners GROUP BY tg_id HAVING MIN(created_at) >= ?)', t - 7 * day),
+    bot: await count('SELECT COUNT(*) AS c FROM friends WHERE stopped = 0'),
+    streaks: await count('SELECT COUNT(*) AS c FROM pairs'),
+    gifts: await count('SELECT COUNT(*) AS c FROM visual_gift_received'),
+    youtube,
+  };
+  await kvSet(env, 'stats', JSON.stringify(stats));
+  return json(stats);
+}
+
 function timingSafeEqual(a, b) {
   if (a.length !== b.length) return false;
   let out = 0;
@@ -2846,6 +2893,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/tg') return handleTelegram(request, env);
     if (request.method === 'GET' && url.pathname === '/api/status') return handleStatus(env);
+    if (request.method === 'GET' && url.pathname === '/api/stats') return handleStats(env);
     if (request.method === 'POST' && url.pathname === '/api/control') return handleControl(request, env);
     if (request.method === 'POST' && url.pathname === '/api/sync') return handleSync(request, env);
     if (request.method === 'POST' && url.pathname === '/api/badge') return handleBadge(request, env);
