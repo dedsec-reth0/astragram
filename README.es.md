@@ -116,7 +116,7 @@ Los servidores de Telegram solo envían push a apps con un certificado que conoc
 
 <table><tr>
 <td width="33%" valign="top"><b>El código es abierto. Todo</b><br><sub>El código fuente está en <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> bajo GPL-2.0, basado en el código abierto de Telegram-iOS.</sub></td>
-<td width="33%" valign="top"><b>Lo compila GitHub, no nosotros</b><br><sub>Cada compilación se ejecuta en GitHub Actions y su registro es público. Cada versión tiene una etiqueta en el commit del que se compiló.</sub></td>
+<td width="33%" valign="top"><b>Lo compilamos en nuestro MacBook</b><br><sub>Por ahora, porque es más rápido. Más adelante las compilaciones podrían volver a GitHub Actions. Cada versión tiene una etiqueta en el commit del que se compiló.</sub></td>
 <td width="33%" valign="top"><b>Las claves API son tuyas</b><br><sub>En el primer inicio introduces tu propio API ID y Hash de my.telegram.org.</sub></td>
 </tr></table>
 

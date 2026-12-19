@@ -116,7 +116,7 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/pla
 
 <table><tr>
 <td width="33%" valign="top"><b>Код відкритий. Увесь</b><br><sub>Вихідний код лежить на <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> під ліцензією GPL-2.0. Основа — відкритий код Telegram-iOS.</sub></td>
-<td width="33%" valign="top"><b>Збирає GitHub, а не ми</b><br><sub>Кожна збірка йде на GitHub Actions — її журнал бачать усі. Реліз позначений тегом на коміт, з якого зібраний.</sub></td>
+<td width="33%" valign="top"><b>Збираємо на своєму MacBook</b><br><sub>Поки що так: на ньому швидше. Згодом збірки можуть повернутися на GitHub Actions. Реліз позначений тегом на коміт, з якого зібраний.</sub></td>
 <td width="33%" valign="top"><b>Ключі API — твої</b><br><sub>Під час першого запуску ти вводиш свої API ID і Hash з my.telegram.org.</sub></td>
 </tr></table>
 

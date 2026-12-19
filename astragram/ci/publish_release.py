@@ -104,7 +104,7 @@ SEPARATE_NOTES = '''AstraGram со своим ID приложения: став�
 Если AstraGram у вас уже стоит, это будет второе приложение: в него нужно войти заново. Чтобы просто обновиться, берите файл из [последнего релиза](https://github.com/dedsec-reth0/astragram/releases/latest).'''
 SOURCE_DESCRIPTION = '''Сборки AstraGram для iOS: Telegram с режимом призрака, сохранением удалённых сообщений и плагинами.
 
-Каждая сборка выходит здесь сразу после GitHub Actions. В ней нет ключей Telegram API: при первом запуске введите свои с my.telegram.org.'''
+Новые сборки выходят здесь сразу после релиза. В ней нет ключей Telegram API: при первом запуске введите свои с my.telegram.org.'''
 
 
 def gh(*args, check=True):

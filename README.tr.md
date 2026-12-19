@@ -116,7 +116,7 @@ Telegram sunucuları push’u yalnızca tanıdıkları sertifikaya sahip uygulam
 
 <table><tr>
 <td width="33%" valign="top"><b>Kod açık. Tamamı</b><br><sub>Kaynak kodu GPL-2.0 lisansıyla <a href="https://github.com/dedsec-reth0/astragram">GitHub</a>’da; temeli Telegram-iOS’un açık kodu.</sub></td>
-<td width="33%" valign="top"><b>Derleyen GitHub, biz değiliz</b><br><sub>Her derleme GitHub Actions’ta çalışır ve kaydı herkese açıktır. Her sürüm, derlendiği commit’e etiketlenir.</sub></td>
+<td width="33%" valign="top"><b>Kendi MacBook’umuzda derliyoruz</b><br><sub>Şimdilik böyle, çünkü daha hızlı. Derlemeler ileride GitHub Actions’a dönebilir. Her sürüm, derlendiği commit’e etiketlenir.</sub></td>
 <td width="33%" valign="top"><b>API anahtarları senin</b><br><sub>İlk açılışta my.telegram.org’dan aldığın kendi API ID ve Hash’ini girersin.</sub></td>
 </tr></table>
 
