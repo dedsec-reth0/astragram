@@ -54,10 +54,26 @@ def settings_reference():
     return '\n\n'.join(f'## Настройки → AstraGram → {page}\n' + '\n'.join(rows) for page, rows in pages.items())
 
 
+# The rows support-faq.md sends people to, besides the pages.
+ENGLISH_ROWS = ['showObservedActivity', 'onlineAlerts', 'ghostExceptions', 'ghostSchedule', 'markReadAfterSend', 'sendViaSchedule',
+                'deletedMessages', 'editHistory', 'keptMediaLimit', 'keepSelfDestructing', 'removeCopyRestrictions', 'allowScreenshots',
+                'lockedChats', 'hiddenChats', 'checkUpdatesNow', 'backgroundNotifications', 'keepAliveInBackground', 'localPremium',
+                'onDeviceTranscription', 'bulkSave']
+
+
+def english_names():
+    """The app's own English names, so answers in other languages do not invent a translation."""
+    pairs = {key: (ru, en) for key, ru, en in re.findall(
+        r'public var (\w+): String \{ t\("((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"', read(os.path.join(UI, 'AstraStrings.swift')))}
+    keys = [key for key in pairs if key.startswith('page')] + ENGLISH_ROWS
+    return 'Настройки = Settings; ' + '; '.join(f'{pairs[key][0]} = {pairs[key][1]}' for key in keys)
+
+
 def main():
     body = clean_markdown(read(os.path.join(HERE, 'support-faq.md')).split('\n## ', 1)[1])
     body = '# РЕГЛАМЕНТ: вопросы и готовые ответы\n\n## ' + body
     body += '\n\n# ВСЕ НАСТРОЙКИ\n\n' + settings_reference()
+    body += '\n\n# SETTINGS NAMES IN ENGLISH\n\n' + english_names()
     body += '\n\n# ЧТО НОВОГО (сверху самое новое)\n'
     budget = min(NEWS_CHARS, MAX_CHARS - len(body))
     for line in read(os.path.join(REPO, 'astragram', 'WHATSNEW.md')).splitlines():
