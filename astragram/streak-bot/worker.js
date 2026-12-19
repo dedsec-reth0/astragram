@@ -1752,6 +1752,23 @@ async function adminAiTest(env, question) {
   await sendAdminLong(env, lines.join('\n'));
 }
 
+// POST /api/ai-check {model, messages}: one model run for test/ai_eval.mjs, which checks a new prompt or knowledge
+// before clients see it. Only for whoever holds the bot token (the same secret as Telegram's webhook). Reads and
+// writes no user data.
+async function handleAiCheck(request, env) {
+  if (!timingSafeEqual(request.headers.get('x-telegram-bot-api-secret-token') || '', await webhookSecret(env))) {
+    return new Response('forbidden', { status: 403 });
+  }
+  const json = (body) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  try {
+    const { model, messages } = await request.json();
+    if (!env.AI || !AI_MODELS.includes(model) || !Array.isArray(messages)) return json({ error: 'bad request' });
+    return json(await aiRun(env, model, messages, 700));
+  } catch (error) {
+    return json({ error: String((error && error.message) || error).slice(0, 500) });
+  }
+}
+
 // One line of the AI's conversation log (see ai_log in schema.sql).
 async function aiLog(env, from, question, answer, handedOff) {
   try {
@@ -2752,6 +2769,7 @@ export default {
     if (request.method === 'GET' && url.pathname === '/admin') return new Response(ADMIN_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline' https://telegram.org; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'" } });
     // The page the signed web-app data is requested for: the app reads the data from the address and never opens it.
     if (url.pathname === '/webapp') return new Response('<!doctype html><title>AstraGram</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    if (request.method === 'POST' && url.pathname === '/api/ai-check') return handleAiCheck(request, env);
     if (url.pathname === '/setup') return handleSetup(url, env);
     if (url.pathname === '/') return new Response('AstraGram streak bot', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     return new Response('not found', { status: 404 });
