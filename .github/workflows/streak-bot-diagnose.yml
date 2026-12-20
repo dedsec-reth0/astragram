@@ -56,3 +56,16 @@ jobs:
             curl -sS -m 60 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d "$BODY" "$API/run/$m" | jq -c '{success, errors, result}' | cut -c1-900
             echo "   ($(( $(date +%s) - start )) s)"
           done
+      - name: Neurons
+        # Where the day's free Workers AI allowance goes: totals per hour and model (numbers only). The token may lack
+        # the Analytics permission; then Cloudflare's refusal is printed.
+        run: |
+          SINCE=$(date -u -d '-48 hours' +%Y-%m-%dT%H:00:00Z)
+          for F in "datetimeHour modelId" "date"; do
+            jq -cn --arg a "$CLOUDFLARE_ACCOUNT_ID" --arg s "$SINCE" --arg f "$F" '{query: ("query($a:String!,$s:Time!){viewer{accounts(filter:{accountTag:$a}){aiInferenceAdaptiveGroups(limit:200,filter:{datetime_geq:$s}){count sum{totalNeurons} dimensions{" + $f + "}}}}}"), variables:{a:$a,s:$s}}' \
+              | curl -sS https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d @- \
+              | jq -c 'if .errors then (.errors | map(.message)) else (.data.viewer.accounts[0].aiInferenceAdaptiveGroups | sort_by(.dimensions.datetimeHour // .dimensions.date) | .[]) end'
+          done
+      - name: Workers of the account
+        run: |
+          curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" | jq -r 'if .success then "workers: \(.result | length)" else (.errors | tostring) end'
