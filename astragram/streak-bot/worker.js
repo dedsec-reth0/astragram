@@ -1825,6 +1825,7 @@ function aiParse(raw) {
   let text = (raw || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/\*\*|__|^#+\s*/gm, '').trim();
   const human = /\[HUMAN\]|\bHANDOFF\b/i.test(text);
   text = text.replace(/\[HUMAN\]|\bHANDOFF\b/gi, '').trim();
+  text = text.replace(/\bastra[ -]?gra(?:m|mm|ph|f)\b(?![./])/gi, (w) => (w === 'astragram' ? w : 'AstraGram'));   // small models misspell the name; links stay as they are
   if (text.length > AI_MAX_ANSWER) text = text.slice(0, AI_MAX_ANSWER).replace(/\s+\S*$/, '') + '…';
   return { text, human };
 }
