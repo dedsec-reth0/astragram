@@ -1326,8 +1326,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки и оформление AstraGram, которые видны другим пользователям.\n• Сообщения после /support — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI; на сообщениях он не обучается); отзывы из приложения — с IP-адресом против спама.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а все данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts and profile look, which other users can see.\n• Messages after /support — the developer reads them; feedback from the app — with the IP address, against spam.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and all data deleted with one button: AstraGram → Privacy & Data. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки и оформление AstraGram, которые видны другим пользователям.\n• Сообщения после /support — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а все данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts and profile look, which other users can see.\n• Messages after /support — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and all data deleted with one button: AstraGram → Privacy & Data. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -1563,6 +1563,31 @@ const AI_MODELS = [
   // Last: it spends the whole answer on reasoning and often returns nothing after 17 seconds (19.12.2026).
   '@cf/google/gemma-4-26b-a4b-it',
 ];
+// The spare helper, for when Cloudflare's allowance is spent or it refuses: Groq (secret GROQ_API_KEY, free plan: up to
+// 100 requests a day and 8,000 tokens a minute for each model). Groq does not keep or learn from the requests by
+// default (console.groq.com/docs/your-data). Without the secret only Cloudflare is used.
+const GROQ = 'groq:';
+const GROQ_MODELS = ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-20b'];
+const GROQ_TIMEOUT = 20000;
+
+function aiModels(env) {
+  return [...(env.AI ? AI_MODELS : []), ...(env.GROQ_API_KEY ? GROQ_MODELS : [])];
+}
+
+async function groqRun(env, model, messages, maxTokens) {
+  const ask = (extra) => fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, 'content-type': 'application/json' },
+    // These models think before they answer, and the thoughts count as output.
+    body: JSON.stringify({ model: model.slice(GROQ.length), messages, temperature: 0.3, max_completion_tokens: maxTokens + 500, ...extra }),
+    signal: AbortSignal.timeout(GROQ_TIMEOUT),
+  });
+  let response = await ask({ reasoning_effort: /gpt-oss/.test(model) ? 'low' : 'none' });
+  if (response.status === 400) response = await ask({});   // a model without that setting
+  if (!response.ok) throw new Error(`Groq ${response.status}: ${(await response.text()).slice(0, 300)}`);
+  return response.json();
+}
+
 const AI_SKIP_BROKEN = 24 * 3600;
 const AI_SKIP_EMPTY = 6 * 3600;
 
@@ -1583,13 +1608,14 @@ async function aiSkip(env, model, seconds) {
 
 // One model run: {text, raw} (text '' when the model said nothing usable). Throws the model's error.
 async function aiRun(env, model, messages, maxTokens) {
-  const raw = await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.3 });
+  const raw = model.startsWith(GROQ) ? await groqRun(env, model, messages, maxTokens)
+    : await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.3 });
   return { ...aiParse(aiText(raw)), raw };
 }
 
 // An error that will not pass by itself: the model is not allowed for this account or is gone.
 function aiBrokenModel(error) {
-  return /5018|not allowed|deprecat|not found|no such model|unknown model|5007/i.test(String((error && error.message) || error));
+  return /5018|not allowed|deprecat|decommission|does not exist|not found|no such model|unknown model|5007/i.test(String((error && error.message) || error));
 }
 const AI_MAX_QUESTION = 2000;
 const AI_MAX_ANSWER = 1500;
@@ -1697,13 +1723,13 @@ async function sendTopic(env, callback) {
 
 // What of the knowledge goes with a question. Every character costs neurons, so a Russian question gets the closest
 // playbook entries and only the settings rows that share a word with it; one that meets little of it gets the whole
-// playbook. Other languages get everything.
+// playbook. Other languages get the playbook and the English names of the settings.
 const AI_TOP_ENTRIES = 10;
 
 function aiKnowledge(question, ru) {
   const print = (entries) => entries.map((e) => `## ${e.title}\n${e.answer}${e.note ? `\nБоту: ${e.note}` : ''}`).join('\n\n');
   const rest = KNOWLEDGE.slice(KNOWLEDGE.indexOf('\n# ВСЕ НАСТРОЙКИ'));
-  if (!ru) return `# РЕГЛАМЕНТ\n\n${print(PLAYBOOK)}\n${rest}`;
+  if (!ru) return `# РЕГЛАМЕНТ\n\n${print(PLAYBOOK)}\n${rest.slice(rest.indexOf('\n# SETTINGS NAMES IN ENGLISH')).split('\n# ЧТО НОВОГО')[0]}`;
   const ranked = aiRank(question);
   if (/^[^а-яёa-z]*(привет|здравствуй|добр(ый|ое|ой)|хай|салам|спасибо|благодар|ок(ей)?(?![а-яё]))/i.test(question) && !ranked.length) {
     return `Ты умеешь помочь с такими вопросами:\n${PLAYBOOK.map((e) => e.title).join('\n')}`;
@@ -1797,7 +1823,7 @@ const AI_HISTORY_TURNS = 4;
 // The AI's reply to `question`, with the last few exchanges as context: {text, human}. text is '' when every model
 // failed; null when the AI is off.
 async function aiAnswer(env, userId, question, ru) {
-  if (!env.AI || (await kvGet(env, 'ai_off')) === '1') return null;
+  if (!aiModels(env).length || (await kvGet(env, 'ai_off')) === '1') return null;
   const messages = [];
   let topic = question;
   try {
@@ -1813,11 +1839,11 @@ async function aiAnswer(env, userId, question, ru) {
   messages.unshift({ role: 'system', content: aiSystemPrompt(ru, topic) });
   messages.push({ role: 'user', content: question });
   const skips = await aiSkips(env);
-  // The allowance is one for all models: after "used up" nobody asks them for a quarter of an hour, so the client gets
-  // the ready answer at once.
-  const spent = Number(await kvGet(env, 'ai_spent')) || 0;
-  for (const model of spent > now() ? [] : AI_MODELS) {
-    if (skips[model]) continue;
+  // Cloudflare's allowance is one for all its models: after "used up" nobody asks them for a quarter of an hour, so the
+  // client gets the spare helper or the ready answer at once.
+  let spent = (Number(await kvGet(env, 'ai_spent')) || 0) > now();
+  for (const model of aiModels(env)) {
+    if (skips[model] || (spent && !model.startsWith(GROQ))) continue;
     try {
       const reply = await aiRun(env, model, messages, 700);
       if (reply.text) return { text: reply.text, human: reply.human || AI_ALWAYS_HUMAN.test(question) };
@@ -1829,7 +1855,7 @@ async function aiAnswer(env, userId, question, ru) {
       await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
       if (/daily free allocation/i.test(String(error && error.message))) {
         await kvSet(env, 'ai_spent', String(now() + 900));
-        break;
+        spent = true;
       }
     }
   }
@@ -1899,12 +1925,12 @@ async function withTyping(env, chatId, work) {
 // /aitest <question>: the admin's own check. Runs every model on the question as a client would ask it and reports
 // each one's answer or error, so a silent AI can be told apart from a missing answer in the knowledge.
 async function adminAiTest(env, question) {
-  const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Привязка AI: ${env.AI ? 'есть' : 'НЕТ'}. Выключен командой /ai off: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
+  const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Cloudflare: ${env.AI ? 'подключён' : 'НЕТ'}. Запасной (Groq): ${env.GROQ_API_KEY ? 'подключён' : 'нет ключа'}. Выключен командой /ai off: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
   let ok = 0;
-  if (env.AI) {
+  if (aiModels(env).length) {
     const messages = [{ role: 'system', content: aiSystemPrompt(true, question) }, { role: 'user', content: question }];
     await kvSet(env, 'ai_skip', '');
-    for (const model of AI_MODELS) {
+    for (const model of aiModels(env)) {
       const started = Date.now();
       const took = () => ((Date.now() - started) / 1000).toFixed(1);
       try {
@@ -1922,7 +1948,7 @@ async function adminAiTest(env, question) {
       }
     }
   }
-  lines.push(ok ? `Итог: работает моделей ${ok} из ${AI_MODELS.length}, клиентам отвечает первая рабочая (✅ выше всех).` : '🔴 Итог: ни одна модель не ответила — вопросы клиентов идут вам.',
+  lines.push(ok ? `Итог: работает моделей ${ok} из ${aiModels(env).length}, клиентам отвечает первая рабочая (✅ выше всех).` : '🔴 Итог: ни одна модель не ответила — вопросы клиентов идут вам.',
     '«Передаст вам» — ИИ ответил клиенту и попросил разработчика подключиться (ошибка, оплата, нет ответа в базе).');
   await sendAdminLong(env, lines.join('\n'));
 }
@@ -1937,7 +1963,7 @@ async function handleAiCheck(request, env) {
   const json = (body) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   try {
     const { model, messages } = await request.json();
-    if (!env.AI || !AI_MODELS.includes(model) || !Array.isArray(messages)) return json({ error: 'bad request' });
+    if (!aiModels(env).includes(model) || !Array.isArray(messages)) return json({ error: 'bad request' });
     return json(await aiRun(env, model, messages, 700));
   } catch (error) {
     return json({ error: String((error && error.message) || error).slice(0, 500) });
@@ -2118,9 +2144,10 @@ async function adminAiStatus(env, note) {
   const off = (await kvGet(env, 'ai_off')) === '1';
   const lines = [];
   if (note) lines.push(note, '');
-  if (!env.AI) lines.push('🔴 ИИ не подключён к боту (нет привязки AI в wrangler.toml). Команды здесь не помогут.');
+  if (!aiModels(env).length) lines.push('🔴 ИИ не подключён к боту (нет привязки AI в wrangler.toml). Команды здесь не помогут.');
   else if (off) lines.push('⏸ ИИ-помощник ВЫКЛЮЧЕН: все вопросы клиентов идут вам без автоответа.');
   else lines.push('🟢 ИИ-помощник включён: отвечает клиентам сам, сложное передаёт вам.');
+  lines.push(`Запасной ИИ (Groq): ${env.GROQ_API_KEY ? 'подключён' : 'нет ключа'}.`);
   const live = await liveChats(env);
   if (live.length) {
     lines.push('', `🧑‍💻 Чаты у вас (ИИ в них молчит): ${live.length}`);
@@ -2150,9 +2177,9 @@ async function adminAiResume(env) {
   const live = await liveChats(env);
   await env.DB.prepare("DELETE FROM kv WHERE key LIKE 'live:%' OR key IN ('ai_last_error', 'ai_fail_alert', 'ai_skip', 'ai_spent')").run();
   let check = '🔴 Проверка: привязки AI нет.';
-  if (env.AI) {
+  if (aiModels(env).length) {
     check = '🔴 Проверка: ни одна модель не ответила.';
-    for (const model of AI_MODELS) {
+    for (const model of aiModels(env)) {
       try {
         const reply = await aiRun(env, model, [{ role: 'system', content: aiSystemPrompt(true, 'Как установить') }, { role: 'user', content: 'Привет' }], 300);
         if (reply.text) { check = `✅ Проверка: ${model} отвечает.`; await kvSet(env, 'ai_last_error', ''); break; }

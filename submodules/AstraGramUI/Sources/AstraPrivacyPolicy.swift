@@ -14,7 +14,7 @@ import TextFormat
 /// Keep all three in step with what the app and `astragram/streak-bot/worker.js` really do.
 public enum AstraPrivacyPolicy {
     public static let url = "https://dedsec-reth0.github.io/astragram/privacy/"
-    public static let revision = "30.11.2026"
+    public static let revision = "20.12.2026"
 
     struct Section {
         let title: String
@@ -52,8 +52,8 @@ public enum AstraPrivacyPolicy {
                 "Разработчик AstraGram — в панели администратора: список пользователей (ID, имя, username, дата подключения, последняя активность, значок), общая статистика, сообщения поддержки и отзывы. Кроме него — только хостинг (Cloudflare) и Telegram, через который работает бот.",
                 "The AstraGram developer, in the admin panel: the user list (ID, name, username, when connected, last active, badge), overall statistics, support messages and feedback. Besides them, only the host (Cloudflare) and Telegram, which the bot runs on.")),
             Section(title: t("Другие сервисы", "Other services"), text: t(
-                "Telegram — вся переписка и перевод сообщений. Cloudflare — хостинг сервера. GitHub — проверка обновлений и магазин тем клавиатуры (картинка темы может загружаться с сайта её автора). ИИ — Pollinations.ai или ваш собственный сервис; текст отправляется только после вашего согласия.",
-                "Telegram — all messaging and message translation. Cloudflare — server hosting. GitHub — update checks and the keyboard theme store (a theme's picture may load from its author's site). AI — Pollinations.ai or your own service; text is sent only after you agree.")),
+                "Telegram — вся переписка и перевод сообщений. Cloudflare — хостинг сервера и ИИ-помощник поддержки в боте; если он недоступен, вопрос поддержке (только текст, без имени и ID) обрабатывает Groq. GitHub — проверка обновлений и магазин тем клавиатуры (картинка темы может загружаться с сайта её автора). ИИ — Pollinations.ai или ваш собственный сервис; текст отправляется только после вашего согласия.",
+                "Telegram — all messaging and message translation. Cloudflare — server hosting and the support bot's AI helper; when it is unavailable, Groq handles the support question (text only, no name or ID). GitHub — update checks and the keyboard theme store (a theme's picture may load from its author's site). AI — Pollinations.ai or your own service; text is sent only after you agree.")),
             Section(title: t("Сколько хранится", "How long it's kept"), text: t(
                 "Огоньки — 30 дней без обновлений. Подключение — 30 дней без активности. Значок — 45 дней. Подарки — 90 дней. Переписка поддержки — 30 дней. Отзывы — 180 дней, их IP — 7 дней. История восстановлений огоньков — около года. Имя и username — полгода после отключения. Всё это можно удалить сразу кнопкой выше.",
                 "Streaks — 30 days without updates. Connection — 30 days without activity. Badge — 45 days. Gifts — 90 days. Support chats — 30 days. Feedback — 180 days, its IP — 7 days. Streak restore history — about a year. Name and username — half a year after disconnecting. All of it can be deleted at once with the button above.")),

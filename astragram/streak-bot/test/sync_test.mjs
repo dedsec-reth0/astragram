@@ -725,6 +725,21 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   if (topic) await clicks(topic.callback_data);
   check('no neurons: topic answers', sent.some((m) => m.method === 'sendMessage' && m.chat_id === 810 && (m.text || '').length > 100 && !/Боту:|Слова:/.test(m.text)), true);
+  // The spare helper (Groq) answers when Cloudflare does not, and gets the question without the client's name.
+  const realFetch = globalThis.fetch, groq = [];
+  globalThis.AbortSignal = globalThis.AbortSignal || { timeout: () => undefined };
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).includes('api.groq.com')) return realFetch(url, init);
+    groq.push(init.body);
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Ответ запасного помощника' } }] }), text: async () => '' };
+  };
+  env.GROQ_API_KEY = 'test';
+  sent.length = 0;
+  await say('у меня странная полоска сверху', 111);
+  check('groq: answers the client', sent.some((m) => m.chat_id === 810 && /Ответ запасного помощника/.test(m.text || '')), true);
+  check('groq: asked once, no id in the request', [groq.length, /810/.test(groq[0] || '')], [1, false]);
+  globalThis.fetch = realFetch;
+  delete env.GROQ_API_KEY;
   q("DELETE FROM kv WHERE key = 'ai_spent'");
   delete env.AI;
 
