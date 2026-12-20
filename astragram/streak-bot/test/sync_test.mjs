@@ -700,17 +700,32 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   globalThis.console = globalThis.console || {};
   console.error = console.error || (() => {});
   globalThis.setTimeout = globalThis.setTimeout || ((done) => Promise.resolve().then(done));
-  env.AI = { run: async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } };
+  let asked = 0;
+  env.AI = { run: async () => { asked++; throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } };
   sent.length = 0;
   await say('не приходят уведомления', 106);
   check('no neurons: ready answer', sent.some((m) => m.method === 'sendMessage' && m.chat_id === 810 && /Уведомления без push/.test(m.text || '')), true);
   check('no neurons: no notes to the bot in it', sent.some((m) => m.chat_id === 810 && /Боту:|Слова:/.test(m.text || '')), false);
   sent.length = 0;
   await say('у меня странная полоска сверху', 107);
+  check('no neurons: tried once, then left alone', asked, 1);
   check('no neurons: unknown question forwarded', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [107]);
   sent.length = 0;
   await say('я задонатил звезды и ничего', 108);
   check('no neurons: money reaches the developer', sent.some((m) => m.chat_id === 810 && /Передал разработчику/.test(m.text || '')), true);
+  sent.length = 0;
+  await say('привет', 109);
+  check('no neurons: greeting answered', sent.some((m) => m.chat_id === 810 && /Рады вас видеть/.test(m.text || '')), true);
+  sent.length = 0;
+  await say('где смотреть удаленные сообщения и как переводить чат на английский', 110);
+  const offer = sent.find((m) => m.chat_id === 810 && /может, ответ уже есть/.test(m.text || ''));
+  check('no neurons: topics offered and forwarded', [!!offer, sent.filter((m) => m.method === 'forwardMessage').length], [true, 1]);
+  const topic = offer && offer.reply_markup.inline_keyboard[0][0];
+  check('no neurons: button data fits Telegram (64 bytes)', !!topic && offer.reply_markup.inline_keyboard.every(([b]) => unescape(encodeURIComponent(b.callback_data)).length <= 64), true);
+  sent.length = 0;
+  if (topic) await clicks(topic.callback_data);
+  check('no neurons: topic answers', sent.some((m) => m.method === 'sendMessage' && m.chat_id === 810 && (m.text || '').length > 100 && !/Боту:|Слова:/.test(m.text)), true);
+  q("DELETE FROM kv WHERE key = 'ai_spent'");
   delete env.AI;
 
   // 13c. The widget's numbers: sums only, kept for a while, and no failure when YouTube does not answer.

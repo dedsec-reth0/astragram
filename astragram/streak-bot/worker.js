@@ -1458,6 +1458,9 @@ async function handleUserCallback(env, callback, ru) {
     case 'u:human':
       await askHuman(env, callback, ru);
       return;
+    default:
+      if (/^u:t\d+:/.test(callback.data)) await sendTopic(env, callback);
+      return;
     case 'u:help':
       await handleMessage(env, { from, chat: { id: from.id, type: 'private' }, text: '/help' });
       return;
@@ -1659,10 +1662,37 @@ function aiRank(question) {
 // The playbook's own answer, for when no model answers (the free daily allowance is spent): only to a short question
 // that clearly meets one entry, else null and the developer answers.
 function aiReadyAnswer(question) {
+  if (/^[^а-яёa-z]*(привет|здравствуй|добр(ый|ое|ой) |хай|салам)[а-яё ,!.)]*$/i.test(question) && question.length < 40) {
+    return { text: 'Здравствуйте! Рады вас видеть 👋 Расскажите, что хотите узнать или что не получается, и разберёмся вместе.', human: false };
+  }
+  if (/^[^а-яёa-z]*(спасибо|благодарю|спс)[а-яё ,!.)]*$/i.test(question) && question.length < 40) {
+    return { text: 'Всегда пожалуйста! Приятного общения в AstraGram 💙', human: false };
+  }
   if (question.length > 160 || !/[а-яё]/i.test(question)) return null;
   const [best, next] = aiRank(question).filter((r) => r.entry.hasWords);
   if (!best || best.score < 2.2 || (next && best.score < next.score * 1.35)) return null;
   return { text: best.entry.answer, human: AI_ALWAYS_HUMAN.test(question) || /Всегда ставить/.test(best.entry.note), title: best.entry.title };
+}
+
+// When no answer is sure: the numbers of the closest playbook entries, offered to the client as buttons.
+const AI_TOPICS = 4;
+function aiTopics(question) {
+  return aiRank(question).filter((r) => r.entry.hasWords && !/Всегда ставить/.test(r.entry.note)).slice(0, AI_TOPICS).map((r) => PLAYBOOK.indexOf(r.entry));
+}
+
+function topicTitle(entry) {
+  const title = entry.title.split(/(?<=[?])\s/)[0];
+  return title.length > 56 ? title.slice(0, 55).replace(/\s+\S*$/, '') + '…' : title;
+}
+
+// A button under "sent to support": the playbook's answer to that topic. An old button after a deploy can point to a
+// moved entry, so it carries the start of the title too.
+async function sendTopic(env, callback) {
+  const [, index, check] = callback.data.match(/^u:t(\d+):(.*)$/) || [];
+  const entry = PLAYBOOK[Number(index)];
+  if (!entry || !entry.title.startsWith(check)) return;
+  await tg(env, 'sendMessage', { chat_id: callback.from.id, text: `${entry.title}\n\n${entry.answer}`.slice(0, 4000),
+    reply_markup: { inline_keyboard: [[{ text: '🙋 Позвать человека', callback_data: 'u:human' }, { text: '💬 Написать ещё', callback_data: 'u:support' }]] } });
 }
 
 // What of the knowledge goes with a question. Every character costs neurons, so a Russian question gets the closest
@@ -1783,7 +1813,10 @@ async function aiAnswer(env, userId, question, ru) {
   messages.unshift({ role: 'system', content: aiSystemPrompt(ru, topic) });
   messages.push({ role: 'user', content: question });
   const skips = await aiSkips(env);
-  for (const model of AI_MODELS) {
+  // The allowance is one for all models: after "used up" nobody asks them for a quarter of an hour, so the client gets
+  // the ready answer at once.
+  const spent = Number(await kvGet(env, 'ai_spent')) || 0;
+  for (const model of spent > now() ? [] : AI_MODELS) {
     if (skips[model]) continue;
     try {
       const reply = await aiRun(env, model, messages, 700);
@@ -1794,10 +1827,14 @@ async function aiAnswer(env, userId, question, ru) {
       console.error('ai failed', model, error && error.message);
       if (aiBrokenModel(error)) await aiSkip(env, model, AI_SKIP_BROKEN);
       await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
+      if (/daily free allocation/i.test(String(error && error.message))) {
+        await kvSet(env, 'ai_spent', String(now() + 900));
+        break;
+      }
     }
   }
   await aiFailAlert(env);
-  return aiReadyAnswer(question) || { text: '', human: true };
+  return aiReadyAnswer(question) || { text: '', human: true, topics: ru ? aiTopics(question) : [] };
 }
 
 // Every model failed: the client's question went to the admin instead. The admin hears about it at most once in
@@ -1822,7 +1859,7 @@ async function aiFailAlert(env) {
 function aiErrorHint(e) {
   const text = e ? String(e.error).toLowerCase() : '';
   if (/neuron|quota|limit|429|capacity|exceeded|allocation/.test(text)) {
-    return 'Похоже, закончился дневной лимит бесплатного Workers AI. Он обновляется в 00:00 UTC (03:00 по Москве) — после этого ИИ заработает сам, или нажмите «Перезапустить».';
+    return 'Cloudflare пишет, что дневной лимит бесплатного Workers AI кончился. По правилам он обновляется в 00:00 UTC (03:00 по Москве), но иногда с опозданием. Бот сам пробует снова каждые 15 минут, а пока отвечает готовыми ответами.';
   }
   if (/5018|not allowed|deprecat|not found|no such model|unknown model|5007|invalid model/.test(text)) {
     return 'Эта модель недоступна аккаунту Cloudflare. Бот пропускает её и берёт следующую из списка; если не работает ни одна — нажмите «Проверить».';
@@ -1927,6 +1964,13 @@ async function aiSupportReply(env, message, ru, forwarded) {
   if (question.length < 2 || question.startsWith('/')) return false;
   const reply = await withTyping(env, from.id, aiAnswer(env, from.id, question.slice(0, AI_MAX_QUESTION), ru));
   if (reply === null || !reply.text) {
+    const topics = (reply && reply.topics) || [];
+    if (topics.length) {
+      if (!forwarded) forwarded = await handleSupport(env, message);
+      const rows = topics.map((i) => [{ text: topicTitle(PLAYBOOK[i]), callback_data: `u:t${i}:${PLAYBOOK[i].title.slice(0, 12)}` }]);
+      const sent = await tg(env, 'sendMessage', { chat_id: from.id, text: '✅ Передал ваш вопрос разработчику, он ответит здесь.\n\nА пока посмотрите, может, ответ уже есть:', reply_markup: { inline_keyboard: rows } });
+      if (sent.ok) { await aiLog(env, from, question, '', 1); return true; }
+    }
     if (reply && forwarded) await aiLog(env, from, question, '', 1);
     return false;
   }
@@ -2104,7 +2148,7 @@ async function adminAiStatus(env, note) {
 async function adminAiResume(env) {
   await kvSet(env, 'ai_off', '');
   const live = await liveChats(env);
-  await env.DB.prepare("DELETE FROM kv WHERE key LIKE 'live:%' OR key IN ('ai_last_error', 'ai_fail_alert', 'ai_skip')").run();
+  await env.DB.prepare("DELETE FROM kv WHERE key LIKE 'live:%' OR key IN ('ai_last_error', 'ai_fail_alert', 'ai_skip', 'ai_spent')").run();
   let check = '🔴 Проверка: привязки AI нет.';
   if (env.AI) {
     check = '🔴 Проверка: ни одна модель не ответила.';
