@@ -1564,8 +1564,8 @@ const AI_MODELS = [
   '@cf/google/gemma-4-26b-a4b-it',
 ];
 // The spare helper, for when Cloudflare's allowance is spent or it refuses: Groq (secret GROQ_API_KEY, free plan: up to
-// 100 requests a day and 8,000 tokens a minute for each model). Groq does not keep or learn from the requests by
-// default (console.groq.com/docs/your-data). Without the secret only Cloudflare is used.
+// 100 requests a day and 8,000 tokens a minute for each model). Groq may keep requests up to 30 days
+// for reliability unless Zero Data Retention is on in its console (Data Controls). Without the secret only Cloudflare is used.
 const GROQ = 'groq:';
 const GROQ_MODELS = ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-20b'];
 const GROQ_TIMEOUT = 20000;
@@ -1578,13 +1578,13 @@ async function groqRun(env, model, messages, maxTokens) {
   const ask = (extra) => fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, 'content-type': 'application/json' },
-    // These models think before they answer, and the thoughts count as output.
-    body: JSON.stringify({ model: model.slice(GROQ.length), messages, temperature: 0.3, max_completion_tokens: maxTokens + 500, ...extra }),
+    // gpt-oss thinks before it answers, and the thoughts count as output. Qwen may write 1,000 tokens a minute.
+    body: JSON.stringify({ model: model.slice(GROQ.length), messages, temperature: 0.3, max_completion_tokens: /qwen/.test(model) ? 900 : maxTokens + 500, ...extra }),
     signal: AbortSignal.timeout(GROQ_TIMEOUT),
   });
   let response = await ask({ reasoning_effort: /gpt-oss/.test(model) ? 'low' : 'none' });
   if (response.status === 400) response = await ask({});   // a model without that setting
-  if (!response.ok) throw new Error(`Groq ${response.status}: ${(await response.text()).slice(0, 300)}`);
+  if (!response.ok) throw new Error(`Groq ${response.status}: ${(await response.text()).replace(/ in organization `[^`]*`/, '').slice(0, 300)}`);
   return response.json();
 }
 
@@ -1697,7 +1697,18 @@ function aiReadyAnswer(question) {
   if (question.length > 160 || !/[а-яё]/i.test(question)) return null;
   const [best, next] = aiRank(question).filter((r) => r.entry.hasWords);
   if (!best || best.score < 2.2 || (next && best.score < next.score * 1.35)) return null;
-  return { text: best.entry.answer, human: AI_ALWAYS_HUMAN.test(question) || /Всегда ставить/.test(best.entry.note), title: best.entry.title };
+  return { text: best.entry.answer, exact: /Дословно/.test(best.entry.note), human: AI_ALWAYS_HUMAN.test(question) || /Всегда ставить/.test(best.entry.note), title: best.entry.title };
+}
+
+// Nobody but Telegram decides about accounts, so no model may promise that one will not be blocked. Such an answer is
+// replaced with the approved one.
+const AI_FALSE_PROMISE = /не\s+(за)?бан(ят|ит)|не\s+заблокиру|без\s+риска|риска?\s+(блокировки\s+)?нет|(won['’]?t|will not|cannot|can['’]?t|not)\s+(get|be)\s+(banned|blocked)|no risk|without (any )?risk|не нарушает/i;
+const AI_SAFE_ANSWER_EN = 'You can use it calmly 💙 Telegram allows third-party apps and issues API keys for them, and you sign in with your own personal keys. Your chats go directly through Telegram\'s servers, and AstraGram\'s code is open. Just chat as usual, without spam or mass messaging: decisions about accounts are made by Telegram itself.';
+
+function aiChecked(text, question) {
+  if (!AI_FALSE_PROMISE.test(text)) return text;
+  const entry = PLAYBOOK.find((e) => /забанить/.test(e.title));
+  return /[а-яё]/i.test(question) && entry ? entry.answer : AI_SAFE_ANSWER_EN;
 }
 
 // When no answer is sure: the numbers of the closest playbook entries, offered to the client as buttons.
@@ -1824,6 +1835,8 @@ const AI_HISTORY_TURNS = 4;
 // failed; null when the AI is off.
 async function aiAnswer(env, userId, question, ru) {
   if (!aiModels(env).length || (await kvGet(env, 'ai_off')) === '1') return null;
+  const ready = aiReadyAnswer(question);
+  if (ready && ready.exact) return ready;   // an answer whose every word was agreed
   const messages = [];
   let topic = question;
   try {
@@ -1846,7 +1859,7 @@ async function aiAnswer(env, userId, question, ru) {
     if (skips[model] || (spent && !model.startsWith(GROQ))) continue;
     try {
       const reply = await aiRun(env, model, messages, 700);
-      if (reply.text) return { text: reply.text, human: reply.human || AI_ALWAYS_HUMAN.test(question) };
+      if (reply.text) return { text: aiChecked(reply.text, question), human: reply.human || AI_ALWAYS_HUMAN.test(question) };
       await aiSkip(env, model, AI_SKIP_EMPTY);
       await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: 'пустой ответ модели' }));
     } catch (error) {
@@ -1964,7 +1977,8 @@ async function handleAiCheck(request, env) {
   try {
     const { model, messages } = await request.json();
     if (!aiModels(env).includes(model) || !Array.isArray(messages)) return json({ error: 'bad request' });
-    return json(await aiRun(env, model, messages, 700));
+    const reply = await aiRun(env, model, messages, 700);
+    return json({ ...reply, text: aiChecked(reply.text, String((messages[messages.length - 1] || {}).content || '')) });
   } catch (error) {
     return json({ error: String((error && error.message) || error).slice(0, 500) });
   }

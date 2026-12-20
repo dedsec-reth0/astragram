@@ -42,6 +42,10 @@ for (const [q, want] of CASES) {
   const bad = ready && /Боту:|Слова:|HUMAN/.test(ready.text);
   print(`${ok && !bad ? 'ok  ' : 'FAIL'} ${q} -> ${got}${want && !top ? ' (NOT IN PROMPT)' : ''} [${aiSystemPrompt(true, q).length}] ${aiRank(q).slice(0, 2).map((r) => r.score.toFixed(1)).join('/')}`);
 }
+for (const [bad, text] of [[true, 'Да, без риска блокировки'], [true, 'аккаунт не забанят'], [true, 'You will not be banned'], [false, 'Можно без джейлбрейка'], [false, 'Чат не заблокирован']]) {
+  const changed = aiChecked(text, 'вопрос') !== text;
+  print(`${changed === bad ? 'ok  ' : 'FAIL'} promise check: ${text}`);
+}
 print('full prompt ' + aiSystemPrompt(false, 'x').length + ', entries ' + PLAYBOOK.length);
 '''.replace('CASES', json.dumps(CASES))
 with tempfile.TemporaryDirectory() as work:
