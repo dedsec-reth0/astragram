@@ -34,6 +34,7 @@ with open(os.path.join(BOT, 'worker.js'), encoding='utf-8') as f:
 with open(os.path.join(BOT, 'knowledge.txt'), encoding='utf-8') as f:
     knowledge = f.read()
 source = source.replace("import KNOWLEDGE from './knowledge.txt';", 'const KNOWLEDGE = ' + json.dumps(knowledge) + ';', 1)
+source = source.replace("import SITE_PAGE from './site.html';", "const SITE_PAGE = '';", 1)
 source += '''
 for (const [q, want] of CASES) {
   const ready = aiReadyAnswer(q), got = ready && ready.title;

@@ -82,11 +82,13 @@ def handle(req):
 
 
 with tempfile.TemporaryDirectory() as work:
-    # jsc cannot import a text module: the support AI's knowledge.txt goes in as a string.
+    # jsc cannot import a text module: the support AI's knowledge.txt and the site's page go in as strings.
     with open(os.path.join(bot, 'knowledge.txt'), encoding='utf-8') as f:
         knowledge = json.dumps(f.read())
     with open(os.path.join(bot, 'worker.js'), encoding='utf-8') as f:
         source = f.read().replace("import KNOWLEDGE from './knowledge.txt';", f'const KNOWLEDGE = {knowledge};', 1)
+    with open(os.path.join(bot, 'site.html'), encoding='utf-8') as f:
+        source = source.replace("import SITE_PAGE from './site.html';", f'const SITE_PAGE = {json.dumps(f.read())};', 1)
     with open(os.path.join(work, 'worker.mjs'), 'w', encoding='utf-8') as f:
         f.write(source)
     shutil.copy(os.path.join(here, 'sync_test.mjs'), os.path.join(work, 'sync_test.mjs'))

@@ -41,8 +41,10 @@ globalThis.Response = class {
   constructor(body, init = {}) {
     this.body = body;
     this.status = init.status || 200;
+    this.headers = init.headers || {};
   }
 };
+globalThis.btoa = globalThis.btoa || ((s) => s);
 const sent = [];
 let nextMessageId = 1000;
 // A chat whose copyMessage answers 429 (Telegram's rate limit), for the broadcast drain.
@@ -404,7 +406,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   await update({ message_id: 20, from: friend, chat: { id: 600, type: 'private' }, text: '/streaks' });
   let list = sent.find((m) => m.method === 'sendMessage');
-  check('a stale row offers no restore', list.reply_markup.inline_keyboard.flat().filter((b) => b.callback_data.startsWith('r:')).length, 0);
+  check('a stale row offers no restore', list.reply_markup.inline_keyboard.flat().filter((b) => (b.callback_data || '').startsWith('r:')).length, 0);
   check('a streak is listed once with two devices', (list.text.match(/🔥 /g) || []).length, 1);
   sent.length = 0;
   await callback(friend, 'r:200');
@@ -413,7 +415,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   await update({ message_id: 21, from: friend, chat: { id: 600, type: 'private' }, text: '/streaks' });
   list = sent.find((m) => m.method === 'sendMessage');
-  check('a current row offers the restore', list.reply_markup.inline_keyboard.flat().map((b) => b.callback_data).filter((d) => d.startsWith('r:')), ['r:200']);
+  check('a current row offers the restore', list.reply_markup.inline_keyboard.flat().map((b) => b.callback_data || '').filter((d) => d.startsWith('r:')), ['r:200']);
   await callback(friend, 'r:200');
   check('the restore is asked for', q('SELECT day FROM restore_requests WHERE owner_id = 200').map((x) => x.day), [today - 1]);
   r = await sync('C', { v: 2, pairs: [{ ...restorePair, restorableDay: today - 1, day: today }] });
@@ -668,7 +670,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('looked-up name kept', (r.body.list.find((x) => x.id === 4242) || {}).username, 'tg4242');
   q('DELETE FROM friends WHERE tg_id IN (5151, 5252)');
   r = await worker.fetch({ url: 'https://bot.example/admin', method: 'GET', headers: { get: () => null } }, env);
-  check('admin page served without data', [r.status, /api\/admin/.test(r.body), /887825713/.test(r.body)], [200, true, false]);
+  check('admin page served without data', [r.status, /api\/site/.test(r.body), /887825713/.test(r.body)], [200, true, false]);
   sent.length = 0;
   await update({ message_id: 90, from: admin, chat: { id: ADMIN, type: 'private' }, text: '/admin' });
   check('/admin sends the web-app button', sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard[0][0].web_app.url), ['https://bot.example/admin']);
@@ -719,6 +721,81 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   await say('поздно', 105);
   check('after an old support mode: forwarded as a free question', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [105]);
+
+  // 13a. The site: a person sees only their own data, by Telegram's signature and then the server's pass.
+  const site = async (action, more) => post('/api/site', { action, ...more });
+  const hello = async (id) => (await site('hello', { initData: call({ op: 'webappdata', id }) })).body;
+  check('site: forged data refused', (await site('hello', { initData: call({ op: 'webappdata', id: 300, forge: ADMIN }) })).status, 403);
+  check('site: no pass refused', (await site('home', {})).status, 401);
+  const me = await hello(610);
+  check('site: hello', [me.ok, me.id, me.admin, me.streaks], [true, 610, false, []]);
+  check('site: pass moved to another account refused', (await site('home', { pass: me.pass.replace(/^610/, String(ADMIN)) })).status, 401);
+  check('site: expired pass refused', (await site('home', { pass: me.pass.replace(/\.\d+\./, '.1.') })).status, 401);
+  for (const action of ['overview', 'names', 'user', 'dialogs', 'dialog', 'take', 'give', 'msg', 'restrict', 'lift', 'bans', 'feedback', 'ai', 'ai_set', 'ai_resume', 'ai_test', 'post_preview', 'post_send', 'post_cancel', 'post_media']) {
+    r = await site('a:' + action, { pass: me.pass, id: 5, text: 'x' });
+    if (r.status !== 403) check('site: a:' + action + ' only for the admin', r.status, 403);
+  }
+  await sync('C', { v: 2, pairs: [{ ...restorePair, friend: 610, restorableDay: today - 1, day: today, theirs: 1 }] });
+  r = await site('home', { pass: me.pass });
+  check('site: streak listed', r.body.streaks.map((s) => [s.owner, s.mine, s.theirs, s.restore]), [[200, 1, 0, true]]);
+  r = await site('restore', { pass: me.pass, owner: 200 });
+  check('site: restore asked for', [r.body.ok, q('SELECT day FROM restore_requests WHERE friend_id = 610').map((x) => x.day)], [true, [today - 1]]);
+  check('site: restore of a stranger refused', (await site('restore', { pass: me.pass, owner: 100 })).body.ok, false);
+  r = await site('home', { pass: me.pass });
+  check('site: restore not offered twice', [r.body.streaks[0].restore, r.body.streaks[0].asked], [false, true]);
+  await site('mute', { pass: me.pass, owner: 200 });
+  check('site: muted streak gone', (await site('home', { pass: me.pass })).body.streaks, []);
+  r = await site('reminders', { pass: me.pass, on: false });
+  check('site: reminders off', [r.body.reminders, q('SELECT stopped FROM friends WHERE tg_id = 610')[0].stopped], [false, 1]);
+  check('site: donation link', (await site('donate', { pass: me.pass, stars: 50 })).body.link, 'https://t.me/$invoice');
+  check('site: donation of nothing refused', (await site('donate', { pass: me.pass, stars: 0 })).body.ok, false);
+  // Support from the site (no AI here): the admin gets it, can answer, and the person reads the answer on the site.
+  sent.length = 0;
+  r = await site('send', { pass: me.pass, text: 'Не работает перевод' });
+  check('site: message shown as passed on', r.body.messages.map((m) => m.by), ['me', 'note']);
+  const passed = sent.filter((m) => /с сайта:[^]*Не работает перевод/.test(m.text || ''));
+  check('site: message in the inbox once, answerable', [passed.length, q('SELECT COUNT(*) AS c FROM support WHERE user_id = 610')[0].c], [1, 1]);
+  const boss = await hello(ADMIN);
+  check('site: the admin is known', boss.admin, true);
+  r = await site('a:dialog', { pass: boss.pass, id: 610 });
+  check('site admin: reads the dialog', r.body.messages.map((m) => m.text), ['Не работает перевод', 'Передано вам']);
+  sent.length = 0;
+  r = await site('a:msg', { pass: boss.pass, id: 610, text: 'Уже чиним' });
+  check('site admin: answer delivered, chat taken over', [r.body.ok, r.body.live, sent.some((m) => m.chat_id === 610 && m.text === 'Уже чиним')], [true, true, true]);
+  r = await site('chat', { pass: me.pass });
+  check('site: the answer is in the chat', r.body.messages.slice(-1).map((m) => [m.by, m.text]), [['dev', 'Уже чиним']]);
+  r = await site('chat', { pass: (await hello(611)).pass });
+  check('site: another person sees none of it', r.body.messages, []);
+  r = await site('a:give', { pass: boss.pass, id: 610 });
+  check('site admin: chat given back', r.body.live, false);
+  for (let i = 0; i < 12; i++) r = await site('send', { pass: me.pass, text: 'спам ' + i });
+  check('site: flood stopped', [r.body.ok, q("SELECT COUNT(*) AS c FROM ai_log WHERE user_id = 610 AND question != ''")[0].c], [false, 10]);
+  await site('a:restrict', { pass: boss.pass, id: 610, kind: 'mute', seconds: 3600, reason: 'спам' });
+  check('site: a muted person cannot write', /не можете писать/.test((await site('send', { pass: me.pass, text: 'привет' })).body.text), true);
+  check('site admin: listed among restrictions', (await site('a:bans', { pass: boss.pass })).body.list.map((x) => [x.id, x.kind, x.reason]), [[610, 'mute', 'спам']]);
+  r = await site('a:lift', { pass: boss.pass, id: 610, kind: 'mute' });
+  check('site admin: restriction lifted', [r.body.ok, q('SELECT COUNT(*) AS c FROM bot_bans')[0].c], [true, 0]);
+  check('site admin: cannot restrict themselves', (await site('a:restrict', { pass: boss.pass, id: ADMIN, kind: 'ban' })).body.ok, false);
+  // A broadcast goes only after the preview is confirmed, and only once.
+  const queued = () => q('SELECT COUNT(*) AS c FROM broadcast_queue')[0].c;
+  r = await site('a:post_preview', { pass: boss.pass, text: '<b>Новость</b>' });
+  const shownPost = r.body;
+  check('site admin: preview sends nothing out', [shownPost.ok, shownPost.count > 0, queued()], [true, true, 0]);
+  check('site admin: another post is not sent', [(await site('a:post_send', { pass: boss.pass, post: shownPost.post + 1 })).body.ok, queued()], [false, 0]);
+  r = await site('a:post_send', { pass: boss.pass, post: shownPost.post });
+  check('site admin: post queued', [r.body.count, queued()], [shownPost.count, shownPost.count]);
+  check('site admin: not sent twice', [(await site('a:post_send', { pass: boss.pass, post: shownPost.post })).body.ok, queued()], [false, shownPost.count]);
+  q('DELETE FROM broadcast_queue'); q('DELETE FROM broadcasts');
+  for (const action of ['overview', 'user', 'dialogs', 'feedback', 'ai']) check('site admin: ' + action, (await site('a:' + action, { pass: boss.pass, id: 610 })).body.ok, true);
+  r = await worker.fetch({ url: 'https://bot.example/', method: 'GET', headers: { get: () => null } }, env);
+  check('site page: public part in, no one named', [r.status, /Как установить AstraGram/.test(r.body), /Боту:|Клиент ругается/.test(r.body), r.body.includes(String(ADMIN)), /script-src 'sha256-/.test(r.headers['content-security-policy'])], [200, true, false, false, true]);
+  sent.length = 0;
+  await update({ message_id: 400, from: { id: 612, first_name: 'N', language_code: 'ru' }, chat: { id: 612, type: 'private' }, text: '/start' });
+  check('/start opens the site', sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard[0][0].web_app.url), ['https://bot.example/']);
+  await site('delete', { pass: me.pass });
+  check('site: data deleted', q('SELECT (SELECT COUNT(*) FROM ai_log WHERE user_id = 610) + (SELECT COUNT(*) FROM friends WHERE tg_id = 610) + (SELECT COUNT(*) FROM profiles WHERE tg_id = 610) AS c')[0].c, 0);
+  q('DELETE FROM ai_log WHERE user_id IN (611, 612)');
+  sent.length = 0;
 
   // 13b. The AI's daily allowance is spent: a common question gets the playbook's own answer, the rest go to the admin.
   globalThis.console = globalThis.console || {};
