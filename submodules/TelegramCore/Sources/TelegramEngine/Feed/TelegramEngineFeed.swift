@@ -51,6 +51,11 @@ public extension TelegramEngine {
         @discardableResult
         public func reportEvent(peerId: PeerId, messageId: Int32, action: EngineFeedAction, surface: EngineFeedSurface, attribution: EngineFeedAttribution? = nil, durationMs: Int32? = nil, eventTime: Int32 = Int32(clamping: Int64(Date().timeIntervalSince1970)), held: Bool = false, via: EngineMessage.Id? = nil) -> Int64? {
 #if TELEGRAM_NEWS_FEED_API
+            // AstraGram ghost mode: what was looked at (a post in the chat list, a channel opened from a forward) is not
+            // told to the server while read receipts are hidden.
+            if AstraGramSettings.current.hideReadReceipts {
+                return nil
+            }
             let randomId = Int64.random(in: 1 ... Int64.max)
             if let event = PendingFeedEvent(peerId: peerId, messageId: messageId, action: action, surface: surface, attribution: attribution, durationMs: durationMs, eventTime: eventTime &+ feedTimeOffset(self.account.network), randomId: randomId, held: held, via: via) {
                 self.account.feedEventReporter.enqueue(event)
