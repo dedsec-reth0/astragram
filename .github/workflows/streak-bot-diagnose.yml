@@ -48,6 +48,10 @@ jobs:
           q "SELECT COUNT(*) AS badges, SUM(updated_at < strftime('%s','now') - 86400) AS older_1d, SUM(updated_at < strftime('%s','now') - 45 * 86400) AS expired FROM badges"
           q "SELECT (strftime('%s','now') - updated_at) / 60 AS admin_badge_minutes FROM badges WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
           $WRANGLER d1 info astragram-streaks --json | jq -c "{created_in_region, running_in_region, region: .primary_location_hint, read_replication}"
+          # Every connected account by how long ago its app was last heard, with no ID or name: whether its badge, gifts
+          # and devices agree with that. unheard = devices linked but never heard from since.
+          q "SELECT (strftime('%s','now') - MAX(o.last_sync)) / 86400 AS silent_d, COUNT(*) AS devices, SUM(o.last_sync = 0) AS unheard, (strftime('%s','now') - MAX(o.created_at)) / 86400 AS linked_d, (SELECT (strftime('%s','now') - b.updated_at) / 3600 FROM badges b WHERE b.tg_id = o.tg_id) AS badge_h, (SELECT (strftime('%s','now') - v.updated_at) / 3600 FROM visual_gifts v WHERE v.tg_id = o.tg_id) AS gifts_h, (SELECT (strftime('%s','now') - MAX(p.updated_at)) / 3600 FROM pairs p WHERE p.owner_id = o.tg_id) AS streaks_h, (SELECT f.stopped FROM friends f WHERE f.tg_id = o.tg_id) AS bot_stopped, (SELECT (strftime('%s','now') - r.updated_at) / 86400 FROM profiles r WHERE r.tg_id = o.tg_id) AS name_d FROM owners o GROUP BY o.tg_id ORDER BY silent_d"
+          q "SELECT COUNT(*) AS badges_without_device FROM badges WHERE tg_id NOT IN (SELECT tg_id FROM owners)"
           q "SELECT COUNT(*) AS admin_meta FROM visual_gift_meta WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
       - name: Response times
         # The server's own answer time: a page without the database, then one with a single database query.
