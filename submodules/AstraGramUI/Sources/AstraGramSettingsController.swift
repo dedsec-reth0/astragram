@@ -607,12 +607,6 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case activityStats
 }
 
-private func formatFileSize(_ size: Int64) -> String {
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .file
-    return formatter.string(fromByteCount: size)
-}
-
 /// The main page: one row per part, grouped like Telegram's Settings.
 private func astraGramSettingsRootEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?) -> [AstraGramSettingsEntry] {
     var entries: [AstraGramSettingsEntry] = []
@@ -710,7 +704,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.antiDeleteFooter(strings.antiDeleteFooter))
 
     entries.append(.deletedMessages(strings.deletedMessages, statistics.flatMap { "\($0.deletedCount)" } ?? ""))
-    entries.append(.storageSize(strings.storageUsage, statistics.flatMap { formatFileSize($0.fileSize) } ?? ""))
+    entries.append(.storageSize(strings.storageUsage, statistics.flatMap { strings.fileSize($0.fileSize) } ?? ""))
     entries.append(.clearHistory(strings.clearHistory))
     entries.append(.button(id: 39, section: .storage, title: strings.keptMediaLimit, label: settings.keptMediaLimitGB > 0 ? strings.gigabytes(settings.keptMediaLimitGB) : strings.keptMediaNoLimit, kind: .keptMediaLimit))
     entries.append(.footer(id: 38, section: .storage, text: settings.keptMediaLimitGB > 0 ? strings.keptMediaLimitHint : strings.keptMediaNoLimitNote))
@@ -1056,7 +1050,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     if case let .result(peerIds, _) = result {
                         var ids: [Int64] = []
                         for peerId in peerIds {
-                            if case let .peer(id) = peerId {
+                            if case let .peer(id) = peerId, id != context.account.peerId {
                                 ids.append(id.toInt64())
                             }
                         }
@@ -1104,9 +1098,10 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 presentControllerImpl?(actionSheet)
             case .activityStats:
                 let accountKey = "\(context.account.peerId.toInt64())"
-                presentNativeControllerImpl?(AstraTextResultController(title: strings.activityStats, isRussian: strings.isRussian, load: { completion in
+                let resultController = AstraTextResultController(title: strings.activityStats, isRussian: strings.isRussian, load: { completion in
                     completion(.success(astraActivityStatsText(strings: strings, accountKey: accountKey)))
-                }))
+                })
+                presentNativeControllerImpl?(resultController.wrapped())
             case .keptMediaLimit:
                 let current = AstraGramSettings.current.keptMediaLimitGB
                 let setLimit: (Int) -> Void = { gigabytes in

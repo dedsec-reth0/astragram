@@ -15,6 +15,26 @@ public struct AstraStrings {
         return self.isRussian ? ru : en
     }
 
+    /// A file size in the app's language (`ByteCountFormatter` follows the device's).
+    public func fileSize(_ size: Int64) -> String {
+        let units = self.isRussian ? ["Б", "КБ", "МБ", "ГБ", "ТБ"] : ["B", "KB", "MB", "GB", "TB"]
+        var value = Double(max(0, size))
+        var index = 0
+        while value >= 1000.0 && index < units.count - 1 {
+            value /= 1000.0
+            index += 1
+        }
+        // Whole bytes and kilobytes, one decimal place from megabytes on.
+        var number = index < 2 ? String(format: "%.0f", value) : String(format: "%.1f", value)
+        if number.hasSuffix(".0") {
+            number = String(number.dropLast(2))
+        }
+        if self.isRussian {
+            number = number.replacingOccurrences(of: ".", with: ",")
+        }
+        return "\(number) \(units[index])"
+    }
+
     public var title: String { t("AstraGram", "AstraGram") }
 
     // Ghost mode

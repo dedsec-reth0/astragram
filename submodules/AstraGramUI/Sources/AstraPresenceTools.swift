@@ -94,6 +94,10 @@ public enum AstraOnlineAlerts {
     private static var accounts: [EnginePeer.Id: ObjectIdentifier] = [:]
     /// Whether each watched person was online at the last update, per account.
     private static var wasOnline: [EnginePeer.Id: [EnginePeer.Id: Bool]] = [:]
+    /// When each person was last reported. Someone whose status flickers (or who only glances at the app again and
+    /// again) is reported once in this time.
+    private static var lastAlert: [EnginePeer.Id: Double] = [:]
+    private static let alertInterval: Double = 5.0 * 60.0
 
     public static func start(context: AccountContext) {
         let accountPeerId = context.account.peerId
@@ -106,7 +110,8 @@ public enum AstraOnlineAlerts {
 
         let watched = AstraGramSettings.signal
         |> map { settings -> [EnginePeer.Id] in
-            return settings.onlineAlertPeerIds.map { EnginePeer.Id($0) }
+            // Never the own account (Saved Messages), which the picker of older builds offered.
+            return settings.onlineAlertPeerIds.map { EnginePeer.Id($0) }.filter { $0 != accountPeerId }
         }
         |> distinctUntilChanged
         let presences = watched
@@ -139,7 +144,8 @@ public enum AstraOnlineAlerts {
                     online = true
                 }
                 // The first value seen for someone only records the state: opening the app is not "came online".
-                if let was = previous[id], !was, online, let peer = value.1 {
+                if let was = previous[id], !was, online, let peer = value.1, Double(now) - (AstraOnlineAlerts.lastAlert[id] ?? 0.0) >= AstraOnlineAlerts.alertInterval {
+                    AstraOnlineAlerts.lastAlert[id] = Double(now)
                     AstraOnlineAlerts.notify(context: context, peer: peer)
                 }
                 previous[id] = online

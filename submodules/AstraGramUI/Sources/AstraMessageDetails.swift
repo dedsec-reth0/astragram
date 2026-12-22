@@ -33,10 +33,6 @@ private func astraFormatDate(_ timestamp: Int32) -> String {
     return formatter.string(from: Date(timeIntervalSince1970: Double(timestamp)))
 }
 
-private func astraFormatSize(_ size: Int64) -> String {
-    return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
-}
-
 /// The text of "Message details" in the message menu.
 public func astraMessageDetailsText(message: Message, strings: PresentationStrings) -> String {
     let astraStrings = AstraStrings(strings)
@@ -71,7 +67,7 @@ public func astraMessageDetailsText(message: Message, strings: PresentationStrin
             }
             lines.append("MIME: \(file.mimeType)")
             if let size = file.size {
-                lines.append("\(astraStrings.detailsSize): \(astraFormatSize(size))")
+                lines.append("\(astraStrings.detailsSize): \(astraStrings.fileSize(size))")
             }
             if let resource = file.resource as? CloudDocumentMediaResource {
                 lines.append("DC: \(resource.datacenterId)")
