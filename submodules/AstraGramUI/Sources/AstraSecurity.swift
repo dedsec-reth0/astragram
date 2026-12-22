@@ -258,6 +258,8 @@ public enum AstraSecurityRuntime {
             window.layoutIfNeeded()
             AstraSecurityRuntime.lockWindows.append(window)
         }
+        // The system takes the picture it shows on return right after this: a busy phone must have the cover by then.
+        CATransaction.flush()
     }
 
     private static func makeLockCover() -> UIView {
