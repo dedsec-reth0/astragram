@@ -554,16 +554,11 @@ func updatePeerPresenceLastActivities(transaction: Transaction, accountPeerId: P
     for (peerId, timestamp) in activities {
         transaction.updatePeerPresenceInternal(peerId: peerId, update: { previous in
             if let previous = previous as? TelegramUserPresence, previous.lastActivity < timestamp {
-                var updatedStatus = previous.status
-                switch updatedStatus {
-                    case let .present(until):
-                        if until < timestamp {
-                            updatedStatus = .present(until: timestamp)
-                        }
-                    default:
-                        break
-                }
-                return TelegramUserPresence(status: updatedStatus, lastActivity: timestamp)
+                // AstraGram: an exact "last seen" stays what the server says. Telegram raises it to the time of an incoming
+                // message, which showed "last seen just now" for a message its sender had sent via schedule (the server
+                // does not mark those for the receiver) until the next status came. `lastActivity` is still kept: it only
+                // refines a hidden status.
+                return TelegramUserPresence(status: previous.status, lastActivity: timestamp)
             }
             return previous
         })

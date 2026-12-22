@@ -152,6 +152,20 @@ final class AstraActivityAndFeedTests: StateSyncTestCase {
         }
     }
 
+    func testAnIncomingMessageDoesNotMoveAnExactLastSeen() {
+        let peer = self.seedUserChat(555)
+        let me = StateSyncFixture.accountPeerId
+        self.fixture.transaction { transaction -> Void in
+            transaction.updatePeerPresencesInternal(presences: [peer: TelegramUserPresence(status: .present(until: 1000), lastActivity: 0)], merge: { _, updated in
+                return updated
+            })
+            updatePeerPresenceLastActivities(transaction: transaction, accountPeerId: me, activities: [peer: 2000])
+            let presence = transaction.getPeerPresence(peerId: peer) as? TelegramUserPresence
+            XCTAssertEqual(presence?.status, .present(until: 1000))
+            XCTAssertEqual(presence?.lastActivity, 2000)
+        }
+    }
+
     func testMediaExportAndDeletedPhotoPrefetchRespectProtectionAndExpiry() {
         let peer = self.seedUserChat(554)
         let resource = LocalFileMediaResource(fileId: 1512)
