@@ -24,12 +24,13 @@ private enum AstraHiddenChatsEntry: ItemListNodeEntry {
         }
     }
 
+    /// Also the order on screen, which the list requires: the chats, then the rows below them.
     var stableId: Int {
         switch self {
-        case let .peer(index, _, _): return 10 + index
-        case .empty: return 1
-        case .note: return 2
-        case .edit: return 3
+        case let .peer(index, _, _): return index
+        case .empty: return 1_000_000
+        case .note: return 1_000_001
+        case .edit: return 1_000_002
         }
     }
 
