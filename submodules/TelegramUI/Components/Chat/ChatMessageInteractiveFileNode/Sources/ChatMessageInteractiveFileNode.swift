@@ -460,16 +460,19 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
             return
         }
         
-        // AstraGram: transcription on the device needs no Premium.
-        let astraOnDevice = AstraGramSettings.current.onDeviceTranscription
-        if !context.isPremium && !astraOnDevice, case .inProgress = self.audioTranscriptionState {
+        // AstraGram: transcription on the device needs no Premium. Telegram's own models come first
+        // (`LocalMessageTranscription`, which asks the system's recognizer for what they don't write); where they can't
+        // run, the system's recognizer writes the message.
+        let telegramOnDevice = LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId)
+        let astraOnDevice = !telegramOnDevice && message.id.peerId.namespace != Namespaces.Peer.SecretChat && AstraGramSettings.current.onDeviceTranscription
+        if !context.isPremium && !AstraGramSettings.current.onDeviceTranscription, case .inProgress = self.audioTranscriptionState {
             return
         }
         
         let transcriptionText = self.forcedAudioTranscriptionText ?? transcribedText(message: EngineMessage(message))
         // On the device (the speech settings, on by default without Premium) no trial is needed; the server's
         // transcription passes the trial check first (here, or before the device hands a message to the server).
-        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !astraOnDevice && !self.serverTranscriptionAllowed() {
+        if transcriptionText == nil && !telegramOnDevice && !astraOnDevice && !self.serverTranscriptionAllowed() {
             return
         }
         
@@ -502,9 +505,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
                 
-                // AstraGram: with "Transcribe Voice on iPhone" on, the system's recognizer writes it, as before 13.5
-                // (Telegram's own models fail on languages they do not know). Secret chats keep Telegram's.
-                if LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && (!astraOnDevice || message.id.peerId.namespace == Namespaces.Peer.SecretChat) {
+                if telegramOnDevice {
                     // On the device with tinyasr, never the server (the user, 2026-11-24; a secret chat always): a message the device doesn't
                     // write keeps why, which the bubble says. The job outlives this node.
                     self.transcribeDisposable = (LocalMessageTranscription.shared.transcribe(context: context, message: EngineMessage(message))

@@ -4,6 +4,7 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 import ConvertOpusToAAC
+import LocalAudioTranscription
 import ChatInputDictation
 import ChatInputDictationEngine
 
@@ -31,13 +32,34 @@ public final class LocalMessageTranscription {
     /// queue.
     public static func isEnabled(context: AccountContext, peerId: EnginePeer.Id) -> Bool {
         return LocalMessageTranscriptionGate.isEnabled(
-            setting: ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium),
+            setting: LocalMessageTranscription.settingSaysDevice(context: context),
             isSecretChat: peerId.namespace == Namespaces.Peer.SecretChat,
             killswitchValue: context.getAppConfigValue(ChatInputDictationModels.killswitchKey),
             speechToTextAllows: ChatInputDictationModels.speechToTextAllows(context: context),
             modelsAvailable: ChatInputDictationModels.isAvailable,
             deviceSupported: DictationDeviceCapability.supportsTinyASR
         )
+    }
+
+    /// The speech settings' switch. AstraGram: Local Premium doesn't count as Premium here, or its default (the server)
+    /// would spend the few free transcriptions of an account without real Premium.
+    private static func settingSaysDevice(context: AccountContext) -> Bool {
+        return ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: AstraLocalPremium.isPremiumOnServer(isPremium: context.isPremium, accountPeerId: context.account.peerId))
+    }
+
+    /// AstraGram: whether the system's recognizer is asked for a message Telegram's models did not write ("Apple's
+    /// recognizer as a spare", off by default). Never in a secret chat (iOS may send the audio to Apple), and not for
+    /// silence or a message too long.
+    private static func usesSystemRecognizer(after reason: MessageServerReason, messageId: EngineMessage.Id) -> Bool {
+        guard AstraGramSettings.current.onDeviceTranscription, messageId.peerId.namespace != Namespaces.Peer.SecretChat else {
+            return false
+        }
+        switch reason {
+        case .otherLanguage, .noModel, .failed:
+            return true
+        case .noSpeech, .tooLong:
+            return false
+        }
     }
 
     /// 0...1 while the message's job downloads a speech model (spec 2026-11-16), nil otherwise; the bubble shows
@@ -106,7 +128,7 @@ public final class LocalMessageTranscription {
     /// (or a secret chat) says now (`LocalTranscriptionWay.remakes`; the server's way needs `serverAllowed`).
     /// Main queue (`failedRemakes`).
     public static func makesAnew(_ message: EngineMessage, context: AccountContext, serverAllowed: @autoclosure () -> Bool) -> Bool {
-        let switchSaysDevice = ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
+        let switchSaysDevice = LocalMessageTranscription.settingSaysDevice(context: context) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
         return LocalTranscriptionWay.remakes(madeOnDevice: LocalMessageTranscription.isMadeOnDevice(message), switchSaysDevice: switchSaysDevice, deviceRuns: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId), fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message), failedOnDeviceBefore: LocalMessageTranscription.shared.failedRemakes.contains(message.id), serverAllowed: serverAllowed())
     }
 
@@ -372,17 +394,18 @@ public final class LocalMessageTranscription {
             }
             |> runOn(decodeQueue)
         }
-        let samples: Signal<[Float]?, NoError> = audioPath
+        let samples: Signal<(path: String?, samples: [Float]?), NoError> = audioPath
         |> deliverOn(decodeQueue)
-        |> map { path -> [Float]? in
-            return path.flatMap { MessageAudioDecoder.decode(url: URL(fileURLWithPath: $0)) }
+        |> map { path -> (path: String?, samples: [Float]?) in
+            return (path, path.flatMap { MessageAudioDecoder.decode(url: URL(fileURLWithPath: $0)) })
         }
+        let appLocale = job.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
         run.disposables.append((samples
-        |> deliverOnMainQueue).startStrict(next: { samples in
+        |> deliverOnMainQueue).startStrict(next: { audio in
             guard !run.isDone else {
                 return
             }
-            guard let samples, !samples.isEmpty else {
+            guard let path = audio.path, let samples = audio.samples, !samples.isEmpty else {
                 transcriptionLog("\(id.id): no audio (download, conversion or decoding)")
                 finish(.server(.failed))
                 return
@@ -400,7 +423,26 @@ public final class LocalMessageTranscription {
                     update(text)
                 }
             }, completion: { outcome in
-                finish(outcome)
+                guard case let .server(reason) = outcome, LocalMessageTranscription.usesSystemRecognizer(after: reason, messageId: id) else {
+                    finish(outcome)
+                    return
+                }
+                // AstraGram: the system's recognizer, the spare. What it doesn't write either keeps the first reason.
+                setProgress(nil)
+                guard !run.isDone else {
+                    return
+                }
+                transcriptionLog("\(id.id): not written by tinyasr (\(reason)); the system's recognizer")
+                run.disposables.append((transcribeAudio(path: path, appLocale: appLocale)
+                |> take(1)
+                |> timeout(120.0, queue: Queue.mainQueue(), alternate: .single(nil))
+                |> deliverOnMainQueue).startStrict(next: { result in
+                    if let result, !result.text.isEmpty {
+                        finish(.transcribed(language: "", text: result.text, words: []))
+                    } else {
+                        finish(outcome)
+                    }
+                }))
             })
         }))
 

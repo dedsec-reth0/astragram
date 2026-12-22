@@ -1545,20 +1545,6 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         })
                     })))
                 }
-                let astraIsBookmarked = AstraBookmarks.contains(astraMessage.id)
-                subItems.append(.action(ContextMenuActionItem(text: astraIsBookmarked ? astraStrings.bookmarkRemove : astraStrings.bookmarkAdd, icon: { theme in
-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Fave"), color: theme.actionSheet.primaryTextColor)
-                }, action: { _, f in
-                    f(.default)
-                    if astraIsBookmarked {
-                        AstraBookmarks.remove(id: astraMessage.id)
-                    } else {
-                        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                        let chatTitle = astraMessage.peers[astraMessage.id.peerId].flatMap { EnginePeer($0).displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? ""
-                        AstraBookmarks.add(id: astraMessage.id, chatTitle: chatTitle, text: astraMessage.text, date: astraMessage.timestamp)
-                        controllerInteraction.displayUndo(.info(title: nil, text: astraStrings.bookmarkAdded, timeout: 2.0, customUndoText: nil))
-                    }
-                })))
                 if !astraIsCopyProtected, let astraImage = astraMessage.media.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, let astraLargest = largestImageRepresentation(astraImage.representations) {
                     subItems.append(.action(ContextMenuActionItem(text: astraStrings.ocr, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
@@ -1662,7 +1648,21 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                             return nil
                         }, action: { _, _ in
                             presentAI(title, { completion in
-                                complete(action, astraMessage.text, completion)
+                                // Telegram's AI editor first; ours when it is out of its free limit or fails.
+                                guard let telegramMode = action.telegramMode else {
+                                    complete(action, astraMessage.text, completion)
+                                    return
+                                }
+                                let _ = (context.engine.messages.composeAIMessage(text: .plain(text: astraMessage.text, entities: []), mode: telegramMode)
+                                |> deliverOnMainQueue).start(next: { result in
+                                    if case let .plain(text, _) = result.text, !text.isEmpty {
+                                        completion(.success(text))
+                                    } else {
+                                        complete(action, astraMessage.text, completion)
+                                    }
+                                }, error: { _ in
+                                    complete(action, astraMessage.text, completion)
+                                })
                             })
                         })))
                     }

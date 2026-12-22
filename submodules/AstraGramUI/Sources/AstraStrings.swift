@@ -265,7 +265,18 @@ public struct AstraStrings {
     public var aiTest: String { t("Проверить подключение", "Test Connection") }
     public var aiFooter: String { t("Без ключа работает бесплатный сервис Pollinations (1 запрос в 45 секунд). Со своим ключом ограничений нет. Текст уходит в сервис только по вашему действию.", "Without a key, the free Pollinations service is used (1 request per 45 s). With your own key there are no limits. Text is sent only when you choose an AI action.") }
     public var bookmarks: String { t("Закладки", "Bookmarks") }
-    public var bookmarksEmpty: String { t("Закладок пока нет. Долгое нажатие на сообщение → AstraGram → «В закладки».", "No bookmarks yet. Long press a message → AstraGram → Bookmark.") }
+    public var bookmarksEmpty: String { t("Закладок больше нет. Сохраняйте сообщения в «Избранное»: долгое нажатие на сообщение → AstraGram → «В Избранное».", "No bookmarks left. Keep messages in Saved Messages: long press a message → AstraGram → Save to Saved Messages.") }
+    public var bookmarksMove: String { t("Перенести в «Избранное»", "Move to Saved Messages") }
+    public var bookmarksMoveFooter: String { t("Вместо закладок теперь «Избранное» Telegram: оно есть на всех ваших устройствах. Сообщения перешлются туда. Закладки на удалённые сообщения, на чаты с запретом пересылки и на чаты другого аккаунта останутся здесь.", "Telegram's Saved Messages replace bookmarks: they are on all your devices. The messages are forwarded there. Bookmarks of deleted messages, of chats that forbid forwarding and of another account's chats stay here.") }
+    public func bookmarksMoved(_ moved: Int, kept: Int) -> String {
+        if moved == 0 {
+            return t("Перенести не удалось, закладки остались здесь", "Nothing could be moved, the bookmarks stay here")
+        }
+        if kept == 0 {
+            return t("Перенесено в «Избранное»: \(moved)", "Moved to Saved Messages: \(moved)")
+        }
+        return t("Перенесено в «Избранное»: \(moved). Осталось здесь: \(kept)", "Moved to Saved Messages: \(moved). Still here: \(kept)")
+    }
     public var bookmarksClear: String { t("Удалить все закладки", "Delete All Bookmarks") }
     public var bookmarksClearConfirm: String { t("Удалить все закладки? Сами сообщения останутся в чатах.", "Delete all bookmarks? The messages stay in their chats.") }
     public var toolsHeader: String { t("ИНСТРУМЕНТЫ", "TOOLS") }
@@ -295,9 +306,6 @@ public struct AstraStrings {
     public var aiActionPoints: String { t("Главное и задачи из чата", "Key Points and Tasks") }
     public var aiTranscribe: String { t("Расшифровать голосовое (AI)", "Transcribe Voice (AI)") }
     public var ocr: String { t("Распознать текст на фото", "Recognize Text") }
-    public var bookmarkAdd: String { t("В закладки", "Bookmark") }
-    public var bookmarkRemove: String { t("Убрать из закладок", "Remove Bookmark") }
-    public var bookmarkAdded: String { t("Сообщение в закладках AstraGram", "Message bookmarked") }
     public var exportChat: String { t("Экспорт чата и статистика", "Export Chat and Statistics") }
     /// The title of the result sheet, short enough for the navigation bar.
     public var exportChatTitle: String { t("Статистика чата", "Chat Statistics") }
@@ -328,7 +336,7 @@ public struct AstraStrings {
             : ["Reaction", "Reply", "Copy", "Forward", "Save to Saved Messages", "Edit", "Nothing"]
     }
     public var hideShareButton: String { t("Скрыть кнопку «Поделиться» у постов", "Hide Share Button on Posts") }
-    public var onDeviceTranscription: String { t("Расшифровка голосовых на iPhone", "Transcribe Voice on iPhone") }
+    public var onDeviceTranscription: String { t("Запасная расшифровка Apple", "Apple Transcription as a Spare") }
     public var hideKeyboardOnScroll: String { t("Скрывать клавиатуру при прокрутке", "Hide Keyboard on Scroll") }
     public var commaAfterMention: String { t("Запятая после упоминания", "Comma After Mention") }
     public var disableMarkdown: String { t("Отправлять **разметку** как есть", "Send **Markdown** as Typed") }

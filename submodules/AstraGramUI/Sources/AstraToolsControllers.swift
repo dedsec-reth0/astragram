@@ -268,11 +268,13 @@ public func astraAIController(context: AccountContext) -> ViewController {
 private final class AstraBookmarksArguments {
     let open: (AstraBookmark) -> Void
     let remove: (AstraBookmark) -> Void
+    let move: () -> Void
     let clear: () -> Void
 
-    init(open: @escaping (AstraBookmark) -> Void, remove: @escaping (AstraBookmark) -> Void, clear: @escaping () -> Void) {
+    init(open: @escaping (AstraBookmark) -> Void, remove: @escaping (AstraBookmark) -> Void, move: @escaping () -> Void, clear: @escaping () -> Void) {
         self.open = open
         self.remove = remove
+        self.move = move
         self.clear = clear
     }
 }
@@ -280,21 +282,27 @@ private final class AstraBookmarksArguments {
 private enum AstraBookmarksEntry: ItemListNodeEntry {
     case bookmark(index: Int, AstraBookmark, String)
     case empty(String)
+    case move(String, Bool)
+    case moveFooter(String)
     case clear(String)
 
     var section: ItemListSectionId {
         switch self {
-        case .bookmark, .empty:
+        case .move, .moveFooter:
             return 0
-        case .clear:
+        case .bookmark, .empty:
             return 1
+        case .clear:
+            return 2
         }
     }
 
     var stableId: Int {
         switch self {
         case let .bookmark(index, _, _): return 10 + index
-        case .empty: return 0
+        case .move: return 0
+        case .moveFooter: return 1
+        case .empty: return 2
         case .clear: return 1000000
         }
     }
@@ -313,6 +321,12 @@ private enum AstraBookmarksEntry: ItemListNodeEntry {
             })
         case let .empty(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .move(title, isEnabled):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: isEnabled ? .generic : .disabled, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.move()
+            })
+        case let .moveFooter(text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .clear(title):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.clear()
@@ -321,10 +335,12 @@ private enum AstraBookmarksEntry: ItemListNodeEntry {
     }
 }
 
-/// AstraGram → Bookmarks: messages bookmarked from the message menu, on this device.
+/// AstraGram → Bookmarks: messages bookmarked on this device in earlier versions, to be moved to Saved Messages.
 public func astraBookmarksController(context: AccountContext) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     var navigationControllerImpl: (() -> NavigationController?)?
+    let isMoving = ValuePromise<Bool>(false, ignoreRepeated: true)
+    let isMovingValue = Atomic<Bool>(value: false)
 
     let arguments = AstraBookmarksArguments(open: { bookmark in
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: bookmark.engineMessageId.peerId))
@@ -336,6 +352,18 @@ public func astraBookmarksController(context: AccountContext) -> ViewController 
         })
     }, remove: { bookmark in
         AstraBookmarks.remove(id: bookmark.engineMessageId)
+    }, move: {
+        if isMovingValue.swap(true) {
+            return
+        }
+        isMoving.set(true)
+        let _ = (AstraBookmarks.moveToSavedMessages(context: context, bookmarks: AstraBookmarks.all.filter { AstraChatLock.canShow($0.peerId) })
+        |> deliverOnMainQueue).start(next: { result in
+            let _ = isMovingValue.swap(false)
+            isMoving.set(false)
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .forward(savedMessages: result.moved != 0, text: AstraStrings(presentationData.strings).bookmarksMoved(result.moved, kept: result.kept)), elevatedLayout: false, action: { _ in return false }))
+        })
     }, clear: {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let strings = AstraStrings(presentationData.strings)
@@ -347,8 +375,8 @@ public func astraBookmarksController(context: AccountContext) -> ViewController 
         ]))
     })
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, AstraBookmarks.signal)
-    |> map { presentationData, bookmarks -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, AstraBookmarks.signal, isMoving.get())
+    |> map { presentationData, bookmarks, isMoving -> (ItemListControllerState, (ItemListNodeState, Any)) in
         // AstraGram security: bookmarks from a chat locked with Face ID show once it is unlocked.
         let bookmarks = bookmarks.filter { AstraChatLock.canShow($0.peerId) }
         let strings = AstraStrings(presentationData.strings)
@@ -359,6 +387,8 @@ public func astraBookmarksController(context: AccountContext) -> ViewController 
         if bookmarks.isEmpty {
             entries.append(.empty(strings.bookmarksEmpty))
         } else {
+            entries.append(.move(strings.bookmarksMove, !isMoving))
+            entries.append(.moveFooter(strings.bookmarksMoveFooter))
             for (index, bookmark) in bookmarks.enumerated() {
                 entries.append(.bookmark(index: index, bookmark, formatter.string(from: Date(timeIntervalSince1970: Double(bookmark.date)))))
             }

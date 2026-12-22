@@ -499,7 +499,8 @@ final class SpeechToTextSettingsScreenComponent: Component {
                 })
                 self.premiumDisposable = (component.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: component.context.account.peerId))
                 |> map { peer -> Bool in
-                    return peer?.isPremium ?? false
+                    // AstraGram: real Premium only, as `LocalMessageTranscription` reads the setting.
+                    return AstraLocalPremium.hasServerPremium(peer)
                 }
                 |> distinctUntilChanged
                 |> deliverOnMainQueue).startStrict(next: { [weak self] isPremium in

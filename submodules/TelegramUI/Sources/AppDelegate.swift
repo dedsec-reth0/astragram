@@ -509,6 +509,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         astraSetScreenshotProtectionDisabled(AstraGramSettings.current.allowScreenshots)
         // AstraGram plugins (JavaScript).
         AstraPluginManager.shared.start()
+        // AstraGram: our AI rewrites a text once Telegram's AI editor reaches its free limit.
+        AstraAI.installComposeFallback()
         // AstraGram: remote settings (features switched off, texts, a notice) without a new build; fetched now so a
         // remote switch-off applies from the next launch even if this one is short.
         AstraRemoteConfig.refresh()
