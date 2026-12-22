@@ -1150,11 +1150,13 @@ private final class AstraStreakArguments {
     let openPet: () -> Void
     let save: () -> Void
     let countEarlierDays: (Int32, Int) -> Void
+    let restoreBreak: (Int32, Int32, Int) -> Void
     let context: AccountContext
 
-    init(context: AccountContext, countEarlierDays: @escaping (Int32, Int) -> Void, start: @escaping () -> Void, stop: @escaping () -> Void, restore: @escaping () -> Void, linkBot: @escaping () -> Void, unlinkBot: @escaping () -> Void, invite: @escaping () -> Void, openPet: @escaping () -> Void, save: @escaping () -> Void) {
+    init(context: AccountContext, countEarlierDays: @escaping (Int32, Int) -> Void, restoreBreak: @escaping (Int32, Int32, Int) -> Void, start: @escaping () -> Void, stop: @escaping () -> Void, restore: @escaping () -> Void, linkBot: @escaping () -> Void, unlinkBot: @escaping () -> Void, invite: @escaping () -> Void, openPet: @escaping () -> Void, save: @escaping () -> Void) {
         self.context = context
         self.countEarlierDays = countEarlierDays
+        self.restoreBreak = restoreBreak
         self.save = save
         self.openPet = openPet
         self.start = start
@@ -1178,6 +1180,7 @@ private enum AstraStreakRowAction: Equatable {
     case openPet
     case save
     case countEarlierDays(startDay: Int32, count: Int)
+    case restoreBreak(day: Int32, firstDay: Int32, count: Int)
 }
 
 /// The streak screen in Telegram's settings style: rows with icons (or the people's avatars), grouped in blocks, with
@@ -1245,6 +1248,8 @@ private enum AstraStreakEntry: ItemListNodeEntry {
                 arguments.save()
             case let .countEarlierDays(startDay, count):
                 arguments.countEarlierDays(startDay, count)
+            case let .restoreBreak(day, firstDay, count):
+                arguments.restoreBreak(day, firstDay, count)
             }
         }
         switch self {
@@ -1317,6 +1322,23 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                 store.astraUserMoveStreakStart(accountPeerId: accountPeerId, peerId: peerId, startDay: startDay)
                 AstraHaptics.success()
                 AstraStreakManager.forAccount(accountPeerId)?.refresh()
+            })
+        },
+        restoreBreak: { day, firstDay, count in
+            let isRussian = astraIsRussian(context)
+            let text = AstraStreak.restoreMessageText(day: day, isRussian: isRussian)
+            let visibleText = text.trimmingCharacters(in: AstraStreak.invisibleCharacters)
+            let days = astraDaysText(count, isRussian: isRussian)
+            showAlert(title: isRussian ? "Вернуть прежний счёт?" : "Bring back the earlier count?", text: isRussian ? "Пропущенный день засчитается, и счёт станет: \(days). В чат уйдёт сообщение «\(visibleText)», чтобы восстановление увидел и собеседник." : "The missed day will count, and the streak becomes: \(days). The message “\(visibleText)” goes to the chat, so the other person sees the restore too.", actionTitle: isRussian ? "Вернуть" : "Bring Back", action: {
+                store.addStreakRestore(peerId: peerId, day: day)
+                let _ = (store.streaks() |> take(1) |> deliverOnMainQueue).start(next: { streaks in
+                    if let startDay = streaks[peerId], startDay > firstDay {
+                        store.astraUserMoveStreakStart(accountPeerId: accountPeerId, peerId: peerId, startDay: firstDay)
+                    }
+                    AstraStreakManager.forAccount(accountPeerId)?.refresh()
+                })
+                send(text)
+                AstraHaptics.success()
             })
         },
         start: {
@@ -1528,6 +1550,16 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                 } else if let wholeChain = wholeChain, !wholeChain.isLoadingHistory, let startDay = streaks[peerId], let earlierDay = wholeChain.firstDay, earlierDay < startDay, wholeChain.count > state.count {
                     entries.append(.row(5, 0, AstraStreakIcons.restore, nil, isRussian ? "Вернуть прежний счёт" : "Bring Back Earlier Count", astraDaysText(wholeChain.count, isRussian: isRussian), .countEarlierDays(startDay: earlierDay, count: wholeChain.count)))
                     entries.append(.footer(6, 0, isRussian ? "Перед началом этого огонька вы уже писали друг другу каждый день. Эти дни можно засчитать." : "You already wrote to each other every day before this streak started. Those days can count."))
+                } else if let wholeChain = wholeChain, !wholeChain.isLoadingHistory, state.restorableDay == nil, let lastBreak = wholeChain.lastBreak, lastBreak.countBefore > 0 {
+                    let total = lastBreak.countBefore + 1 + wholeChain.count
+                    if lastBreak.canRestore {
+                        entries.append(.row(5, 0, AstraStreakIcons.restore, nil, isRussian ? "Вернуть прежний счёт" : "Bring Back Earlier Count", astraDaysText(total, isRussian: isRussian), .restoreBreak(day: lastBreak.day, firstDay: lastBreak.day - Int32(lastBreak.countBefore), count: total)))
+                    }
+                    let formatter = DateFormatter()
+                    formatter.locale = Locale(identifier: isRussian ? "ru_RU" : "en_US")
+                    formatter.setLocalizedDateFormatFromTemplate("d MMMM")
+                    let dateText = formatter.string(from: AstraStreak.date(ofDay: lastBreak.day))
+                    entries.append(.footer(6, 0, isRussian ? "Огонёк прервался \(dateText): сообщений от вас \(lastBreak.mine), от \(name) \(lastBreak.theirs), а нужно по \(need). Один пропущенный день можно вернуть в течение недели." : "The streak broke on \(dateText): \(lastBreak.mine) messages from you, \(lastBreak.theirs) from \(name), \(need) each are needed. One missed day can be brought back within a week."))
                 }
 
                 entries.append(.header(10, 1, isRussian ? "СЕГОДНЯ" : "TODAY"))

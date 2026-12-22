@@ -10,6 +10,7 @@ internal import sqlcipher
 /// - The streak is the number of counted days in a row, up to today (or up to yesterday while today is not done yet).
 /// - A missed day can be restored during the day after it, at most `restoresPerWeek` times in a calendar week
 ///   (Monday to Sunday). A day that is neither done nor restored by then ends the streak, and it starts over.
+///   One missed day that ended a streak can still be brought back from the streak page within `lateRestoreDays`.
 /// - A streak starts on the day it is turned on; earlier messages do not count.
 ///
 /// Everything is counted on this device from the messages of the chat, so it works with someone who does not use
@@ -29,8 +30,11 @@ public struct AstraStreakState: Equatable {
     public var startDay: Int32
     /// The chat's older messages are still being loaded and can make the count grow: it is not final yet.
     public var isLoadingHistory: Bool
+    /// Set when a day missed in the last week (not yesterday, which `restorableDay` is for) ended a run of days.
+    public var lastBreak: AstraStreakBreak?
 
-    public init(count: Int, todayMine: Int, todayTheirs: Int, todayDone: Bool, restoresLeft: Int, restorableDay: Int32?, lostCount: Int, today: Int32, startDay: Int32, isLoadingHistory: Bool = false) {
+    public init(count: Int, todayMine: Int, todayTheirs: Int, todayDone: Bool, restoresLeft: Int, restorableDay: Int32?, lostCount: Int, today: Int32, startDay: Int32, isLoadingHistory: Bool = false, lastBreak: AstraStreakBreak? = nil) {
+        self.lastBreak = lastBreak
         self.isLoadingHistory = isLoadingHistory
         self.count = count
         self.todayMine = todayMine
@@ -60,7 +64,19 @@ public struct AstraStreakState: Equatable {
     }
 }
 
+/// The missed day that ended the last run of days, a few days ago, and what it takes to bring that run back.
+public struct AstraStreakBreak: Equatable {
+    public var day: Int32
+    public var mine: Int
+    public var theirs: Int
+    /// The days in a row before the missed one.
+    public var countBefore: Int
+    public var canRestore: Bool
+}
+
 public enum AstraStreak {
+    /// A streak broken by one missed day can be brought back this many days after it, from the streak page.
+    public static let lateRestoreDays: Int32 = 7
     public static let messagesPerDay = 3
     public static let restoresPerWeek = 5
     /// 16 November 2026, when streaks appeared in AstraGram: no streak can have started before it.
@@ -211,11 +227,11 @@ public enum AstraStreak {
                         continue
                     }
                     if let day = AstraStreak.restoredDay(in: message.text) {
-                        // A restore is sent the day after the missed day. A mark for any other day (an old message, a
+                        // A restore is sent the day after the missed day, or within a week of it. A mark for any other day (an old message, a
                         // forged one, a different time zone by more than a day) does not count, nor one for a day
                         // before this streak began.
                         let sentDay = AstraStreak.dayNumber(message.timestamp)
-                        if day >= sentDay - 2 && day <= sentDay - 1 && day >= firstDay {
+                        if day >= sentDay - AstraStreak.lateRestoreDays - 1 && day <= sentDay - 1 && day >= firstDay {
                             chatRestores.insert(day)
                         }
                         continue
@@ -333,6 +349,13 @@ public enum AstraStreak {
                 lostCount = before + (todayDone ? 1 : 0)
             }
         }
+        var lastBreak: AstraStreakBreak?
+        let missedDay = (todayDone ? today : yesterday) - Int32(count)
+        if missedDay < yesterday && missedDay >= today - AstraStreak.lateRestoreDays && missedDay > startDay {
+            let countBefore = chain(endingAt: missedDay - 1)
+            let usedThatWeek = restored.filter { $0 >= startDay && AstraStreak.week($0) == AstraStreak.week(missedDay) && !messagesDone($0) }.count
+            lastBreak = AstraStreakBreak(day: missedDay, mine: mine[missedDay] ?? 0, theirs: theirs[missedDay] ?? 0, countBefore: countBefore, canRestore: countBefore > 0 && usedThatWeek < AstraStreak.restoresPerWeek)
+        }
         return AstraStreakState(
             count: count,
             todayMine: mine[today] ?? 0,
@@ -342,7 +365,8 @@ public enum AstraStreak {
             restorableDay: restorableDay,
             lostCount: lostCount,
             today: today,
-            startDay: startDay
+            startDay: startDay,
+            lastBreak: lastBreak
         )
     }
 

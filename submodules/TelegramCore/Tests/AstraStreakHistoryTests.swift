@@ -127,4 +127,23 @@ final class AstraStreakHistoryTests: StateSyncTestCase {
         XCTAssertEqual(whole?.count, Int(self.days))
         XCTAssertEqual(whole?.firstDay, self.startDay)
     }
+
+    func testOneMissedDayCanBeBroughtBackWithinAWeek() {
+        let today: Int32 = 20809
+        var mine: [Int32: Int] = [:]
+        for day in 20775 ... today where day != 20807 {
+            mine[day] = 3
+        }
+        var theirs = mine
+        theirs[20807] = 1
+        let broken = AstraStreak.state(today: today, startDay: 20773, mine: mine, theirs: theirs, restored: [])
+        XCTAssertEqual(broken.count, 2)
+        XCTAssertNil(broken.restorableDay)
+        XCTAssertEqual(broken.lastBreak, AstraStreakBreak(day: 20807, mine: 0, theirs: 1, countBefore: 32, canRestore: true))
+        let restored = AstraStreak.state(today: today, startDay: 20775, mine: mine, theirs: theirs, restored: [20807])
+        XCTAssertEqual(restored.count, 35)
+        XCTAssertNil(restored.lastBreak)
+        // Later than a week after the missed day it stays lost.
+        XCTAssertNil(AstraStreak.state(today: 20815, startDay: 20773, mine: mine, theirs: theirs, restored: []).lastBreak)
+    }
 }

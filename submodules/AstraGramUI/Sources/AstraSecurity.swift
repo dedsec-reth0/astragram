@@ -58,6 +58,28 @@ public enum AstraChatLock {
         return !AstraChatLock.unlocked.isEmpty || AstraChatLock.settingsUnlocked || hiddenListUnlocked
     }
 
+    /// What was open when the app left the screen, given back by the one Face ID that uncovers the app: without it the
+    /// screen shown again would count as locked, and the next trip to the background would leave it uncovered.
+    private static var beforeRelock: (chats: Set<Int64>, settings: Bool, hiddenList: Bool)?
+
+    fileprivate static func rememberUnlocked() {
+        var remembered = AstraChatLock.beforeRelock ?? (chats: Set(), settings: false, hiddenList: false)
+        remembered.chats.formUnion(AstraChatLock.unlocked)
+        remembered.settings = remembered.settings || AstraChatLock.settingsUnlocked
+        remembered.hiddenList = remembered.hiddenList || AstraChatLock.hiddenListUnlocked
+        AstraChatLock.beforeRelock = remembered
+    }
+
+    fileprivate static func restoreUnlocked() {
+        guard let remembered = AstraChatLock.beforeRelock else {
+            return
+        }
+        AstraChatLock.beforeRelock = nil
+        AstraChatLock.unlocked.formUnion(remembered.chats)
+        AstraChatLock.settingsUnlocked = AstraChatLock.settingsUnlocked || remembered.settings
+        AstraChatLock.hiddenListUnlocked = AstraChatLock.hiddenListUnlocked || remembered.hiddenList
+    }
+
     public static func relock() {
         AstraChatLock.unlocked.removeAll()
         AstraChatLock.settingsUnlocked = false
@@ -111,6 +133,27 @@ private final class AstraLockCoverTarget: NSObject {
     }
 }
 
+private final class AstraLockCoverController: UIViewController {
+    private let cover: UIView
+
+    init(cover: UIView) {
+        self.cover = cover
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        preconditionFailure()
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        return .lightContent
+    }
+
+    override func loadView() {
+        self.view = self.cover
+    }
+}
+
 /// AstraGram security: what runs for the whole life of the app. Started once, at launch.
 public enum AstraSecurityRuntime {
     /// Makes the cover of what is locked, in the look of Telegram's passcode screen (title, button title, what the
@@ -120,7 +163,6 @@ public enum AstraSecurityRuntime {
     private static var isStarted = false
     private static var lastHandledPasteboardChange: Int = -1
     private static let coverTag = 0x4153_5452
-    private static let lockTag = 0x4153_4C4B
     /// A locked chat or the settings were open when the app left the screen: they stay covered until Face ID.
     private static var pendingReauth = false
     private static var requiresDeviceOwner = false
@@ -139,8 +181,9 @@ public enum AstraSecurityRuntime {
         // Locked chats and settings are locked again once the app has left the screen.
         let _ = center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main, using: { _ in
             // A locked chat (or the settings) still on screen is covered now, so the next person to open the app sees
-            // nothing of it before Face ID.
-            if AstraChatLock.hasUnlocked {
+            // nothing of it before Face ID. One still covered from the last time asks for Face ID again on return.
+            if AstraChatLock.hasUnlocked || AstraSecurityRuntime.pendingReauth {
+                AstraChatLock.rememberUnlocked()
                 AstraSecurityRuntime.requiresDeviceOwner = AstraSecurityRuntime.requiresDeviceOwner || AstraChatLock.hasHiddenContent
                 AstraSecurityRuntime.pendingReauth = true
                 AstraSecurityRuntime.autoPrompt = true
@@ -177,9 +220,7 @@ public enum AstraSecurityRuntime {
         AstraBiometrics.authenticate(reason: isRussian ? "Разблокировать чат" : "Unlock the chat", requireDeviceOwner: requiresDeviceOwner, completion: { success in
             AstraSecurityRuntime.isAuthenticating = false
             if success {
-                if AstraSecurityRuntime.requiresDeviceOwner {
-                    AstraChatLock.hiddenListUnlocked = true
-                }
+                AstraChatLock.restoreUnlocked()
                 AstraSecurityRuntime.requiresDeviceOwner = false
                 AstraSecurityRuntime.pendingReauth = false
                 AstraSecurityRuntime.setLockCoverVisible(false)
@@ -188,39 +229,51 @@ public enum AstraSecurityRuntime {
     }
 
     private static let lockTarget = AstraLockCoverTarget()
+    /// The cover has windows of its own, above the app's: Telegram's window hands touches only to its own controllers,
+    /// so a button added to it would never be pressed.
+    private static var lockWindows: [UIWindow] = []
 
     private static func setLockCoverVisible(_ visible: Bool) {
-        for window in AstraSecurityRuntime.windows {
-            let existing = window.viewWithTag(AstraSecurityRuntime.lockTag)
-            if visible {
-                if let existing {
-                    window.bringSubviewToFront(existing)
-                    continue
-                }
-                let isRussian = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
-                let title = isRussian ? "AstraGram заблокирован" : "AstraGram Is Locked"
-                let buttonTitle = isRussian ? "Разблокировать" : "Unlock"
-                let cover: UIView
-                if let makeCover = AstraSecurityRuntime.makeCover {
-                    cover = makeCover(title, buttonTitle, {
-                        AstraSecurityRuntime.reauthenticate()
-                    })
-                } else {
-                    let button = UIButton(type: .system)
-                    button.backgroundColor = .black
-                    button.tintColor = .white
-                    button.setTitle(buttonTitle, for: .normal)
-                    button.addTarget(AstraSecurityRuntime.lockTarget, action: #selector(AstraLockCoverTarget.tapped), for: .touchUpInside)
-                    cover = button
-                }
-                cover.tag = AstraSecurityRuntime.lockTag
-                cover.frame = window.bounds
-                cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                window.addSubview(cover)
-            } else if let existing {
-                existing.removeFromSuperview()
+        guard visible else {
+            for window in AstraSecurityRuntime.lockWindows {
+                window.isHidden = true
+                window.windowScene = nil
             }
+            AstraSecurityRuntime.lockWindows = []
+            return
         }
+        // The keyboard is drawn above every window of the app.
+        for window in AstraSecurityRuntime.windows {
+            window.endEditing(true)
+        }
+        AstraSecurityRuntime.lockWindows.removeAll(where: { $0.windowScene == nil })
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            if AstraSecurityRuntime.lockWindows.contains(where: { $0.windowScene === scene }) {
+                continue
+            }
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1.0)
+            window.rootViewController = AstraLockCoverController(cover: AstraSecurityRuntime.makeLockCover())
+            window.isHidden = false
+            window.layoutIfNeeded()
+            AstraSecurityRuntime.lockWindows.append(window)
+        }
+    }
+
+    private static func makeLockCover() -> UIView {
+        let isRussian = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
+        let buttonTitle = isRussian ? "Разблокировать" : "Unlock"
+        if let makeCover = AstraSecurityRuntime.makeCover {
+            return makeCover(isRussian ? "AstraGram заблокирован" : "AstraGram Is Locked", buttonTitle, {
+                AstraSecurityRuntime.reauthenticate()
+            })
+        }
+        let button = UIButton(type: .system)
+        button.backgroundColor = .black
+        button.tintColor = .white
+        button.setTitle(buttonTitle, for: .normal)
+        button.addTarget(AstraSecurityRuntime.lockTarget, action: #selector(AstraLockCoverTarget.tapped), for: .touchUpInside)
+        return button
     }
 
     private static var windows: [UIWindow] {
