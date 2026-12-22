@@ -5788,9 +5788,17 @@ extension ChatControllerImpl {
                     
                     self.chatDisplayNode.dismissInput()
                 }
-            } else if AstraGramSettings.current.hideKeyboardOnScroll {
-                self.chatDisplayNode.dismissInput()
             }
+        }
+        // AstraGram: "hide keyboard on scroll" (the search above closes it by itself).
+        historyNode.astraBeganInteractiveDragging = { [weak self] in
+            guard let self, AstraGramSettings.current.hideKeyboardOnScroll else {
+                return
+            }
+            if self.presentationInterfaceState.search != nil && self.presentationInterfaceState.historyFilter != nil {
+                return
+            }
+            self.chatDisplayNode.dismissInput()
         }
     
         historyNode.didScrollWithOffset = { [weak self] offset, transition, itemNode, isTracking in
