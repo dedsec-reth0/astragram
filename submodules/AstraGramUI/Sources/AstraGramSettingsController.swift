@@ -1208,12 +1208,17 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     actionSheet?.dismissAnimated()
                     let alert = UIAlertController(title: strings.deletedMark, message: strings.deletedMarkHint, preferredStyle: .alert)
                     alert.addTextField { field in
-                        field.text = current
+                        // Only the user's own mark is offered for editing: a new one replaces a ready one.
+                        field.text = isCustom ? current : ""
+                        field.placeholder = current
                         field.clearButtonMode = .whileEditing
                     }
                     alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
                     alert.addAction(UIAlertAction(title: presentationData.strings.Common_Done, style: .default, handler: { [weak alert] _ in
                         let text = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else {
+                            return
+                        }
                         AstraHaptics.toggle()
                         AstraGramSettings.update { $0.deletedMark = String(text.prefix(24)) }
                     }))
