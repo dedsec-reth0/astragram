@@ -1,0 +1,10 @@
+{
+  "categories": [
+    { "id": "text", "ru": "Текст", "en": "Text" },
+    { "id": "tools", "ru": "Инструменты", "en": "Tools" },
+    { "id": "privacy", "ru": "Приватность", "en": "Privacy" },
+    { "id": "filters", "ru": "Фильтры", "en": "Filters" },
+    { "id": "fun", "ru": "Развлечения", "en": "Fun" }
+  ],
+  "revoked": {}
+}

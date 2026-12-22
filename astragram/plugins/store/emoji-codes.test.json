@@ -1,0 +1,6 @@
+[
+ {"outgoing":"Это :огонь:","result":"Это 🔥"},
+ {"outgoing":"It's :FIRE: :nothing:","result":"It's 🔥 :nothing:"},
+ {"outgoing":"10:100:20","result":"10:100:20"},
+ {"command":"emoji","result":null,"notice":"🔥 :огонь:"}
+]

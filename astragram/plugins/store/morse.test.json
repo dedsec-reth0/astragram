@@ -1,0 +1,6 @@
+[
+ {"command":"morse","args":"sos","result":"... --- ..."},
+ {"command":"morse","args":"да 1","result":"-.. .- / .----"},
+ {"command":"unmorse","args":"… — …","result":null,"notice":"EN:"},
+ {"command":"unmorse","args":"... --- ... / .----","result":null,"notice":"EN: sos 1\nRU: сос 1"}
+]

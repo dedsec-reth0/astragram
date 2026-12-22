@@ -1,0 +1,5 @@
+[
+ {"outgoing":"https://site.com/page?utm_source=ads&id=5","result":"https://site.com/page?id=5"},
+ {"outgoing":"Смотри https://youtu.be/abc?si=XYZ и https://shop.com/?si=1","result":"Смотри https://youtu.be/abc и https://shop.com/?si=1"},
+ {"outgoing":"https://a.com/p?fbclid=1#part","result":"https://a.com/p#part"}
+]

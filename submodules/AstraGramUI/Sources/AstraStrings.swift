@@ -211,11 +211,11 @@ public struct AstraStrings {
     public var unhideMessages: String { t("Показать скрытые сообщения", "Show Hidden Messages") }
     public var plugins: String { t("Плагины", "Plugins") }
     public var unhideMessagesDone: String { t("Скрытые сообщения снова видны (откройте чат заново)", "Hidden messages are visible again (reopen the chat)") }
-    public var pluginsFooter: String { t("Плагины на JavaScript меняют сообщения и добавляют команды. Ставьте только те, которым доверяете.", "JavaScript plugins change messages and add commands. Install only ones you trust.") }
+    public var pluginsFooter: String { t("Плагины на JavaScript меняют сообщения и добавляют команды. Плагины из магазина проверены. Из файла ставьте только те, которым доверяете.", "JavaScript plugins change messages and add commands. The store's plugins are checked. From a file, install only ones you trust.") }
     public var pluginsInstall: String { t("Установить из файла", "Install from File") }
     public var pluginsInstallFromClipboard: String { t("Установить из буфера обмена", "Install from Clipboard") }
     public var pluginsInstalled: String { t("УСТАНОВЛЕННЫЕ", "INSTALLED") }
-    public var pluginsEmpty: String { t("Плагинов пока нет. Плагин — это файл .js с описанием в начале. Пример есть в документации AstraGram для iOS.", "No plugins yet. A plugin is a .js file with a header. See the AstraGram for iOS docs for an example.") }
+    public var pluginsEmpty: String { t("Плагинов пока нет. Готовые есть в магазине. Свой плагин — это файл .js с описанием в начале.", "No plugins yet. The store has ready ones. A plugin of your own is a .js file with a header.") }
     public var pluginsDelete: String { t("Удалить", "Delete") }
     public var pluginsInvalid: String { t("Не удалось загрузить плагин", "Could not load the plugin") }
     public var pluginsNoSource: String { t("Буфер обмена пуст или iOS не дала его прочитать. Скопируйте код плагина и при запросе разрешите вставку.", "The clipboard is empty or iOS did not let AstraGram read it. Copy the plugin's code and allow pasting when asked.") }
@@ -423,6 +423,52 @@ public struct AstraStrings {
     }
     public var pluginInstallWarning: String { t("Плагин — это программа: она видит ваши сообщения и может менять то, что вы отправляете. Устанавливайте плагины только из источников, которым доверяете.", "A plugin is a program: it sees your messages and can change what you send. Install plugins only from sources you trust.") }
     public var pluginInstallConfirm: String { t("Установить", "Install") }
+
+    // The plugin store.
+    public var pluginStore: String { t("Магазин плагинов", "Plugin Store") }
+    public var pluginStoreIntro: String { t("Код каждого плагина проверен и открыт. Плагины из магазина не выходят в интернет и видят только то, что написано на их странице.", "The code of every plugin is checked and open. Plugins from the store cannot go online and see only what their page says.") }
+    public var pluginStoreOffline: String { t("Не удалось обновить магазин. Показаны плагины, которые уже загружены в приложение.", "Couldn't update the store. These are the plugins the app already has.") }
+    public var pluginStoreInstalled: String { t("Установлен", "Installed") }
+    public var pluginStoreUpdateAvailable: String { t("Есть обновление", "Update available") }
+    public func pluginStoreUpdate(_ version: String) -> String { t("Обновить до \(version)", "Update to \(version)") }
+    public var pluginStoreEnabled: String { t("Включён", "Enabled") }
+    public var pluginStoreUsage: String { t("КАК ПОЛЬЗОВАТЬСЯ", "HOW TO USE") }
+    public func pluginStoreUsageFooter(hasCommands: Bool) -> String {
+        if hasCommands {
+            return t("Напишите команду в любом чате и отправьте. Вместо неё уйдёт результат.", "Type a command in any chat and send it. The result goes out instead of it.")
+        }
+        return t("Команд нет, плагин работает сам, пока включён.", "There are no commands; the plugin works by itself while it is on.")
+    }
+    public var pluginStoreAccess: String { t("ЧТО ВИДИТ ПЛАГИН", "WHAT THE PLUGIN SEES") }
+    public var pluginStoreAccessFooter: String { t("За этим следит AstraGram: чего нет в списке, плагин не получит.", "AstraGram enforces this: a plugin does not get what is not on the list.") }
+    public var pluginStoreNoNetwork: String { t("Нет доступа к интернету, файлам, контактам и аккаунту", "No access to the internet, files, contacts or your account") }
+    public var pluginStoreVersion: String { t("Версия", "Version") }
+    public var pluginStoreAuthor: String { t("Автор", "Author") }
+    public var pluginStoreSource: String { t("Исходный код", "Source Code") }
+    public var pluginStoreGone: String { t("Этого плагина больше нет в магазине.", "This plugin is no longer in the store.") }
+    public var pluginVerified: String { t("✓ Проверен, из магазина AstraGram", "✓ Checked, from the AstraGram store") }
+    public var pluginNotVerified: String { t("Не из магазина, AstraGram его не проверял", "Not from the store, not checked by AstraGram") }
+    public func pluginPermission(_ permission: AstraPluginPermission) -> String {
+        switch permission {
+        case .commands: return t("Видит текст своих команд", "Sees the text of its own commands")
+        case .outgoing: return t("Видит и может менять сообщения, которые вы отправляете", "Sees and can change the messages you send")
+        case .incoming: return t("Видит чужие сообщения в открытых чатах и может их скрывать", "Sees other people's messages in open chats and can hide them")
+        }
+    }
+    public func pluginPermissionDenied(_ permission: AstraPluginPermission) -> String {
+        switch permission {
+        case .commands: return t("Не добавляет команд", "Adds no commands")
+        case .outgoing: return t("Не видит обычные сообщения, которые вы отправляете", "Does not see the ordinary messages you send")
+        case .incoming: return t("Не видит чужие сообщения", "Does not see other people's messages")
+        }
+    }
+    public func pluginStorePermissionWarning(_ permissions: [String]) -> String {
+        return t("Этот плагин:", "This plugin:") + "\n" + permissions.map { "• " + $0 }.joined(separator: "\n") + "\n\n" + t("Выхода в интернет у него нет.", "It cannot go online.")
+    }
+    public func pluginStoreReplaceWarning(oldName: String, oldAuthor: String) -> String {
+        let old = oldAuthor.isEmpty ? "«\(oldName)»" : "«\(oldName)» (\(oldAuthor))"
+        return t("Плагин из магазина заменит установленный из файла \(old). Данные старого плагина будут удалены.", "The store's plugin replaces \(old), installed from a file. What the old plugin kept is deleted.")
+    }
 
     // Pages of the AstraGram settings (the main page lists them, Telegram-settings style).
     public var pageGhost: String { t("Режим призрака", "Ghost Mode") }

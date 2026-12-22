@@ -1,0 +1,5 @@
+[
+ {"command":"bubble","args":"hello","result":"ⓗⓔⓛⓛⓞ"},
+ {"command":"wide","args":"привет","result":"п р и в е т"},
+ {"command":"flip","args":"hello","result":"ollǝɥ"}
+]

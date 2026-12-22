@@ -1,19 +1,59 @@
 import Foundation
+import CryptoKit
 import JavaScriptCore
+import UIKit
 import Postbox
 import SwiftSignalKit
 import TelegramCore
+
+/// What a plugin asks to see (`@permissions` in its header). The app calls only the hooks a plugin asked for.
+public enum AstraPluginPermission: String, CaseIterable, Codable {
+    /// The text after the plugin's own commands.
+    case commands
+    /// Every message the user sends: may change it or stop it.
+    case outgoing
+    /// Other people's messages in open chats: may hide them.
+    case incoming
+}
 
 /// An installed AstraGram plugin.
 public struct AstraPluginInfo: Equatable {
     public let id: String
     public let name: String
+    public let nameEn: String
     public let version: String
     public let author: String
     public let description: String
+    public let descriptionEn: String
+    /// Nil when the header has no `@permissions`: such a plugin (from a file, made before they existed) may use every hook.
+    public let permissions: Set<AstraPluginPermission>?
+    /// SHA-256 of the source: what tells a plugin checked for the store from another with the same id.
+    public let sourceHash: String
     public let isEnabled: Bool
     /// The error of the last load, if the plugin failed to load.
     public let error: String?
+
+    init(id: String, header: [String: String], source: String, isEnabled: Bool, error: String?) {
+        self.id = id
+        self.name = header["name"] ?? id
+        self.nameEn = header["name:en"] ?? self.name
+        self.version = header["version"] ?? ""
+        self.author = header["author"] ?? ""
+        self.description = header["description"] ?? ""
+        self.descriptionEn = header["description:en"] ?? self.description
+        self.permissions = AstraPluginManager.permissions(in: header)
+        self.sourceHash = AstraPluginManager.hash(of: source)
+        self.isEnabled = isEnabled
+        self.error = error
+    }
+
+    public func title(russian: Bool) -> String {
+        return russian ? self.name : self.nameEn
+    }
+
+    public func details(russian: Bool) -> String {
+        return russian ? self.description : self.descriptionEn
+    }
 }
 
 /// Runs AstraGram plugins: JavaScript files executed with JavaScriptCore (sideloaded apps cannot load native code).
@@ -25,6 +65,7 @@ public struct AstraPluginInfo: Equatable {
 ///     // @version 1.0
 ///     // @author  you
 ///     // @description Reverses messages sent with .rev
+///     // @permissions commands
 ///
 /// and its code fills the `plugin` object:
 ///
@@ -34,7 +75,10 @@ public struct AstraPluginInfo: Equatable {
 ///
 /// `chat` and `message` are plain objects (`chat.id`; `message.text`, `message.chatId`, `message.authorId`,
 /// `message.id`). Plugins can call `astra.log(text)`, `astra.storage.get(key)` / `astra.storage.set(key, value)` (kept per
-/// plugin) and read `astra.version`.
+/// plugin), `astra.notify(text)` (a window only the user sees, during a command) and read `astra.version`.
+///
+/// A plugin that declares `@permissions` runs in strict mode: only the hooks it asked for are called, and it cannot make
+/// code from text (`runtime/strict.js`). Every plugin of the store does (`AstraPluginStore`).
 public final class AstraPluginManager {
     public static let shared = AstraPluginManager()
 
@@ -42,9 +86,11 @@ public final class AstraPluginManager {
         let id: String
         let context: JSContext
         let plugin: JSValue
+        let permissions: Set<AstraPluginPermission>
 
-        init(id: String, context: JSContext, plugin: JSValue) {
+        init(id: String, context: JSContext, plugin: JSValue, permissions: Set<AstraPluginPermission>) {
             self.id = id
+            self.permissions = permissions
             self.context = context
             self.plugin = plugin
         }
@@ -55,6 +101,8 @@ public final class AstraPluginManager {
     private var infos: [AstraPluginInfo] = []
     private let infosPromise = ValuePromise<[AstraPluginInfo]>([], ignoreRepeated: true)
     private var hideCache: [String: Bool] = [:]
+    /// What `astra.notify` said during the command that runs now; nil while none runs (then it does nothing). Under `lock`.
+    private var commandNotices: [String]?
 
     private static let enabledKey = "ayugram.plugins.enabled.v1"
 
@@ -117,6 +165,12 @@ public final class AstraPluginManager {
         return self.infos.filter { $0.isEnabled && $0.error == nil }.count
     }
 
+    var hasPlugins: Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return !self.infos.isEmpty
+    }
+
     private init() {
     }
 
@@ -147,7 +201,7 @@ public final class AstraPluginManager {
         guard let id = header["id"], !id.isEmpty else {
             return nil
         }
-        return AstraPluginInfo(id: id, name: header["name"] ?? id, version: header["version"] ?? "", author: header["author"] ?? "", description: header["description"] ?? "", isEnabled: false, error: nil)
+        return AstraPluginInfo(id: id, header: header, source: source, isEnabled: false, error: nil)
     }
 
     /// Installs (or replaces) a plugin from its source. Returns the plugin id, or nil when the source has no `@id`.
@@ -229,15 +283,18 @@ public final class AstraPluginManager {
             if !isEnabled && self.hungIds.contains(id) {
                 error = "Отключён: приложение зависло или закрылось в этом плагине / Switched off: the app hung or closed in this plugin"
             }
-            if isEnabled {
-                switch self.runGuarded(id, { self.load(id: id, source: source) }) {
+            if let reason = AstraPluginStore.revocation(ofHash: AstraPluginManager.hash(of: source)) {
+                // Taken back from the store: not run, whatever its switch says.
+                error = "Отключён AstraGram: \(reason.ru) / Switched off by AstraGram: \(reason.en)"
+            } else if isEnabled {
+                switch self.runGuarded(id, { self.load(id: id, source: source, permissions: AstraPluginManager.permissions(in: header)) }) {
                 case let .success(plugin):
                     loaded.append(plugin)
                 case let .failure(loadError):
                     error = loadError.message
                 }
             }
-            infos.append(AstraPluginInfo(id: id, name: header["name"] ?? id, version: header["version"] ?? "", author: header["author"] ?? "", description: header["description"] ?? "", isEnabled: isEnabled, error: error))
+            infos.append(AstraPluginInfo(id: id, header: header, source: source, isEnabled: isEnabled, error: error))
         }
         self.lock.lock()
         self.loaded = loaded
@@ -259,7 +316,19 @@ public final class AstraPluginManager {
         return (id?.isEmpty ?? true) ? nil : id
     }
 
-    private static func parseHeader(_ source: String) -> [String: String] {
+    /// Nil without `@permissions`; a word that is not a permission gives nothing.
+    static func permissions(in header: [String: String]) -> Set<AstraPluginPermission>? {
+        guard let text = header["permissions"] else {
+            return nil
+        }
+        return Set(text.lowercased().components(separatedBy: CharacterSet(charactersIn: ", \t")).compactMap { AstraPluginPermission(rawValue: $0) })
+    }
+
+    static func hash(of source: String) -> String {
+        return SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func parseHeader(_ source: String) -> [String: String] {
         var result: [String: String] = [:]
         for line in source.components(separatedBy: .newlines).prefix(40) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -329,7 +398,7 @@ public final class AstraPluginManager {
         return result
     }
 
-    private func load(id: String, source: String) -> Result<LoadedPlugin, LoadError> {
+    private func load(id: String, source: String, permissions: Set<AstraPluginPermission>?) -> Result<LoadedPlugin, LoadError> {
         let context: JSContext = JSContext()
         var exceptionText: String?
         context.exceptionHandler = { _, exception in
@@ -357,28 +426,36 @@ public final class AstraPluginManager {
         let storageSet: @convention(block) (String, String?) -> Void = { key, value in
             var values = UserDefaults.standard.dictionary(forKey: storageKey) as? [String: String] ?? [:]
             if let value = value {
+                let size = values.reduce(key.utf8.count + value.utf8.count, { $1.key == key ? $0 : $0 + $1.key.utf8.count + $1.value.utf8.count })
+                guard size <= AstraPluginManager.storageLimit else {
+                    return
+                }
                 values[key] = value
             } else {
                 values.removeValue(forKey: key)
             }
             UserDefaults.standard.set(values, forKey: storageKey)
         }
+        let notify: @convention(block) (String) -> Void = { [weak self] text in
+            guard let self else {
+                return
+            }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.commandNotices?.append(text)
+        }
         context.setObject(unsafeBitCast(log, to: AnyObject.self), forKeyedSubscript: "__astraLog" as NSString)
+        context.setObject(unsafeBitCast(notify, to: AnyObject.self), forKeyedSubscript: "__astraNotify" as NSString)
         context.setObject(unsafeBitCast(storageGet, to: AnyObject.self), forKeyedSubscript: "__astraStorageGet" as NSString)
         context.setObject(unsafeBitCast(storageSet, to: AnyObject.self), forKeyedSubscript: "__astraStorageSet" as NSString)
         context.setObject(version, forKeyedSubscript: "__astraVersion" as NSString)
-        context.evaluateScript("""
-        var astra = {
-            version: __astraVersion,
-            log: function (text) { __astraLog(String(text)) },
-            storage: {
-                get: function (key) { var value = __astraStorageGet(String(key)); return value == null ? null : JSON.parse(value) },
-                set: function (key, value) { __astraStorageSet(String(key), value === undefined || value === null ? null : JSON.stringify(value)) }
-            }
-        };
-        var ayu = astra;
-        var plugin = { commands: {} };
-        """)
+        context.evaluateScript(AstraPluginResources.api)
+        if permissions != nil {
+            context.evaluateScript(AstraPluginResources.strict)
+        }
+        if exceptionText != nil {
+            return .failure(LoadError(message: "the plugin runtime did not start"))
+        }
 
         AstraPluginManager.limitExecutionTime(of: context)
         context.evaluateScript(source, withSourceURL: URL(string: "astragram-plugin://\(id).js"))
@@ -398,7 +475,7 @@ public final class AstraPluginManager {
             let _ = exceptionValue
             #endif
         }
-        return .success(LoadedPlugin(id: id, context: context, plugin: plugin))
+        return .success(LoadedPlugin(id: id, context: context, plugin: plugin, permissions: permissions ?? Set(AstraPluginPermission.allCases)))
     }
 
     // MARK: Time limit
@@ -414,6 +491,9 @@ public final class AstraPluginManager {
         }
         return unsafeBitCast(symbol, to: SetExecutionTimeLimit.self)
     }()
+
+    /// Bytes a plugin may keep in its storage.
+    private static let storageLimit = 256 * 1024
 
     /// Seconds a single call into a plugin may take.
     static let executionTimeLimit: Double = 0.5
@@ -446,7 +526,7 @@ public final class AstraPluginManager {
             let parts = body.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
             if let name = parts.first.map(String.init), !name.isEmpty {
                 let args = parts.count > 1 ? String(parts[1]) : ""
-                for loaded in self.loaded {
+                for loaded in self.loaded where loaded.permissions.contains(.commands) {
                     // Only the plugin's own commands: ".toString" or ".constructor" must not reach Object.prototype.
                     guard let commands = AstraPluginManager.property(loaded.plugin, "commands"), commands.isObject else {
                         continue
@@ -458,7 +538,16 @@ public final class AstraPluginManager {
                     guard let command = AstraPluginManager.property(commands, name), command.isObject else {
                         continue
                     }
-                    guard let result = self.runGuarded(loaded.id, { AstraPluginManager.call(command, [args, self.chatObject(peerId, in: loaded.context)]) }) else {
+                    self.commandNotices = []
+                    let commandResult = self.runGuarded(loaded.id, { AstraPluginManager.call(command, [args, self.chatObject(peerId, in: loaded.context)]) })
+                    let notices = self.commandNotices ?? []
+                    self.commandNotices = nil
+                    // The command may have changed what the plugin hides.
+                    self.hideCache = [:]
+                    if !notices.isEmpty {
+                        AstraPluginManager.present(notice: notices.joined(separator: "\n"), pluginId: loaded.id)
+                    }
+                    guard let result = commandResult else {
                         // The command failed (threw or timed out): the user's text goes out as written, not lost.
                         return nil
                     }
@@ -472,7 +561,7 @@ public final class AstraPluginManager {
 
         var current = text
         var changed = false
-        for loaded in self.loaded {
+        for loaded in self.loaded where loaded.permissions.contains(.outgoing) {
             guard let hook = AstraPluginManager.property(loaded.plugin, "onOutgoing"), hook.isObject else {
                 continue
             }
@@ -492,6 +581,20 @@ public final class AstraPluginManager {
         return changed ? .send(current) : nil
     }
 
+    /// Shows what a command said with `astra.notify`, under the plugin's name (so it cannot pass for the app's own words).
+    private static func present(notice: String, pluginId: String) {
+        DispatchQueue.main.async {
+            guard let controller = astraTopViewController(), !(controller is UIAlertController) else {
+                return
+            }
+            let russian = Locale.preferredLanguages.first?.hasPrefix("ru") ?? false
+            let name = AstraPluginManager.shared.installed(id: pluginId)?.title(russian: russian) ?? pluginId
+            let alert = UIAlertController(title: name, message: String(notice.prefix(2000)), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            controller.present(alert, animated: true)
+        }
+    }
+
     private func shouldHide(_ message: Message) -> Bool {
         self.lock.lock()
         defer { self.lock.unlock() }
@@ -503,7 +606,7 @@ public final class AstraPluginManager {
             return cached
         }
         var hide = false
-        for loaded in self.loaded {
+        for loaded in self.loaded where loaded.permissions.contains(.incoming) {
             guard let hook = AstraPluginManager.property(loaded.plugin, "shouldHide"), hook.isObject else {
                 continue
             }
