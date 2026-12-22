@@ -339,9 +339,12 @@ public final class AstraPluginManager {
             guard content.hasPrefix("@") else {
                 continue
             }
-            let parts = content.dropFirst().split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+            let parts = content.dropFirst().split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
             if parts.count == 2 {
                 result[String(parts[0]).lowercased()] = String(parts[1]).trimmingCharacters(in: .whitespaces)
+            } else if parts.count == 1, parts[0].lowercased() == "permissions" {
+                // Named and left empty: the plugin asks for nothing. Without the line it would get everything.
+                result["permissions"] = ""
             }
         }
         return result
