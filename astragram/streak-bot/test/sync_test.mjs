@@ -66,18 +66,25 @@ globalThis.fetch = async (url, init) => {
   if (url.endsWith('/sendMessage')) return { json: async () => ({ ok: true, result: { message_id: nextMessageId++ } }) };
   return { json: async () => ({ ok: true, result: {} }) };
 };
+// Trips to the database and the statements in them.
+let trips = 0, statements = 0;
+function counted(n, req) {
+  trips++;
+  statements += n;
+  return call(req);
+}
 function statement(sql, args) {
   return {
     sql, args,
     bind: (...a) => statement(sql, a),
-    first: async () => call({ op: 'first', sql, args }),
-    all: async () => call({ op: 'all', sql, args }),
-    run: async () => call({ op: 'run', sql, args }),
+    first: async () => counted(1, { op: 'first', sql, args }),
+    all: async () => counted(1, { op: 'all', sql, args }),
+    run: async () => counted(1, { op: 'run', sql, args }),
   };
 }
 const env = { BOT_TOKEN: 'x', DB: {
   prepare: (sql) => statement(sql, []),
-  batch: async (list) => call({ op: 'batch', statements: list.map((s) => ({ sql: s.sql, args: s.args })) }),
+  batch: async (list) => counted(list.length, { op: 'batch', statements: list.map((s) => ({ sql: s.sql, args: s.args })) }),
 } };
 
 import worker from './worker.mjs';
@@ -479,6 +486,23 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('no check, no budget needed', (await gifts('A', { check: [] })).status, 200);
   q('DELETE FROM check_budget');
   check('within the budget', await badge('B', { show: true, check: [1] }), 200);
+
+  // 9r2. The gifts' answer names who shows the badge, only to an account that shows its own; and a full check stays
+  // within three trips to the database (sign-in, budget, one batch).
+  q('DELETE FROM badges');
+  q('INSERT INTO badges (tg_id, updated_at) VALUES (200, ?)', [Math.floor(Date.now() / 1000)]);
+  check('no own badge: none named', (await gifts('A', { check: [200, 201] })).body.badges, undefined);
+  await badge('A', { show: true, check: [] });
+  check('own badge: named', (await gifts('A', { check: [200, 201] })).body.badges, [200]);
+  const fullCheck = Array.from({ length: 300 }, (_, i) => 5000 + i);
+  trips = 0;
+  statements = 0;
+  check('a full check answered', (await gifts('A', { check: fullCheck })).status, 200);
+  check('a full check: trips, statements within the free plan', [trips <= 4, statements <= 50], [true, true]);
+  trips = 0;
+  await badge('A', { show: true, check: fullCheck });
+  check('a full badge check: trips', trips <= 3, true);
+  q('DELETE FROM badges');
 
   // 9s. Security fixes (2026-11-25).
   const tgUpdate = async (update, secret) => {
