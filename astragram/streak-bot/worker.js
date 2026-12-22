@@ -394,7 +394,7 @@ async function syncList(env, owner, body, pairs, t) {
 // returning it would give anyone the IDs of every AstraGram user. A badge nobody refreshed in BADGE_DAYS is dropped.
 const BADGE_DAYS = 45;
 const MAX_BADGE_CHECK = 1000;
-// /api/gifts makes five chunked lookups per `check` (meta, lists, received, worn, looks): 300 IDs are 4 chunks each,
+// /api/gifts makes six chunked lookups per `check` (meta, lists, received, worn, looks, badges): 300 IDs are 4 chunks each,
 // which with its fixed queries stays under the free plan's 50 D1 queries per invocation.
 const MAX_GIFT_CHECK = 300;
 const D1_CHUNK = 90;
@@ -402,6 +402,18 @@ const D1_CHUNK = 90;
 // user. Each account may check this many IDs an hour, over /api/badge and /api/gifts together and all of its devices:
 // a real app re-checks its chats every 30 minutes and after a gift action, far below it.
 const CHECK_IDS_PER_HOUR = 6000;
+
+const chunksOf = (ids) => {
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += D1_CHUNK) chunks.push(ids.slice(i, i + D1_CHUNK));
+  return chunks;
+};
+const placeholders = (chunk) => chunk.map(() => '?').join(',');
+
+// Which of `ids` show the badge, as statements for a batch (one per chunk).
+function badgeStatements(env, ids, t) {
+  return chunksOf(ids).map((chunk) => env.DB.prepare(`SELECT tg_id FROM badges WHERE updated_at >= ? AND tg_id IN (${placeholders(chunk)})`).bind(t - BADGE_DAYS * 86400, ...chunk));
+}
 
 // Counts `n` checked IDs against the account's hourly budget; false when it is spent.
 async function takeCheckBudget(env, tgId, n, t) {
@@ -445,17 +457,14 @@ async function handleBadge(request, env) {
     : [];
   // The app takes a refusal for a failed refresh and keeps what it had.
   if (!(await takeCheckBudget(env, owner.tg_id, check.length, t))) return json({ error: 'too often' }, 429);
-  // A badge-only owner never syncs streaks: this keeps it from being taken for stale.
-  await env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 86400).run();
-  await env.DB.prepare('INSERT INTO badges (tg_id, updated_at) VALUES (?, ?) ON CONFLICT (tg_id) DO UPDATE SET updated_at = excluded.updated_at')
-    .bind(owner.tg_id, t).run();
-  const users = [];
-  for (let i = 0; i < check.length; i += D1_CHUNK) {
-    const chunk = check.slice(i, i + D1_CHUNK);
-    const rows = (await env.DB.prepare(`SELECT tg_id FROM badges WHERE updated_at >= ? AND tg_id IN (${chunk.map(() => '?').join(',')})`)
-      .bind(t - BADGE_DAYS * 86400, ...chunk).all()).results || [];
-    for (const r of rows) users.push(r.tg_id);
-  }
+  // One batch: every separate query is a trip to the database, which may be on another continent (some 0.2 s each).
+  const results = await env.DB.batch([
+    // A badge-only owner never syncs streaks: this keeps it from being taken for stale.
+    env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 86400),
+    env.DB.prepare('INSERT INTO badges (tg_id, updated_at) VALUES (?, ?) ON CONFLICT (tg_id) DO UPDATE SET updated_at = excluded.updated_at').bind(owner.tg_id, t),
+    ...badgeStatements(env, check, t),
+  ]);
+  const users = results.slice(2).flatMap((r) => (r.results || []).map((row) => row.tg_id));
   return json({ users });
 }
 
@@ -581,13 +590,16 @@ function uniqueLook(value) {
   }
 }
 
-async function ownGiftList(env, tgId) {
-  const row = await env.DB.prepare('SELECT gifts FROM visual_gifts WHERE tg_id = ?').bind(tgId).first();
+function parseGiftList(row) {
   try {
     return row ? JSON.parse(row.gifts) : [];
   } catch {
     return [];
   }
+}
+
+async function ownGiftList(env, tgId) {
+  return parseGiftList(await env.DB.prepare('SELECT gifts FROM visual_gifts WHERE tg_id = ?').bind(tgId).first());
 }
 
 async function saveOwnGiftList(env, tgId, gifts, t) {
@@ -803,20 +815,33 @@ async function handleGifts(request, env) {
       await env.DB.prepare('INSERT INTO premium_look (tg_id, look, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET look = excluded.look, updated_at = excluded.updated_at').bind(owner.tg_id, JSON.stringify(look), t).run();
     }
   }
-  await env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 86400).run();
-  const inList = (chunk) => chunk.map(() => '?').join(',');
   // The account and the checked people, once each.
   const wornIds = [...new Set([owner.tg_id, ...check])];
+  // Everything the answer needs, read in one batch: every separate query is a trip to the database, which may be on
+  // another continent (some 0.2 s each), and an opened profile waits for the answer. The order here is the order the
+  // rows are taken out in below.
+  const groups = {
+    seen: [env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 86400)],
+    meta: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT * FROM visual_gift_meta WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
+    lists: chunksOf(check).map((c) => env.DB.prepare(`SELECT tg_id, gifts, changed_at FROM visual_gifts WHERE updated_at >= ? AND tg_id IN (${placeholders(c)})`).bind(t - VISUAL_GIFT_DAYS * 86400, ...c)),
+    received: chunksOf(check).map((c) => env.DB.prepare(`SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id IN (${placeholders(c)}) ORDER BY id DESC`).bind(...c)),
+    mineReceived: [env.DB.prepare('SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id = ? ORDER BY id DESC').bind(owner.tg_id)],
+    mine: [env.DB.prepare('SELECT gifts FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id)],
+    worn: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, ref FROM visual_gift_worn WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
+    looks: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, look FROM premium_look WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
+    ownBadge: badgeStatements(env, [owner.tg_id], t),
+    badges: badgeStatements(env, check, t),
+  };
+  const batch = await env.DB.batch(Object.values(groups).flat());
+  const rowsOf = {};
+  let taken = 0;
+  for (const [name, statements] of Object.entries(groups)) {
+    rowsOf[name] = batch.slice(taken, taken + statements.length).flatMap((r) => r.results || []);
+    taken += statements.length;
+  }
   // What the owners set on their gifts, by owner and ref (with their hidden gifts, which only the owner gets).
   const metaOf = {};
-  const metaRows = async (ids) => {
-    for (let i = 0; i < ids.length; i += D1_CHUNK) {
-      const chunk = ids.slice(i, i + D1_CHUNK);
-      const rows = (await env.DB.prepare(`SELECT * FROM visual_gift_meta WHERE tg_id IN (${inList(chunk)})`).bind(...chunk).all()).results || [];
-      for (const r of rows) (metaOf[r.tg_id] = metaOf[r.tg_id] || {})[r.ref] = r;
-    }
-  };
-  await metaRows(wornIds);
+  for (const r of rowsOf.meta) (metaOf[r.tg_id] = metaOf[r.tg_id] || {})[r.ref] = r;
   const metaFor = (tgId, ref) => (metaOf[tgId] || {})[ref];
   const isHidden = (tgId, ref) => !!(metaFor(tgId, ref) && metaFor(tgId, ref).hidden);
   // The settings an app shows on a gift; only the owner learns which are hidden.
@@ -835,22 +860,17 @@ async function handleGifts(request, env) {
   // When each list last changed: shown as the date of the gifts in it.
   const usersDate = {};
   const usersMeta = {};
-  for (let i = 0; i < check.length; i += D1_CHUNK) {
-    const chunk = check.slice(i, i + D1_CHUNK);
-    const rows = (await env.DB.prepare(`SELECT tg_id, gifts, changed_at FROM visual_gifts WHERE updated_at >= ? AND tg_id IN (${inList(chunk)})`)
-      .bind(t - VISUAL_GIFT_DAYS * 86400, ...chunk).all()).results || [];
-    for (const r of rows) {
-      try {
-        const list = JSON.parse(r.gifts).filter((id) => !isHidden(r.tg_id, `o${id}`));
-        users[r.tg_id] = list;
-        usersDate[r.tg_id] = r.changed_at || 0;
-        for (const id of list) {
-          const m = shownMeta(r.tg_id, `o${id}`, false);
-          if (m) (usersMeta[r.tg_id] = usersMeta[r.tg_id] || {})[id] = m;
-        }
-      } catch {
-        // A broken row is skipped.
+  for (const r of rowsOf.lists) {
+    try {
+      const list = JSON.parse(r.gifts).filter((id) => !isHidden(r.tg_id, `o${id}`));
+      users[r.tg_id] = list;
+      usersDate[r.tg_id] = r.changed_at || 0;
+      for (const id of list) {
+        const m = shownMeta(r.tg_id, `o${id}`, false);
+        if (m) (usersMeta[r.tg_id] = usersMeta[r.tg_id] || {})[id] = m;
       }
+    } catch {
+      // A broken row is skipped.
     }
   }
   // A received gift as an app gets it; an anonymous giver is named only to the recipient.
@@ -865,16 +885,11 @@ async function handleGifts(request, env) {
     return out;
   };
   const received = {};
-  for (let i = 0; i < check.length; i += D1_CHUNK) {
-    const chunk = check.slice(i, i + D1_CHUNK);
-    const rows = (await env.DB.prepare(`SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id IN (${inList(chunk)}) ORDER BY id DESC`)
-      .bind(...chunk).all()).results || [];
-    for (const r of rows) {
-      if (!isHidden(r.to_id, `r${r.id}`)) (received[r.to_id] = received[r.to_id] || []).push(receivedRow(r, false));
-    }
+  for (const r of rowsOf.received) {
+    if (!isHidden(r.to_id, `r${r.id}`)) (received[r.to_id] = received[r.to_id] || []).push(receivedRow(r, false));
   }
-  const mineReceived = ((await env.DB.prepare('SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id = ? ORDER BY id DESC').bind(owner.tg_id).all()).results || []).map((r) => receivedRow(r, true));
-  const mine = await ownGiftList(env, owner.tg_id);
+  const mineReceived = rowsOf.mineReceived.map((r) => receivedRow(r, true));
+  const mine = parseGiftList(rowsOf.mine[0]);
   const mineMeta = {};
   for (const id of mine) {
     const m = shownMeta(owner.tg_id, `o${id}`, true);
@@ -895,30 +910,25 @@ async function handleGifts(request, env) {
     return r ? String(r.gift) : null;
   };
   const worn = {};
-  for (let i = 0; i < wornIds.length; i += D1_CHUNK) {
-    const chunk = wornIds.slice(i, i + D1_CHUNK);
-    const rows = (await env.DB.prepare(`SELECT tg_id, ref FROM visual_gift_worn WHERE tg_id IN (${inList(chunk)})`).bind(...chunk).all()).results || [];
-    for (const r of rows) {
-      if (r.tg_id !== owner.tg_id && isHidden(r.tg_id, r.ref)) continue;
-      const gift = ownedRef(r.tg_id, r.ref);
-      if (!gift) continue;
-      const m = metaFor(r.tg_id, r.ref);
-      worn[r.tg_id] = { ref: r.ref, gift, u: m ? uniqueLook(m.unique_look) : null };
-    }
+  for (const r of rowsOf.worn) {
+    if (r.tg_id !== owner.tg_id && isHidden(r.tg_id, r.ref)) continue;
+    const gift = ownedRef(r.tg_id, r.ref);
+    if (!gift) continue;
+    const m = metaFor(r.tg_id, r.ref);
+    worn[r.tg_id] = { ref: r.ref, gift, u: m ? uniqueLook(m.unique_look) : null };
   }
   // The Local Premium looks of the account and of the checked people.
   const premiumLooks = {};
-  for (let i = 0; i < wornIds.length; i += D1_CHUNK) {
-    const chunk = wornIds.slice(i, i + D1_CHUNK);
-    const rows = (await env.DB.prepare(`SELECT tg_id, look FROM premium_look WHERE tg_id IN (${inList(chunk)})`).bind(...chunk).all()).results || [];
-    for (const r of rows) {
-      try {
-        const look = premiumLook(JSON.parse(r.look));
-        if (look) premiumLooks[r.tg_id] = look;
-      } catch {}
-    }
+  for (const r of rowsOf.looks) {
+    try {
+      const look = premiumLook(JSON.parse(r.look));
+      if (look) premiumLooks[r.tg_id] = look;
+    } catch {}
   }
   const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks };
+  // Which of the checked people show the AstraGram badge, so an opened profile gets it with its gifts. Only for an
+  // account that shows its own, as with /api/badge.
+  if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
   if (sent !== null) reply.sent = sent;
   if (upgraded) reply.upgraded = upgraded;
   if (transferred !== null) reply.transferred = transferred;

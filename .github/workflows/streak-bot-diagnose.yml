@@ -47,6 +47,7 @@ jobs:
           q "SELECT used AS admin_used, strftime('%s','now') / 3600 - period AS hours_ago FROM check_budget WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
           q "SELECT COUNT(*) AS badges, SUM(updated_at < strftime('%s','now') - 86400) AS older_1d, SUM(updated_at < strftime('%s','now') - 45 * 86400) AS expired FROM badges"
           q "SELECT (strftime('%s','now') - updated_at) / 60 AS admin_badge_minutes FROM badges WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
+          $WRANGLER d1 info astragram-streaks --json | jq -c "{created_in_region, running_in_region, region: .primary_location_hint, read_replication}"
           q "SELECT COUNT(*) AS admin_meta FROM visual_gift_meta WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
       - name: Response times
         # The server's own answer time: a page without the database, then one with a single database query.
