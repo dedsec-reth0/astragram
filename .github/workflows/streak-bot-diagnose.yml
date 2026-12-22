@@ -41,7 +41,20 @@ jobs:
           q "SELECT COUNT(*) AS owners, SUM(last_sync < strftime('%s','now') - 7 * 86400) AS silent_7d, SUM(tg_id IN (SELECT tg_id FROM visual_gifts)) AS with_gifts FROM owners"
           q "SELECT COUNT(*) AS admin_devices, MAX(strftime('%s','now') - last_sync) / 3600 AS admin_silent_h FROM owners WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
           q "SELECT json_array_length(gifts) AS admin_gifts, (strftime('%s','now') - updated_at) / 3600 AS updated_h, (strftime('%s','now') - changed_at) / 3600 AS changed_h FROM visual_gifts WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
+          # The hourly budget of checked IDs (CHECK_IDS_PER_HOUR): how many accounts hit it. Refused calls count too, so
+          # `used` can go far past it. Rows keep an account's last hour only.
+          q "SELECT COUNT(*) AS accounts, SUM(used > 6000) AS over_6000, SUM(used > 24000) AS over_24000, MAX(used) AS most, CAST(AVG(used) AS INTEGER) AS average FROM check_budget"
+          q "SELECT used AS admin_used, strftime('%s','now') / 3600 - period AS hours_ago FROM check_budget WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
+          q "SELECT COUNT(*) AS badges, SUM(updated_at < strftime('%s','now') - 86400) AS older_1d, SUM(updated_at < strftime('%s','now') - 45 * 86400) AS expired FROM badges"
+          q "SELECT (strftime('%s','now') - updated_at) / 60 AS admin_badge_minutes FROM badges WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
           q "SELECT COUNT(*) AS admin_meta FROM visual_gift_meta WHERE tg_id = 800000000 + 80000000 + 7000000 + 825713"
+      - name: Response times
+        # The server's own answer time: a page without the database, then one with a single database query.
+        run: |
+          B=https://astragram-streak-bot.dedsec-reth0.workers.dev
+          for P in / / / /api/status /api/status /api/status /api/status; do
+            curl -sS -o /dev/null -m 30 -w "$P %{http_code} %{time_total}s\n" "$B$P" || true
+          done
       - name: Models
         # Asks each candidate support model one test question through the REST API and prints its raw reply (no user
         # data: the question is fixed), so a model that returns nothing or is not allowed shows before the bot uses it.
