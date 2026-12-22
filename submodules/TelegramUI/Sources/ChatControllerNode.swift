@@ -6290,6 +6290,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             return false
         }
 
+        // AstraGram ghost mode: a message sent via schedule does not appear here now. Whatever waited for it (the voice
+        // and video recorders close when the animation starts) would wait forever.
+        if self.controller?.astraSendsViaSchedule(scheduleTime: nil, postpone: false) == true {
+            return false
+        }
+
         var hasAd = false
         self.historyNode.forEachVisibleItemNode { itemNode in
             if let itemNode = itemNode as? ChatMessageItemView {

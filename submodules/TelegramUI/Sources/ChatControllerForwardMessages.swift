@@ -208,6 +208,21 @@ extension ChatControllerImpl {
                                         }
                                     }
                                     
+                                    // AstraGram ghost mode: "Send via schedule" also covers forwarding to other chats, which goes
+                                    // past `transformEnqueueMessages` (the same exceptions: secret and paid chats, Saved Messages).
+                                    let astraSettings = AstraGramSettings.current
+                                    if !shouldDivert, astraSettings.sendViaSchedule, astraSettings.hideOnlineStatus, (sendPaidMessageStars[peer.id] ?? nil) == nil, peer.id.namespace != Namespaces.Peer.SecretChat, peer.id != strongSelf.context.account.peerId {
+                                        let scheduleTime = Int32(strongSelf.context.account.network.globalTime) + astraScheduleDelay(for: peerMessages)
+                                        peerMessages = peerMessages.map { message -> EnqueueMessage in
+                                            return message.withUpdatedAttributes { attributes in
+                                                if attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute }) {
+                                                    return attributes
+                                                }
+                                                return attributes + [OutgoingScheduleInfoMessageAttribute(scheduleTime: scheduleTime, repeatPeriod: nil)]
+                                            }
+                                        }
+                                    }
+                                    
                                     if let maybeAmount = sendPaidMessageStars[peer.id], let amount = maybeAmount {
                                         peerMessages = peerMessages.map { message -> EnqueueMessage in
                                             return message.withUpdatedAttributes { attributes in

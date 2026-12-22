@@ -2722,7 +2722,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
 
             var shouldAnimateMessageTransition = strongSelf.chatDisplayNode.shouldAnimateMessageTransition
-            if let _ = sourceView?.asyncdisplaykit_node as? ChatEmptyNodeStickerContentNode {
+            if let _ = sourceView?.asyncdisplaykit_node as? ChatEmptyNodeStickerContentNode, !strongSelf.astraSendsViaSchedule(scheduleTime: nil, postpone: false) {
                 shouldAnimateMessageTransition = true
             }
             
@@ -9281,7 +9281,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         // AstraGram ghost mode: "Send via schedule" sends a message as scheduled a few seconds ahead, so sending it does
         // not show the account online.
         var scheduleTime = scheduleTime
-        if self.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone) {
+        // Messages that already have a time keep it: `sendMessages` comes here again after the user has picked one.
+        let astraHasScheduleTime = messages.contains(where: { $0.attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute }) })
+        if !astraHasScheduleTime, self.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone) {
             // By the server's clock: a device clock that is behind would put the time less than 10 seconds ahead.
             let astraDelay = astraScheduleDelay(for: messages)
             scheduleTime = Int32(self.context.account.network.globalTime) + astraDelay
@@ -9574,6 +9576,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 var skipAddingTransitions = false
                 
                 if shouldDivert {
+                    skipAddingTransitions = true
+                }
+                // AstraGram ghost mode: sent via schedule, the message does not appear here now, so nothing may wait for it
+                // (the photo screen closes when `completion` runs).
+                if strongSelf.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone) {
                     skipAddingTransitions = true
                 }
                 if !animateTransition {
