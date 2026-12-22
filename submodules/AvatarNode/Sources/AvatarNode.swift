@@ -641,9 +641,11 @@ public final class AvatarNode: ASDisplayNode {
         
         var clipStyle: AvatarNodeClipStyle {
             if let params = self.params {
-                return params.clipStyle
+                return astraAvatarClipStyle(params.clipStyle)
             } else if case let .peerAvatar(_, _, _, _, clipStyle, _) = self.state {
-                return clipStyle
+                // AstraGram: the shape the avatar is drawn with (an avatar without a photo, such as the archive's, is
+                // stored as round), so the story ring around it has the same one.
+                return astraAvatarClipStyle(clipStyle)
             }
             return .none
         }
