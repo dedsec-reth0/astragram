@@ -83,6 +83,12 @@ public struct AstraStrings {
     // Appearance
     public var appearanceHeader: String { t("ИНТЕРФЕЙС", "INTERFACE") }
     public var deletedMark: String { t("Метка удалённого", "Deleted Mark") }
+    /// Marks offered for deleted messages besides the user's own; the first is the default.
+    public static let deletedMarkChoices: [String] = ["⌫", "❌", "🗑️", "🚫", "👻"]
+    public var deletedMarkDefault: String { t("стандартная", "default") }
+    public var deletedMarkCustom: String { t("Своя…", "Custom…") }
+    public var deletedMarkNone: String { t("Без метки", "No Mark") }
+    public var deletedMarkHint: String { t("Любой эмодзи или короткий текст, до 24 символов.", "Any emoji or a short text, up to 24 characters.") }
     public var editedMark: String { t("Метка изменённого", "Edited Mark") }
     public var editedMarkPlaceholder: String { t("стандартная", "default") }
     public var showSeconds: String { t("Секунды во времени сообщений", "Seconds in Message Time") }
@@ -355,6 +361,13 @@ public struct AstraStrings {
     public var showDataCenter: String { t("Показывать DC в профиле", "Show DC in Profiles") }
     public var squareAvatars: String { t("Квадратные аватарки (с перезапуска)", "Square Avatars (After Restart)") }
     public var confirmVoiceSend: String { t("Подтверждать голосовые и кружки", "Confirm Voice and Round Videos") }
+    public var voiceEffect: String { t("Изменение голоса", "Voice Changer") }
+    /// In the order of AstraVoice's effects.
+    public var voiceEffectNames: [String] {
+        return self.isRussian ? ["Выключено", "Выше", "Ниже", "Гелий", "Монстр", "Робот"] : ["Off", "Higher", "Lower", "Helium", "Monster", "Robot"]
+    }
+    public var voiceEffectInCalls: String { t("Менять голос в звонках", "Change Voice in Calls") }
+    public var voiceEffectInRecordings: String { t("Менять в голосовых и кружках", "Change Voice in Recordings") }
     public var dimDeletedMessages: String { t("Удалённые — полупрозрачные", "Dim Deleted Messages") }
     public var revealSpoilers: String { t("Показывать спойлеры сразу", "Reveal Spoilers") }
     public var sendSilentlyByDefault: String { t("Отправлять без звука", "Send Silently by Default") }

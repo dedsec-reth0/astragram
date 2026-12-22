@@ -366,7 +366,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
         let ids: [Int32] = [
             0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 187, 188, 189,
             20, 21, 22, 23, 24, 25, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
-            40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 45, 46, 47, 208,
+            40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 179, 180, 181, 182, 183, 45, 46, 47, 208,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
             130, 139, 195, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
@@ -382,7 +382,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
     /// The row's title, for the long-press description.
     fileprivate var astraRowTitle: String? {
         switch self {
-        case let .ghostMaster(title, _), let .hideOnline(title, _), let .hideRead(title, _), let .hideStories(title, _), let .hideTyping(title, _), let .hideContents(title, _), let .markReadAfterSend(title, _, _), let .saveDeleted(title, _), let .keepInChat(title, _), let .saveInChannels(title, _, _), let .saveEdits(title, _), let .keepSelfDestructing(title, _), let .deletedMessages(title, _), let .showSeconds(title, _), let .showPeerId(title, _), let .hideSponsored(title, _), let .hideStoriesInList(title, _), let .confirmSticker(title, _), let .haptics(title, _), let .filters(title, _), let .translator(title):
+        case let .ghostMaster(title, _), let .hideOnline(title, _), let .hideRead(title, _), let .hideStories(title, _), let .hideTyping(title, _), let .hideContents(title, _), let .markReadAfterSend(title, _, _), let .saveDeleted(title, _), let .keepInChat(title, _), let .saveInChannels(title, _, _), let .saveEdits(title, _), let .keepSelfDestructing(title, _), let .deletedMessages(title, _), let .deletedMark(title, _), let .showSeconds(title, _), let .showPeerId(title, _), let .hideSponsored(title, _), let .hideStoriesInList(title, _), let .confirmSticker(title, _), let .haptics(title, _), let .filters(title, _), let .translator(title):
             return title
         case let .flag(_, _, title, _, _, _), let .button(_, _, title, _, _), let .rootRow(_, _, _, title, _, _):
             return title
@@ -459,9 +459,9 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 arguments.clearHistory()
             })
         case let .deletedMark(title, value):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: "", type: .regular(capitalization: false, autocorrection: false), alignment: .right, maxLength: 24, sectionId: section, textUpdated: { text in
-                arguments.update { $0.deletedMark = text }
-            }, action: {})
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value, sectionId: section, style: .blocks, disclosureStyle: .none, longTapAction: astraLongTap, action: {
+                arguments.openTool(.deletedMark)
+            })
         case let .editedMark(title, value, placeholder):
             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), alignment: .right, maxLength: 24, sectionId: section, textUpdated: { text in
                 arguments.update { $0.editedMark = text }
@@ -549,7 +549,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openApiCredentials()
                 })
-            case .glassMaterial, .doubleTapAction, .stickerSize, .videoSeek, .chatListTitle, .keptMediaLimit, .ghostSchedule:
+            case .glassMaterial, .doubleTapAction, .stickerSize, .deletedMark, .voiceEffect, .videoSeek, .chatListTitle, .keptMediaLimit, .ghostSchedule:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, disclosureStyle: .none, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -583,6 +583,8 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case glassMaterial
     case doubleTapAction
     case stickerSize
+    case deletedMark
+    case voiceEffect
     case screenEffects
     case keyboards
     case videoSeek
@@ -714,7 +716,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.footer(id: 37, section: .privacy, text: strings.privacyFooter))
 
     entries.append(.appearanceHeader(strings.appearanceHeader))
-    entries.append(.deletedMark(strings.deletedMark, settings.deletedMark))
+    let deletedMark = settings.deletedMark.trimmingCharacters(in: .whitespacesAndNewlines)
+    entries.append(.deletedMark(strings.deletedMark, deletedMark.isEmpty ? strings.deletedMarkNone : deletedMark))
     entries.append(.editedMark(strings.editedMark, settings.editedMark, strings.editedMarkPlaceholder))
     entries.append(.showSeconds(strings.showSeconds, settings.showMessageSeconds))
     entries.append(.showPeerId(strings.showPeerId, settings.showPeerId))
@@ -766,6 +769,10 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 176, section: .chats, title: strings.squareAvatars, value: settings.squareAvatars, enabled: true, keyPath: \.squareAvatars))
     entries.append(.flag(id: 175, section: .chats, title: strings.showDataCenter, value: settings.showDataCenter, enabled: true, keyPath: \.showDataCenter))
     entries.append(.flag(id: 178, section: .chats, title: strings.confirmVoiceSend, value: settings.confirmVoiceSend, enabled: true, keyPath: \.confirmVoiceSend))
+    let voiceEffect = strings.voiceEffectNames.indices.contains(settings.voiceEffect) ? settings.voiceEffect : 0
+    entries.append(.button(id: 209, section: .chats, title: strings.voiceEffect, label: strings.voiceEffectNames[voiceEffect], kind: .voiceEffect))
+    entries.append(.flag(id: 210, section: .chats, title: strings.voiceEffectInCalls, value: settings.voiceEffectInCalls, enabled: voiceEffect != 0, keyPath: \.voiceEffectInCalls))
+    entries.append(.flag(id: 211, section: .chats, title: strings.voiceEffectInRecordings, value: settings.voiceEffectInRecordings, enabled: voiceEffect != 0, keyPath: \.voiceEffectInRecordings))
     entries.append(.flag(id: 179, section: .chats, title: strings.dimDeletedMessages, value: settings.dimDeletedMessages, enabled: true, keyPath: \.dimDeletedMessages))
     entries.append(.flag(id: 180, section: .chats, title: strings.revealSpoilers, value: settings.revealSpoilers, enabled: true, keyPath: \.revealSpoilers))
     entries.append(.flag(id: 181, section: .chats, title: strings.sendSilentlyByDefault, value: settings.sendSilentlyByDefault, enabled: true, keyPath: \.sendSilentlyByDefault))
@@ -1172,6 +1179,65 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                         actionSheet?.dismissAnimated()
                         AstraHaptics.toggle()
                         AstraGramSettings.update { $0.stickerSizePercent = percent }
+                    })
+                }), ActionSheetItemGroup(items: [
+                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                    })
+                ])])
+                presentControllerImpl?(actionSheet)
+            case .deletedMark:
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                let current = AstraGramSettings.current.deletedMark.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isCustom = !current.isEmpty && !AstraStrings.deletedMarkChoices.contains(current)
+                var items: [ActionSheetItem] = [ActionSheetTextItem(title: strings.deletedMark)]
+                for (index, mark) in AstraStrings.deletedMarkChoices.enumerated() {
+                    let title = index == 0 ? "\(mark) (\(strings.deletedMarkDefault))" : mark
+                    items.append(ActionSheetButtonItem(title: mark == current ? "✓ " + title : title, color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        AstraHaptics.toggle()
+                        AstraGramSettings.update { $0.deletedMark = mark }
+                    }))
+                }
+                items.append(ActionSheetButtonItem(title: isCustom ? "✓ \(strings.deletedMarkCustom) \(current)" : strings.deletedMarkCustom, color: .accent, action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    let alert = UIAlertController(title: strings.deletedMark, message: strings.deletedMarkHint, preferredStyle: .alert)
+                    alert.addTextField { field in
+                        // Only the user's own mark is offered for editing: a new one replaces a ready one.
+                        field.text = isCustom ? current : ""
+                        field.placeholder = current
+                        field.clearButtonMode = .whileEditing
+                    }
+                    alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
+                    alert.addAction(UIAlertAction(title: presentationData.strings.Common_Done, style: .default, handler: { [weak alert] _ in
+                        let text = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else {
+                            return
+                        }
+                        AstraHaptics.toggle()
+                        AstraGramSettings.update { $0.deletedMark = String(text.prefix(24)) }
+                    }))
+                    presentNativeControllerImpl?(alert)
+                }))
+                items.append(ActionSheetButtonItem(title: current.isEmpty ? "✓ " + strings.deletedMarkNone : strings.deletedMarkNone, color: .accent, action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    AstraHaptics.toggle()
+                    AstraGramSettings.update { $0.deletedMark = "" }
+                }))
+                actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                    })
+                ])])
+                presentControllerImpl?(actionSheet)
+            case .voiceEffect:
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                let current = AstraGramSettings.current.voiceEffect
+                actionSheet.setItemGroups([ActionSheetItemGroup(items: [ActionSheetTextItem(title: strings.voiceEffect)] + strings.voiceEffectNames.enumerated().map { index, name in
+                    return ActionSheetButtonItem(title: index == current ? "✓ " + name : name, color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        AstraHaptics.toggle()
+                        AstraGramSettings.update { $0.voiceEffect = index }
                     })
                 }), ActionSheetItemGroup(items: [
                     ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in

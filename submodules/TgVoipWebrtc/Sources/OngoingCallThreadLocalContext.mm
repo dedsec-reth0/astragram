@@ -29,6 +29,7 @@
 #include "platform/darwin/iOS/tgcalls_audio_device_module_ios.h"
 #include "platform/darwin/iOS/tgcalls_voice_processing_audio_unit.h"
 #include "SharedAudioDeviceMixer.h"
+#include <AstraVoice/AstraVoiceDSP.h>
 #include "BroadcastAudioCoreBridge.h"
 #include "BroadcastPlayoutObserver.h"
 #include "BroadcastAudioChildModule.h"
@@ -477,6 +478,7 @@ public:
         bool keyPressed,
         uint32_t& newMicLevel
     ) override {
+        audioSamples = astraChangedVoice(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {
             transport->RecordedDataIsAvailable(
                 audioSamples,
@@ -507,6 +509,7 @@ public:
         uint32_t& newMicLevel,
         std::optional<int64_t> estimatedCaptureTimeNS
     ) override {
+        audioSamples = astraChangedVoice(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {
             transport->RecordedDataIsAvailable(
                 audioSamples,
@@ -664,8 +667,37 @@ public:
     }
     
 private:
+    // AstraGram's voice changer: every call on this device gets the changed voice. The microphone comes here after the
+    // system's voice processing, so echo cancellation still sees the real one. Recording thread only; `nBytesPerSample`
+    // is the size of one frame.
+    const void *astraChangedVoice(const void *audioSamples, size_t nSamples, size_t nBytesPerSample, size_t nChannels, uint32_t samplesPerSec) {
+        const int effect = AstraVoiceCallEffect();
+        if (effect == AstraVoiceEffectNone) {
+            _astraVoiceChanger.reset();
+            return audioSamples;
+        }
+        if (audioSamples == nullptr || nChannels == 0 || nBytesPerSample != nChannels * sizeof(int16_t)) {
+            return audioSamples;
+        }
+        if (!_astraVoiceChanger) {
+            _astraVoiceChanger.reset(AstraVoiceChangerCreate());
+        }
+        const int16_t *samples = static_cast<const int16_t *>(audioSamples);
+        _astraVoiceSamples.assign(samples, samples + nSamples * nChannels);
+        AstraVoiceChangerProcessInt16(_astraVoiceChanger.get(), effect, _astraVoiceSamples.data(), nSamples, nChannels, samplesPerSec);
+        return _astraVoiceSamples.data();
+    }
+
+    struct AstraVoiceChangerDeleter {
+        void operator()(AstraVoiceChanger *changer) const {
+            AstraVoiceChangerFree(changer);
+        }
+    };
+
     bool _isStarted = false;
     tgcalls_ios::SharedAudioDeviceMixer _mixer;
+    std::unique_ptr<AstraVoiceChanger, AstraVoiceChangerDeleter> _astraVoiceChanger;
+    std::vector<int16_t> _astraVoiceSamples;
 };
 
 class WrappedChildAudioDeviceModule : public tgcalls::DefaultWrappedAudioDeviceModule {

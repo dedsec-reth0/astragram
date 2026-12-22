@@ -4,6 +4,7 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import VideoToolbox
+import AstraVoice
 import Camera
 import DeviceModel
 
@@ -229,6 +230,7 @@ final class VideoRecorder {
     private var audioFormatDescription: CMFormatDescription?
 
     private var pendingFirstVideoFrame: PendingVideoFrame?
+    private let astraVoiceProcessor = AstraVoiceProcessor()
     private var pendingAudioBuffers: [PendingAudioSample] = []
 
     private var recordingStartTime: CMTime?
@@ -533,7 +535,7 @@ final class VideoRecorder {
         }
 
         self.pendingAudioBuffers.append(PendingAudioSample(
-            sampleBuffer: sampleBuffer,
+            sampleBuffer: self.astraVoiceProcessor.copyProcessedSampleBuffer(sampleBuffer) ?? sampleBuffer,
             timelinePresentationTime: timelinePresentationTime,
             timelineEndTime: timelineEndTime
         ))

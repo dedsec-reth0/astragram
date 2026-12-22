@@ -54,6 +54,7 @@ swift_library(
     ],
     deps = [
         "//submodules/AppBundle",
+        "//submodules/AstraVoice",
         "//submodules/Camera",
         "//submodules/Display:Display",
         "//submodules/GZip",
