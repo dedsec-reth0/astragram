@@ -21,6 +21,7 @@ private enum CommandChatInputContextPanelEntryStableId: Hashable {
     case editShortcuts
     case command(PeerCommand)
     case shortcut(Int32)
+    case astraPlugin(String)
 }
 
 private struct CommandChatInputContextPanelEntry: Comparable, Identifiable {
@@ -71,6 +72,8 @@ private struct CommandChatInputContextPanelEntry: Comparable, Identifiable {
                 } else {
                     return .shortcut(0)
                 }
+            case let .astraPlugin(command):
+                return .astraPlugin(command.name)
             }
         }
     }
@@ -88,9 +91,9 @@ private struct CommandChatInputContextPanelEntry: Comparable, Identifiable {
         case let .command(command):
             switch command.command {
             case let .command(command):
-                return CommandChatInputPanelItem(context: context, presentationData: ItemListPresentationData(presentationData), command: command, commandSelected: { value, sendImmediately in
-                    commandSelected(.command(value), sendImmediately)
-                })
+                return CommandChatInputPanelItem(context: context, presentationData: ItemListPresentationData(presentationData), command: .command(command), commandSelected: commandSelected)
+            case .astraPlugin:
+                return CommandChatInputPanelItem(context: context, presentationData: ItemListPresentationData(presentationData), command: command.command, commandSelected: commandSelected)
             case let .shortcut(shortcut):
                 let chatListNodeInteraction = ChatListNodeInteraction(
                     context: context,
@@ -390,6 +393,14 @@ final class CommandChatInputContextPanelNode: ChatInputContextPanelNode {
                 if let shortcutId = shortcut.id {
                     interfaceInteraction.sendShortcut(shortcutId)
                 }
+            case let .astraPlugin(command):
+                // Never sent at once: most commands need a text after them.
+                interfaceInteraction.updateTextInputStateAndMode { textInputState, inputMode in
+                    guard let (_, range) = astraPluginCommandQuery(textInputState) else {
+                        return (textInputState, inputMode)
+                    }
+                    return (textInputState.replacingFlatRange(range, with: "." + command.name + " "), inputMode)
+                }
             }
         }, openEditShortcuts: { [weak self] in
             guard let self, let interfaceInteraction = self.interfaceInteraction else {
@@ -471,7 +482,7 @@ final class CommandChatInputContextPanelNode: ChatInputContextPanelNode {
                     itemHeight = VerticalListContextResultsChatInputPanelButtonItemNode.itemHeight(style: .round)
                 case let .command(command):
                     switch command.command {
-                    case .command:
+                    case .command, .astraPlugin:
                         itemHeight = MentionChatInputPanelItemNode.itemHeight
                     case .shortcut:
                         itemHeight = 58.0

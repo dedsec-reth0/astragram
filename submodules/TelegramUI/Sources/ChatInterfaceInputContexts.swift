@@ -84,6 +84,11 @@ func inputContextQueriesForChatPresentationIntefaceState(_ chatPresentationInter
             result.append(.emojiSearch(query: query, languageCode: inputLanguage, range: possibleQueryRange))
         }
     }
+    // AstraGram plugins: not in quick replies and other stored messages, where a command would be kept as text.
+    if case .customChatContents = chatPresentationInterfaceState.subject {
+    } else if let (query, _) = astraPluginCommandQuery(inputState) {
+        result.append(.astraPluginCommand(query))
+    }
     return result
 }
 

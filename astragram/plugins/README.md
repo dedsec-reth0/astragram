@@ -63,7 +63,7 @@ API: `astra.log(text)`, `astra.version`, `astra.storage.get(key)`, `astra.storag
 
 Чтобы добавить плагин, откройте pull request с двумя файлами:
 
-1. `store/<id>.js` — плагин. Кроме строк выше нужны `@name:en`, `@description:en`, `@category` (`text`, `tools`, `privacy`, `filters`, `fun`), `@permissions` и `@usage` с примерами (`@usage:en` для английского).
+1. `store/<id>.js` — плагин. Кроме строк выше нужны `@name:en`, `@description:en`, `@category` (`text`, `tools`, `privacy`, `filters`, `fun`), `@permissions` и `@usage` с примерами (`@usage:en` для английского). Пример, который начинается с команды (`.calc 2+2 → 4`), показывается рядом с ней в списке, когда в чате набирают точку.
 2. `store/<id>.test.json` — примеры, хотя бы один на каждую команду: `{"command": "rev", "args": "привет", "result": "тевирп"}`, `{"outgoing": "…", "result": "…"}` или `{"incoming": "…", "result": true}`.
 
 Затем выполните `node astragram/ci/plugin_store.js build`: команда всё проверит и обновит `plugins.json`.

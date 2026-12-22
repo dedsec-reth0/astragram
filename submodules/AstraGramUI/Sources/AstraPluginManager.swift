@@ -25,6 +25,8 @@ public struct AstraPluginInfo: Equatable {
     public let author: String
     public let description: String
     public let descriptionEn: String
+    /// The store category (`@category`), empty without one.
+    public let category: String
     /// Nil when the header has no `@permissions`: such a plugin (from a file, made before they existed) may use every hook.
     public let permissions: Set<AstraPluginPermission>?
     /// SHA-256 of the source: what tells a plugin checked for the store from another with the same id.
@@ -41,6 +43,7 @@ public struct AstraPluginInfo: Equatable {
         self.author = header["author"] ?? ""
         self.description = header["description"] ?? ""
         self.descriptionEn = header["description:en"] ?? self.description
+        self.category = header["category"] ?? ""
         self.permissions = AstraPluginManager.permissions(in: header)
         self.sourceHash = AstraPluginManager.hash(of: source)
         self.isEnabled = isEnabled
@@ -53,6 +56,21 @@ public struct AstraPluginInfo: Equatable {
 
     public func details(russian: Bool) -> String {
         return russian ? self.description : self.descriptionEn
+    }
+}
+
+/// A command of an enabled plugin, for the list shown after "." in the message field.
+public struct AstraPluginCommand: Equatable {
+    /// Without the dot.
+    public let name: String
+    public let plugin: AstraPluginInfo
+    /// The example the plugin's `@usage` lines give for this command, empty without one.
+    let example: String
+    let exampleEn: String
+
+    public func hint(russian: Bool) -> String {
+        let example = russian ? self.example : self.exampleEn
+        return example.isEmpty ? self.plugin.title(russian: russian) : example
     }
 }
 
@@ -100,6 +118,7 @@ public final class AstraPluginManager {
     private var loaded: [LoadedPlugin] = []
     private var infos: [AstraPluginInfo] = []
     private let infosPromise = ValuePromise<[AstraPluginInfo]>([], ignoreRepeated: true)
+    private let commandsPromise = ValuePromise<[AstraPluginCommand]>([], ignoreRepeated: true)
     private var hideCache: [String: Bool] = [:]
     /// What `astra.notify` said during the command that runs now; nil while none runs (then it does nothing). Under `lock`.
     private var commandNotices: [String]?
@@ -160,6 +179,11 @@ public final class AstraPluginManager {
 
     public var plugins: Signal<[AstraPluginInfo], NoError> {
         return self.infosPromise.get()
+    }
+
+    /// The commands of the plugins that run now. Of two plugins with the same command the first gets it, as when it is sent.
+    public var commands: Signal<[AstraPluginCommand], NoError> {
+        return self.commandsPromise.get()
     }
 
     public var enabledCount: Int {
@@ -275,6 +299,7 @@ public final class AstraPluginManager {
         let enabledIds = self.enabledIds
         var loaded: [LoadedPlugin] = []
         var infos: [AstraPluginInfo] = []
+        var commands: [AstraPluginCommand] = []
         for url in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where url.pathExtension == "js" {
             guard let source = try? String(contentsOf: url, encoding: .utf8) else {
                 continue
@@ -283,6 +308,7 @@ public final class AstraPluginManager {
             let id = url.deletingPathExtension().lastPathComponent
             let isEnabled = enabledIds.contains(id)
             var error: String?
+            var commandNames: [String] = []
             if !isEnabled && self.hungIds.contains(id) {
                 error = "Отключён: приложение зависло или закрылось в этом плагине / Switched off: the app hung or closed in this plugin"
             }
@@ -293,11 +319,20 @@ public final class AstraPluginManager {
                 switch self.runGuarded(id, { self.load(id: id, source: source, permissions: AstraPluginManager.permissions(in: header)) }) {
                 case let .success(plugin):
                     loaded.append(plugin)
+                    commandNames = self.runGuarded(id, { AstraPluginManager.commandNames(of: plugin) })
                 case let .failure(loadError):
                     error = loadError.message
                 }
             }
-            infos.append(AstraPluginInfo(id: id, header: header, source: source, isEnabled: isEnabled, error: error))
+            let info = AstraPluginInfo(id: id, header: header, source: source, isEnabled: isEnabled, error: error)
+            infos.append(info)
+            if !commandNames.isEmpty {
+                let usage = AstraPluginManager.usageLines(source, key: "usage")
+                let usageEn = AstraPluginManager.usageLines(source, key: "usage:en")
+                for name in commandNames where !commands.contains(where: { $0.name == name }) {
+                    commands.append(AstraPluginCommand(name: name, plugin: info, example: AstraPluginManager.example(of: name, in: usage), exampleEn: AstraPluginManager.example(of: name, in: usageEn.isEmpty ? usage : usageEn)))
+                }
+            }
         }
         self.lock.lock()
         self.loaded = loaded
@@ -305,6 +340,7 @@ public final class AstraPluginManager {
         self.hideCache = [:]
         self.lock.unlock()
         self.infosPromise.set(infos)
+        self.commandsPromise.set(commands)
     }
 
     // MARK: Loading
@@ -329,6 +365,42 @@ public final class AstraPluginManager {
 
     static func hash(of source: String) -> String {
         return SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The names of a plugin's own commands, in the order it adds them. Read as one string, so what the plugin's code makes
+    /// of arrays does not reach the app.
+    private static func commandNames(of plugin: LoadedPlugin) -> [String] {
+        guard plugin.permissions.contains(.commands), let commands = AstraPluginManager.property(plugin.plugin, "commands"), commands.isObject else {
+            return []
+        }
+        let list: JSValue? = plugin.context.evaluateScript("(function (o) { return Object.keys(o).slice(0, 100).filter(function (k) { return typeof o[k] === 'function' }).join('\\n') })")
+        guard let names = list.flatMap({ AstraPluginManager.call($0, [commands]) }), names.isString, let text = AstraPluginManager.string(names) else {
+            return []
+        }
+        return text.components(separatedBy: "\n").prefix(100).filter { name in
+            return !name.isEmpty && name.count <= 32 && name.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
+        }
+    }
+
+    /// The `@usage` lines of a plugin's header (`parseHeader` keeps one line per key).
+    static func usageLines(_ source: String, key: String) -> [String] {
+        return source.components(separatedBy: .newlines).prefix(40).compactMap { line -> String? in
+            let parts = line.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
+            guard parts.count == 3, parts[0] == "//", parts[1].lowercased() == "@" + key else {
+                return nil
+            }
+            return String(parts[2]).trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    /// What a usage line says after the command: ".calc 2+2 → 4" gives "2+2 → 4", ".mutes — your list" gives "your list".
+    static func example(of command: String, in usage: [String]) -> String {
+        let prefix = "." + command + " "
+        guard let line = usage.first(where: { $0.hasPrefix(prefix) }) else {
+            return ""
+        }
+        let text = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+        return text.hasPrefix("— ") ? String(text.dropFirst(2)) : text
     }
 
     static func parseHeader(_ source: String) -> [String: String] {

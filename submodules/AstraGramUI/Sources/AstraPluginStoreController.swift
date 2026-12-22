@@ -83,6 +83,11 @@ private enum AstraPluginStoreEntry: ItemListNodeEntry {
     }
 }
 
+/// The icon of a plugin's store category.
+public func astraPluginIcon(category: String) -> UIImage? {
+    return AstraPluginStoreIcons.icon(category: category)
+}
+
 private enum AstraPluginStoreIcons {
     private static let known: [String: UIImage?] = [
         "text": AstraGramSettingsIcons.symbol("textformat", UIColor(rgb: 0x0A84FF)),

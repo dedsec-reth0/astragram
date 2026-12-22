@@ -174,6 +174,29 @@ public func textInputStateContextQueryRangeAndType(inputText: NSAttributedString
     return results
 }
 
+/// AstraGram plugins: the ".command" being typed at the very start of a message (a plugin's command works only there).
+/// `query` is what stands between the dot and the caret, `range` the whole word with its dot and the space after it.
+public func astraPluginCommandQuery(_ inputState: ChatTextInputState) -> (query: String, range: NSRange)? {
+    let selectionRange = inputState.selectionRange
+    let string = inputState.inputText.string as NSString
+    let caret = selectionRange.lowerBound
+    guard selectionRange.isEmpty, caret >= 1, caret <= string.length, string.hasPrefix(".") else {
+        return nil
+    }
+    var end = string.rangeOfCharacter(from: .whitespacesAndNewlines).location
+    if end == NSNotFound {
+        end = string.length
+    }
+    guard caret <= end else {
+        return nil
+    }
+    let query = string.substring(with: NSRange(location: 1, length: caret - 1))
+    if end < string.length && string.character(at: end) == 0x20 {
+        end += 1
+    }
+    return (query, NSRange(location: 0, length: end))
+}
+
 public enum ChatPresentationInputQueryKind: Int32 {
     case emoji
     case hashtag
@@ -181,6 +204,7 @@ public enum ChatPresentationInputQueryKind: Int32 {
     case command
     case contextRequest
     case emojiSearch
+    case astraPluginCommand
 }
 
 public struct ChatInputQueryMentionTypes: OptionSet, Hashable {
@@ -202,6 +226,7 @@ public enum ChatPresentationInputQuery: Hashable, Equatable {
     case command(String)
     case emojiSearch(query: String, languageCode: String, range: NSRange)
     case contextRequest(addressName: String, query: String)
+    case astraPluginCommand(String)
     
     public var kind: ChatPresentationInputQueryKind {
         switch self {
@@ -217,6 +242,8 @@ public enum ChatPresentationInputQuery: Hashable, Equatable {
                 return .contextRequest
             case .emojiSearch:
                 return .emojiSearch
+            case .astraPluginCommand:
+                return .astraPluginCommand
         }
     }
 }
