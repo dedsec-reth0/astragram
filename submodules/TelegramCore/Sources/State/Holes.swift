@@ -802,7 +802,8 @@ func historyFillStore(transaction: Transaction, postbox: Postbox, source: FetchM
         var reopenedIds: [MessageId] = []
         if let confirmation = confirmation, let reconciliation = reconciliation {
             applyStoredMessageConfirmation(transaction: transaction, accountPeerId: accountPeerId, mediaBox: postbox.mediaBox, confirmation: confirmation, versions: reconciliation.versions)
-            reopenedIds = transaction.filterStoredMessageIds(confirmation.missing).filter { closedRange.contains($0.id) }.sorted()
+            // AstraGram anti-delete: a message kept as deleted is settled, not written again, so it opens no hole.
+            reopenedIds = transaction.filterStoredMessageIds(confirmation.missing).filter { closedRange.contains($0.id) && !AstraAntiDelete.isKept(transaction: transaction, id: $0) }.sorted()
         }
 
         // The holes kept below a newer message stored while the fill was in flight: the close skips them.

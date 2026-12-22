@@ -104,8 +104,18 @@ final class StateSyncFixture {
     private(set) var stateManager: AccountStateManager?
     private var disposables: [Disposable] = []
 
+    static func setAntiDelete(_ enabled: Bool) {
+        AstraGramSettings.update { settings in
+            settings.saveDeletedMessages = enabled
+            settings.keepDeletedMessagesInChat = enabled
+        }
+    }
+
     init(name: String, profile: OpenProfile = .mainApp) throws {
         Logger.setSharedLogger(StateSyncFixture.logger)
+        // Telegram's tests expect a deleted message to be gone. AstraGram's anti-delete, on by default, is tested apart
+        // (AstraAntiDeleteFillTests), where the test turns it on after the fixture is made.
+        StateSyncFixture.setAntiDelete(false)
         // Declares AuthorizedAccountState, TelegramUser, TelegramChannel, ChannelState, the message
         // attributes and media (AccountManager.swift:88-257). Without it every read-back decodes to nil.
         // Idempotent: it touches the global `let declaredEncodables`, which runs once per process, so

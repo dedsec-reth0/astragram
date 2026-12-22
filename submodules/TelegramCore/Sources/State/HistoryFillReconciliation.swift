@@ -325,20 +325,32 @@ func historyFillCandidates(transaction: Transaction, peer: Peer, peerInput: Fetc
     // Of the stored ids nearest the edge, at most `answerIds.count` are the answer's own, so this many hold
     // the round's candidates and the nearest candidate left over on each side.
     let limit = historyFillConfirmationLimit + 1 + answerIds.count
-    let storedIds: [MessageId]
+    let tag: MessageTags?
     switch space {
     case .everywhere:
-        storedIds = historyFillStoredIdsNearEdge(transaction: transaction, peerId: peer.id, namespace: namespace, tag: nil, direction: direction, filledRange: filledRange, limit: limit)
-    case let .tag(tag):
+        tag = nil
+    case let .tag(spaceTag):
         // In a tag fill only the stored messages carrying the tag count: the tag's own index, inside
         // `filledRange`.
-        storedIds = historyFillStoredIdsNearEdge(transaction: transaction, peerId: peer.id, namespace: namespace, tag: tag, direction: direction, filledRange: filledRange, limit: limit)
+        tag = spaceTag
     case .customTag:
-        storedIds = []
+        return []
     }
-    // AstraGram anti-delete: messages kept as deleted are not asked about again.
+    // AstraGram anti-delete: messages kept as deleted are not asked about again. They take no place of the round's
+    // either: the read is widened by as many as it met, or a run of them at the edge would hide the candidates behind it
+    // and the fill would close over those unconfirmed.
+    var storedIds: [MessageId] = []
+    var keptIds = Set<MessageId>()
+    while true {
+        let widenedBy = keptIds.count
+        storedIds = historyFillStoredIdsNearEdge(transaction: transaction, peerId: peer.id, namespace: namespace, tag: tag, direction: direction, filledRange: filledRange, limit: limit + widenedBy)
+        keptIds = Set(storedIds.filter { AstraAntiDelete.isKept(transaction: transaction, id: $0) })
+        if keptIds.count <= widenedBy {
+            break
+        }
+    }
     return storedIds.filter { id in
-        return id.peerId == peer.id && id.namespace == namespace && filledRange.contains(id.id) && !answerIds.contains(id) && !AstraAntiDelete.isKept(transaction: transaction, id: id)
+        return id.peerId == peer.id && id.namespace == namespace && filledRange.contains(id.id) && !answerIds.contains(id) && !keptIds.contains(id)
     }
 }
 
