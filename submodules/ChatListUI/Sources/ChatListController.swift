@@ -3640,6 +3640,10 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                         return nil
                     }
                 })
+                // AstraGram: "All Chats" hidden from the tabs keeps its place.
+                if !reorderedFilterIds.contains(0), let previousIndex = stateFilters.firstIndex(where: { $0.id == 0 }), let index = updatedFilters.firstIndex(where: { $0.id == 0 }) {
+                    updatedFilters.insert(updatedFilters.remove(at: index), at: min(previousIndex, updatedFilters.count - 1))
+                }
                 return updatedFilters
             }
             |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
@@ -3963,9 +3967,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         self.filterDisposable.set((combineLatest(queue: .mainQueue(),
             filterItems,
             self.context.account.postbox.peerView(id: self.context.account.peerId),
-            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
+            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false)),
+            // AstraGram: "Hide the All Chats folder" applies at once.
+            AstraGramSettings.signal |> map { $0.hideAllChatsFolder } |> distinctUntilChanged
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits, hideAllChatsFolder in
             guard let strongSelf = self else {
                 return
             }
@@ -3990,7 +3996,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
             
             // AstraGram: "Hide the All Chats folder" (only when there is another folder to show).
-            let astraHideAllChats = AstraGramSettings.current.hideAllChatsFolder && filterItems.contains(where: { entry in
+            var isRootChatList = false
+            if case .chatList(.root) = strongSelf.location {
+                isRootChatList = true
+            }
+            let astraHideAllChats = isRootChatList && hideAllChatsFolder && filterItems.contains(where: { entry in
                 if case .filter = entry {
                     return true
                 }
@@ -4072,7 +4082,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             if !hasAllChats && !astraHideAllChats {
                 availableFilters.insert(.all, at: 0)
             }
-            strongSelf.chatListDisplayNode.mainContainerNode.updateAvailableFilters(availableFilters, limit: filtersLimit)
+            strongSelf.chatListDisplayNode.mainContainerNode.updateAvailableFilters(availableFilters, limit: filtersLimit, isInitial: !strongSelf.initializedFilters)
             
             if isPremium == nil && items.isEmpty {
                 strongSelf.mainReady.set(strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.ready)
@@ -4534,9 +4544,14 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
             
             if strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.chatListFilter?.id == id {
-                strongSelf.chatListDisplayNode.mainContainerNode.switchToFilter(id: .all, completion: {
+                // AstraGram: with "Hide the All Chats folder" on, the first other folder, or none if this is the last one.
+                if let targetId = strongSelf.chatListDisplayNode.mainContainerNode.fallbackFilterId(excluding: .filter(id)) {
+                    strongSelf.chatListDisplayNode.mainContainerNode.switchToFilter(id: targetId, completion: {
+                        commit()
+                    })
+                } else {
                     commit()
-                })
+                }
             } else {
                 commit()
             }

@@ -889,6 +889,9 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
 
     let store = AstraMessageStore.forAccount(context.account)
 
+    // The hidden messages are not part of the settings; the row's counter follows "Show Hidden Messages".
+    let hiddenMessageCount = ValuePromise<Int>(AstraHiddenMessages.count, ignoreRepeated: true)
+
     let arguments = AstraGramSettingsArguments(
         update: { f in
             let widgetsBefore = AstraGramSettings.current.botWidgets
@@ -952,6 +955,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
             let strings = AstraStrings(presentationData.strings)
             AstraHiddenMessages.removeAll()
+            hiddenMessageCount.set(AstraHiddenMessages.count)
             AstraHaptics.success()
             presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.unhideMessagesDone, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
         },
@@ -1327,9 +1331,10 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
         AstraGramSettings.signal,
         statistics,
         AstraPluginManager.shared.plugins,
-        AstraHiddenChats.changes
+        AstraHiddenChats.changes,
+        hiddenMessageCount.get()
     )
-    |> map { presentationData, settings, statistics, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, settings, statistics, _, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
         let title: String
         switch page {

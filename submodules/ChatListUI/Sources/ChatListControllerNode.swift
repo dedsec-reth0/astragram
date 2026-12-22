@@ -89,6 +89,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     }
     
     private var filtersLimit: Int32? = nil
+    /// The latest folders given to `updateAvailableFilters`, applied once the list leaves a tab that is gone.
+    private var targetFilters: (filters: [ChatListContainerNodeFilter], limit: Int32?)?
     private var selectedId: ChatListFilterTabEntryId
     
     /// The temporary "Show Unread" mode: every tab's list shows only its unread chats. Only in memory; it stays on
@@ -967,22 +969,50 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         }
     }
     
-    public func updateAvailableFilters(_ availableFilters: [ChatListContainerNodeFilter], limit: Int32?) {
+    /// The tab to go to when the current one goes away: "All Chats", or the first other folder when it is hidden.
+    func fallbackFilterId(excluding excludedId: ChatListFilterTabEntryId? = nil) -> ChatListFilterTabEntryId? {
+        if excludedId != .all && self.availableFilters.contains(where: { $0.id == .all }) {
+            return .all
+        }
+        return self.availableFilters.first(where: { $0.id != excludedId })?.id
+    }
+    
+    /// `isInitial`: nothing is on screen yet, so a tab that is gone is replaced at once.
+    public func updateAvailableFilters(_ availableFilters: [ChatListContainerNodeFilter], limit: Int32?, isInitial: Bool = false) {
+        self.targetFilters = (availableFilters, limit)
         if self.availableFilters != availableFilters {
             let apply: () -> Void = { [weak self] in
-                guard let strongSelf = self else {
+                guard let strongSelf = self, let targetFilters = strongSelf.targetFilters else {
                     return
                 }
-                strongSelf.availableFilters = availableFilters
-                strongSelf.filtersLimit = limit
+                strongSelf.availableFilters = targetFilters.filters
+                strongSelf.filtersLimit = targetFilters.limit
                 if let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = strongSelf.validLayout {
                     strongSelf.update(layout: layout, navigationBarHeight: navigationBarHeight, visualNavigationHeight: visualNavigationHeight, originalNavigationHeight: originalNavigationHeight, cleanNavigationBarHeight: cleanNavigationBarHeight, insets: insets, isReorderingFilters: isReorderingFilters, isEditing: isEditing, inlineNavigationLocation: inlineNavigationLocation, inlineNavigationTransitionFraction: inlineNavigationTransitionFraction, storiesInset: storiesInset, transition: .immediate)
                 }
             }
             if !availableFilters.contains(where: { $0.id == self.selectedId }) {
-                self.switchToFilter(id: .all, completion: {
-                    apply()
-                })
+                let hasAll = availableFilters.contains(where: { $0.id == .all })
+                let targetId: ChatListFilterTabEntryId? = hasAll ? ChatListFilterTabEntryId.all : availableFilters.first?.id
+                if hasAll && self.availableFilters.contains(where: { $0.id == .all }) {
+                    self.switchToFilter(id: .all, completion: {
+                        apply()
+                    })
+                } else if let targetId {
+                    // AstraGram: "Hide the All Chats folder". The new tab is not among the current ones, and
+                    // switchToFilter only knows those (and never calls back for others).
+                    if isInitial {
+                        apply()
+                        self.switchToFilter(id: targetId, animated: false)
+                    } else {
+                        // The current tab stays until the new one has loaded.
+                        let current = self.availableFilters.filter { $0.id == self.selectedId }
+                        self.availableFilters = current + availableFilters
+                        self.switchToFilter(id: targetId, completion: {
+                            apply()
+                        })
+                    }
+                }
             } else {
                 apply()
             }
@@ -1040,6 +1070,11 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     
     public func switchToFilter(id: ChatListFilterTabEntryId, animated: Bool = true, completion: (() -> Void)? = nil) {
         self.onFilterSwitch?()
+        // AstraGram: with "Hide the All Chats folder" there is no such tab, the first folder stands in for it.
+        var id = id
+        if id == .all, let fallbackId = self.fallbackFilterId() {
+            id = fallbackId
+        }
         if id != self.selectedId, let index = self.availableFilters.firstIndex(where: { $0.id == id }) {
             if let itemNode = self.itemNodes[id] {
                 guard let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = self.validLayout else {
