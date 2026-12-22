@@ -1015,6 +1015,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     
     private var genericReactionEffect: String?
     private var genericReactionEffectDisposable: Disposable?
+    /// AstraGram: messages redraw when their author's AstraGram badge appears or goes.
+    private var astraBadgeDisposable: Disposable?
     
     private var visibleMessageRange = Atomic<VisibleMessageRange?>(value: nil)
     
@@ -1561,9 +1563,41 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.listView.scrollGestureHostView.addGestureRecognizer(selectionRecognizer)
 
         self.loadNextGenericReactionEffect(context: context)
+        
+        self.astraBadgeDisposable = (AstraBadge.changes
+        |> deliverOnMainQueue).startStrict(next: { [weak self] changed in
+            self?.astraUpdateBadges(of: changed)
+        })
+    }
+    
+    /// AstraGram: redraws the loaded messages of the people whose badge changed.
+    private func astraUpdateBadges(of changed: Set<Int64>) {
+        guard case .bubbles = self.mode else {
+            return
+        }
+        var messageIds: [MessageId] = []
+        self.forEachItemNode({ itemNode in
+            guard let itemNode = itemNode as? ChatMessageItemView, let message = itemNode.item?.message else {
+                return
+            }
+            // In Saved Messages and the like the name is the forwarded message's author.
+            let authors = [message.author, message.forwardInfo?.author]
+            if authors.contains(where: { author in
+                guard let user = author as? TelegramUser else {
+                    return false
+                }
+                return changed.contains(user.id.id._internalGetInt64Value())
+            }) {
+                messageIds.append(message.id)
+            }
+        })
+        for id in messageIds {
+            self.requestMessageUpdate(id)
+        }
     }
     
     deinit {
+        self.astraBadgeDisposable?.dispose()
         self.historyDisposable.dispose()
         self.readHistoryDisposable.dispose()
         self.interactiveReadActionDisposable?.dispose()

@@ -602,6 +602,9 @@ public final class ChatTitleComponent: Component {
         private var agentModelName: String?
         private let agentSettingsDisposable = MetaDisposable()
         
+        /// AstraGram: the title redraws when somebody's AstraGram badge appears or goes.
+        private var astraBadgeDisposable: Disposable?
+        
         override init(frame: CGRect) {
             self.contentContainer = UIView()
             self.contentContainer.clipsToBounds = true
@@ -613,6 +616,11 @@ public final class ChatTitleComponent: Component {
                     return
                 }
                 self.state?.updated(transition: .spring(duration: 0.4))
+            })
+            
+            self.astraBadgeDisposable = (AstraBadge.changes
+            |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+                self?.state?.updated(transition: .spring(duration: 0.4))
             })
             
             let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.onTapGesture(_:)))
@@ -632,6 +640,7 @@ public final class ChatTitleComponent: Component {
         
         deinit {
             self.agentSettingsDisposable.dispose()
+            self.astraBadgeDisposable?.dispose()
         }
         
         private func observeAgentSettings(context: AccountContext) {
