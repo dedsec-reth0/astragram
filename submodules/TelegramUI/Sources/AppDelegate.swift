@@ -509,6 +509,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         astraSetScreenshotProtectionDisabled(AstraGramSettings.current.allowScreenshots)
         // AstraGram plugins (JavaScript).
         AstraPluginManager.shared.start()
+        // The plugin store takes back a plugin that turned out to be bad through its catalogue.
+        AstraPluginStore.refreshForInstalled()
         // AstraGram: remote settings (features switched off, texts, a notice) without a new build; fetched now so a
         // remote switch-off applies from the next launch even if this one is short.
         AstraRemoteConfig.refresh()
@@ -1344,6 +1346,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
             
             presentationDataPromise.set(sharedContext.presentationData)
+            // AstraGram plugins: a plugin's notices follow the app's language, not the device's.
+            AstraPluginManager.shared.usesRussian = { [weak sharedContext] in
+                return sharedContext?.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+            }
             #if targetEnvironment(simulator)
             if CommandLine.arguments.contains("--context-menu-morph-gallery") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in

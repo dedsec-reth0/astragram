@@ -6,6 +6,7 @@ import UIKit
 public final class AstraTextResultController: UIViewController {
     private let titleText: String
     private let isRussian: Bool
+    private let isCode: Bool
     private let load: (@escaping (Result<String, Error>) -> Void) -> Void
 
     private let textView = UITextView()
@@ -13,9 +14,11 @@ public final class AstraTextResultController: UIViewController {
     private var resultText: String?
     private var didStartLoad = false
 
-    public init(title: String, isRussian: Bool, load: @escaping (@escaping (Result<String, Error>) -> Void) -> Void) {
+    /// `isCode` shows the text in a monospaced font, without hyphenation (a hyphen would read as part of the code).
+    public init(title: String, isRussian: Bool, isCode: Bool = false, load: @escaping (@escaping (Result<String, Error>) -> Void) -> Void) {
         self.titleText = title
         self.isRussian = isRussian
+        self.isCode = isCode
         self.load = load
         super.init(nibName: nil, bundle: nil)
     }
@@ -85,7 +88,18 @@ public final class AstraTextResultController: UIViewController {
                 switch result {
                 case let .success(text):
                     self.resultText = text
-                    self.textView.text = text.isEmpty ? self.t("Пусто", "Empty") : text
+                    if self.isCode && !text.isEmpty {
+                        let paragraphStyle = NSMutableParagraphStyle()
+                        paragraphStyle.hyphenationFactor = 0.0
+                        paragraphStyle.usesDefaultHyphenation = false
+                        self.textView.attributedText = NSAttributedString(string: text, attributes: [
+                            .font: UIFontMetrics(forTextStyle: .footnote).scaledFont(for: UIFont.monospacedSystemFont(ofSize: 13.0, weight: .regular)),
+                            .foregroundColor: UIColor.label,
+                            .paragraphStyle: paragraphStyle
+                        ])
+                    } else {
+                        self.textView.text = text.isEmpty ? self.t("Пусто", "Empty") : text
+                    }
                     self.navigationItem.rightBarButtonItems?.forEach { $0.isEnabled = !text.isEmpty }
                 case let .failure(error):
                     self.textView.text = error.localizedDescription

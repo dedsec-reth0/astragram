@@ -1,0 +1,9 @@
+[
+ {"command":"roll","args":"2d6","matches":"^🎲 2d6: [1-6] \\+ [1-6] = [0-9]+$"},
+ {"command":"roll","args":"","matches":"^🎲 1d6: [1-6]$"},
+ {"command":"coin","matches":"^🪙 (Орёл|Решка)$"},
+ {"command":"flipcoin","matches":"^🪙 (Heads|Tails)$"},
+ {"command":"pick","args":"пицца, суши","matches":"^👉 (пицца|суши)$"},
+ {"command":"pick","args":"пицца","result":null,"notice":"через запятую"},
+ {"command":"ball","args":"Сдам?","matches":"^🎱 Сдам\\? .+"}
+]

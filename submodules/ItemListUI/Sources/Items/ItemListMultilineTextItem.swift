@@ -14,6 +14,7 @@ public enum ItemListMultilineTextBaseFont {
 
 public class ItemListMultilineTextItem: ListViewItem, ItemListItem {
     let presentationData: ItemListPresentationData
+    let systemStyle: ItemListSystemStyle
     let text: String
     let enabledEntityTypes: EnabledEntityTypes
     let font: ItemListMultilineTextBaseFont
@@ -27,8 +28,9 @@ public class ItemListMultilineTextItem: ListViewItem, ItemListItem {
     
     public let selectable: Bool
     
-    public init(presentationData: ItemListPresentationData, text: String, enabledEntityTypes: EnabledEntityTypes, font: ItemListMultilineTextBaseFont = .default, sectionId: ItemListSectionId, style: ItemListStyle, action: (() -> Void)? = nil, longTapAction: (() -> Void)? = nil, linkItemAction: ((TextLinkItemActionType, TextLinkItem) -> Void)? = nil, tag: Any? = nil) {
+    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, text: String, enabledEntityTypes: EnabledEntityTypes, font: ItemListMultilineTextBaseFont = .default, sectionId: ItemListSectionId, style: ItemListStyle, action: (() -> Void)? = nil, longTapAction: (() -> Void)? = nil, linkItemAction: ((TextLinkItemActionType, TextLinkItem) -> Void)? = nil, tag: Any? = nil) {
         self.presentationData = presentationData
+        self.systemStyle = systemStyle
         self.text = text
         self.enabledEntityTypes = enabledEntityTypes
         self.font = font
@@ -203,13 +205,15 @@ public class ItemListMultilineTextItemNode: ListViewItemNode {
             let contentSize: CGSize
             let insets: UIEdgeInsets
             let separatorHeight = UIScreenPixel
+            let separatorRightInset: CGFloat = item.systemStyle == .glass ? 16.0 : 0.0
+            let verticalInset: CGFloat = item.systemStyle == .glass ? 15.0 : 11.0
             
             switch item.style {
                 case .plain:
-                    contentSize = CGSize(width: params.width, height: titleLayout.size.height + 22.0)
+                    contentSize = CGSize(width: params.width, height: titleLayout.size.height + verticalInset * 2.0)
                     insets = itemListNeighborsPlainInsets(neighbors)
                 case .blocks:
-                    contentSize = CGSize(width: params.width, height: titleLayout.size.height + 22.0)
+                    contentSize = CGSize(width: params.width, height: titleLayout.size.height + verticalInset * 2.0)
                     insets = itemListNeighborsGroupedInsets(neighbors, params)
             }
             
@@ -276,7 +280,7 @@ public class ItemListMultilineTextItemNode: ListViewItemNode {
                         let bottomStripeOffset: CGFloat
                         switch neighbors.bottom {
                             case .sameSection(false):
-                                bottomStripeInset = 16.0
+                                bottomStripeInset = item.systemStyle == .glass ? leftInset : 16.0
                                 bottomStripeOffset = -separatorHeight
                                 strongSelf.bottomStripeNode.isHidden = false
                             default:
@@ -286,15 +290,15 @@ public class ItemListMultilineTextItemNode: ListViewItemNode {
                                 strongSelf.bottomStripeNode.isHidden = hasCorners
                         }
                         
-                        strongSelf.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(item.presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners) : nil
+                        strongSelf.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(item.presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: item.systemStyle == .glass) : nil
                         
                         strongSelf.backgroundNode.frame = CGRect(origin: CGPoint(x: 0.0, y: -min(insets.top, separatorHeight)), size: CGSize(width: params.width, height: contentSize.height + min(insets.top, separatorHeight) + min(insets.bottom, separatorHeight)))
                         strongSelf.maskNode.frame = strongSelf.backgroundNode.frame.inset(by: UIEdgeInsets(top: 0.0, left: params.leftInset, bottom: 0.0, right: params.rightInset))
                         strongSelf.topStripeNode.frame = CGRect(origin: CGPoint(x: 0.0, y: -min(insets.top, separatorHeight)), size: CGSize(width: layoutSize.width, height: separatorHeight))
-                        strongSelf.bottomStripeNode.frame = CGRect(origin: CGPoint(x: bottomStripeInset, y: contentSize.height + bottomStripeOffset), size: CGSize(width: layoutSize.width - bottomStripeInset, height: separatorHeight))
+                        strongSelf.bottomStripeNode.frame = CGRect(origin: CGPoint(x: bottomStripeInset, y: contentSize.height + bottomStripeOffset), size: CGSize(width: layoutSize.width - bottomStripeInset - (item.systemStyle == .glass ? params.rightInset + separatorRightInset : 0.0), height: separatorHeight))
                     }
                     
-                    strongSelf.textNode.frame = CGRect(origin: CGPoint(x: leftInset, y: 11.0), size: titleLayout.size)
+                    strongSelf.textNode.frame = CGRect(origin: CGPoint(x: leftInset, y: verticalInset), size: titleLayout.size)
                     
                     strongSelf.highlightedBackgroundNode.frame = CGRect(origin: CGPoint(x: 0.0, y: -UIScreenPixel), size: CGSize(width: params.width, height: layout.contentSize.height + UIScreenPixel + UIScreenPixel))
                 }

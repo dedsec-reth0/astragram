@@ -11,12 +11,14 @@ import AccountContext
 import UndoUI
 
 private final class AstraPluginsArguments {
+    let openStore: () -> Void
     let installFromFile: () -> Void
     let installFromClipboard: () -> Void
     let setEnabled: (String, Bool) -> Void
     let remove: (String) -> Void
 
-    init(installFromFile: @escaping () -> Void, installFromClipboard: @escaping () -> Void, setEnabled: @escaping (String, Bool) -> Void, remove: @escaping (String) -> Void) {
+    init(openStore: @escaping () -> Void, installFromFile: @escaping () -> Void, installFromClipboard: @escaping () -> Void, setEnabled: @escaping (String, Bool) -> Void, remove: @escaping (String) -> Void) {
+        self.openStore = openStore
         self.installFromFile = installFromFile
         self.installFromClipboard = installFromClipboard
         self.setEnabled = setEnabled
@@ -25,6 +27,7 @@ private final class AstraPluginsArguments {
 }
 
 private enum AstraPluginsEntry: ItemListNodeEntry {
+    case store(title: String, label: String)
     case installFromFile(String)
     case installFromClipboard(String)
     case installFooter(String)
@@ -36,7 +39,7 @@ private enum AstraPluginsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .installFromFile, .installFromClipboard, .installFooter:
+        case .store, .installFromFile, .installFromClipboard, .installFooter:
             return 0
         case .empty:
             return 1
@@ -47,6 +50,8 @@ private enum AstraPluginsEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case .store:
+            return -1
         case .installFromFile:
             return 0
         case .installFromClipboard:
@@ -74,6 +79,10 @@ private enum AstraPluginsEntry: ItemListNodeEntry {
         let arguments = arguments as! AstraPluginsArguments
         let section = self.section
         switch self {
+        case let .store(title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: AstraGramSettingsIcons.symbol("puzzlepiece.extension.fill", UIColor(rgb: 0x00C7BE)), title: title, label: label, sectionId: section, style: .blocks, action: {
+                arguments.openStore()
+            })
         case let .installFromFile(title):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: section, style: .blocks, action: {
                 arguments.installFromFile()
@@ -119,6 +128,7 @@ private final class AstraDocumentPickerDelegate: NSObject, UIDocumentPickerDeleg
 public func astraPluginsController(context: AccountContext) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     var presentNativeControllerImpl: ((UIViewController) -> Void)?
+    var pushControllerImpl: ((ViewController) -> Void)?
     final class DelegateHolder {
         var delegate: AstraDocumentPickerDelegate?
     }
@@ -171,6 +181,9 @@ public func astraPluginsController(context: AccountContext) -> ViewController {
     }
 
     let arguments = AstraPluginsArguments(
+        openStore: {
+            pushControllerImpl?(astraPluginStoreController(context: context))
+        },
         installFromFile: {
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: true)
             let delegate = AstraDocumentPickerDelegate(completion: { url in
@@ -202,11 +215,14 @@ public func astraPluginsController(context: AccountContext) -> ViewController {
 
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
-        manager.plugins
+        manager.plugins,
+        AstraPluginStore.catalog
     )
-    |> map { presentationData, plugins -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, plugins, catalog -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
         var entries: [AstraPluginsEntry] = []
+        let russian = strings.isRussian
+        entries.append(.store(title: strings.pluginStore, label: "\(catalog.plugins.count)"))
         entries.append(.installFromFile(strings.pluginsInstall))
         entries.append(.installFromClipboard(strings.pluginsInstallFromClipboard))
         entries.append(.installFooter(strings.pluginsFooter))
@@ -214,25 +230,24 @@ public func astraPluginsController(context: AccountContext) -> ViewController {
             entries.append(.empty(strings.pluginsEmpty))
         }
         for (index, plugin) in plugins.enumerated() {
-            var header = plugin.name
+            var header = plugin.title(russian: russian)
             if !plugin.version.isEmpty {
                 header += " " + plugin.version
             }
             entries.append(.pluginHeader(index: index, text: header.uppercased()))
-            entries.append(.pluginSwitch(index: index, id: plugin.id, title: plugin.name, value: plugin.isEnabled))
+            entries.append(.pluginSwitch(index: index, id: plugin.id, title: plugin.title(russian: russian), value: plugin.isEnabled))
             var info: [String] = []
             if !plugin.author.isEmpty {
-                info.append("@" + plugin.author)
+                info.append(strings.pluginStoreAuthor + ": " + plugin.author)
             }
             if !plugin.description.isEmpty {
-                info.append(plugin.description)
+                info.append(plugin.details(russian: russian))
             }
+            info.append(AstraPluginStore.isVerified(plugin) ? strings.pluginVerified : strings.pluginNotVerified)
             if let error = plugin.error {
                 info.append(error)
             }
-            if !info.isEmpty {
-                entries.append(.pluginInfo(index: index, text: info.joined(separator: "\n")))
-            }
+            entries.append(.pluginInfo(index: index, text: info.joined(separator: "\n")))
             entries.append(.pluginDelete(index: index, id: plugin.id, title: strings.pluginsDelete))
         }
 
@@ -244,6 +259,9 @@ public func astraPluginsController(context: AccountContext) -> ViewController {
     let controller = ItemListController(context: context, state: signal)
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
+    }
+    pushControllerImpl = { [weak controller] c in
+        (controller?.navigationController as? NavigationController)?.pushViewController(c)
     }
     presentNativeControllerImpl = { [weak controller] c in
         var presenter = controller?.view.window?.rootViewController

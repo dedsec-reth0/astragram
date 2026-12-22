@@ -1,0 +1,44 @@
+name: Plugin store
+
+# Checks the plugins of the in-app store (astragram/ci/plugin_store.js) and, on master, publishes the catalogue the app
+# downloads: an asset beside the AltStore source, so a new plugin needs no new build of the app.
+
+on:
+  pull_request:
+    paths: ['astragram/plugins/**', 'astragram/ci/plugin_store*.js', '.github/workflows/plugin-store.yml']
+  push:
+    branches: [master]
+    paths: ['astragram/plugins/**', 'astragram/ci/plugin_store*.js']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: astragram
+      - run: node astragram/ci/plugin_store.js check
+      - run: node astragram/ci/plugin_store_test.js
+
+  publish:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: plugin-store-publish
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: astragram
+      - run: gh release upload sidestore-source astragram/plugins/plugins.json --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

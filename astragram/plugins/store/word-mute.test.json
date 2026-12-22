@@ -1,0 +1,8 @@
+[
+ {"command":"mute","args":" Спойлер ","result":null,"notice":"спойлер"},
+ {"incoming":"Осторожно, СПОЙЛЕР!","result":true},
+ {"incoming":"Привет","result":false},
+ {"command":"mutes","result":null,"notice":"спойлер"},
+ {"command":"unmute","args":"спойлер","result":null,"notice":"Список пуст"},
+ {"incoming":"Осторожно, СПОЙЛЕР!","result":false}
+]

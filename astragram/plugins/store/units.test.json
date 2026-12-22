@@ -1,0 +1,8 @@
+[
+ {"command":"conv","args":"10 km mi","result":"10 km = 6.21 mi"},
+ {"command":"conv","args":"25 c f","result":"25 °C = 77 °F"},
+ {"command":"conv","args":"-40 F C","result":"-40 °F = -40 °C"},
+ {"command":"conv","args":"5 фунт кг","result":"5 фунт = 2.27 кг"},
+ {"command":"conv","args":"100 км/ч mph","result":"100 кмч = 62.14 mph"},
+ {"command":"conv","args":"5 kg km","result":null,"notice":"Пример"}
+]

@@ -1,0 +1,5 @@
+[
+ {"command":"typo","args":"Он сказал:  \"да\" - и ушёл...","result":"Он сказал: «да» — и ушёл…"},
+ {"command":"typo","args":"She said \"yes\" - twice , really","result":"She said “yes” — twice, really"},
+ {"command":"typo","args":"5-10 кто-то","result":"5-10 кто-то"}
+]

@@ -1,0 +1,10 @@
+[
+ {"command":"calc","args":"(2+3)*4","result":"(2+3)*4 = 20"},
+ {"command":"calc","args":"0.1+0.2","result":"0.1+0.2 = 0.3"},
+ {"command":"calc","args":"1,5*2,5","result":"1,5*2,5 = 3,75"},
+ {"command":"calc","args":"2^3^2","result":"2^3^2 = 512"},
+ {"command":"calc","args":"-3 + 10 / 4","result":"-3 + 10 / 4 = -0.5"},
+ {"command":"calc","args":"-2^2","result":"-2^2 = -4"},
+ {"command":"calc","args":"1/0","result":null,"notice":"Пример"},
+ {"command":"calc","args":"alert(1)","result":null,"notice":"Пример"}
+]

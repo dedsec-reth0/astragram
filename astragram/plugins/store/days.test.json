@@ -1,0 +1,6 @@
+[
+ {"command":"days","args":"31.12.2099","matches":"^До 31\\.12\\.2099: [0-9]{5} дн\\.$"},
+ {"command":"days","args":"01.01.2020","matches":"^С 01\\.01\\.2020 прошло [0-9]{4} дн\\.$"},
+ {"command":"days","args":"31.02.2030","result":null,"notice":"Напишите дату"},
+ {"command":"until","args":"31.12.2099","matches":"^Until 31\\.12\\.2099: [0-9]{5} days$"}
+]
