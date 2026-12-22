@@ -150,6 +150,10 @@ public enum AstraGhostMode {
         }
         var result = readStates
         for (peerId, states) in readStates {
+            // In an exception chat the read is sent: the caller keeps the mark and queues its push.
+            if AstraGhostMode.isException(peerId) {
+                continue
+            }
             guard case let .idBased(serverMaxIncomingReadId, maxOutgoingReadId, maxKnownId, serverCount, serverMarkedUnread)? = states[Namespaces.Message.Cloud] else {
                 continue
             }

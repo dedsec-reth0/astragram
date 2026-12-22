@@ -8,21 +8,7 @@ import TelegramPresentationData
 import ComponentFlow
 import LottieComponent
 import TelegramCore
-
-enum PeerInfoHeaderButtonKey: Hashable {
-    case message
-    case discussion
-    case call
-    case videoCall
-    case voiceChat
-    case mute
-    case more
-    case addMember
-    case search
-    case leave
-    case stop
-    case addContact
-}
+import PeerInfoData
 
 enum PeerInfoHeaderButtonIcon {
     case message

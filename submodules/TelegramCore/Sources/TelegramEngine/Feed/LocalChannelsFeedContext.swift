@@ -102,10 +102,16 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         return self.statePromise.get()
     }
 
-    init(queue: Queue, account: Account) {
+    /// News loaded before it is shown: the channels are not followed (their views fill holes from the server) until
+    /// `releaseRequests()`.
+    private var isHeld: Bool
+    private var isSubscribed = false
+
+    init(queue: Queue, account: Account, requestsHeld: Bool) {
         self.queue = queue
         self.account = account
-        self.state = AddedFeedContext.State(entries: [], hasNewer: false, hasOlder: true, readMaxPosition: nil, newestKnownPosition: nil, isLoadingInitial: true, isLoadingNewer: false, isLoadingOlder: false, hasError: false, windowGeneration: 0, windowAnchor: .readMark, windowReadMarkPosition: nil)
+        self.isHeld = requestsHeld
+        self.state = AddedFeedContext.State(entries: [], hasNewer: false, hasOlder: true, readMaxPosition: nil, newestKnownPosition: nil, isLoadingInitial: true, isLoadingNewer: false, isLoadingOlder: false, hasError: false, windowGeneration: 0, windowAnchor: .readMark, windowReadMarkPosition: nil, didLoadSnapshot: false)
         self.pushState()
 
         // The read mark first: the first window opens at it.
@@ -121,7 +127,9 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
             if !self.hasReadState {
                 self.hasReadState = true
                 self.state.windowReadMarkPosition = self.state.readMaxPosition
-                self.subscribeChannels()
+                // There is no stored window: the screen shows its skeleton until the first posts.
+                self.state.didLoadSnapshot = true
+                self.subscribeChannelsIfPossible()
             }
             self.pushState()
         }))
@@ -141,6 +149,19 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
 
     private func pushState() {
         self.statePromise.set(.single(self.state))
+    }
+
+    func releaseRequests() {
+        self.isHeld = false
+        self.subscribeChannelsIfPossible()
+    }
+
+    private func subscribeChannelsIfPossible() {
+        guard !self.isHeld, self.hasReadState, !self.isSubscribed else {
+            return
+        }
+        self.isSubscribed = true
+        self.subscribeChannels()
     }
 
     /// The subscribed broadcast channels, most recently active first, from the main and archived chat lists.
@@ -384,7 +405,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         self.postsPerChannel = localFeedInitialPostsPerChannel
         self.channelCount = localFeedChannelStep
         self.windowSize = localFeedWindowPage
-        if self.hasReadState {
+        if self.isSubscribed {
             self.updateChannelSubscriptions(resubscribe: true)
         }
     }

@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <cmath>
 
 #include "background.h"
@@ -760,68 +759,58 @@ namespace litehtml
         }
     }
 
-    // The most stops a repeating gradient unrolls to; the platforms' painters refuse longer lists (Android: 4096).
-    static constexpr size_t max_repeated_color_points = 4096;
+    // Telegram (VENDOR.md edit 200): the most colour points a repeating gradient is unrolled into.
+    static constexpr double kMaxRepeatedColorPoints = 4096;
 
-    // The gradient's average color, premultiplied (https://drafts.csswg.org/css-images-3/#repeating-gradients): over
-    // the stops as placed, or, with `evenly`, over the same stops spaced evenly (a period of zero).
-    static litehtml::web_color average_color(const std::vector<litehtml::background_layer::color_point>& points,
-                                             bool evenly)
+    // Telegram (VENDOR.md edit 200): css-images-3's average colour of a repeating gradient that cannot be drawn: the
+    // gradient of the same stops with the first moved to 0 and the last to 1 (spaced evenly when all sit at one
+    // offset), integrated in premultiplied colour. Hints are not followed.
+    static litehtml::web_color average_color(const std::vector<litehtml::background_layer::color_point>& points)
     {
-        double r = 0, g = 0, b = 0, a = 0, total = 0;
-        for(size_t i = 0; i + 1 < points.size(); i++)
+        const size_t n = points.size();
+        if(n == 1)
+            return points.front().color;
+        const double first = points.front().offset;
+        const double span  = double(points.back().offset) - first;
+        const auto   at    = [&](size_t i) {
+            return span > 0 ? (double(points[i].offset) - first) / span : double(i) / double(n - 1);
+        };
+        double r = 0, g = 0, b = 0, a = 0;
+        for(size_t i = 0; i + 1 < n; i++)
         {
-            const double width = evenly ? 1.0 : static_cast<double>(points[i + 1].offset) - points[i].offset;
-            if(!(width > 0))
-                continue;
-            for(const auto* c : {&points[i].color, &points[i + 1].color})
+            const double w = std::max(0.0, at(i + 1) - at(i)) / 2;
+            for(size_t k = i; k <= i + 1; k++)
             {
-                const double alpha = c->alpha / 255.0;
-                r += c->red * alpha * width / 2;
-                g += c->green * alpha * width / 2;
-                b += c->blue * alpha * width / 2;
-                a += alpha * width / 2;
+                const auto&  c     = points[k].color;
+                const double alpha = c.alpha / 255.0;
+                r += w * c.red * alpha;
+                g += w * c.green * alpha;
+                b += w * c.blue * alpha;
+                a += w * alpha;
             }
-            total += width;
         }
-        if(!(total > 0))
-            return points.back().color;
         litehtml::web_color out;
-        out.alpha = static_cast<litehtml::byte>(std::lround(a / total * 255));
-        if(a > 0)
+        if(a <= 0)
         {
-            out.red   = static_cast<litehtml::byte>(std::min(255L, std::lround(r / a)));
-            out.green = static_cast<litehtml::byte>(std::min(255L, std::lround(g / a)));
-            out.blue  = static_cast<litehtml::byte>(std::min(255L, std::lround(b / a)));
+            out.red = out.green = out.blue = out.alpha = 0;
+            return out;
         }
+        const auto channel = [](double v) { return litehtml::byte(std::lround(std::min(255.0, std::max(0.0, v)))); };
+        out.red   = channel(r / a);
+        out.green = channel(g / a);
+        out.blue  = channel(b / a);
+        out.alpha = channel(a * 255.0);
         return out;
     }
 
-    // Fills [0, 1] with copies of the stops' period. A period of zero (`red 50%, blue 50%`) never fills it, and a tiny
-    // one fills it with millions of stops: both draw the average color instead, as the spec asks of a period too small
-    // to render.
     static void repeat_color_points(std::vector<litehtml::background_layer::color_point>& color_points)
     {
-        const double first = color_points.front().offset, last = color_points.back().offset;
-        const double period = last - first;
-        double       periods = 0;
-        if(period > 0)
-            periods = std::ceil(std::max(0.0, 1.0 - last) / period) + std::ceil(std::max(0.0, first) / period);
-        if(!(period > 0) || !(periods * static_cast<double>(color_points.size()) <= max_repeated_color_points))
-        {
-            const litehtml::web_color color = average_color(color_points, !(period > 0));
-            color_points.clear();
-            color_points.emplace_back(0.0f, color);
-            color_points.emplace_back(1.0f, color);
-            return;
-        }
-        const size_t limit      = max_repeated_color_points + color_points.size();
-        auto         old_points = color_points;
+        auto old_points = color_points;
         if(color_points.back().offset < 1)
         {
             float gd_size = color_points.back().offset - old_points.front().offset;
             auto  iter    = old_points.begin();
-            while(color_points.back().offset < 1 && color_points.size() < limit)
+            while(color_points.back().offset < 1)
             {
                 color_points.emplace_back(iter->offset + gd_size, iter->color);
                 std::advance(iter, 1);
@@ -834,23 +823,19 @@ namespace litehtml
         }
         if(color_points.front().offset > 0)
         {
-            // Built backwards and put in front once: inserting each at the front moved the whole list every time.
-            std::vector<litehtml::background_layer::color_point> before;
             float gd_size = color_points.front().offset;
             auto  iter    = old_points.rbegin();
-            float front   = color_points.front().offset;
-            while(front > 0 && color_points.size() + before.size() < limit)
+            while(color_points.front().offset > 0)
             {
-                before.emplace_back(gd_size - (old_points.back().offset - iter->offset), iter->color);
-                front = before.back().offset;
+                color_points.emplace(color_points.begin(), gd_size - (old_points.back().offset - iter->offset),
+                                     iter->color);
                 std::advance(iter, 1);
                 if(iter == old_points.rend())
                 {
                     iter    = old_points.rbegin();
-                    gd_size = front;
+                    gd_size = color_points.front().offset;
                 }
             }
-            color_points.insert(color_points.begin(), before.rbegin(), before.rend());
         }
     }
 
@@ -1098,6 +1083,23 @@ namespace litehtml
             }
         }
 #endif
+
+        if(repeating)
+        {
+            // Telegram (VENDOR.md edit 200): a repeat whose period is zero (or not finite) is the stops' average colour
+            // (css-images-3); so is one whose repeats would make more than kMaxRepeatedColorPoints (a period far below
+            // a pixel). Unrolled, a zero period never reached 1 and grew without bound.
+            const double period = double(color_points.back().offset) - double(color_points.front().offset);
+            const double points = (period > 0 && std::isfinite(period)) ? (1.0 / period + 2.0) * double(color_points.size()) : HUGE_VAL;
+            if(!(points <= kMaxRepeatedColorPoints))
+            {
+                const web_color average = average_color(color_points);
+                color_points.clear();
+                color_points.emplace_back(0.0f, average);
+                color_points.emplace_back(1.0f, average);
+                return true;
+            }
+        }
 
         // process transparent
         if(has_transparent)
