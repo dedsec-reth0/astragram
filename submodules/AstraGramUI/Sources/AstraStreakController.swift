@@ -727,7 +727,12 @@ public enum AstraStreakBot {
         let events = AstraStreakEvents.pending(accountPeerId: accountPeerId)
         var starts: [[String: Any]] = []
         var stops: [Int64] = []
+        let unconfirmed = AstraStreakEvents.unconfirmedStarts(accountPeerId: accountPeerId)
         for (friend, startDay) in events {
+            if unconfirmed.contains(friend) {
+                // It goes as a pair only: the bot adds a pair it does not know and keeps the start day of one it does.
+                continue
+            }
             if startDay == AstraStreakEvents.stopped {
                 stops.append(friend)
             } else {
@@ -789,6 +794,47 @@ enum AstraStreakEvents {
         return "astra.streakEvents.\(accountPeerId.toInt64())"
     }
 
+    private static func unconfirmedKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astra.streakUnconfirmedStarts.\(accountPeerId.toInt64())"
+    }
+
+    /// The friends whose streak was started on this device before it heard whether the account already has one with
+    /// them. A new install knows nothing of the account's streaks until its first sync: a start sent from it as the
+    /// user's change would replace the first day of a long streak on every device.
+    static func unconfirmedStarts(accountPeerId: EnginePeer.Id) -> Set<Int64> {
+        let stored = UserDefaults.standard.stringArray(forKey: AstraStreakEvents.unconfirmedKey(accountPeerId)) ?? []
+        return Set(stored.compactMap { Int64($0) })
+    }
+
+    private static func storeUnconfirmedStarts(_ friends: Set<Int64>, accountPeerId: EnginePeer.Id) {
+        let key = AstraStreakEvents.unconfirmedKey(accountPeerId)
+        if friends.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key)
+        } else {
+            UserDefaults.standard.set(friends.map { "\($0)" }, forKey: key)
+        }
+    }
+
+    /// Settles the unconfirmed starts by the bot's list. A streak the list has goes on from the list's day; one the
+    /// list has turned off was started again by the user, and goes to the bot as such with the next sync.
+    static func resolveUnconfirmedStarts(active: Set<Int64>, stopped: Set<Int64>, accountPeerId: EnginePeer.Id) {
+        var unconfirmed = AstraStreakEvents.unconfirmedStarts(accountPeerId: accountPeerId)
+        if unconfirmed.isEmpty {
+            return
+        }
+        var events = AstraStreakEvents.pending(accountPeerId: accountPeerId)
+        for friend in unconfirmed {
+            if active.contains(friend) {
+                events.removeValue(forKey: friend)
+                unconfirmed.remove(friend)
+            } else if stopped.contains(friend) {
+                unconfirmed.remove(friend)
+            }
+        }
+        AstraStreakEvents.store(events, accountPeerId: accountPeerId)
+        AstraStreakEvents.storeUnconfirmedStarts(unconfirmed, accountPeerId: accountPeerId)
+    }
+
     static func pending(accountPeerId: EnginePeer.Id) -> [Int64: Int32] {
         guard let stored = UserDefaults.standard.dictionary(forKey: AstraStreakEvents.key(accountPeerId)) as? [String: NSNumber] else {
             return [:]
@@ -816,19 +862,30 @@ enum AstraStreakEvents {
     }
 
     /// A streak started (`startDay`) or turned off (nil) on this device. Only the last thing done to a friend is kept.
-    static func note(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id, startDay: Int32?) {
+    /// `replacesStartDay`: the user chose this start day for a streak that may already run (counting earlier days).
+    static func note(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id, startDay: Int32?, replacesStartDay: Bool = false) {
         guard peerId.namespace == Namespaces.Peer.CloudUser else {
             return
         }
+        let friend = peerId.id._internalGetInt64Value()
         var events = AstraStreakEvents.pending(accountPeerId: accountPeerId)
-        events[peerId.id._internalGetInt64Value()] = startDay ?? AstraStreakEvents.stopped
+        var unconfirmed = AstraStreakEvents.unconfirmedStarts(accountPeerId: accountPeerId)
+        // Turned off here and started again before the bot heard of either: a new streak, whatever the bot has.
+        if startDay != nil && !replacesStartDay && events[friend] != AstraStreakEvents.stopped {
+            unconfirmed.insert(friend)
+        } else {
+            unconfirmed.remove(friend)
+        }
+        AstraStreakEvents.storeUnconfirmedStarts(unconfirmed, accountPeerId: accountPeerId)
+        events[friend] = startDay ?? AstraStreakEvents.stopped
         AstraStreakEvents.store(events, accountPeerId: accountPeerId)
     }
 
     /// Forgets the events a sync handed over, unless something was done to that friend again since.
     static func handedOver(_ sent: [Int64: Int32], accountPeerId: EnginePeer.Id) {
         var events = AstraStreakEvents.pending(accountPeerId: accountPeerId)
-        for (friend, value) in sent where events[friend] == value {
+        let unconfirmed = AstraStreakEvents.unconfirmedStarts(accountPeerId: accountPeerId)
+        for (friend, value) in sent where events[friend] == value && !unconfirmed.contains(friend) {
             events.removeValue(forKey: friend)
         }
         AstraStreakEvents.store(events, accountPeerId: accountPeerId)
@@ -841,6 +898,12 @@ extension AstraMessageStore {
     func astraUserSetStreak(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id, startDay: Int32?) {
         self.setStreak(peerId: peerId, startDay: startDay)
         AstraStreakEvents.note(accountPeerId: accountPeerId, peerId: peerId, startDay: startDay)
+    }
+
+    /// Moves the first day of a running streak back, on all the account's devices.
+    func astraUserMoveStreakStart(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id, startDay: Int32) {
+        self.setStreakStartDay(peerId: peerId, startDay: startDay)
+        AstraStreakEvents.note(accountPeerId: accountPeerId, peerId: peerId, startDay: startDay, replacesStartDay: true)
     }
 }
 
@@ -1005,13 +1068,14 @@ public final class AstraStreakManager {
         }
         let now = CFAbsoluteTimeGetCurrent()
         let accountPeerId = self.accountPeerId
-        let changed = self.states != self.lastSyncedStates || token != self.lastSyncedToken || !AstraStreakEvents.pending(accountPeerId: accountPeerId).isEmpty
+        // A count still growing while the chat's history loads is not sent: the bot would show the friend a short one.
+        let states = self.states.filter { !$0.value.isLoadingHistory }
+        let changed = states != self.lastSyncedStates || token != self.lastSyncedToken || !AstraStreakEvents.pending(accountPeerId: accountPeerId).isEmpty
         if !self.forceSync && !(changed && now - self.lastSync > 60.0) && now - self.lastSync < 15.0 * 60.0 {
             return
         }
         self.forceSync = false
         self.lastSync = now
-        let states = self.states
         self.lastSyncedStates = states
         self.lastSyncedToken = token
         let store = self.store
@@ -1026,6 +1090,9 @@ public final class AstraStreakManager {
                     return
                 }
                 AstraStreakEvents.handedOver(result.sentEvents, accountPeerId: accountPeerId)
+                if let shared = result.streaks {
+                    AstraStreakEvents.resolveUnconfirmedStarts(active: Set(shared.keys.map { $0.id._internalGetInt64Value() }), stopped: Set(result.stopped.map { $0.id._internalGetInt64Value() }), accountPeerId: accountPeerId)
+                }
                 self?.merge(result)
                 self?.finishSync(true)
                 var applied = false
@@ -1082,10 +1149,12 @@ private final class AstraStreakArguments {
     let invite: () -> Void
     let openPet: () -> Void
     let save: () -> Void
+    let countEarlierDays: (Int32, Int) -> Void
     let context: AccountContext
 
-    init(context: AccountContext, start: @escaping () -> Void, stop: @escaping () -> Void, restore: @escaping () -> Void, linkBot: @escaping () -> Void, unlinkBot: @escaping () -> Void, invite: @escaping () -> Void, openPet: @escaping () -> Void, save: @escaping () -> Void) {
+    init(context: AccountContext, countEarlierDays: @escaping (Int32, Int) -> Void, start: @escaping () -> Void, stop: @escaping () -> Void, restore: @escaping () -> Void, linkBot: @escaping () -> Void, unlinkBot: @escaping () -> Void, invite: @escaping () -> Void, openPet: @escaping () -> Void, save: @escaping () -> Void) {
         self.context = context
+        self.countEarlierDays = countEarlierDays
         self.save = save
         self.openPet = openPet
         self.start = start
@@ -1108,6 +1177,7 @@ private enum AstraStreakRowAction: Equatable {
     case invite
     case openPet
     case save
+    case countEarlierDays(startDay: Int32, count: Int)
 }
 
 /// The streak screen in Telegram's settings style: rows with icons (or the people's avatars), grouped in blocks, with
@@ -1173,6 +1243,8 @@ private enum AstraStreakEntry: ItemListNodeEntry {
                 arguments.openPet()
             case .save:
                 arguments.save()
+            case let .countEarlierDays(startDay, count):
+                arguments.countEarlierDays(startDay, count)
             }
         }
         switch self {
@@ -1238,6 +1310,15 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
 
     let arguments = AstraStreakArguments(
         context: context,
+        countEarlierDays: { startDay, count in
+            let isRussian = astraIsRussian(context)
+            let days = astraDaysText(count, isRussian: isRussian)
+            showAlert(title: isRussian ? "Вернуть прежний счёт?" : "Bring back the earlier count?", text: isRussian ? "Огонёк будет считаться с более раннего дня: \(days). Так будет на всех ваших устройствах." : "The streak will be counted from an earlier day: \(days). This applies to all your devices.", actionTitle: isRussian ? "Вернуть" : "Bring Back", action: {
+                store.astraUserMoveStreakStart(accountPeerId: accountPeerId, peerId: peerId, startDay: startDay)
+                AstraHaptics.success()
+                AstraStreakManager.forAccount(accountPeerId)?.refresh()
+            })
+        },
         start: {
             let isRussian = astraIsRussian(context)
             let _ = (peer |> take(1) |> deliverOnMainQueue).start(next: { peer in
@@ -1395,15 +1476,32 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         }
     )
 
+    // The days in a row the chat holds whatever day the streak started on: more than the streak counts when its first
+    // day was replaced by a later one.
+    let wholeChain: Signal<AstraStreakState?, NoError> = Signal<AstraStreakState?, NoError>.single(nil) |> then(
+        combineLatest(store.streaks(), AstraStreak.topMessageIds(account: context.account, peerIds: [peerId]))
+        |> mapToSignal { streaks, _ -> Signal<AstraStreakState?, NoError> in
+            guard streaks[peerId] != nil else {
+                return .single(nil)
+            }
+            return store.streakRestores(peerId: peerId)
+            |> mapToSignal { restores -> Signal<AstraStreakState?, NoError> in
+                return AstraStreak.compute(account: context.account, peerId: peerId, startDay: AstraStreak.firstPossibleDay, localRestores: restores)
+                |> map { Optional($0) }
+            }
+        }
+    )
+
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         store.streaks(),
         states,
         peer,
         botLinked.get(),
-        shared
+        shared,
+        wholeChain
     )
-    |> map { presentationData, streaks, states, peer, botLinked, shared -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, streaks, states, peer, botLinked, shared, wholeChain -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let isRussian = presentationData.strings.baseLanguageCode.astraUsesRussianTexts
         let name = peer?.compactDisplayTitle ?? ""
         let need = AstraStreak.messagesPerDay
@@ -1424,6 +1522,13 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
             if let state = state {
                 entries.append(.row(2, 0, AstraStreakIcons.flame, nil, isRussian ? "Огонёк" : "Streak", astraDaysText(state.displayCount, isRussian: isRussian), .none))
                 entries.append(.row(3, 0, AstraStreakIcons.calendar, nil, isRussian ? "Осталось восстановлений" : "Restores Left", isRussian ? "\(state.restoresLeft) из \(AstraStreak.restoresPerWeek)" : "\(state.restoresLeft) of \(AstraStreak.restoresPerWeek)", .none))
+
+                if state.isLoadingHistory {
+                    entries.append(.footer(4, 0, isRussian ? "Загружаю историю чата: счёт ещё растёт." : "Loading the chat history: the count is still growing."))
+                } else if let wholeChain = wholeChain, !wholeChain.isLoadingHistory, let startDay = streaks[peerId], let earlierDay = wholeChain.firstDay, earlierDay < startDay, wholeChain.count > state.count {
+                    entries.append(.row(5, 0, AstraStreakIcons.restore, nil, isRussian ? "Вернуть прежний счёт" : "Bring Back Earlier Count", astraDaysText(wholeChain.count, isRussian: isRussian), .countEarlierDays(startDay: earlierDay, count: wholeChain.count)))
+                    entries.append(.footer(6, 0, isRussian ? "Перед началом этого огонька вы уже писали друг другу каждый день. Эти дни можно засчитать." : "You already wrote to each other every day before this streak started. Those days can count."))
+                }
 
                 entries.append(.header(10, 1, isRussian ? "СЕГОДНЯ" : "TODAY"))
                 // Icons the size of the other rows' (an avatar row is taller, and one's own avatar is drawn as Saved Messages).

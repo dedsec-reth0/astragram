@@ -27,8 +27,11 @@ public struct AstraStreakState: Equatable {
     public var lostCount: Int
     public var today: Int32
     public var startDay: Int32
+    /// The chat's older messages are still being loaded and can make the count grow: it is not final yet.
+    public var isLoadingHistory: Bool
 
-    public init(count: Int, todayMine: Int, todayTheirs: Int, todayDone: Bool, restoresLeft: Int, restorableDay: Int32?, lostCount: Int, today: Int32, startDay: Int32) {
+    public init(count: Int, todayMine: Int, todayTheirs: Int, todayDone: Bool, restoresLeft: Int, restorableDay: Int32?, lostCount: Int, today: Int32, startDay: Int32, isLoadingHistory: Bool = false) {
+        self.isLoadingHistory = isLoadingHistory
         self.count = count
         self.todayMine = todayMine
         self.todayTheirs = todayTheirs
@@ -47,11 +50,21 @@ public struct AstraStreakState: Equatable {
         }
         return self.count
     }
+
+    /// The first of the counted days in a row; nil when none is counted.
+    public var firstDay: Int32? {
+        if self.count <= 0 {
+            return nil
+        }
+        return (self.todayDone ? self.today : self.today - 1) - Int32(self.count) + 1
+    }
 }
 
 public enum AstraStreak {
     public static let messagesPerDay = 3
     public static let restoresPerWeek = 5
+    /// 16 November 2026, when streaks appeared in AstraGram: no streak can have started before it.
+    public static let firstPossibleDay: Int32 = 20773
 
     /// The mark of a restore message: these invisible characters on both sides of the restored day's number, written in
     /// base 4 with four other invisible characters (none of them joins with its neighbours).
@@ -145,7 +158,17 @@ public enum AstraStreak {
 
     /// Counts the streak from the messages of the chat.
     public static func compute(postbox: Postbox, peerId: PeerId, startDay: Int32, localRestores: Set<Int32>) -> Signal<AstraStreakState, NoError> {
-        return postbox.transaction { transaction -> AstraStreakState in
+        return AstraStreak.count(postbox: postbox, peerId: peerId, startDay: startDay, localRestores: localRestores)
+        |> map { $0.state }
+    }
+
+    /// The count, and the newest gap in the stored history that can still change it (nil when none can). Gaps that
+    /// touch `skippedGaps` are left out: the server had nothing for them.
+    static func count(postbox: Postbox, peerId: PeerId, startDay: Int32, localRestores: Set<Int32>, skippedGaps: IndexSet = IndexSet()) -> Signal<(state: AstraStreakState, gap: ClosedRange<Int32>?), NoError> {
+        return postbox.transaction { transaction -> (state: AstraStreakState, gap: ClosedRange<Int32>?) in
+            let gap = AstraStreak.newestGap(transaction: transaction, peerId: peerId, startDay: startDay, skippedGaps: skippedGaps)
+            // The oldest day with a stored message above the gap: only the days after it are fully stored.
+            var oldestDayAboveGap: Int32?
             let today = AstraStreak.today()
             // The whole streak is read, back to its first day: a cap on how far back messages are read would also
             // cap the count (a streak would stop growing at the cap).
@@ -172,6 +195,10 @@ public enum AstraStreak {
                     limit: pageSize
                 )
                 for message in messages {
+                    if let gap = gap, message.id.id > gap.upperBound {
+                        let day = AstraStreak.dayNumber(message.timestamp)
+                        oldestDayAboveGap = min(oldestDayAboveGap ?? day, day)
+                    }
                     if message.media.contains(where: { $0 is TelegramMediaAction }) {
                         continue
                     }
@@ -234,8 +261,44 @@ public enum AstraStreak {
                     restored.insert(day)
                 }
             }
-            return AstraStreak.state(today: today, startDay: startDay, mine: mine, theirs: theirs, restored: restored)
+            let state = AstraStreak.state(today: today, startDay: startDay, mine: mine, theirs: theirs, restored: restored)
+            // A missed day above the gap ended the streak: what the gap holds cannot change the count. The missed day
+            // must be of a later week than the gap's newest day, as restores of one week share its budget.
+            if gap != nil, let oldestDay = oldestDayAboveGap {
+                var day = today - 8
+                while day > oldestDay && day >= firstDay {
+                    let messagesDone = (mine[day] ?? 0) >= AstraStreak.messagesPerDay && (theirs[day] ?? 0) >= AstraStreak.messagesPerDay
+                    if !messagesDone && !restored.contains(day) && AstraStreak.week(day) > AstraStreak.week(oldestDay) {
+                        return (state, nil)
+                    }
+                    day -= 1
+                }
+            }
+            return (state, gap)
         }
+    }
+
+    /// The newest gap in the stored history of a chat that can hold messages of a streak started on `startDay`.
+    private static func newestGap(transaction: Transaction, peerId: PeerId, startDay: Int32, skippedGaps: IndexSet) -> ClosedRange<Int32>? {
+        let fromTimestamp = Int32(clamping: Int64(startDay) * 86400 - 2 * 86400)
+        // Message ids of a chat grow with time, so only the gaps above the newest stored message older than the streak
+        // can hold its days.
+        let older = transaction.getMessages(
+            peerId: peerId,
+            namespace: Namespaces.Message.Cloud,
+            from: MessageIndex(id: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: Int32.max - 1), timestamp: fromTimestamp),
+            includeFrom: false,
+            to: MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud),
+            limit: 1
+        )
+        let floor = older.first?.id.id ?? 0
+        let holes = transaction.getHoles(peerId: peerId, namespace: Namespaces.Message.Cloud).subtracting(skippedGaps)
+        guard let range = holes.rangeView.last(where: { $0.upperBound - 1 > Int(floor) }) else {
+            return nil
+        }
+        let lower = max(Int32(clamping: range.lowerBound), floor + 1)
+        let upper = Int32(clamping: range.upperBound - 1)
+        return lower <= upper ? lower ... upper : nil
     }
 
     /// The rules, on per-day counts.
@@ -284,82 +347,110 @@ public enum AstraStreak {
     }
 
     /// Counts the streak of an account's chat (for the app's modules, which do not use Postbox).
+    ///
+    /// The streak is counted from the messages stored on this device, so a chat whose recent history was never opened
+    /// here (a new device, a fresh login) would count only the days it has. The gaps in the chat's history back to the
+    /// streak's first day are loaded from the server, newest first, and the count grows as they come.
     public static func compute(account: Account, peerId: EnginePeer.Id, startDay: Int32, localRestores: Set<Int32>) -> Signal<AstraStreakState, NoError> {
-        let count = AstraStreak.compute(postbox: account.postbox, peerId: peerId, startDay: startDay, localRestores: localRestores)
-        // Counted at once from what is stored, and again once the missing history is in.
-        let load: Signal<AstraStreakState, NoError> = AstraStreak.loadMissingHistory(account: account, peerId: peerId, startDay: startDay)
-        return count |> then(load) |> then(count)
+        return AstraStreak.compute(
+            postbox: account.postbox,
+            loadKey: "\(AstraStreak.cacheKey(accountPeerId: account.peerId, peerId: peerId)):\(startDay)",
+            peerId: peerId,
+            startDay: startDay,
+            localRestores: localRestores,
+            loadGap: { gap in
+                let direction: MessageHistoryViewRelativeHoleDirection = .range(
+                    start: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: gap.upperBound),
+                    end: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: gap.lowerBound - 1)
+                )
+                return fetchMessageHistoryHole(accountPeerId: account.peerId, source: .network(account.network), postbox: account.postbox, peerInput: .direct(peerId: peerId, threadId: nil), namespace: Namespaces.Message.Cloud, direction: direction, space: .everywhere, count: 100)
+                |> map { $0 != nil }
+            }
+        )
     }
 
     private static let loadLock = NSLock()
-    // Keyed by account and chat: two accounts with a streak with the same person each load their own history.
+    /// When the history of a streak was last loaded to the end, by account, chat and start day.
     private static var lastLoad: [String: Double] = [:]
+    private static let loadInterval: Double = 5.0 * 60.0
+    /// Pages of 100 messages loaded between two counts.
+    static let pagesPerCount = 10
+    /// Enough for 2000 messages a day over a hundred days; what is left is loaded after `loadInterval`.
+    private static let maxPages = 2000
 
-    /// The streak is counted from the messages stored on this device, so a chat whose recent history was never opened
-    /// here (a new device, a fresh login) would count only the days it has. Before counting, the gaps in the chat's
-    /// history back to the streak's first day are loaded from the server (at most every 5 minutes for a chat, and at
-    /// most 20 pages of 100 messages at a time).
-    static func loadMissingHistory<T>(account: Account, peerId: PeerId, startDay: Int32) -> Signal<T, NoError> {
-        let now = CFAbsoluteTimeGetCurrent()
-        let loadKey = AstraStreak.cacheKey(accountPeerId: account.peerId, peerId: peerId)
-        AstraStreak.loadLock.lock()
-        let last = AstraStreak.lastLoad[loadKey]
-        let due = last == nil || now - last! > 5.0 * 60.0
-        if due {
-            AstraStreak.lastLoad[loadKey] = now
+    /// `loadGap` asks the server for a page of the gap, newest first; false when it did not answer.
+    static func compute(postbox: Postbox, loadKey: String, peerId: PeerId, startDay: Int32, localRestores: Set<Int32>, loadGap: @escaping (ClosedRange<Int32>) -> Signal<Bool, NoError>) -> Signal<AstraStreakState, NoError> {
+        let isDue: () -> Bool = {
+            AstraStreak.loadLock.lock()
+            defer {
+                AstraStreak.loadLock.unlock()
+            }
+            guard let last = AstraStreak.lastLoad[loadKey] else {
+                return true
+            }
+            return CFAbsoluteTimeGetCurrent() - last > AstraStreak.loadInterval
         }
-        AstraStreak.loadLock.unlock()
-        if !due {
-            return .complete()
+        // Noted only once the load ended by itself. A load cut short (a new message in the chat starts the count
+        // again) goes on at once from where it stopped, instead of leaving a short count for minutes.
+        let finished: () -> Void = {
+            AstraStreak.loadLock.lock()
+            AstraStreak.lastLoad[loadKey] = CFAbsoluteTimeGetCurrent()
+            AstraStreak.loadLock.unlock()
         }
-        // Back to the streak's first day, as the count reads the whole streak.
-        let firstDay = startDay
-        let fromTimestamp = Int32(clamping: Int64(firstDay) * 86400 - 2 * 86400)
-        let postbox = account.postbox
 
-        func step(_ remaining: Int) -> Signal<T, NoError> {
+        func pages(_ remaining: Int, skipped: IndexSet, previous: ClosedRange<Int32>?) -> Signal<(skipped: IndexSet, failed: Bool), NoError> {
             if remaining <= 0 {
-                return .complete()
+                return .single((skipped, false))
             }
             return postbox.transaction { transaction -> ClosedRange<Int32>? in
-                // Message ids of a chat grow with time, so only the gaps above the newest stored message older than
-                // the streak can hold its days.
-                let older = transaction.getMessages(
-                    peerId: peerId,
-                    namespace: Namespaces.Message.Cloud,
-                    from: MessageIndex(id: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: Int32.max - 1), timestamp: fromTimestamp),
-                    includeFrom: false,
-                    to: MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud),
-                    limit: 1
-                )
-                let floor = older.first?.id.id ?? 0
-                let holes = transaction.getHoles(peerId: peerId, namespace: Namespaces.Message.Cloud)
-                guard let range = holes.rangeView.last(where: { $0.upperBound - 1 > Int(floor) }) else {
-                    return nil
-                }
-                let lower = max(Int32(clamping: range.lowerBound), floor + 1)
-                let upper = Int32(clamping: range.upperBound - 1)
-                return lower <= upper ? lower ... upper : nil
+                return AstraStreak.newestGap(transaction: transaction, peerId: peerId, startDay: startDay, skippedGaps: skipped)
             }
-            |> mapToSignal { range -> Signal<T, NoError> in
-                guard let range = range else {
-                    return .complete()
+            |> mapToSignal { gap -> Signal<(skipped: IndexSet, failed: Bool), NoError> in
+                guard let gap = gap else {
+                    return .single((skipped, false))
                 }
-                let direction: MessageHistoryViewRelativeHoleDirection = .range(
-                    start: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: range.upperBound),
-                    end: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: range.lowerBound - 1)
-                )
-                return fetchMessageHistoryHole(accountPeerId: account.peerId, source: .network(account.network), postbox: postbox, peerInput: .direct(peerId: peerId, threadId: nil), namespace: Namespaces.Message.Cloud, direction: direction, space: .everywhere, count: 100)
-                |> mapToSignal { result -> Signal<T, NoError> in
-                    // Nothing taken out of the gap (an error, or a gap the server cannot fill): stop here.
-                    guard let result = result, !result.removedIndices.isEmpty else {
-                        return .complete()
+                if gap == previous {
+                    // The server closed nothing of it: the older gaps are loaded without it.
+                    var skipped = skipped
+                    skipped.insert(integersIn: Int(gap.lowerBound) ... Int(gap.upperBound))
+                    return pages(remaining - 1, skipped: skipped, previous: nil)
+                }
+                return loadGap(gap)
+                |> take(1)
+                |> mapToSignal { answered -> Signal<(skipped: IndexSet, failed: Bool), NoError> in
+                    if !answered {
+                        return .single((skipped, true))
                     }
-                    return step(remaining - 1)
+                    return pages(remaining - 1, skipped: skipped, previous: gap)
                 }
             }
         }
-        return step(20)
+
+        func step(_ remaining: Int, skipped: IndexSet, failed: Bool) -> Signal<AstraStreakState, NoError> {
+            return AstraStreak.count(postbox: postbox, peerId: peerId, startDay: startDay, localRestores: localRestores, skippedGaps: skipped)
+            |> mapToSignal { state, gap -> Signal<AstraStreakState, NoError> in
+                if gap == nil || failed || remaining <= 0 {
+                    finished()
+                    return .single(state)
+                }
+                var loadingState = state
+                loadingState.isLoadingHistory = true
+                return .single(loadingState) |> then(
+                    pages(min(remaining, AstraStreak.pagesPerCount), skipped: skipped, previous: nil)
+                    |> mapToSignal { result -> Signal<AstraStreakState, NoError> in
+                        return step(remaining - AstraStreak.pagesPerCount, skipped: result.skipped, failed: result.failed)
+                    }
+                )
+            }
+        }
+
+        return deferred {
+            if isDue() {
+                return step(AstraStreak.maxPages, skipped: IndexSet(), failed: false)
+            } else {
+                return AstraStreak.compute(postbox: postbox, peerId: peerId, startDay: startDay, localRestores: localRestores)
+            }
+        }
     }
 
     /// The id of the newest message of each chat; changes when a chat gets a message.
