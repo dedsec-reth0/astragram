@@ -452,7 +452,8 @@ final class ProfileHeaderView: UIView {
 
         // Avatar. A forum's (or a monoforum's) is a rounded square, by the peer shown, as today's
         // (`PeerInfoAvatarTransformContainerNode.swift:409`): a forum's Saved sub-chat too, whose page has no group.
-        var isForumShape = false
+        // AstraGram: "square avatars" draws every avatar as a forum's.
+        var isForumShape = AstraGramSettings.current.squareAvatars
         if case let .channel(channel) = peer, channel.isForumOrMonoForum {
             isForumShape = true
         }

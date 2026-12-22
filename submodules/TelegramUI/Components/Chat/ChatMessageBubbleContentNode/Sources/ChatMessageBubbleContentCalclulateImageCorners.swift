@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Display
+import TelegramCore
 import TelegramPresentationData
 import ChatMessageItemCommon
 
@@ -161,7 +162,8 @@ public func chatMessageBubbleImageContentCorners(relativeContentPosition positio
     }
     
     // Bubble mode off: nothing has a tail, so media keeps a plain corner where the tail would join.
-    if !chatPresentationData.chatBubbleCorners.bubbleMode {
+    // AstraGram: the same for "no bubble tails".
+    if !chatPresentationData.chatBubbleCorners.bubbleMode || AstraGramSettings.current.removeBubbleTail {
         func untailed(_ corner: ImageCorner) -> ImageCorner {
             if case let .Tail(radius, _) = corner {
                 return .Corner(radius)

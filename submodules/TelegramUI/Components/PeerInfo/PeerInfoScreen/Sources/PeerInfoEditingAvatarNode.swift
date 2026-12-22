@@ -114,14 +114,12 @@ final class PeerInfoEditingAvatarNode: ASDisplayNode {
         self.avatarNode.frame = CGRect(origin: CGPoint(x: -avatarSize / 2.0, y: -avatarSize / 2.0), size: CGSize(width: avatarSize, height: avatarSize))
         self.accessibilityArea.frame = self.avatarNode.frame
         
-        var isForum = false
-        let avatarCornerRadius: CGFloat
+        // AstraGram: "square avatars" draws every avatar as a forum's.
+        var isForum = AstraGramSettings.current.squareAvatars
         if case let .channel(channel) = peer, channel.isForumOrMonoForum {
             isForum = true
-            avatarCornerRadius = floor(avatarSize * 0.25)
-        } else {
-            avatarCornerRadius = avatarSize / 2.0
         }
+        let avatarCornerRadius: CGFloat = isForum ? floor(avatarSize * 0.25) : avatarSize / 2.0
         if self.avatarNode.layer.cornerRadius != 0.0 {
             ContainedViewLayoutTransition.animated(duration: 0.3, curve: .easeInOut).updateCornerRadius(layer: self.avatarNode.layer, cornerRadius: avatarCornerRadius)
         } else {

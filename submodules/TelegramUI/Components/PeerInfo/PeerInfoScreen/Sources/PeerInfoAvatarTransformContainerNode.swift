@@ -182,7 +182,8 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
             )
         }
         
-        var isForum = false
+        // AstraGram: "square avatars" draws every avatar as a forum's.
+        var isForum = AstraGramSettings.current.squareAvatars
         if let peer, case let .channel(channel) = peer, channel.isForumOrMonoForum {
             isForum = true
         }
@@ -404,14 +405,12 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                 }
             }
             
-            var isForum = false
-            let avatarCornerRadius: CGFloat
+            // AstraGram: "square avatars" draws every avatar as a forum's.
+            var isForum = AstraGramSettings.current.squareAvatars
             if case let .channel(channel) = peer, channel.isForumOrMonoForum {
-                avatarCornerRadius = floor(avatarSize * 0.25)
                 isForum = true
-            } else {
-                avatarCornerRadius = avatarSize / 2.0
             }
+            let avatarCornerRadius: CGFloat = isForum ? floor(avatarSize * 0.25) : avatarSize / 2.0
             self.cornerFraction = isForum ? 0.25 : 0.5
             if self.avatarNode.layer.cornerRadius != 0.0 {
                 ContainedViewLayoutTransition.animated(duration: 0.3, curve: .easeInOut).updateCornerRadius(layer: self.avatarNode.contentNode.layer, cornerRadius: avatarCornerRadius)

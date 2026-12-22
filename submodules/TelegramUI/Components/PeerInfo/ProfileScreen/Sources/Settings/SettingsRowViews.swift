@@ -102,7 +102,8 @@ enum SettingsRowBuilder {
                         if case let .user(user) = data.peer {
                             phone = user.phone ?? ""
                         }
-                        let phoneNumber = formatPhoneNumber(context: context, number: phone)
+                        // AstraGram: "hide my number in settings" covers this card too.
+                        let phoneNumber = AstraGramSettings.current.hideOwnPhone ? "•••••••" : formatPhoneNumber(context: context, number: phone)
                         let anchor = strings.Settings_CheckPhoneNumberFAQAnchor
                         cardRows.append(notice("phone.notice", title: strings.Settings_CheckPhoneNumberTitle(phoneNumber).string, text: strings.Settings_CheckPhoneNumberText, isWarning: false, linkAction: { link in
                             if case .tap = link {

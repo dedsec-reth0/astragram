@@ -834,7 +834,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
         
-        var isForum = false
+        // AstraGram: "square avatars" draws every avatar as a forum's.
+        var isForum = AstraGramSettings.current.squareAvatars
         if case let .channel(channel) = peer, channel.isForumOrMonoForum {
             isForum = true
         }

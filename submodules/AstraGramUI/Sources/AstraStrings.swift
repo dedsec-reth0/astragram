@@ -177,6 +177,7 @@ public struct AstraStrings {
     public var hideFolderCounters: String { t("Скрывать счётчики на папках", "Hide Folder Unread Counters") }
     public var foldersAtBottom: String { t("Папки внизу", "Folders at the Bottom") }
     public var hideAllChatsFolder: String { t("Скрывать папку «Все чаты»", "Hide the \"All Chats\" Folder") }
+    public var hideAllChatsFolderFooter: String { t("Если скрыть папку «Все чаты», в списке остаются только чаты из ваших папок. Остальные чаты, в том числе из архива, можно найти через поиск.", "With the \"All Chats\" folder hidden, the list shows only the chats in your folders. Use search to find other chats, archived ones included.") }
     public var increaseRecentStickers: String { t("До 100 недавних стикеров", "Up to 100 Recent Stickers") }
     public var showServiceTime: String { t("Время служебных сообщений", "Service Message Time") }
     public var simpleReplies: String { t("Простые ответы и цитаты", "Simple Replies and Quotes") }
