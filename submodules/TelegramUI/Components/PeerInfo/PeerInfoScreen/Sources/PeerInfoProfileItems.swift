@@ -184,7 +184,8 @@ func infoItems(
             ))
         }
         
-        if let phone = user.phone {
+        // AstraGram: "hide my number in settings" leaves the number out of the own profile.
+        if let phone = user.phone, !(user.id == context.account.peerId && AstraGramSettings.current.hideOwnPhone) {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String
             if formattedPhone.hasPrefix("+888 ") {

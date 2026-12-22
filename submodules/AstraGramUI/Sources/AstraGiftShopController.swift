@@ -55,6 +55,10 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
             self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.text("Готово", "Done"), style: .done, target: self, action: #selector(self.donePressed))
         }
 
+        // The theme's accent color, not UIKit's blue (gray with Monochrome).
+        self.navigationItem.leftBarButtonItem?.tintColor = theme.list.itemAccentColor
+        self.navigationItem.rightBarButtonItem?.tintColor = theme.list.itemAccentColor
+
         self.headerLabel.numberOfLines = 0
         self.headerLabel.font = UIFont.systemFont(ofSize: 13.0)
         self.headerLabel.textColor = theme.list.freeTextColor
