@@ -302,7 +302,7 @@ final class ShareScreenState {
         |> deliverOnMainQueue).start(next: { [weak self] recent in
             guard let self else { return }
             if case let .peers(peers) = recent {
-                self.recommendations = peers.map(EnginePeer.init).filter { canSendMessagesToPeer($0) && $0.id != context.account.peerId }
+                self.recommendations = peers.map(EnginePeer.init).filter { canSendMessagesToPeer($0) && $0.id != context.account.peerId && !AstraHiddenChats.isHidden($0.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) }
             } else {
                 self.recommendations = []
             }
@@ -623,7 +623,12 @@ final class ShareScreenState {
     private func filteredPeers(_ peers: [EnginePeer], filterId: Int32) -> [EnginePeer] {
         var seen = Set<EnginePeer.Id>()
         let query = self.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let accountPeerId = self.context.account.peerId.toInt64()
         var result = peers.filter { peer in
+            // AstraGram: hidden chats are not offered here.
+            if AstraHiddenChats.isHidden(peer.id.toInt64(), accountPeerId: accountPeerId) {
+                return false
+            }
             let isCommunity: Bool
             if case .community = peer { isCommunity = true } else { isCommunity = false }
             return seen.insert(peer.id).inserted && (isCommunity || canSendMessagesToPeer(peer)) && (!query.isEmpty || peer.id != self.context.account.peerId)

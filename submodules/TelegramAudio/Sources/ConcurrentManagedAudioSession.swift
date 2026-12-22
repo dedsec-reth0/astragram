@@ -756,6 +756,8 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             }
         }
         self.isSessionActive = false
+        // AstraGram: always reported, as the stack did: the background keep-alive restarts its silent audio on it.
+        self.lastReportedIsActive = nil
         self.updateDerivedState()
     }
 

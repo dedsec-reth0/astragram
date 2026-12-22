@@ -215,7 +215,7 @@ private final class QuickShareScreenComponent: Component {
                 |> take(1)
                 |> mapToSignal { recentPeers -> Signal<[EnginePeer], NoError> in
                     if case let .peers(peers) = recentPeers, !peers.isEmpty {
-                        return .single(peers.map(EnginePeer.init))
+                        return .single(peers.map(EnginePeer.init).filter { !AstraHiddenChats.isHidden($0.id.toInt64(), accountPeerId: component.context.account.peerId.toInt64()) })
                     } else {
                         return component.context.engine.messages.chatList(group: .root, count: 20)
                         |> take(1)

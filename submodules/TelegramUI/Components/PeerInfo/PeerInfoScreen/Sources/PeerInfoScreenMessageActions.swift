@@ -83,7 +83,7 @@ extension PeerInfoScreenNode {
 
                 var result: [EnqueueMessage] = []
                 if messageText.string.count > 0 {
-                    let inputText = convertMarkdownToAttributes(messageText)
+                    let inputText = AstraGramSettings.current.disableMarkdown ? messageText : convertMarkdownToAttributes(messageText)
                     for text in breakChatInputText(trimChatInputText(inputText)) {
                         if text.length != 0 {
                             var attributes: [EngineMessage.Attribute] = []

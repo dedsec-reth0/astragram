@@ -2237,6 +2237,10 @@ public extension TelegramEngine {
         /// `via`: a forward of a post of `peerId` in the chat it was read in, for the channel's peer when its access hash
         /// is missing (`inputPeerChannelFromMessage`, reads.md §6).
         public func reportPeerReadMetrics(peerId: EnginePeer.Id, via: EngineMessage.Id? = nil, metrics: [TelegramMessageReadMetric]) -> Signal<Never, NoError> {
+            // AstraGram ghost mode: what was read or listened to, and for how long, is not told to the server.
+            if AstraGramSettings.current.hideReadReceipts {
+                return .complete()
+            }
             return self.account.postbox.transaction { transaction -> Api.InputPeer? in
                 return transaction.getPeer(peerId).flatMap { apiInputPeer($0, sourceMessageId: via, transaction: transaction) }
             }
@@ -2268,6 +2272,10 @@ public extension TelegramEngine {
         }
         
         public func reportMusicListened(file: FileMediaReference, duration: Int) -> Signal<Never, NoError> {
+            // AstraGram ghost mode: what was read or listened to, and for how long, is not told to the server.
+            if AstraGramSettings.current.hideMessageContentsRead {
+                return .complete()
+            }
             guard let resource = file.media.resource as? CloudDocumentMediaResource, let reference = file.resourceReference(file.media.resource) as? TelegramCloudMediaResourceWithFileReference else {
                 return .complete()
             }

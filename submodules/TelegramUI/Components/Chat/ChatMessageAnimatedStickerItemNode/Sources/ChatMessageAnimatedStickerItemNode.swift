@@ -1632,6 +1632,8 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.contextSourceNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.contextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
+                    // AstraGram: deleted messages kept in the chat are half transparent, as in ChatMessageBubbleItemNode.
+                    strongSelf.contextSourceNode.contentNode.alpha = (AstraGramSettings.current.dimDeletedMessages && item.message.astraDeletedAt != nil) ? 0.5 : 1.0
                     
                     var transition: ContainedViewLayoutTransition = .immediate
                     if case let .System(duration, _) = animation {

@@ -233,7 +233,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
     // compares the revealed prefix's height at this cursor vs the new cursor to decide when
     // to request a full bubble re-layout (so the bubble grows with the reveal).
     private var lastAppliedRevealedCount: Int = 0
-    private var displayContentsUnderSpoilers: Bool = false
+    private var displayContentsUnderSpoilers: Bool = AstraGramSettings.current.revealSpoilers
     private var relativeDateTimer: (timer: SwiftSignalKit.Timer, period: Int32)?
 
     // "Show more" affordance for partial rich messages (instantPage.isComplete == false).

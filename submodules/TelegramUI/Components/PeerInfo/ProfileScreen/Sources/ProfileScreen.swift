@@ -1118,7 +1118,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         }
         guard let data = self.currentData, case let .user(user)? = data.peer, let botInfo = user.botInfo,
               let widget = debugWidget ?? (botProfileWidgetApiIsAvailable ? (data.cachedData as? CachedUserData)?.botProfileWidget : nil),
-              MessageWidgetAvailability.renderingEnabled else {
+              MessageWidgetAvailability.renderingEnabled, AstraGramSettings.current.botWidgets else {
             self.removeWidgetPage()
             return
         }

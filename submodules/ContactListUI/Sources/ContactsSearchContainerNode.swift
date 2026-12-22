@@ -456,6 +456,8 @@ public final class ContactsSearchContainerNode: SearchDisplayControllerContentNo
                         switch filter {
                             case .excludeSelf:
                                 existingPeerIds.insert(context.account.peerId)
+                            case .excludeHiddenChats:
+                                existingPeerIds.formUnion(AstraHiddenChats.all(accountPeerId: context.account.peerId.toInt64()).map { EnginePeer.Id($0) })
                             case let .exclude(peerIds):
                                 existingPeerIds = existingPeerIds.union(peerIds)
                             case let .disable(peerIds):

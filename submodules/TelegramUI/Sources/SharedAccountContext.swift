@@ -5621,9 +5621,8 @@ private func profileScreenRoute(context: AccountContext, peer: EnginePeer) -> Pr
     if ProfileV2Killswitch.opensProfileV2(debugFlag: context.sharedContext.immediateExperimentalUISettings.profileV2, botHasProfileWidget: false, appConfigurationValue: appConfigurationValue) {
         return .v2
     }
-    if case let .user(user) = peer, user.botInfo != nil, ProfileV2Killswitch.opensProfileV2(debugFlag: false, botHasProfileWidget: true, appConfigurationValue: appConfigurationValue) {
-        return .v2IfBotWidgetPage
-    }
+    // AstraGram: a bot's widget page lives on Telegram's new profile screen, which has none of AstraGram's profile
+    // functions (the ID and DC rows, the round buttons, the Face ID lock of a chat), so bots keep today's screen.
     return .today
 }
 

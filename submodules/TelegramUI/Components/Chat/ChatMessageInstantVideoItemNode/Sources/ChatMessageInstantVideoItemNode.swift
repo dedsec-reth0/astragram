@@ -664,6 +664,8 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
                     strongSelf.contextSourceNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.contextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
+                    // AstraGram: deleted messages kept in the chat are half transparent, as in ChatMessageBubbleItemNode.
+                    strongSelf.contextSourceNode.contentNode.alpha = (AstraGramSettings.current.dimDeletedMessages && item.message.astraDeletedAt != nil) ? 0.5 : 1.0
                     strongSelf.messageAccessibilityArea.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     
                     strongSelf.appliedParams = params

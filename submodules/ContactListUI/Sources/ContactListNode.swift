@@ -1631,6 +1631,8 @@ public final class ContactListNode: ASDisplayNode {
                                 case .excludeSelf:
                                     excludeSelf = true
                                     existingPeerIds.insert(context.account.peerId)
+                                case .excludeHiddenChats:
+                                    existingPeerIds.formUnion(AstraHiddenChats.all(accountPeerId: context.account.peerId.toInt64()).map { EnginePeer.Id($0) })
                                 case let .exclude(peerIds):
                                     existingPeerIds = existingPeerIds.union(peerIds)
                                 case let .disable(peerIds):
@@ -1963,6 +1965,8 @@ public final class ContactListNode: ASDisplayNode {
                                 switch filter {
                                 case .excludeSelf:
                                     existingPeerIds.insert(context.account.peerId)
+                                case .excludeHiddenChats:
+                                    existingPeerIds.formUnion(AstraHiddenChats.all(accountPeerId: context.account.peerId.toInt64()).map { EnginePeer.Id($0) })
                                 case let .exclude(peerIds):
                                     existingPeerIds = existingPeerIds.union(peerIds)
                                 case let .disable(peerIds):

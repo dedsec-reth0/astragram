@@ -1006,7 +1006,7 @@ func infoItems(
     }
 
     // AstraGram: the numeric ID (in the Bot API form), tap to copy.
-    if AstraGramSettings.current.showPeerId, let peer = data.peer, !isMyProfile {
+    if let peer = data.peer, !isMyProfile {
         let rawId = peer.id.id._internalGetInt64Value()
         let apiId: Int64
         if peer.id.namespace == Namespaces.Peer.CloudChannel {
@@ -1016,13 +1016,15 @@ func infoItems(
         } else {
             apiId = rawId
         }
-        let idText = "\(apiId)"
-        items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.peerId", label: "ID", text: idText, textColor: .primary, action: { _, _ in
-            UIPasteboard.general.string = idText
-            AstraHaptics.success()
-        }, requestLayout: { animated in
-            interaction.requestLayout(animated)
-        }))
+        if AstraGramSettings.current.showPeerId {
+            let idText = "\(apiId)"
+            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.peerId", label: "ID", text: idText, textColor: .primary, action: { _, _ in
+                UIPasteboard.general.string = idText
+                AstraHaptics.success()
+            }, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
         // AstraGram: the data center that keeps the account (from the profile photo's location).
         if AstraGramSettings.current.showDataCenter, let resource = peer.largeProfileImage?.resource as? CloudPeerPhotoSizeMediaResource {
             let dc = resource.datacenterId

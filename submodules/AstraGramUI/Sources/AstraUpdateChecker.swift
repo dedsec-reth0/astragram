@@ -212,7 +212,11 @@ public enum AstraUpdateChecker {
         guard build > lastSeen else {
             return
         }
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        // CFBundleShortVersionString is <version>.<build>, the release tag v<version>-<build>.
+        var version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        if version.hasSuffix(".\(build)") {
+            version.removeLast(".\(build)".count)
+        }
         guard let url = URL(string: "https://api.github.com/repos/\(AstraUpdateChecker.repository)/releases/tags/v\(version)-\(build)") else {
             return
         }

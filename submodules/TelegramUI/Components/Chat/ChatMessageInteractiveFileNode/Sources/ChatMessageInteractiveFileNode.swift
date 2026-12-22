@@ -489,7 +489,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 // Made the other way than the switch says now: made anew the new way (the guide of 2026-11-24, §8.3). Asked
                 // only when nothing starts anyway (the server's question shows Premium's tooltip).
-                if !shouldBeginTranscription, LocalMessageTranscription.makesAnew(EngineMessage(message), context: context, serverAllowed: self.serverTranscriptionAllowed()) {
+                if !shouldBeginTranscription, !astraOnDevice, LocalMessageTranscription.makesAnew(EngineMessage(message), context: context, serverAllowed: self.serverTranscriptionAllowed()) {
                     shouldBeginTranscription = true
                 }
             } else {
@@ -502,7 +502,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
                 
-                if LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) {
+                // AstraGram: with "Transcribe Voice on iPhone" on, the system's recognizer writes it, as before 13.5
+                // (Telegram's own models fail on languages they do not know). Secret chats keep Telegram's.
+                if LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && (!astraOnDevice || message.id.peerId.namespace == Namespaces.Peer.SecretChat) {
                     // On the device with tinyasr, never the server (the user, 2026-11-24; a secret chat always): a message the device doesn't
                     // write keeps why, which the bubble says. The job outlives this node.
                     self.transcribeDisposable = (LocalMessageTranscription.shared.transcribe(context: context, message: EngineMessage(message))
@@ -521,7 +523,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                         }
                     })
                 } else if context.sharedContext.immediateExperimentalUISettings.localTranscription || astraOnDevice {
-                    // AstraGram: the system's recognizer, where Telegram's own on-device models are off.
+                    // AstraGram: the system's recognizer.
+                    LocalMessageTranscription.forgetOnDevice(context: context, messageId: message.id)
                     let appLocale = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
                     
                     let signal: Signal<LocallyTranscribedAudio?, NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: message.id))
@@ -914,7 +917,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 
                 let currentTime = Int32(Date().timeIntervalSince1970)
-                if LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                if !AstraGramSettings.current.onDeviceTranscription && LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
                     updatedAudioTranscriptionState = .locked
                 }
                 

@@ -2088,7 +2088,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             }
             
             controller.completed = true
-            if !isPasteboard {
+            // AstraGram: "always HD" is not remembered as the user's own choice of the HD button.
+            if !isPasteboard && !AstraGramSettings.current.alwaysSendHD {
                 chatMediaSendPersistHighQualityPhoto(legacyContext.isHighQualityPhoto)
             }
             let context = controller.context
@@ -3030,7 +3031,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         }
         self.interaction?.displayLivePhotoIcon = displayLivePhotoIcon
         
-        let highQualityPhoto = UserDefaults.standard.bool(forKey: "TG_photoHighQuality_v0")
+        let highQualityPhoto = UserDefaults.standard.bool(forKey: "TG_photoHighQuality_v0") || AstraGramSettings.current.alwaysSendHD
         if highQualityPhoto {
             self.interaction?.editingState.setHighQualityPhoto(highQualityPhoto)
         }

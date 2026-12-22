@@ -89,6 +89,8 @@ public enum ContactListFilter {
     case excludeWithoutPhoneNumbers
     case excludeSelf
     case excludeBots
+    /// AstraGram: the chats hidden behind Face ID.
+    case excludeHiddenChats
     case exclude([EnginePeer.Id])
     case disable([EnginePeer.Id])
 }

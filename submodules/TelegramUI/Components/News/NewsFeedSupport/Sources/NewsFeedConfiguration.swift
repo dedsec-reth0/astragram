@@ -49,3 +49,9 @@ public func isNewsFeedEnabled(appConfiguration: AppConfiguration, isPremium: Boo
         return false
     }
 }
+
+/// AstraGram: Telegram's own News is off whatever the server's `news_feed` says. The News tab here is a local feed of
+/// joined channels, and "Add to News" (a light join, which leaves the channel out of the chat list) would hide Join.
+public func astraIsTelegramNewsEnabled() -> Bool {
+    return false
+}

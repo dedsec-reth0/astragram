@@ -3758,6 +3758,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             completionHandler([])
             return
         }
+        // AstraGram: its own notices carry no account id and are shown over the open app too.
+        if notification.request.identifier.hasPrefix("astragram.") {
+            completionHandler([.banner, .list, .sound])
+            return
+        }
         
         let _ = (accountIdFromNotification(notification, sharedContext: self.sharedContextPromise.get())
         |> deliverOnMainQueue).start(next: { accountId in

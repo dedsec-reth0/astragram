@@ -1302,7 +1302,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
             return
         }
 
-        if focusedItem.storyItem.isForwardingDisabled {
+        if focusedItem.storyItem.isForwardingDisabled && !AstraGramSettings.current.removeCopyRestrictions {
             let presentationData = component.context.sharedContext.currentPresentationData.with({ $0 }).withUpdated(theme: component.theme)
             let actionSheet = ActionSheetController(presentationData: presentationData)
 
