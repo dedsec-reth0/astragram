@@ -383,7 +383,12 @@ public enum AstraVisualGifts {
                 AstraVisualGifts.changed()
             }
         }
-        if let worn = result.worn {
+        if var worn = result.worn {
+            if !replaceLooks {
+                // The answer to a change names only the account's own worn gift: the others' stay.
+                let own = accountPeerId.id._internalGetInt64Value()
+                worn = AstraVisualGifts.worn(accountPeerId: accountPeerId).filter { $0.key != own }.merging(worn, uniquingKeysWith: { _, new in new })
+            }
             let stored = Dictionary(uniqueKeysWithValues: worn.map { ("\($0.key)", $0.value) })
             if worn != AstraVisualGifts.worn(accountPeerId: accountPeerId) {
                 AstraVisualGifts.encode(stored, key: AstraVisualGifts.wornKey(accountPeerId))
@@ -767,7 +772,9 @@ public enum AstraVisualGifts {
     private static var lastLookup: [EnginePeer.Id: CFAbsoluteTime] = [:]
 
     /// A profile was opened: its gifts and look are asked for now (at most every 20 s per person), so a person met
-    /// in a group shows their AstraGram profile too.
+    /// in a group shows their AstraGram profile too. Only this person is asked about: asking about everyone in the
+    /// chats again (as before) made the profile wait for the chat list and for several calls one after another, and
+    /// spent the account's hourly allowance of lookups, which the badge shares.
     public static func lookUp(context: AccountContext, peerId: EnginePeer.Id) {
         guard peerId.namespace == Namespaces.Peer.CloudUser, peerId != context.account.peerId else {
             return
@@ -784,8 +791,73 @@ public enum AstraVisualGifts {
             extra = Set(extra.suffix(200))
         }
         AstraVisualGifts.extraLookups[accountPeerId] = extra
-        AstraVisualGifts.lastRefresh[accountPeerId] = now
-        AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+        let user = peerId.id._internalGetInt64Value()
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, check: [user], completion: { result in
+            Queue.mainQueue().async {
+                guard let result, result.status == 200 else {
+                    // Not answered: the next opening asks again at once.
+                    AstraVisualGifts.lastLookup[peerId] = nil
+                    return
+                }
+                AstraVisualGifts.storeOne(result, user: user, context: context)
+            }
+        })
+    }
+
+    /// Stores the answer about one person beside what is known of the others.
+    private static func storeOne(_ result: AstraStreakBot.VisualGiftsResult, user: Int64, context: AccountContext) {
+        let accountPeerId = context.account.peerId
+        let key = "\(user)"
+        // The date goes first: the change below makes the profile read both.
+        var dates = UserDefaults.standard.dictionary(forKey: AstraVisualGifts.othersDateKey(accountPeerId)) ?? [:]
+        dates[key] = result.usersDate[user].map { NSNumber(value: $0) }
+        UserDefaults.standard.set(dates, forKey: AstraVisualGifts.othersDateKey(accountPeerId))
+
+        var metas = AstraVisualGifts.othersMeta(accountPeerId: accountPeerId)
+        var meta: [String: AstraGiftMeta] = [:]
+        for (gift, value) in result.usersMeta[user] ?? [:] {
+            meta["\(gift)"] = value
+        }
+        let metaChanged = (metas[key] ?? [:]) != meta
+        if metaChanged {
+            metas[key] = meta.isEmpty ? nil : meta
+            AstraVisualGifts.encode(metas, key: AstraVisualGifts.othersMetaKey(accountPeerId))
+        }
+
+        var others = AstraVisualGifts.others(accountPeerId: accountPeerId)
+        let gifts = result.users[user] ?? []
+        let giftsChanged = (others[user] ?? []) != gifts
+        if giftsChanged {
+            others[user] = gifts.isEmpty ? nil : gifts
+            var stored: [String: [String]] = [:]
+            for (other, list) in others {
+                stored["\(other)"] = list.map { "\($0)" }
+            }
+            UserDefaults.standard.set(stored, forKey: AstraVisualGifts.othersKey(accountPeerId))
+        }
+        if metaChanged || giftsChanged {
+            AstraVisualGifts.changed()
+        }
+
+        var received = AstraVisualGifts.received(accountPeerId: accountPeerId)
+        received[user] = result.received[user]
+        AstraVisualGifts.storeReceived(received, accountPeerId: accountPeerId)
+
+        if let worn = result.worn {
+            var stored = AstraVisualGifts.worn(accountPeerId: accountPeerId)
+            if stored[user] != worn[user] {
+                stored[user] = worn[user]
+                AstraVisualGifts.encode(Dictionary(uniqueKeysWithValues: stored.map { ("\($0.key)", $0.value) }), key: AstraVisualGifts.wornKey(accountPeerId))
+                AstraVisualGifts.changed()
+                AstraVisualGifts.applyWorn(context: context)
+            }
+        }
+        if let looks = result.premiumLooks {
+            let _ = AstraPremiumLooks.update(userId: user, look: looks[user], account: context.account).start()
+        }
+        if let badges = result.badges, AstraGramSettings.current.astraBadge {
+            AstraBadge.setUser(user, shows: badges.contains(user), accountPeerId: accountPeerId)
+        }
     }
 
     /// The server answers about at most `checkBatch` people a call (MAX_GIFT_CHECK in the worker): the people are asked

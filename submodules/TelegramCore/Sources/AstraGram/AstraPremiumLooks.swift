@@ -159,6 +159,29 @@ public enum AstraPremiumLooks {
     /// storage whose look changed. The accounts of this device are left out: their own Local Premium already shows.
     /// The other accounts' lists are kept: each account asks only about the people in its own chats.
     public static func update(_ looks: [Int64: Look], account: Account) -> Signal<Never, NoError> {
+        return AstraPremiumLooks.apply(looks, account: account)
+    }
+
+    /// The answer about one person only: their look is taken (or taken off), everyone else's stays.
+    public static func update(userId: Int64, look: Look?, account: Account) -> Signal<Never, NoError> {
+        let accountKey = "\(account.peerId.id._internalGetInt64Value())"
+        let current = AstraPremiumLooks.state.with { state in
+            return (state.byAccount ?? [accountKey: state.looks])[accountKey] ?? [:]
+        }
+        if current["\(userId)"] == look {
+            return .complete()
+        }
+        var looks: [Int64: Look] = [:]
+        for (key, value) in current {
+            if let key = Int64(key) {
+                looks[key] = value
+            }
+        }
+        looks[userId] = look
+        return AstraPremiumLooks.apply(looks, account: account)
+    }
+
+    private static func apply(_ looks: [Int64: Look], account: Account) -> Signal<Never, NoError> {
         let accountId = account.peerId.id._internalGetInt64Value()
         let accountKey = "\(accountId)"
         let new = Dictionary(uniqueKeysWithValues: looks.filter { $0.key != accountId && !AstraPremiumLooks.isAccount($0.key) }.map { ("\($0.key)", $0.value) })

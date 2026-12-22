@@ -102,6 +102,18 @@ public enum AstraBadge {
         AstraMarks.changed()
     }
 
+    /// The answer about one person only: everyone else's badge stays as it is.
+    public static func setUser(_ id: Int64, shows: Bool, accountPeerId: PeerId) {
+        let account = accountPeerId.id._internalGetInt64Value()
+        var ids = AstraBadge.usersByAccount.with { $0[account] ?? [] }
+        if shows {
+            ids.insert(id)
+        } else {
+            ids.remove(id)
+        }
+        AstraBadge.setUsers(ids, accountPeerId: accountPeerId)
+    }
+
     static func isAstraGramUser(_ peer: Peer) -> Bool {
         guard let user = peer as? TelegramUser, user.botInfo == nil else {
             return false

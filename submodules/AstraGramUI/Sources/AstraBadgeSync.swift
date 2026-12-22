@@ -21,6 +21,11 @@ public enum AstraBadgeSync {
     private static var nameCleaned = Set<EnginePeer.Id>()
     private static var didAsk = false
     private static let refreshInterval: Double = 30.0 * 60.0
+    /// When each account's list was last asked for. The timer stands still while the app is in the background, so the
+    /// list could stay hours old: coming back to the app asks again when it is older than `returnInterval`.
+    private static var lastRefresh: [EnginePeer.Id: Double] = [:]
+    private static let returnInterval: Double = 5.0 * 60.0
+    private static var activeDisposables: [EnginePeer.Id: Disposable] = [:]
 
     public static func start(context: AccountContext) {
         let peerId = context.account.peerId
@@ -72,6 +77,17 @@ public enum AstraBadgeSync {
                 }
             }
         })
+        AstraBadgeSync.activeDisposables[peerId]?.dispose()
+        AstraBadgeSync.activeDisposables[peerId] = (context.sharedContext.applicationBindings.applicationIsActive
+        |> distinctUntilChanged
+        |> filter { $0 }
+        |> deliverOnMainQueue).start(next: { [weak context] _ in
+            // Never asked in this session: the launch timer above does it.
+            guard let context, let last = AstraBadgeSync.lastRefresh[peerId], abs(CFAbsoluteTimeGetCurrent() - last) > AstraBadgeSync.returnInterval else {
+                return
+            }
+            AstraBadgeSync.refresh(context: context)
+        })
         AstraBadgeSync.cleanOldNameMark(context: context)
 
         if !AstraGramSettings.current.astraBadgeAsked && !AstraBadgeSync.didAsk {
@@ -120,7 +136,11 @@ public enum AstraBadgeSync {
         guard AstraGramSettings.current.astraBadge, AstraStreakBot.isAvailable else {
             return
         }
-        let _ = (AstraBadgeSync.candidates(context: context) |> deliverOnMainQueue).start(next: { check in
+        AstraBadgeSync.lastRefresh[peerId] = CFAbsoluteTimeGetCurrent()
+        let _ = (AstraBadgeSync.candidates(context: context) |> deliverOnMainQueue).start(next: { candidates in
+        // The people whose profiles were opened go along (first: the server takes 1000), so their badge stays.
+        let extra = AstraVisualGifts.extraLookups[peerId] ?? Set()
+        let check = Array(extra) + candidates.filter { !extra.contains($0) }
         AstraStreakBot.badge(accountPeerId: peerId, show: true, check: check, completion: { result in
             Queue.mainQueue().async {
                 guard AstraGramSettings.current.astraBadge else {

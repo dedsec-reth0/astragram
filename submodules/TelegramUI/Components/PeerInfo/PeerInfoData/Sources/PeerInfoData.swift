@@ -1575,9 +1575,11 @@ public func peerInfoScreenData(
             AstraVisualGifts.lookUp(context: context, peerId: peerId)
             let astraPeerView = combineLatest(
                 context.account.viewTracker.peerView(peerId, updateData: true),
-                AstraVisualGifts.entriesSignal(accountPeerId: context.account.peerId, peerId: peerId)
+                AstraVisualGifts.entriesSignal(accountPeerId: context.account.peerId, peerId: peerId),
+                // The AstraGram badge beside the name comes from the server too, not with the peer.
+                Signal<Int, NoError>.single(0) |> then(AstraMarks.updates)
             )
-            |> map { peerView, _ in
+            |> map { peerView, _, _ in
                 return peerView
             }
             return combineLatest(
