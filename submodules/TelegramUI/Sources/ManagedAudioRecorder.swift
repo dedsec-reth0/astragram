@@ -7,6 +7,7 @@ import TelegramAudio
 import UniversalMediaPlayer
 import AccountContext
 import OpusBinding
+import AstraVoice
 import ChatPresentationInterfaceState
 import AudioWaveform
 import FFMpegBinding
@@ -186,6 +187,7 @@ final class ManagedAudioRecorderContext {
     private var toneRendererAudioSessionActivated = false
     
     private var processSamples = false
+    private let astraVoiceProcessor = AstraVoiceProcessor()
     private let sampleTaps = Bag<(UnsafeBufferPointer<Int16>, Double) -> Void>()
     
     private var toneTimer: SwiftSignalKit.Timer?
@@ -604,6 +606,11 @@ final class ManagedAudioRecorderContext {
             for tap in self.sampleTaps.copyItems() {
                 tap(samples, 48000.0)
             }
+        }
+        
+        // AstraGram's voice changer, after the taps: dictation hears the real voice.
+        if let data = buffer.mData {
+            self.astraVoiceProcessor.processInt16Samples(data.assumingMemoryBound(to: Int16.self), frames: Int(buffer.mDataByteSize) / 2, channels: 1, sampleRate: 48000.0)
         }
         
         let millisecondsPerPacket = 60

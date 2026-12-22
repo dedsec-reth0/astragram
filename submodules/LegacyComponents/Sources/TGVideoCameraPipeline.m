@@ -7,6 +7,8 @@
 #import <ImageIO/ImageIO.h>
 #import <Accelerate/Accelerate.h>
 
+#import <AstraVoice/AstraVoiceProcessor.h>
+
 #import <LegacyComponents/TGVideoCameraGLRenderer.h>
 
 #import <LegacyComponents/TGVideoCameraMovieRecorder.h>
@@ -34,6 +36,7 @@ const NSInteger TGVideoCameraRetainedBufferCount = 16;
 	AVCaptureConnection *_audioConnection;
     AVCaptureDeviceInput *_audioInput;
     AVCaptureAudioDataOutput *_audioOutput;
+    AstraVoiceProcessor *_astraVoiceProcessor;
     
 	AVCaptureVideoOrientation _videoBufferOrientation;
     AVCaptureDevicePosition _preferredPosition;
@@ -386,7 +389,15 @@ const NSInteger TGVideoCameraRetainedBufferCount = 16;
 		@synchronized (self)
         {
 			if (_recordingStatus == TGVideoCameraRecordingStatusRecording)
-				[_recorder appendAudioSampleBuffer:sampleBuffer];
+			{
+				// AstraGram's voice changer.
+				if (_astraVoiceProcessor == nil)
+					_astraVoiceProcessor = [[AstraVoiceProcessor alloc] init];
+				CMSampleBufferRef changedSampleBuffer = [_astraVoiceProcessor copyProcessedSampleBuffer:sampleBuffer];
+				[_recorder appendAudioSampleBuffer:changedSampleBuffer != NULL ? changedSampleBuffer : sampleBuffer];
+				if (changedSampleBuffer != NULL)
+					CFRelease(changedSampleBuffer);
+			}
 		}
 
         CMBlockBufferRef blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer);

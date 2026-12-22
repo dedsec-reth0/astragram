@@ -24,7 +24,7 @@ extension AstraStrings {
         case 24: return ru ? "Хранит прежние версии отредактированных сообщений — открыть через меню сообщения «История правок»." : "Keeps earlier versions of edited messages; open them from the message menu, Edit History."
         case 25: return ru ? "Одноразовые фото и видео не сгорают после просмотра — можно открыть снова." : "View-once photos and videos are not destroyed after viewing; you can open them again."
         case 30: return ru ? "Все сохранённые удалённые сообщения и правки, с поиском." : "All saved deleted messages and edits, searchable."
-        case 41: return ru ? "Значок у удалённого сообщения в чате." : "The mark beside a deleted message in a chat."
+        case 41: return ru ? "Значок у удалённого сообщения в чате: готовый, например ❌ или 🗑️, любой свой или никакого." : "The mark beside a deleted message in a chat: a ready one such as ❌ or 🗑️, any of your own, or none."
         case 42: return ru ? "Свой значок вместо слова «изменено»." : "Your own mark instead of the word \u{201C}edited\u{201D}."
         // Appearance and chats
         case 43: return ru ? "Время у сообщений с секундами: 14:32:19." : "Message times with seconds: 14:32:19."
@@ -71,6 +71,9 @@ extension AstraStrings {
         case 175: return ru ? "В профиле строка «DC» — в каком дата-центре Telegram хранится аккаунт (Майами, Амстердам или Сингапур)." : "Profiles show the Telegram data center that keeps the account (Miami, Amsterdam or Singapore)."
         case 176: return ru ? "Аватарки — скруглённые квадраты вместо кругов. Применяется после перезапуска." : "Avatars are rounded squares instead of circles. Applies after a restart."
         case 178: return ru ? "Записанное голосовое или кружок не уходит сразу: открывается предпросмотр, отправляете кнопкой." : "A recorded voice message or round video opens its preview instead of going out at once; send it from there."
+        case 209: return ru ? "Собеседники слышат изменённый голос: выше, ниже, гелий, монстр или робот. Это эффект, а не защита: по речи вас всё равно могут узнать." : "Others hear a changed voice: higher, lower, helium, monster or robot. It is an effect, not protection: people may still recognize you by your speech."
+        case 210: return ru ? "Эффект действует в личных и групповых звонках. Его можно сменить прямо во время разговора." : "The effect works in private and group calls. You can switch it during a call."
+        case 211: return ru ? "Эффект записывается в голосовое или кружок сразу. Убрать его из готовой записи нельзя." : "The effect is recorded into the voice message or round video. It cannot be removed from a finished recording."
         case 179: return ru ? "Удалённые сообщения, которые остались в чате, рисуются полупрозрачными — их видно с первого взгляда." : "Deleted messages kept in the chat are drawn half transparent, so they stand out at a glance."
         case 180: return ru ? "Текст под спойлером показывается сразу, без тапа." : "Spoiler text is shown at once, without a tap."
         case 181: return ru ? "Все сообщения уходят без звука — у собеседника не будет звукового уведомления." : "Every message is sent silently: the other person gets no notification sound."

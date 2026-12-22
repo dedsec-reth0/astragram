@@ -36,6 +36,7 @@ import CrashReporting
 import BackgroundTasks
 import UIKitRuntimeUtils
 import AstraGramUI
+import AstraVoice
 import StoreKit
 import PhoneNumberFormat
 import AuthorizationUI
@@ -548,6 +549,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             AstraLook.glassMaterial = glassMaterial
             AstraLook.springPresses = springPresses
             GlassBackgroundView.astraMonochrome = monochrome
+        })
+        // AstraGram's voice changer, for the calls' audio device and the recorders.
+        let _ = (AstraGramSettings.signal
+        |> map { settings -> (Int32, Int32) in
+            let effect = Int32(clamping: settings.voiceEffect)
+            return (settings.voiceEffectInCalls ? effect : 0, settings.voiceEffectInRecordings ? effect : 0)
+        }
+        |> distinctUntilChanged(isEqual: { lhs, rhs in
+            return lhs == rhs
+        })).start(next: { callEffect, recordingEffect in
+            AstraVoiceSetEffects(callEffect, recordingEffect)
         })
         let astraWindowLayer = window.layer
         let _ = (AstraGramSettings.signal

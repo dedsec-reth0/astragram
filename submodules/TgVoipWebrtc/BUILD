@@ -372,6 +372,7 @@ objc_library(
     deps = [
         "//third-party/webrtc",
         "//third-party/webrtc:webrtc_objc",
+        "//submodules/AstraVoice",
         "//submodules/MtProtoKit:MtProtoKit",
         "//third-party/boringssl:crypto",
         "//third-party/boringssl:ssl",

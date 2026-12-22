@@ -7,6 +7,7 @@ import CoreImage
 import Vision
 import VideoToolbox
 import TelegramCore
+import AstraVoice
 import Camera
 
 final class CameraOutput: NSObject {
@@ -505,6 +506,7 @@ final class CameraOutput: NSObject {
     
     private var needsSwitchSampleOffset = false
     private var lastAudioSampleTime: CMTime?
+    private let astraVoiceProcessor = AstraVoiceProcessor()
     private var videoSwitchSampleTimeOffset: CMTime?
     
     func processVideoRecording(_ sampleBuffer: CMSampleBuffer, fromAdditionalOutput: Bool) {
@@ -593,6 +595,12 @@ final class CameraOutput: NSObject {
                 }
                 
                 self.lastAudioSampleTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer) + CMSampleBufferGetDuration(sampleBuffer)
+                
+                // AstraGram's voice changer: round videos only, stories keep the real voice.
+                if case .roundVideo = self.currentMode, let changedSampleBuffer = self.astraVoiceProcessor.copyProcessedSampleBuffer(sampleBuffer) {
+                    videoRecorder.appendSampleBuffer(changedSampleBuffer)
+                    return
+                }
             }
             videoRecorder.appendSampleBuffer(sampleBuffer)
         }

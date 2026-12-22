@@ -470,6 +470,7 @@ swift_library(
         "//submodules/TelegramUI/Components/DustEffect",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen",
         "//submodules/AstraGramUI",
+        "//submodules/AstraVoice",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoData",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes",
