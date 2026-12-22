@@ -779,6 +779,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     var layoutActionOnViewTransitionAction: (() -> Void)?
+    /// AstraGram plugins: when a send last came to nothing (`astraFinishDroppedSend`).
+    var astraLastDroppedSend: CFAbsoluteTime = 0.0
     
     var lastPostedScheduledMessagesToastTimestamp: Double = 0.0
     var postedScheduledMessagesEventsDisposable: Disposable?
@@ -9256,9 +9258,28 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         return true
     }
 
+    /// AstraGram plugins: a command may send nothing (it only shows a notice), so no message appears in the chat. What
+    /// waits for one (clearing the input field, closing the panels) runs now, or the command would stay in the field and
+    /// the next Send would repeat it.
+    func astraFinishDroppedSend() {
+        self.astraLastDroppedSend = CFAbsoluteTimeGetCurrent()
+        guard let action = self.layoutActionOnViewTransitionAction else {
+            return
+        }
+        self.layoutActionOnViewTransitionAction = nil
+        // Or it would run again on the next message, and clear what has been typed since.
+        self.chatDisplayNode.historyNode.layoutActionOnViewTransition = nil
+        action()
+    }
+
     /// AstraGram ghost mode: a message sent via schedule does not appear in the chat for a few seconds, so what waits
     /// for it to appear (clearing the input field, closing the panels) runs now, and a notice says when it is sent.
     func astraFinishSendViaSchedule(delay: Int32) {
+        // A plugin command that sent nothing has just been finished by `astraFinishDroppedSend`: there is no message to
+        // announce.
+        if CFAbsoluteTimeGetCurrent() - self.astraLastDroppedSend < 0.3 {
+            return
+        }
         if let action = self.layoutActionOnViewTransitionAction {
             self.layoutActionOnViewTransitionAction = nil
             // Or it would run again when the message does appear, and clear what has been typed since.
@@ -9462,7 +9483,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 self.commitPurposefulAction()
                 
                 let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: self.transformEnqueueMessages(messages, postpone: postpone))
-                |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
+                |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
+                    if messageIds.isEmpty {
+                        self?.astraFinishDroppedSend()
+                        return
+                    }
                     if let strongSelf = self, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
                         strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
                     }

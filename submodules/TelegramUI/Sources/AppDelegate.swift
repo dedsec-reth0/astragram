@@ -1346,6 +1346,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
             
             presentationDataPromise.set(sharedContext.presentationData)
+            // AstraGram plugins: a plugin's notices follow the app's language, not the device's.
+            AstraPluginManager.shared.usesRussian = { [weak sharedContext] in
+                return sharedContext?.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+            }
             #if targetEnvironment(simulator)
             if CommandLine.arguments.contains("--context-menu-morph-gallery") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in

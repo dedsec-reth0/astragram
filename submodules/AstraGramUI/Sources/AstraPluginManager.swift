@@ -104,6 +104,9 @@ public final class AstraPluginManager {
     /// What `astra.notify` said during the command that runs now; nil while none runs (then it does nothing). Under `lock`.
     private var commandNotices: [String]?
 
+    /// Whether the app itself is in Russian (nil when not known yet); set by the app delegate, called on the main thread.
+    public var usesRussian: () -> Bool? = { nil }
+
     private static let enabledKey = "ayugram.plugins.enabled.v1"
 
     private var directory: URL {
@@ -590,7 +593,7 @@ public final class AstraPluginManager {
             guard let controller = astraTopViewController(), !(controller is UIAlertController) else {
                 return
             }
-            let russian = Locale.preferredLanguages.first?.hasPrefix("ru") ?? false
+            let russian = AstraPluginManager.shared.usesRussian() ?? (Locale.preferredLanguages.first ?? "").astraUsesRussianTexts
             let name = AstraPluginManager.shared.installed(id: pluginId)?.title(russian: russian) ?? pluginId
             let alert = UIAlertController(title: name, message: String(notice.prefix(2000)), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default))

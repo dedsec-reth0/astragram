@@ -1235,6 +1235,10 @@ extension ChatControllerImpl {
                         guard let strongSelf = self else {
                             return
                         }
+                        if messageIds.isEmpty {
+                            strongSelf.astraFinishDroppedSend()
+                            return
+                        }
                         if case .scheduledMessages = strongSelf.presentationInterfaceState.subject {
                         } else {
                             strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()

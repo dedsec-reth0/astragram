@@ -63,7 +63,7 @@ private enum AstraPluginStoreEntry: ItemListNodeEntry {
         case let .note(_, _, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: section)
         case let .text(_, _, text):
-            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], sectionId: section, style: .blocks)
+            return ItemListMultilineTextItem(presentationData: presentationData, systemStyle: .glass, text: text, enabledEntityTypes: [], sectionId: section, style: .blocks)
         case let .plugin(_, _, category, title, label, action):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: AstraPluginStoreIcons.icon(category: category), title: title, label: label, labelStyle: .multilineDetailText, sectionId: section, style: .blocks, action: {
                 arguments.perform(action)
@@ -236,7 +236,7 @@ private func astraPluginStoreItemController(context: AccountContext, id: String)
                 return
             }
             let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
-            astraTopViewController()?.present(AstraTextResultController(title: strings.pluginStoreSource, isRussian: strings.isRussian, load: { completion in
+            astraTopViewController()?.present(AstraTextResultController(title: strings.pluginStoreSource, isRussian: strings.isRussian, isCode: true, load: { completion in
                 completion(.success(item.source))
             }).wrapped(), animated: true)
         }
