@@ -37,10 +37,12 @@ private func managedRecentMedia(postbox: Postbox, network: Network, collectionId
         return fetch(forceFetch ? 0 : hashForIds(itemIds))
             |> mapToSignal { sourceItems in
                 if let sourceItems = sourceItems {
-                    let items = uniqueOrderedListItems(sourceItems)
+                    let serverItems = uniqueOrderedListItems(sourceItems)
                     return postbox.transaction { transaction -> Void in
+                        var items = serverItems
                         // AstraGram: the server keeps 20 recent stickers; locally up to 100 are kept.
                         if collectionId == Namespaces.OrderedItemList.CloudRecentStickers && astraRecentStickersLimit > items.count {
+                            var existingIds = Set(items.map { $0.id.makeData() })
                             for item in transaction.getOrderedListItems(collectionId: collectionId) {
                                 if items.count >= astraRecentStickersLimit {
                                     break

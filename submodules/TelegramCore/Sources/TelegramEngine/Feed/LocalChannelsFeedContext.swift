@@ -170,7 +170,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         let summaryComponents = ChatListEntrySummaryComponents()
         // Filter before limiting the view. Private chats and groups should never push a subscription
         // out of the index. The histories themselves are opened in small batches as the reader scrolls.
-        let filter = ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageTagSummary: nil, includeAdditionalPeerGroupIds: [Namespaces.PeerGroup.archive], include: { peer, _, _, _, _ in
+        let filter = ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageCounterKind: nil, includeAdditionalPeerGroupIds: [Namespaces.PeerGroup.archive], include: { peer, _, _, _, _ in
             guard let channel = peer as? TelegramChannel, case .broadcast = channel.info else {
                 return false
             }

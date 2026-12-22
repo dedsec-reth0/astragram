@@ -288,6 +288,9 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
         if peerId.namespace != Namespaces.Peer.SecretChat, case let .idBased(_, _, _, _, markedUnread) = readState, markedUnread {
             return inputPeer(postbox: postbox, peerId: peerId)
             |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
+                guard let inputPeer = inputPeer else {
+                    return .single(readState)
+                }
                 return network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer))))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in
                     return .complete()

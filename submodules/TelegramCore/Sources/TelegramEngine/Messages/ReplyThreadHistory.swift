@@ -299,7 +299,7 @@ private class ReplyThreadHistoryContextImpl {
             // AstraGram ghost mode: the thread is read locally only. A queued read would be sent later.
             var astraMayPush = true
             if inputPeer != nil {
-                astraMayPush = AstraGhostMode.mayPushReadState(network: network, peerId: peerId)
+                astraMayPush = AstraGhostMode.mayPushReadState(network: account.network, peerId: peerId)
             }
             if inputPeer != nil, astraMayPush {
                 // Kept until the server has it (R-6): `managedThreadReadPushes` sends it, where this sent it once.

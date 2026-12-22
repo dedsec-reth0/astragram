@@ -7,6 +7,10 @@ import Postbox
 /// - an unseen reaction: a recent reaction to the account's message not seen yet;
 /// - unseen poll votes: the poll's results say so (min results, `nil`, say nothing).
 func messageCounterKinds(id: MessageId, attributes: [MessageAttribute], media: [Media]) -> MessageCounterKind {
+    // AstraGram: a message kept after its deletion is gone on the server and counts in none.
+    if attributes.contains(where: { $0 is AstraDeletedMessageAttribute }) {
+        return []
+    }
     var kinds: MessageCounterKind = []
     for attribute in attributes {
         if let attribute = attribute as? ConsumablePersonalMentionMessageAttribute, !attribute.consumed, !attribute.pending {
