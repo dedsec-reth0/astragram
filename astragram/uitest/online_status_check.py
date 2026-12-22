@@ -23,12 +23,40 @@ def name(status, now):
     return type(status).__name__, 0
 
 
+DCS = {1: '149.154.175.10', 2: '149.154.167.40', 3: '149.154.175.117'}
+
+
 async def account(first_name):
-    for _ in range(15):
-        phone = pc.random_test_phone()
-        client = await pc.login(phone, first_name)
-        if client is not None:
+    from telethon import TelegramClient, errors
+    from telethon.sessions import MemorySession
+    for i in range(24):
+        dc = [2, 1, 3][i % 3]
+        phone = '99966{}{:04d}'.format(dc, random.randint(0, 9999))
+        client = TelegramClient(MemorySession(), pc.API_ID, pc.API_HASH)
+        client.session.set_dc(dc, DCS[dc], 443)
+        try:
+            await client.connect()
+            sent = await client.send_code_request(phone)
+            length = getattr(sent.type, 'length', None) or 5
+            print(phone, type(sent.type).__name__, length, flush=True)
+            result = None
+            for n in dict.fromkeys([length, 5, 6]):
+                try:
+                    result = await client(functions.auth.SignInRequest(phone_number=phone, phone_code_hash=sent.phone_code_hash, phone_code=str(dc) * n))
+                    break
+                except errors.PhoneCodeInvalidError:
+                    print('  code of', n, 'refused', flush=True)
+            if result is None:
+                await client.disconnect()
+                continue
+            if isinstance(result, types.auth.AuthorizationSignUpRequired):
+                await client(functions.auth.SignUpRequest(phone_number=phone, phone_code_hash=sent.phone_code_hash, first_name=first_name, last_name=''))
+            await client.get_me()
+            print('  logged in', flush=True)
             return client, phone
+        except Exception as e:  # noqa: BLE001 - any failure means another number
+            print('  ', phone, repr(e), flush=True)
+            await client.disconnect()
     raise SystemExit('no test account')
 
 
