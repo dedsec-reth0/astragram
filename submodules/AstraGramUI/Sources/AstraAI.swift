@@ -132,6 +132,19 @@ public enum AstraAI {
         })
     }
 
+    /// Lets Telegram's AI editor ask this AI after its free limit (`AstraComposeFallback`).
+    public static func installComposeFallback() {
+        AstraComposeFallback.setHook({ system, text, completion in
+            AstraAI.complete(system: system, user: text, completion: { result in
+                if case let .success(answer) = result {
+                    completion(answer)
+                } else {
+                    completion(nil)
+                }
+            })
+        })
+    }
+
     /// A canned "I can't help with that" instead of an answer.
     static func isRefusal(_ text: String) -> Bool {
         let lower = text.lowercased()

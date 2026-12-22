@@ -161,6 +161,20 @@ public enum AstraAIAction {
     case chatSummary
     case actionPoints
 
+    /// What Telegram's AI editor does for this action; nil: only AstraGram's AI does it.
+    public var telegramMode: TelegramComposeAIMessageMode? {
+        switch self {
+        case .improve:
+            return .proofread
+        case .formal:
+            return .stylize(emojify: false, style: .prompt("Rewrite the text in a polite, formal tone, keeping its meaning and language."))
+        case .friendly:
+            return .stylize(emojify: false, style: .prompt("Rewrite the text in a warm, friendly, casual tone, keeping its meaning and language."))
+        case .translate, .summarize, .explain, .reply, .chatSummary, .actionPoints:
+            return nil
+        }
+    }
+
     public func prompt(languageName: String) -> String {
         let answerLanguage = "Answer in \(languageName)."
         switch self {

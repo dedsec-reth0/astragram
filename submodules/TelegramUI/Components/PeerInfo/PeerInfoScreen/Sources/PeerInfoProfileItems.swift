@@ -1044,8 +1044,11 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
-        // AstraGram: the approximate registration date, derived from the user ID.
-        if AstraGramSettings.current.showRegistrationDate, peer.id.namespace == Namespaces.Peer.CloudUser, let registrationText = astraApproximateRegistrationDate(userId: rawId) {
+        // AstraGram: the registration month Telegram sent for this user, else an approximate one, derived from the user ID.
+        let telegramRegistrationText = AstraRegistrationMonth((data.cachedData as? CachedUserData)?.peerStatusSettings?.registrationDate).map { value in
+            return stringForMonth(strings: presentationData.strings, month: value.month - 1, ofYear: value.year - 1900)
+        }
+        if AstraGramSettings.current.showRegistrationDate, peer.id.namespace == Namespaces.Peer.CloudUser, let registrationText = telegramRegistrationText ?? astraApproximateRegistrationDate(userId: rawId) {
             items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.registration", label: AstraStrings(presentationData.strings).registrationDate, text: registrationText, textColor: .primary, action: nil, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))

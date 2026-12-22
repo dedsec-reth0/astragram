@@ -826,7 +826,10 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.button(id: 101, section: .tools, title: strings.aiSettings, label: AstraAI.hasOwnKey ? settings.aiModel : strings.aiFree, kind: .ai))
     entries.append(.button(id: 102, section: .tools, title: strings.templates, label: settings.messageTemplates.isEmpty ? "" : "\(settings.messageTemplates.count)", kind: .templates))
     entries.append(.button(id: 103, section: .tools, title: strings.keywordAlerts, label: settings.keywordAlerts.isEmpty ? "" : "\(settings.keywordAlerts.count)", kind: .keywordAlerts))
-    entries.append(.button(id: 104, section: .tools, title: strings.bookmarks, label: "", kind: .bookmarks))
+    // Only while bookmarks of earlier versions are left: Saved Messages replaced them.
+    if AstraBookmarks.hasVisible {
+        entries.append(.button(id: 104, section: .tools, title: strings.bookmarks, label: "", kind: .bookmarks))
+    }
     entries.append(.button(id: 194, section: .tools, title: strings.bulkSave, label: "", kind: .bulkSave))
     entries.append(.button(id: 192, section: .activity, title: strings.activityStats, label: "", kind: .activityStats))
     entries.append(.footer(id: 193, section: .activity, text: strings.activityStatsFooter))
@@ -1403,7 +1406,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
         AstraGramSettings.signal,
         statistics,
         AstraPluginManager.shared.plugins,
-        AstraHiddenChats.changes,
+        combineLatest(AstraHiddenChats.changes, AstraBookmarks.signal),
         hiddenMessageCount.get()
     )
     |> map { presentationData, settings, statistics, _, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in

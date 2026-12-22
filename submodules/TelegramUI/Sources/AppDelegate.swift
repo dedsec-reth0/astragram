@@ -511,6 +511,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         AstraPluginManager.shared.start()
         // The plugin store takes back a plugin that turned out to be bad through its catalogue.
         AstraPluginStore.refreshForInstalled()
+        // AstraGram: our AI rewrites a text once Telegram's AI editor reaches its free limit.
+        AstraAI.installComposeFallback()
         // AstraGram: remote settings (features switched off, texts, a notice) without a new build; fetched now so a
         // remote switch-off applies from the next launch even if this one is short.
         AstraRemoteConfig.refresh()

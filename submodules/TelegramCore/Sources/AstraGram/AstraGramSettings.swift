@@ -991,6 +991,45 @@ public enum AstraLocalPremium {
         return AstraLocalPremium.accountPeerIds.with { $0.contains(peerId) }
     }
 
+    // MARK: Real Premium
+
+    /// The accounts of this device that have Premium on the server too (`noteServerPremium`).
+    private static let serverPremiumPeerIds = Atomic<Set<PeerId>>(value: Set())
+
+    /// Whether the server gives `peer` Premium, whatever Local Premium shows.
+    public static func hasServerPremium(_ peer: EnginePeer?) -> Bool {
+        guard case let .user(user) = peer else {
+            return false
+        }
+        return user.flags.contains(.isPremium)
+    }
+
+    /// Remembers whether the account's `peer` has Premium on the server, for `isPremiumOnServer`.
+    public static func noteServerPremium(_ peer: EnginePeer?) {
+        guard let peer else {
+            return
+        }
+        let hasPremium = AstraLocalPremium.hasServerPremium(peer)
+        let _ = AstraLocalPremium.serverPremiumPeerIds.modify { current in
+            var current = current
+            if hasPremium {
+                current.insert(peer.id)
+            } else {
+                current.remove(peer.id)
+            }
+            return current
+        }
+    }
+
+    /// `isPremium` (the account's, as the app shows it) without Local Premium: for a choice between the server, which
+    /// limits an account without real Premium, and this device. Not known yet counts as no Premium.
+    public static func isPremiumOnServer(isPremium: Bool, accountPeerId: PeerId) -> Bool {
+        guard isPremium, AstraLocalPremium.applies(to: accountPeerId) else {
+            return isPremium
+        }
+        return AstraLocalPremium.serverPremiumPeerIds.with { $0.contains(accountPeerId) }
+    }
+
     // MARK: The emoji status
 
     /// The server takes an emoji status only from real Premium, so with Local Premium the status picked is kept here,

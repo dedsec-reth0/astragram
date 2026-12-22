@@ -345,7 +345,7 @@ final class TextProcessingTranslateContentComponent: Component {
                 
                 if let mappedMode {
                     component.externalState.isProcessing = true
-                    self.processDisposable = (component.context.engine.messages.composeAIMessage(
+                    self.processDisposable = (component.context.engine.messages.composeAIMessageWithAstraFallback(
                         text: component.inputText,
                         mode: mappedMode
                     )
