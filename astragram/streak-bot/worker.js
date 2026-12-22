@@ -2706,7 +2706,7 @@ async function handleModeration(env, text, targetId, where) {
     const date = (s) => s ? new Date(s * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—';
     const lines = [
       `👤 ${who}`,
-      `AstraGram подключён: ${owner && owner.joined ? `да, с ${date(owner.joined)}; на связи ${date(owner.seen)}` : 'нет'}`,
+      `AstraGram подключён: ${owner && owner.joined ? `да, с ${date(owner.joined)}; приложение последний раз связывалось с сервером ${date(owner.seen)}` : 'нет'}`,
       `Бот: ${friend ? (friend.stopped ? 'остановлен (/stop)' : `запущен ${date(friend.started_at)}`) : 'не запускал'}`,
       `Обращений в поддержку: ${asked}`,
       `Ограничение: ${row ? (row.kind === 'ban' ? '⛔ бан' : '🔇 мут') + (row.until > 0 ? `, ещё ${durationText(row.until - t)}` : ', бессрочно') + (row.reason ? ` · ${escapeHtml(row.reason)}` : '') : 'нет'}`,
@@ -3432,8 +3432,9 @@ function rowHtml(x, now) {
   if (x.bot && !x.stopped) tags += '<span class="tag bot">БОТ</span>';
   if (x.stopped) tags += '<span class="tag stop">ОСТАНОВИЛ(А) БОТА</span>';
   if (x.badge) tags += '<span class="tag badge">ЗНАЧОК</span>';
+  // When the app last reached this server, not when the person was online in Telegram (the bot cannot know that).
   var online = x.lastSeen && now - x.lastSeen < 86400;
-  var when = x.lastSeen ? '<span class="dot' + (online ? ' on' : '') + '"></span>' + ago(x.lastSeen, now) : (x.botStarted ? 'в боте с ' + new Date(x.botStarted * 1000).toLocaleDateString('ru-RU') : '');
+  var when = x.lastSeen ? '<span class="dot' + (online ? ' on' : '') + '"></span>AstraGram: ' + ago(x.lastSeen, now) : (x.botStarted ? 'в боте с ' + new Date(x.botStarted * 1000).toLocaleDateString('ru-RU') : '');
   var sub = x.username ? '@' + esc(x.username) : 'ID ' + x.id;
   return '<div class="row" data-id="' + x.id + '" data-u="' + esc(x.username) + '"><div class="av ' + kind + '">' + esc((x.name || x.username || '?').trim().charAt(0).toUpperCase() || '?') + '</div><div class="who"><div class="n">' + esc(x.name || (x.username ? '@' + x.username : 'Имя не получено')) + '</div><div class="m">' + sub + '</div><div class="tags">' + tags + '</div></div><div class="when">' + when + '</div></div>';
 }
