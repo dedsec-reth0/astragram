@@ -158,7 +158,7 @@ public enum AstraPluginStore {
     }
 
     /// Downloads the catalogue (at most twice a day unless forced). `completion` runs on the main queue: false when the
-    /// download failed, and the catalogue the app has stays.
+    /// download failed. The catalogue the app has stays then, and also when none has been published yet.
     static func refresh(force: Bool, completion: @escaping (Bool) -> Void = { _ in }) {
         guard !AstraStudio.isOffline, let url = URL(string: AstraPluginStore.url) else {
             completion(false)
@@ -172,11 +172,15 @@ public enum AstraPluginStore {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20.0)
         request.httpShouldHandleCookies = false
         URLSession.shared.dataTask(with: request, completionHandler: { data, response, _ in
-            let isOk = (response as? HTTPURLResponse)?.statusCode == 200
+            let statusCode = (response as? HTTPURLResponse)?.statusCode
+            let isOk = statusCode == 200
             let catalog = isOk ? data.flatMap { AstraPluginStore.parse($0) } : nil
             DispatchQueue.main.async {
                 guard let catalog, let data else {
-                    completion(false)
+                    // Until a catalogue is published for the first time there is no file (404), and the one in the app is
+                    // the newest there is. Once one has been downloaded, a missing file is a failure like any other.
+                    let isNotPublished = statusCode == 404 && UserDefaults.standard.double(forKey: AstraPluginStore.lastFetchKey) == 0.0
+                    completion(isNotPublished)
                     return
                 }
                 UserDefaults.standard.set(now, forKey: AstraPluginStore.lastFetchKey)
