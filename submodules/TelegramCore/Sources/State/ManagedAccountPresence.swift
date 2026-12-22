@@ -23,10 +23,11 @@ private final class AccountPresenceManagerImpl {
     private var astraOwnPresenceDisposable: Disposable?
     private var astraSettingsDisposable: Disposable?
     private var astraOfflineTimer: SignalKitTimer?
-    // A safety net: while the online status is hidden and the app is in use, "offline" is repeated every 30 seconds,
-    // so an activity the server counts but the app does not answer cannot show the account online for longer.
+    // A safety net: while the online status is hidden and the app is in use, the server is asked every 30 seconds
+    // whether it shows the account online, so an activity the app does not answer cannot show it for longer.
     private var astraKeepOfflineTimer: SignalKitTimer?
     private var astraInUseDisposable: Disposable?
+    private let astraStatusDisposable = MetaDisposable()
     private var astraLastImmediateOffline: Double = 0.0
     private var astraLastOwnPresenceMark: Double = 0.0
 
@@ -60,8 +61,8 @@ private final class AccountPresenceManagerImpl {
         })
 
         self.astraMarkDisposable = (AstraGhostMode.markedAsOnline(network: network)
-        |> deliverOn(self.queue)).start(next: { [weak self] _ in
-            self?.astraMarkAsOnline()
+        |> deliverOn(self.queue)).start(next: { [weak self] activity in
+            self?.astraMarkAsOnline(isCertain: activity == .certain)
         })
         self.astraOwnPresenceDisposable = (astraOwnPresenceOnline
         |> deliverOn(self.queue)).start(next: { [weak self] _ in
@@ -74,7 +75,7 @@ private final class AccountPresenceManagerImpl {
                 return
             }
             self.astraLastOwnPresenceMark = now
-            self.astraMarkAsOnline()
+            self.astraMarkAsOnline(isCertain: true)
         })
         self.astraInUseDisposable = (combineLatest(
             shouldKeepOnlinePresence,
@@ -95,7 +96,7 @@ private final class AccountPresenceManagerImpl {
             self.astraKeepOfflineTimer = nil
             if keepOffline {
                 let timer = SignalKitTimer(timeout: 30.0, repeat: true, completion: { [weak self] in
-                    self?.astraSendOffline()
+                    self?.astraSendOfflineIfOnline()
                 }, queue: self.queue)
                 self.astraKeepOfflineTimer = timer
                 timer.start()
@@ -109,22 +110,25 @@ private final class AccountPresenceManagerImpl {
         |> distinctUntilChanged
         |> deliverOn(self.queue)).start(next: { [weak self] hideOnline in
             if hideOnline {
-                self?.astraMarkAsOnline()
+                self?.astraMarkAsOnline(isCertain: false)
             }
         })
     }
 
-    /// AstraGram ghost mode, as AyuGram's worker does it: the server has just shown the account online (a message was
-    /// sent, a chat was read, another device came online), so it is told the account is offline: at once, and again
-    /// 3 seconds after the last such event, when everything the event caused has reached the server. A request that
-    /// shows the account online marks twice, as it goes out and when it is done, and both answers go out: the first
-    /// right behind the request, the second once the server has applied it.
-    private func astraMarkAsOnline() {
+    /// AstraGram ghost mode: the server has just shown the account online (a message was sent, a chat was read, another
+    /// device came online: `isCertain`), so it is told the account is offline at once; or it may have, and then nothing
+    /// is said yet. Either way the server is asked 3 seconds after the last such event, when everything the event caused
+    /// has reached it, and told "offline" only if it does show the account online. A request marks twice, as it goes
+    /// out and when it is done.
+    ///
+    /// "Offline" is not harmless: it can set "last seen" to now for an account that was offline already (the user saw
+    /// "last seen just now" after a message sent via schedule, 2026-12-22), so it is not sent without a reason.
+    private func astraMarkAsOnline(isCertain: Bool) {
         guard AstraGramSettings.current.hideOnlineStatus else {
             return
         }
         let now = CFAbsoluteTimeGetCurrent()
-        if now - self.astraLastImmediateOffline >= 0.25 {
+        if isCertain && now - self.astraLastImmediateOffline >= 0.25 {
             self.astraLastImmediateOffline = now
             self.astraSendOffline()
         }
@@ -134,10 +138,34 @@ private final class AccountPresenceManagerImpl {
                 return
             }
             self.astraOfflineTimer = nil
-            self.astraSendOffline()
+            self.astraSendOfflineIfOnline()
         }, queue: self.queue)
         self.astraOfflineTimer = timer
         timer.start()
+    }
+
+    /// Asks the server for the account's own status and sends "offline" only if it is shown online.
+    private func astraSendOfflineIfOnline() {
+        guard AstraGramSettings.current.hideOnlineStatus else {
+            return
+        }
+        let network = self.network
+        self.astraStatusDisposable.set((network.request(Api.functions.users.getUsers(id: [.inputUserSelf]))
+        |> map(Optional.init)
+        |> `catch` { _ -> Signal<[Api.User]?, NoError> in
+            return .single(nil)
+        }
+        |> deliverOn(self.queue)).start(next: { [weak self] users in
+            guard let self, let apiUser = users?.first, let presence = TelegramUserPresence(apiUser: apiUser), case let .present(until) = presence.status else {
+                return
+            }
+            // "Was online at" is stored the same way, with a time that has passed.
+            let now = Int32(network.globalTime)
+            Logger.shared.log("AstraGhostMode", "own status from the server: \(until > now ? "online" : "offline"), \(until - now)s")
+            if until > now {
+                self.astraSendOffline()
+            }
+        }))
     }
 
     private func astraSendOffline() {
@@ -162,6 +190,7 @@ private final class AccountPresenceManagerImpl {
         self.astraOfflineTimer?.invalidate()
         self.astraKeepOfflineTimer?.invalidate()
         self.astraInUseDisposable?.dispose()
+        self.astraStatusDisposable.dispose()
     }
     
     private func updatePresence(_ isOnline: Bool) {

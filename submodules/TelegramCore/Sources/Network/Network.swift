@@ -1473,7 +1473,7 @@ public final class Network: NSObject {
     
     func requestWithAdditionalInfo<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), info: NetworkRequestAdditionalInfo, tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<NetworkRequestResult<T>, MTRpcError> {
         // AstraGram ghost mode: whether the server shows the account online once this request is done.
-        let astraMarksOnline = AstraGhostMode.requestMarksOnline(data.0.name)
+        let astraActivity = astraRequestActivity(data.0)
         let astraNetworkId = ObjectIdentifier(self)
         let requestService = self.requestService
         let requestGate = self.requestGate
@@ -1505,8 +1505,8 @@ public final class Network: NSObject {
                     switch result {
                     case let .success(response):
                         if let result = (response.result as! BoxedMessage).body as? T {
-                            if astraMarksOnline {
-                                AstraGhostMode.markAsOnline(networkId: astraNetworkId)
+                            if astraActivity != .none {
+                                AstraGhostMode.markAsOnline(networkId: astraNetworkId, activity: astraActivity)
                             }
                             subscriber.putNext(.result(result))
                             subscriber.putCompletion()
@@ -1521,10 +1521,10 @@ public final class Network: NSObject {
             )
             
             let disposable = requestGate.add(request, to: requestService)
-            if astraMarksOnline {
+            if astraActivity != .none {
                 // AstraGram ghost mode: "offline" goes out right behind the request, so the server shows the
                 // account online for as short a time as possible (and again once the request is done).
-                AstraGhostMode.markAsOnline(networkId: astraNetworkId)
+                AstraGhostMode.markAsOnline(networkId: astraNetworkId, activity: astraActivity)
             }
             return disposable
         }
@@ -1534,7 +1534,7 @@ public final class Network: NSObject {
     /// request is the launch lead if it is the first to ask (it takes `launchLeadAvailable` at its start).
     func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, failOnServerErrors: Bool = false, onFloodWaitError: ((String) -> Void)? = nil, asLaunchLead: Bool = false, started: ((NetworkRequestId) -> Void)? = nil) -> Signal<T, MTRpcError> {
         // AstraGram ghost mode: whether the server shows the account online once this request is done.
-        let astraMarksOnline = AstraGhostMode.requestMarksOnline(data.0.name)
+        let astraActivity = astraRequestActivity(data.0)
         let astraNetworkId = ObjectIdentifier(self)
         let requestService = self.requestService
         let requestGate = self.requestGate
@@ -1560,8 +1560,8 @@ public final class Network: NSObject {
                     switch result {
                     case let .success(response):
                         if let result = (response.result as! BoxedMessage).body as? T {
-                            if astraMarksOnline {
-                                AstraGhostMode.markAsOnline(networkId: astraNetworkId)
+                            if astraActivity != .none {
+                                AstraGhostMode.markAsOnline(networkId: astraNetworkId, activity: astraActivity)
                             }
                             subscriber.putNext(result)
                             subscriber.putCompletion()
@@ -1577,10 +1577,10 @@ public final class Network: NSObject {
             
             started?(request.metadata.requestId)
             let disposable = requestGate.add(request, to: requestService)
-            if astraMarksOnline {
+            if astraActivity != .none {
                 // AstraGram ghost mode: "offline" goes out right behind the request, so the server shows the
                 // account online for as short a time as possible (and again once the request is done).
-                AstraGhostMode.markAsOnline(networkId: astraNetworkId)
+                AstraGhostMode.markAsOnline(networkId: astraNetworkId, activity: astraActivity)
             }
             return disposable
         }
@@ -1700,6 +1700,16 @@ private struct FirstLaunchBatchTag: NetworkRequestDependencyTag {
         }
         return other.role == .state && other.batch == self.batch
     }
+}
+
+/// AstraGram ghost mode: what the request does to the account's online status.
+func astraRequestActivity(_ function: FunctionDescription) -> AstraGhostMode.RequestActivity {
+    return AstraGhostMode.requestActivity(function.name, scheduleDate: {
+        for (name, parameter) in function.parameters where name.replacingOccurrences(of: "_", with: "").lowercased() == "scheduledate" {
+            return parameter.value as? Int32
+        }
+        return nil
+    })
 }
 
 /// One request of the batch, completed with its answer and the answer's `NetworkEngineResponseInfo`.

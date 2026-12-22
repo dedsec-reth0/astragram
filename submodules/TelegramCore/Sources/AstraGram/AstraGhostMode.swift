@@ -19,7 +19,10 @@ import SwiftSignalKit
 /// Hiding the online status is done the way AyuGram does it. Not sending `updateStatus(offline: false)` is not
 /// enough: the server shows the account online by itself after a message is sent, a chat is read, a reaction is set.
 /// So everything that does this marks the account as online here (`markAsOnline`), and the presence manager
-/// (`ManagedAccountPresence.swift`) answers each mark with `account.updateStatus(offline: true)`.
+/// (`ManagedAccountPresence.swift`) answers each mark: with `account.updateStatus(offline: true)` when the request is
+/// one that shows the account online, else by asking the server for the account's own status first. "Offline" sent
+/// while the account is offline already can move its "last seen" to now, so it is never sent without a reason, and a
+/// message sent via schedule, which exists to leave "last seen" alone, is answered with the question only.
 public enum AstraGhostMode {
     /// One-time allowances, per account (a chat or group has the same id in every logged-in account, and one account's
     /// "read after send" must not let another account's hidden read receipt out) and per chat.
@@ -30,7 +33,45 @@ public enum AstraGhostMode {
     private static let readAllowances = Atomic<Set<ReadAllowance>>(value: Set())
 
     /// The network of the account whose activity it was (nil: not known, every account answers).
-    private static let onlinePipe = ValuePipe<ObjectIdentifier?>()
+    private static let onlinePipe = ValuePipe<(networkId: ObjectIdentifier?, activity: RequestActivity)>()
+
+    /// What a request does to the account's online status.
+    enum RequestActivity: Equatable {
+        /// Nothing: it only reads.
+        case none
+        /// Not known: the server is asked for the account's status before "offline" is sent.
+        case possible
+        /// The server shows the account online for it.
+        case certain
+    }
+
+    /// Requests known to show the account online.
+    private static let onlineRequests: Set<String> = [
+        "messages.sendMessage", "messages.sendMedia", "messages.sendMultiMedia", "messages.forwardMessages",
+        "messages.sendInlineBotResult", "messages.sendReaction", "messages.sendVote", "messages.editMessage",
+        "messages.sendEncrypted", "messages.sendEncryptedFile", "messages.sendEncryptedService",
+        "messages.readHistory", "messages.readDiscussion", "messages.readMentions", "messages.readReactions",
+        "messages.readMessageContents", "messages.readEncryptedHistory", "messages.readSavedHistory",
+        "channels.readHistory", "channels.readMessageContents",
+        "stories.sendStory", "stories.sendReaction", "stories.readStories", "stories.incrementStoryViews",
+        "phone.requestCall", "phone.acceptCall", "phone.joinGroupCall"
+    ]
+
+    /// What the request does to the online status (`requestMarksOnline` in three grades). `scheduleDate` is asked only
+    /// for a request that can carry one.
+    static func requestActivity(_ name: String, scheduleDate: () -> Int32?) -> RequestActivity {
+        if !AstraGhostMode.requestMarksOnline(name) {
+            return .none
+        }
+        guard AstraGhostMode.onlineRequests.contains(name.replacingOccurrences(of: "_", with: ".")) else {
+            return .possible
+        }
+        // A scheduled message is sent by the server later, without showing the account online.
+        if let scheduleDate = scheduleDate(), scheduleDate != 0 {
+            return .possible
+        }
+        return .certain
+    }
 
     /// Requests that only read: the server does not show the account online for them. Every other request (sending,
     /// reading a chat, reacting, voting, reading mentions or reactions, editing, joining, viewing stories...) is
@@ -70,29 +111,24 @@ public enum AstraGhostMode {
         return true
     }
 
-    /// Something has just made the server show the account online. With the online status hidden, the presence
-    /// manager of every account answers with `account.updateStatus(offline: true)`.
-    public static func markAsOnline() {
-        AstraGhostMode.markAsOnline(networkId: nil)
-    }
-
-    /// The same for the account that uses `networkId`: only that account answers, so activity in one account does not
-    /// send "offline" for the others (which would end their real "online" on their other devices).
-    static func markAsOnline(networkId: ObjectIdentifier?) {
-        if !AstraGramSettings.current.hideOnlineStatus {
+    /// The account that uses `networkId` has just done something that shows it online, or may (`activity`): only that
+    /// account answers, so activity in one account does not send "offline" for the others (which would end their real
+    /// "online" on their other devices).
+    static func markAsOnline(networkId: ObjectIdentifier?, activity: RequestActivity) {
+        if activity == .none || !AstraGramSettings.current.hideOnlineStatus {
             return
         }
-        AstraGhostMode.onlinePipe.putNext(networkId)
+        AstraGhostMode.onlinePipe.putNext((networkId, activity))
     }
 
-    static func markedAsOnline(network: Network) -> Signal<Void, NoError> {
+    static func markedAsOnline(network: Network) -> Signal<RequestActivity, NoError> {
         let id = ObjectIdentifier(network)
         return AstraGhostMode.onlinePipe.signal()
-        |> filter { networkId in
-            return networkId == nil || networkId == id
+        |> filter { mark in
+            return mark.networkId == nil || mark.networkId == id
         }
-        |> map { _ -> Void in
-            return Void()
+        |> map { mark -> RequestActivity in
+            return mark.activity
         }
     }
 
