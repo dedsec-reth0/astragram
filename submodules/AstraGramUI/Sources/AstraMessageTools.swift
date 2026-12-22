@@ -89,6 +89,25 @@ public func astraChatTranscript(messages: [Message], strings: PresentationString
     return lines.joined(separator: "\n")
 }
 
+/// Whole percentages of `counts` that add up to 100: the points lost to rounding go to the largest remainders.
+func astraPercentages(_ counts: [Int]) -> [Int] {
+    let total = counts.reduce(0, +)
+    if total <= 0 {
+        return counts.map { _ in 0 }
+    }
+    var result = counts.map { $0 * 100 / total }
+    let missing = 100 - result.reduce(0, +)
+    let byRemainder = counts.indices.sorted(by: { lhs, rhs in
+        let lhsRemainder = counts[lhs] * 100 % total
+        let rhsRemainder = counts[rhs] * 100 % total
+        return lhsRemainder != rhsRemainder ? lhsRemainder > rhsRemainder : lhs < rhs
+    })
+    for index in byRemainder.prefix(missing) {
+        result[index] += 1
+    }
+    return result
+}
+
 /// Chat statistics over `messages`: totals, per author, media and active hours.
 public func astraChatStatistics(messages: [Message], strings: PresentationStrings, nameDisplayOrder: PresentationPersonNameOrder) -> String {
     let isRussian = AstraStrings(strings).isRussian
@@ -110,6 +129,7 @@ public func astraChatStatistics(messages: [Message], strings: PresentationString
     lines.append((isRussian ? "Сообщений: " : "Messages: ") + "\(messages.count)")
     if let first = messages.first, let last = messages.last {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: isRussian ? "ru_RU" : "en_US")
         formatter.dateStyle = .medium
         lines.append((isRussian ? "Период: " : "Period: ") + formatter.string(from: Date(timeIntervalSince1970: Double(first.timestamp))) + " — " + formatter.string(from: Date(timeIntervalSince1970: Double(last.timestamp))))
     }
@@ -117,9 +137,10 @@ public func astraChatStatistics(messages: [Message], strings: PresentationString
     lines.append((isRussian ? "Символов: " : "Characters: ") + "\(characters)")
     lines.append("")
     lines.append(isRussian ? "По участникам:" : "By author:")
-    for (name, count) in perAuthor.sorted(by: { $0.value > $1.value }) {
-        let percent = messages.isEmpty ? 0 : count * 100 / messages.count
-        lines.append("• \(name): \(count) (\(percent)%)")
+    let authors = perAuthor.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key })
+    let percentages = astraPercentages(authors.map { $0.value })
+    for (index, author) in authors.enumerated() {
+        lines.append("• \(author.key): \(author.value) (\(percentages[index])%)")
     }
     if let busiest = perHour.enumerated().max(by: { $0.element < $1.element }), busiest.element > 0 {
         lines.append("")

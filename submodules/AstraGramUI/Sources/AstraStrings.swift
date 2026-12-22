@@ -272,6 +272,8 @@ public struct AstraStrings {
     public var bookmarkRemove: String { t("Убрать из закладок", "Remove Bookmark") }
     public var bookmarkAdded: String { t("Сообщение в закладках AstraGram", "Message bookmarked") }
     public var exportChat: String { t("Экспорт чата и статистика", "Export Chat and Statistics") }
+    /// The title of the result sheet, short enough for the navigation bar.
+    public var exportChatTitle: String { t("Статистика чата", "Chat Statistics") }
     public var aiNotConfiguredShort: String { t("Сначала добавьте ключ в Настройки → AstraGram → AI", "First add a key in Settings → AstraGram → AI") }
     public var aiFree: String { t("Бесплатно", "Free") }
     public var lookHeader: String { t("ВИД", "LOOK") }

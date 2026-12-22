@@ -1584,7 +1584,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     }, action: { c, _ in
                         c?.dismiss(completion: {
                             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                            let resultController = AstraTextResultController(title: astraStrings.exportChat, isRussian: astraStrings.isRussian, load: { completion in
+                            let resultController = AstraTextResultController(title: astraStrings.exportChatTitle, isRussian: astraStrings.isRussian, load: { completion in
                                 let _ = (AstraMessageActions.recentMessages(account: context.account, peerId: astraMessage.id.peerId, threadId: astraThreadId, limit: 3000)
                                 |> deliverOnMainQueue).start(next: { messages in
                                     let statistics = astraChatStatistics(messages: messages, strings: presentationData.strings, nameDisplayOrder: presentationData.nameDisplayOrder)
