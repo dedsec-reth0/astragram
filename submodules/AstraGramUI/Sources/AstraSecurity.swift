@@ -80,18 +80,16 @@ public enum AstraChatLock {
         guard AstraChatLock.needsAuthentication(peerId) else {
             return
         }
-        let cover = UIView(frame: view.bounds)
+        let title = AstraChatLock.isRussian ? "Защищённый чат" : "Locked Chat"
+        let cover: UIView
+        if let makeCover = AstraSecurityRuntime.makeCover {
+            cover = makeCover(title, "", nil)
+        } else {
+            cover = UIView()
+            cover.backgroundColor = .systemBackground
+        }
+        cover.frame = view.bounds
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        cover.backgroundColor = .systemBackground
-        let label = UILabel()
-        label.text = "🔒\n" + (AstraChatLock.isRussian ? "Защищённый чат" : "Locked chat")
-        label.numberOfLines = 0
-        label.textAlignment = .center
-        label.font = .systemFont(ofSize: 17, weight: .semibold)
-        label.textColor = .secondaryLabel
-        label.translatesAutoresizingMaskIntoConstraints = false
-        cover.addSubview(label)
-        NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo: cover.centerXAnchor), label.centerYAnchor.constraint(equalTo: cover.centerYAnchor)])
         view.addSubview(cover)
         if isPreview {
             return
@@ -115,6 +113,10 @@ private final class AstraLockCoverTarget: NSObject {
 
 /// AstraGram security: what runs for the whole life of the app. Started once, at launch.
 public enum AstraSecurityRuntime {
+    /// Makes the cover of what is locked, in the look of Telegram's passcode screen (title, button title, what the
+    /// button does; no button without an action). Set at launch by the app, which has the theme and the wallpaper.
+    public static var makeCover: ((String, String, (() -> Void)?) -> UIView)?
+
     private static var isStarted = false
     private static var lastHandledPasteboardChange: Int = -1
     private static let coverTag = 0x4153_5452
@@ -195,19 +197,25 @@ public enum AstraSecurityRuntime {
                     window.bringSubviewToFront(existing)
                     continue
                 }
-                let cover = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterialDark))
+                let isRussian = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
+                let title = isRussian ? "AstraGram заблокирован" : "AstraGram Is Locked"
+                let buttonTitle = isRussian ? "Разблокировать" : "Unlock"
+                let cover: UIView
+                if let makeCover = AstraSecurityRuntime.makeCover {
+                    cover = makeCover(title, buttonTitle, {
+                        AstraSecurityRuntime.reauthenticate()
+                    })
+                } else {
+                    let button = UIButton(type: .system)
+                    button.backgroundColor = .black
+                    button.tintColor = .white
+                    button.setTitle(buttonTitle, for: .normal)
+                    button.addTarget(AstraSecurityRuntime.lockTarget, action: #selector(AstraLockCoverTarget.tapped), for: .touchUpInside)
+                    cover = button
+                }
                 cover.tag = AstraSecurityRuntime.lockTag
                 cover.frame = window.bounds
                 cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                let isRussian = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
-                let button = UIButton(type: .system)
-                button.setImage(UIImage(systemName: "lock.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 34.0, weight: .semibold)), for: .normal)
-                button.setTitle(isRussian ? "  Нажмите, чтобы разблокировать" : "  Tap to unlock", for: .normal)
-                button.tintColor = .white
-                button.frame = cover.bounds
-                button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                button.addTarget(AstraSecurityRuntime.lockTarget, action: #selector(AstraLockCoverTarget.tapped), for: .touchUpInside)
-                cover.contentView.addSubview(button)
                 window.addSubview(cover)
             } else if let existing {
                 existing.removeFromSuperview()

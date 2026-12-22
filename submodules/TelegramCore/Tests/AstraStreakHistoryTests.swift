@@ -15,7 +15,7 @@ final class AstraStreakHistoryTests: StateSyncTestCase {
         // Midday of the local day: `date(ofDay:)`.
         let midday = Int32(AstraStreak.date(ofDay: day).timeIntervalSince1970)
         let firstId = (day - self.startDay) * 10 + 11
-        return (0 ..< 6).map { index -> StoreMessage in
+        return (0 ..< Int32(6)).map { index -> StoreMessage in
             let incoming = index % 2 == 0
             return StoreMessage(id: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: firstId + index), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: midday + index, flags: incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: incoming ? peerId : StateSyncFixture.accountPeerId, text: "m", attributes: [], media: [])
         }

@@ -5,6 +5,8 @@ import Display
 import ImageBlur
 import FastBlur
 import GradientBackground
+import TelegramCore
+import TelegramPresentationData
 
 protocol PasscodeBackground {
     var size: CGSize { get }
@@ -132,4 +134,60 @@ final class ImageBasedPasscodeBackground: PasscodeBackground {
     func makeForegroundNode(backgroundNode: ASDisplayNode?) -> ASDisplayNode? {
         return nil
     }
+}
+
+/// The background of the passcode screen for a chat wallpaper, and the color under it. Shared by the passcode screen and
+/// AstraGram's cover of locked chats.
+func makePasscodeBackground(size: CGSize, theme: PresentationTheme, wallpaper: TelegramWallpaper, accountManager: AccountManager<TelegramAccountManagerTypes>) -> (background: PasscodeBackground, coverColor: UIColor?) {
+    let background: PasscodeBackground
+    let coverColor: UIColor?
+    switch wallpaper {
+        case let .color(colorValue):
+            let color = UIColor(argb: colorValue)
+            let baseColor: UIColor
+            let lightness = color.lightness
+            if lightness < 0.1 || lightness > 0.9 {
+                baseColor = theme.chat.message.outgoing.bubble.withoutWallpaper.fill[0]
+            } else{
+                baseColor = color
+            }
+            
+            let color1: UIColor
+            let color2: UIColor
+            let color3: UIColor
+            let color4: UIColor
+            if theme.overallDarkAppearance {
+                color1 = baseColor.withMultiplied(hue: 1.034, saturation: 0.819, brightness: 0.214)
+                color2 = baseColor.withMultiplied(hue: 1.029, saturation: 0.77, brightness: 0.132)
+                color3 = color1
+                color4 = color2
+            } else {
+                color1 = baseColor.withMultiplied(hue: 1.029, saturation: 0.312, brightness: 1.26)
+                color2 = baseColor.withMultiplied(hue: 1.034, saturation: 0.729, brightness: 0.942)
+                color3 = baseColor.withMultiplied(hue: 1.029, saturation: 0.729, brightness: 1.231)
+                color4 = baseColor.withMultiplied(hue: 1.034, saturation: 0.583, brightness: 1.043)
+            }
+            coverColor = color3
+            background = CustomPasscodeBackground(size: size, colors: [color1, color2, color3, color4], inverted: false)
+        case let .gradient(gradient):
+            coverColor = gradient.colors.first.flatMap { UIColor(rgb: $0) }
+            background = CustomPasscodeBackground(size: size, colors: gradient.colors.compactMap { UIColor(rgb: $0) }, inverted: (gradient.settings.intensity ?? 0) < 0)
+        case .image, .file:
+            if let image = chatControllerBackgroundImage(theme: theme, wallpaper: wallpaper, mediaBox: accountManager.mediaBox, composed: false, knockoutMode: false) {
+                coverColor = .black
+                background = ImageBasedPasscodeBackground(image: image, size: size)
+            } else {
+                if case let .file(file) = wallpaper, !file.settings.colors.isEmpty {
+                    coverColor = file.settings.colors.last.flatMap { UIColor(rgb: $0) }
+                    background = CustomPasscodeBackground(size: size, colors: file.settings.colors.compactMap { UIColor(rgb: $0) }, inverted: (file.settings.intensity ?? 0) < 0)
+                } else {
+                    coverColor = theme.passcode.backgroundColors.bottomColor
+                    background = GradientPasscodeBackground(size: size, backgroundColors: theme.passcode.backgroundColors.colors, buttonColor: theme.passcode.buttonColor)
+                }
+            }
+        default:
+            coverColor = theme.passcode.backgroundColors.bottomColor
+            background = GradientPasscodeBackground(size: size, backgroundColors: theme.passcode.backgroundColors.colors, buttonColor: theme.passcode.buttonColor)
+    }
+    return (background, coverColor)
 }

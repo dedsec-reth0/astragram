@@ -36,6 +36,7 @@ import CrashReporting
 import BackgroundTasks
 import UIKitRuntimeUtils
 import AstraGramUI
+import PasscodeUI
 import AstraVoice
 import StoreKit
 import PhoneNumberFormat
@@ -1480,6 +1481,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return sharedContext.currentPresentationData.with({ $0 })
             })
             let sharedApplicationContext = SharedApplicationContext(sharedContext: sharedContext, notificationManager: notificationManager, wakeupManager: wakeupManager)
+            // AstraGram: locked chats are covered with a screen that looks like Telegram's passcode screen.
+            AstraSecurityRuntime.makeCover = { title, buttonTitle, action in
+                return PasscodeCoverView(accountManager: sharedContext.accountManager, presentationData: sharedContext.currentPresentationData.with({ $0 }), title: title, buttonTitle: buttonTitle, action: action)
+            }
             // The dictation's speech models follow the accounts' stored lists (messages.getTranscriptionModels).
             ChatInputDictationModels.bind(sharedContext: sharedContext)
             #if DEBUG

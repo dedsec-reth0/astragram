@@ -264,54 +264,9 @@ final class PasscodeEntryControllerNode: ASDisplayNode {
             return
         }
         
-        switch self.wallpaper {
-            case let .color(colorValue):
-                let color = UIColor(argb: colorValue)
-                let baseColor: UIColor
-                let lightness = color.lightness
-                if lightness < 0.1 || lightness > 0.9 {
-                    baseColor = self.theme.chat.message.outgoing.bubble.withoutWallpaper.fill[0]
-                } else{
-                    baseColor = color
-                }
-                
-                let color1: UIColor
-                let color2: UIColor
-                let color3: UIColor
-                let color4: UIColor
-                if self.theme.overallDarkAppearance {
-                    color1 = baseColor.withMultiplied(hue: 1.034, saturation: 0.819, brightness: 0.214)
-                    color2 = baseColor.withMultiplied(hue: 1.029, saturation: 0.77, brightness: 0.132)
-                    color3 = color1
-                    color4 = color2
-                } else {
-                    color1 = baseColor.withMultiplied(hue: 1.029, saturation: 0.312, brightness: 1.26)
-                    color2 = baseColor.withMultiplied(hue: 1.034, saturation: 0.729, brightness: 0.942)
-                    color3 = baseColor.withMultiplied(hue: 1.029, saturation: 0.729, brightness: 1.231)
-                    color4 = baseColor.withMultiplied(hue: 1.034, saturation: 0.583, brightness: 1.043)
-                }
-                self.coverNode.backgroundColor = color3
-                self.background = CustomPasscodeBackground(size: size, colors: [color1, color2, color3, color4], inverted: false)
-            case let .gradient(gradient):
-                self.coverNode.backgroundColor = gradient.colors.first.flatMap { UIColor(rgb: $0) }
-                self.background = CustomPasscodeBackground(size: size, colors: gradient.colors.compactMap { UIColor(rgb: $0) }, inverted: (gradient.settings.intensity ?? 0) < 0)
-            case .image, .file:
-                if let image = chatControllerBackgroundImage(theme: self.theme, wallpaper: self.wallpaper, mediaBox: self.accountManager.mediaBox, composed: false, knockoutMode: false) {
-                    self.coverNode.backgroundColor = .black
-                    self.background = ImageBasedPasscodeBackground(image: image, size: size)
-                } else {
-                    if case let .file(file) = self.wallpaper, !file.settings.colors.isEmpty {
-                        self.coverNode.backgroundColor = file.settings.colors.last.flatMap { UIColor(rgb: $0) }
-                        self.background = CustomPasscodeBackground(size: size, colors: file.settings.colors.compactMap { UIColor(rgb: $0) }, inverted: (file.settings.intensity ?? 0) < 0)
-                    } else {
-                        self.coverNode.backgroundColor = self.theme.passcode.backgroundColors.bottomColor
-                        self.background = GradientPasscodeBackground(size: size, backgroundColors: self.theme.passcode.backgroundColors.colors, buttonColor: self.theme.passcode.buttonColor)
-                    }
-                }
-            default:
-                self.coverNode.backgroundColor = self.theme.passcode.backgroundColors.bottomColor
-                self.background = GradientPasscodeBackground(size: size, backgroundColors: self.theme.passcode.backgroundColors.colors, buttonColor: self.theme.passcode.buttonColor)
-        }
+        let (background, coverColor) = makePasscodeBackground(size: size, theme: self.theme, wallpaper: self.wallpaper, accountManager: self.accountManager)
+        self.coverNode.backgroundColor = coverColor
+        self.background = background
         
         if let background = self.background {
             self.backgroundCustomNode?.removeFromSupernode()
