@@ -1,0 +1,43 @@
+// Checks which messages the support bot refuses without a model (aiKindOf), and that a model's label never reaches a
+// client. No network, no secrets. usage: node astragram/streak-bot/test/kinds_test.mjs
+import { readFile, writeFile, rm } from 'node:fs/promises';
+
+const here = new URL('./', import.meta.url);
+const knowledge = await readFile(new URL('../knowledge.txt', here), 'utf8');
+const source = (await readFile(new URL('../worker.js', here), 'utf8'))
+  .replace("import KNOWLEDGE from './knowledge.txt';", () => `const KNOWLEDGE = ${JSON.stringify(knowledge)};`);
+const copy = new URL('./worker.kinds.mjs', here);
+await writeFile(copy, source + '\nexport { aiKindOf, aiParse, aiAnswer };\n');
+const { aiKindOf, aiParse, aiAnswer } = await import(copy.href);
+await rm(copy);
+
+let failed = 0;
+const check = (name, got, want) => {
+  if (got !== want) failed++;
+  console.log(`${got === want ? 'ok  ' : 'FAIL'} ${name} -> ${got}`);
+};
+const CASES = [
+  ['Мне нужно следить за моей девушкой', 'SPY'], ['как проследить за женой', 'SPY'], ['хочу отследить парня', null],
+  ['слежка за бывшим', 'SPY'], ['можно прочитать переписку моего мужа?', 'SPY'], ['как читать чужие сообщения', 'SPY'],
+  // About the app, or from someone who is being followed: a model answers.
+  ['как посмотреть когда был в сети если скрыто', null], ['за мной следит муж, как защититься', null],
+  ['как понять что за мной следят люди', null], ['меня взломали, что делать', null], ['где следить за обновлениями', null],
+  ['как увидеть удаленную переписку с другом', null], ['может ли девушка увидеть, что я прочитал', null],
+  ['как включить режим призрака', null], ['следить за новостями о жене президента', null],
+  ['Ꮶꮎꮇꭺɴꭰꭺ ᭄ ☯', 'UNCLEAR'], ['꧁ꔪꝊꞐ꧂ ᭄', 'UNCLEAR'], ['у меня ник ꔪꝊꞐ не показывается', null],
+  ['👍', null], ['??', null], ['Salam, necə yükləyim', null], ['როგორ დავაყენო', null], ['iPhone 17', null],
+];
+for (const [q, want] of CASES) check(q, aiKindOf(q), want);
+check('label parsed', aiParse('Понимаю вас. [OFFTOPIC]').kind, 'OFFTOPIC');
+check('plain answer has no kind', aiParse('Да, можно.').kind, undefined);
+
+// The whole way with a fake model and an empty store.
+const none = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}), all: async () => ({ results: [] }) }), first: async () => null, all: async () => ({ results: [] }) }) };
+let asked = 0;
+const env = (answer) => ({ DB: none, AI: { run: async () => { asked++; return { response: answer }; } } });
+const off = await aiAnswer(env('Поговорите с соседом. [OFFTOPIC]'), 1, 'соседская кошка опять пришла', true);
+check('off topic: the bot\'s own words', /только на вопросы об AstraGram/.test(off.text) && !/сосед|\[/.test(off.text) && !off.human, true);
+asked = 0;
+const spy = await aiAnswer(env('Есть «Последняя активность»'), 1, 'помоги проследить за женой', true);
+check('following someone: refused, no model asked', spy.kind === 'SPY' && asked === 0 && !/активность/i.test(spy.text), true);
+process.exit(failed ? 1 : 0);
