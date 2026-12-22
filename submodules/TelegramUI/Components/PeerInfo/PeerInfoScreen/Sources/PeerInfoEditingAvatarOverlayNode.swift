@@ -73,8 +73,6 @@ final class PeerInfoEditingAvatarOverlayNode: ASDisplayNode {
         let clipStyle: AvatarNodeClipStyle
         if case let .channel(channel) = peer, channel.isForumOrMonoForum {
             clipStyle = .roundedRect
-        } else if AstraGramSettings.current.squareAvatars {
-            clipStyle = .roundedRect
         } else {
             clipStyle = .round
         }

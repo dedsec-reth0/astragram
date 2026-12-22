@@ -182,8 +182,8 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
             )
         }
         
-        // AstraGram: "square avatars" draws every avatar as a forum's.
-        var isForum = AstraGramSettings.current.squareAvatars
+        // AstraGram: "square avatars" is for lists and chats; a profile's own avatar stays round.
+        var isForum = false
         if let peer, case let .channel(channel) = peer, channel.isForumOrMonoForum {
             isForum = true
         }
@@ -405,8 +405,8 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                 }
             }
             
-            // AstraGram: "square avatars" draws every avatar as a forum's.
-            var isForum = AstraGramSettings.current.squareAvatars
+            // AstraGram: "square avatars" is for lists and chats; a profile's own avatar stays round.
+            var isForum = false
             if case let .channel(channel) = peer, channel.isForumOrMonoForum {
                 isForum = true
             }
