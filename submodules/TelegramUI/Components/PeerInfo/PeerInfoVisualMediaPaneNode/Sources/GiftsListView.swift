@@ -605,7 +605,6 @@ final class GiftsListView: UIView {
                     ribbonText = "AstraGram"
                     ribbonFont = .generic
                     ribbonColor = .purple
-                    ribbonOutline = nil
                 }
                 
                 let itemReferenceId = product.reference?.stringValue ?? ""
