@@ -108,7 +108,10 @@ public func astraHiddenChatsController(context: AccountContext) -> ViewControlle
             onlyUsers: false,
             disableChannels: false,
             disableBots: false
-        ))))
+        )), alwaysEnabled: true))
+        // Opened over the settings, as Telegram opens its own chat pickers: the cross closes it, and the check mark
+        // works with nobody picked, so the list can be emptied.
+        controller.navigationPresentation = .modal
         let _ = (controller.result
         |> take(1)
         |> deliverOnMainQueue).start(next: { [weak controller] result in
@@ -120,7 +123,9 @@ public func astraHiddenChatsController(context: AccountContext) -> ViewControlle
                     return nil
                 })
             }
-            controller?.dismiss()
+            if case .result = result {
+                controller?.dismiss()
+            }
         })
         pushControllerImpl?(controller)
     })
