@@ -587,6 +587,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
     private var isHighlighted: Bool = false
 
     private var peerPresenceManager: PeerPresenceStatusManager?
+    /// AstraGram: the row redraws when the person's AstraGram badge appears or goes.
+    private var astraBadgeDisposable: Disposable?
     private var layoutParams: (ContactsPeerItem, ListViewItemLayoutParams, Bool, Bool, Bool, ItemListNeighbors)?
     public var chatPeer: EnginePeer? {
         if let peer = self.layoutParams?.0.peer {
@@ -737,6 +739,15 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             }
         })
         
+        self.astraBadgeDisposable = (AstraBadge.changes
+        |> deliverOnMainQueue).startStrict(next: { [weak self] changed in
+            guard let self, let layoutParams = self.layoutParams, case let .peer(maybePeer, _) = layoutParams.0.peer, let peer = maybePeer, changed.contains(peer.id.id._internalGetInt64Value()) else {
+                return
+            }
+            let (_, apply) = self.asyncLayout()(layoutParams.0, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)
+            let _ = apply()
+        })
+        
         self.containerNode.activated = { [weak self] gesture, _ in
             guard let strongSelf = self, let item = strongSelf.item, let contextAction = item.contextAction else {
                 gesture.cancel()
@@ -792,6 +803,10 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             return
         }
         contextAction(self.containerNode, nil, point)
+    }
+    
+    deinit {
+        self.astraBadgeDisposable?.dispose()
     }
     
     override public func layoutForParams(_ params: ListViewItemLayoutParams, item: ListViewItem, neighbors: ListViewItemNeighbors) {

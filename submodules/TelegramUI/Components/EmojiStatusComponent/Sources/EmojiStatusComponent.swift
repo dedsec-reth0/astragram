@@ -896,6 +896,13 @@ private let astraGramBadgeImage: UIImage = {
     }
 }()
 
+public extension EmojiStatusComponent {
+    /// AstraGram: the picture of the badge below, 20x20 pt.
+    static var astraGramImage: UIImage {
+        return astraGramBadgeImage
+    }
+}
+
 public extension EmojiStatusComponent.Content {
     /// AstraGram: the badge of a user who uses AstraGram.
     static var astraGram: EmojiStatusComponent.Content {

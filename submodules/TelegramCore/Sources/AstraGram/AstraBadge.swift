@@ -75,6 +75,7 @@ public enum AstraBadge {
     /// Replaces an account's list of users who show the badge (an empty list hides the badges it gave).
     public static func setUsers(_ ids: Set<Int64>, accountPeerId: PeerId) {
         let account = accountPeerId.id._internalGetInt64Value()
+        let previous = AstraBadge.users.with { $0 }
         var changed = false
         let all = AstraBadge.usersByAccount.modify { current in
             var current = current
@@ -100,6 +101,126 @@ public enum AstraBadge {
         UserDefaults.standard.set(stored, forKey: AstraBadge.usersKey)
         UserDefaults.standard.removeObject(forKey: "astragram.badge.users")
         AstraMarks.changed()
+        let difference = previous.symmetricDifference(union)
+        if !difference.isEmpty {
+            AstraBadge.changesPipe.putNext(difference)
+        }
+    }
+
+    /// The answer about one person only: everyone else's badge stays as it is.
+    public static func setUser(_ id: Int64, shows: Bool, accountPeerId: PeerId) {
+        AstraBadge.mergeUsers(asked: [id], showing: shows ? [id] : [], accountPeerId: accountPeerId)
+    }
+
+    /// The answer about some people only: the badge of everyone not in `asked` stays as it is.
+    public static func mergeUsers(asked: Set<Int64>, showing: Set<Int64>, accountPeerId: PeerId) {
+        let account = accountPeerId.id._internalGetInt64Value()
+        var ids = AstraBadge.usersByAccount.with { $0[account] ?? [] }
+        ids.subtract(asked.subtracting([account]))
+        ids.formUnion(showing)
+        AstraBadge.setUsers(ids, accountPeerId: accountPeerId)
+    }
+
+    private static let changesPipe = ValuePipe<Set<Int64>>()
+
+    /// Fires with the Telegram IDs of the people whose badge appeared or went, for rows that redraw one by one.
+    public static var changes: Signal<Set<Int64>, NoError> {
+        return AstraBadge.changesPipe.signal()
+    }
+
+    // MARK: People seen
+
+    /// Everyone whose name is drawn where a badge can be (a group's messages, its members, a search, a chat's title) is
+    /// asked about, not only the chats and contacts. Drawing only notes the person here; `AstraBadgeSync` asks the
+    /// server. Off until `setNotesSeen(true)`, so an extension, which never asks, keeps nothing.
+    private final class SeenPeople {
+        var isEnabled = false
+        /// When each person was last asked about.
+        var asked: [Int64: Double] = [:]
+        var pending = Set<Int64>()
+    }
+    private static let seen = Atomic<SeenPeople>(value: SeenPeople())
+    private static let seenPipe = ValuePipe<Void>()
+    private static let seenInterval: Double = 30.0 * 60.0
+    private static let seenRetryInterval: Double = 5.0 * 60.0
+    private static let maxPendingSeen = 2000
+
+    /// Fires when there is someone to ask about after there was nobody. On any queue.
+    public static var seenUpdates: Signal<Void, NoError> {
+        return AstraBadge.seenPipe.signal()
+    }
+
+    /// Starts or stops noting the people seen; whoever was noted before is forgotten.
+    public static func setNotesSeen(_ value: Bool) {
+        AstraBadge.seen.with { seen in
+            seen.isEnabled = value
+            seen.asked.removeAll()
+            seen.pending.removeAll()
+        }
+    }
+
+    /// The people waiting to be asked about are dropped: they were seen in another account.
+    public static func dropPendingSeen() {
+        AstraBadge.seen.with { seen in
+            seen.pending.removeAll()
+        }
+    }
+
+    /// Takes up to `count` people to ask about now.
+    public static func takeSeen(count: Int) -> [Int64] {
+        let now = CFAbsoluteTimeGetCurrent()
+        return AstraBadge.seen.with { seen -> [Int64] in
+            let result = Array(seen.pending.prefix(count))
+            for id in result {
+                seen.pending.remove(id)
+                seen.asked[id] = now
+            }
+            return result
+        }
+    }
+
+    public static var hasPendingSeen: Bool {
+        return AstraBadge.seen.with { !$0.pending.isEmpty }
+    }
+
+    /// The server answered about these people another way: they need no question of their own for a while.
+    public static func markSeenAsked(_ ids: Set<Int64>) {
+        let now = CFAbsoluteTimeGetCurrent()
+        AstraBadge.seen.with { seen in
+            guard seen.isEnabled else {
+                return
+            }
+            seen.pending.subtract(ids)
+            for id in ids {
+                seen.asked[id] = now
+            }
+        }
+    }
+
+    /// The server did not answer about these people: the next time they are drawn after a few minutes asks again.
+    public static func seenFailed(_ ids: [Int64]) {
+        let time = CFAbsoluteTimeGetCurrent() - AstraBadge.seenInterval + AstraBadge.seenRetryInterval
+        AstraBadge.seen.with { seen in
+            for id in ids where seen.asked[id] != nil {
+                seen.asked[id] = time
+            }
+        }
+    }
+
+    private static func noteSeen(_ id: Int64) {
+        let isFirst = AstraBadge.seen.with { seen -> Bool in
+            guard seen.isEnabled, !seen.pending.contains(id), seen.pending.count < AstraBadge.maxPendingSeen else {
+                return false
+            }
+            if let last = seen.asked[id], abs(CFAbsoluteTimeGetCurrent() - last) < AstraBadge.seenInterval {
+                return false
+            }
+            seen.pending.insert(id)
+            return seen.pending.count == 1
+        }
+        if isFirst {
+            AstraBadge.seenPipe.putNext(Void())
+        }
     }
 
     static func isAstraGramUser(_ peer: Peer) -> Bool {
@@ -107,6 +228,7 @@ public enum AstraBadge {
             return false
         }
         let id = user.id.id._internalGetInt64Value()
+        AstraBadge.noteSeen(id)
         if AstraBadge.users.with({ $0.contains(id) }) {
             return true
         }

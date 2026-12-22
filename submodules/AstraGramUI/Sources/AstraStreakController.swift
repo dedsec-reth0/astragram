@@ -463,6 +463,9 @@ public enum AstraStreakBot {
         var worn: [Int64: AstraWornGift]?
         /// The Local Premium looks of the account and of the people asked about (nil from an older server).
         var premiumLooks: [Int64: AstraPremiumLooks.Look]?
+        /// Which of the people asked about show the AstraGram badge (nil: this account does not show its own, or an
+        /// older server).
+        var badges: Set<Int64>?
         /// The server's ID of the gift this call gave (`send`).
         var sent: Int64?
         /// The look an upgrade gave (`upgrade`).
@@ -670,6 +673,7 @@ public enum AstraStreakBot {
                     sent: int64(object["sent"])
                 )
                 result.premiumLooks = premiumLooks
+                result.badges = (object["badges"] as? [Any]).map { Set($0.compactMap(int64)) }
                 result.upgraded = look((object["upgraded"] as? [String: Any])?["u"])
                 result.transferred = int64(object["transferred"])
                 completion(result)
