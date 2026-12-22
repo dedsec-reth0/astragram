@@ -10,6 +10,7 @@ usage: python3 astragram/streak-bot/test/run_sync_test.py
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -82,13 +83,15 @@ def handle(req):
 
 
 with tempfile.TemporaryDirectory() as work:
-    # jsc cannot import a text module: the support AI's knowledge.txt and the site's page go in as strings.
+    # jsc cannot import a text module: the support AI's knowledge.txt and the sites' parts go in as strings.
     with open(os.path.join(bot, 'knowledge.txt'), encoding='utf-8') as f:
         knowledge = json.dumps(f.read())
     with open(os.path.join(bot, 'worker.js'), encoding='utf-8') as f:
         source = f.read().replace("import KNOWLEDGE from './knowledge.txt';", f'const KNOWLEDGE = {knowledge};', 1)
-    with open(os.path.join(bot, 'site.html'), encoding='utf-8') as f:
-        source = source.replace("import SITE_PAGE from './site.html';", f'const SITE_PAGE = {json.dumps(f.read())};', 1)
+    def site_part(match):
+        with open(os.path.join(bot, match[2]), encoding='utf-8') as f:
+            return f'const {match[1]} = {json.dumps(f.read())};'
+    source = re.sub(r"^import (SITE_\w+) from '\./(.*)';$", site_part, source, flags=re.M)
     with open(os.path.join(work, 'worker.mjs'), 'w', encoding='utf-8') as f:
         f.write(source)
     shutil.copy(os.path.join(here, 'sync_test.mjs'), os.path.join(work, 'sync_test.mjs'))

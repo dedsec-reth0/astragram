@@ -1,0 +1,167 @@
+// The admin's site (GET /admin), apart from the clients' one: its own address, server route (/api/admin), sign-in and
+// pass. The route lets in only the admin's account. Put into site-shell.html by the server.
+var API = '/api/admin', KEEP = 'admin-pass';
+ru = true;
+var people = null, peopleFilter = 'all', peopleQuery = '', post = '';
+function tabs() { return [['overview', 'chart', 'Обзор'], ['people', 'people', 'Люди'], ['dialogs', 'chat', 'Диалоги'], ['feedback', 'flag', 'Отзывы'], ['tools', 'more', 'Ещё']]; }
+function entered() {}
+function outside() {
+  app.replaceChildren(empty('Админка закрыта', initData ? 'Она открывается только с аккаунта администратора AstraGram.' : 'Откройте её кнопкой «Админка» в чате с ботом.'));
+  return false;
+}
+
+// Each part of the panel under its title; `inner` ones open from "Ещё" and have a way back.
+var PART = {};
+function show(name, title, inner) {
+  return function (put) {
+    var head = inner ? bar(title) : h('h1', { style: 'margin-bottom:16px' }, title);
+    put(head, skeleton());
+    PART[name](function () { return put(head, Array.prototype.slice.call(arguments)); }, function (r) { failed(put, r, head); });
+  };
+}
+VIEWS.overview = show('overview', 'Обзор');
+VIEWS.people = show('people', 'Люди');
+VIEWS.dialogs = show('dialogs', 'Диалоги');
+VIEWS.feedback = show('feedback', 'Отзывы');
+VIEWS.tools = function (put) {
+  put(h('h1', { style: 'margin-bottom:16px' }, 'Ещё'), h('div', { class: 'list' },
+    row('plane', 'Рассылка', 'Пост всем, кто пользуется ботом', function () { push(show('post', 'Рассылка', true)); }),
+    row('spark', 'ИИ-помощник', 'Включить, перезапустить, проверить ответ', function () { push(show('ai', 'ИИ-помощник', true)); }),
+    row('lock', 'Ограничения', 'Кто заблокирован или не может писать в поддержку', function () { push(show('bans', 'Ограничения', true)); })));
+};
+async function overview() { var r = await call('overview'); if (r.ok) people = r; return r; }
+PART.overview = async function (put, fail) {
+  var d = await overview();
+  if (!d.ok) return fail(d);
+  var u = d.users, a = d.activity, r = d.releases, b = d.broadcast, other = Math.max(0, u.all - u.app - u.botOnly - u.stopped);
+  var parts = [['С AstraGram', u.app, 'var(--violet)'], ['Только бот', u.botOnly, 'var(--cyan)'], ['Остановили бота', Math.min(u.stopped, u.all - u.app - u.botOnly), 'var(--red)'], ['Другие', other, '#565073']].filter(function (p) { return p[1] > 0; });
+  var nums = function (list) { return h('div', { class: 'nums' }, list.map(function (x) { return h('div', null, h('b', null, num(x[0])), h('span', null, x[1])); })); };
+  put(h('div', { class: 'card' }, h('h3', null, num(u.all) + ' ' + many(u.all, 'человек', 'человека', 'человек') + ' знает бот'), h('div', { class: 'split' }, parts.map(function (p) { return h('i', { style: 'flex:' + p[1] + ';background:' + p[2] }); })),
+    parts.map(function (p) { return h('div', { class: 'key' }, h('i', { style: 'background:' + p[2] }), p[0], h('b', null, num(p[1]))); })),
+  h('h2', null, 'Приложение'), nums([[u.active1, 'активны за сутки'], [u.active7, 'активны за неделю'], [u.new7, 'новых за неделю'], [u.badges, 'со значком'], [a.streaks, 'огоньков'], [a.gifts7, 'подарков за неделю'], [r.downloadsWeek, 'скачиваний выпусков этой недели'], [r.downloads, 'скачиваний всего']]),
+  b && [h('h2', null, 'Последняя рассылка'), h('div', { class: 'card' }, h('p', null, 'Доставлено ' + num(b.delivered) + ' из ' + num(b.total) + (b.failed ? ', не доставлено ' + num(b.failed) : '')), h('p', { class: 'state' + (b.done ? '' : ' wait') }, (b.done ? 'Завершена, ' : 'Идёт, в очереди ' + num(d.queued) + ', начата ') + ago(b.at, d.at)))],
+  h('h2', null, 'Выпуски'), h('div', { class: 'list' }, r.list.length ? r.list.map(function (x) { return h('div', { class: 'row' }, h('span', { class: 't' }, h('b', null, x.name), h('span', null, ago(x.published, d.at))), h('span', { class: 'end' }, num(x.downloads) + ' ' + many(x.downloads, 'скачивание', 'скачивания', 'скачиваний'))); }) : h('div', { class: 'news muted' }, 'GitHub сейчас не отвечает')));
+};
+var FILTERS = [['all', 'Все', function () { return true; }], ['app', 'С AstraGram', function (x) { return x.app || x.badge; }], ['bot', 'Только бот', function (x) { return x.bot && !x.app && !x.badge && !x.stopped; }], ['stop', 'Остановили', function (x) { return x.stopped; }]];
+PART.people = async function (put, fail) {
+  if (!people) { var r = await overview(); if (!r.ok) return fail(r); }
+  var list = h('div', { class: 'list' }), limit = 60, more = h('button', { class: 'btn quiet wide', style: 'margin-top:10px', onclick: function () { limit += 200; fill(); } }, 'Показать ещё');
+  var fill = function () {
+    var q = peopleQuery.trim().toLowerCase().replace(/^@/, ''), f = FILTERS.find(function (x) { return x[0] === peopleFilter; })[2];
+    var found = people.list.filter(function (x) { return f(x) && (!q || (x.name + ' ' + x.username + ' ' + x.id).toLowerCase().indexOf(q) >= 0); });
+    list.replaceChildren();
+    add(list, found.length ? found.slice(0, limit).map(function (x) {
+      return h('button', { class: 'row', onclick: function () { openPerson(x.id); } }, avatar(x.name || x.username, x.stopped ? 'off' : x.app || x.badge ? '' : 'bot'),
+        h('span', { class: 't' }, h('b', null, x.name || (x.username ? '@' + x.username : 'Имя неизвестно')), h('span', null, [x.username ? '@' + x.username : 'ID ' + x.id, x.me ? 'это вы' : x.stopped ? 'остановил(а) бота' : x.app ? '' : x.badge ? 'со значком' : 'только бот'].filter(Boolean).join(', '))),
+        h('span', { class: 'end' }, x.lastSeen ? 'приложение ' + ago(x.lastSeen, people.at) : x.botStarted ? 'в боте с ' + date(x.botStarted) : ''));
+    }) : empty('Никого не нашлось', 'Измените поиск или фильтр.'));
+    more.hidden = found.length <= limit;
+  };
+  if (!put(h('input', { type: 'search', 'aria-label': 'Поиск', placeholder: 'Имя, @username или ID', value: peopleQuery, oninput: function (e) { peopleQuery = e.target.value; limit = 60; fill(); } }),
+    seg(FILTERS.map(function (f) { return [f[0], f[1] + ' ' + num(people.list.filter(f[2]).length)]; }), peopleFilter, function (v) { peopleFilter = v; draw(); }), list, more)) return;
+  fill();
+  // Names the server does not know yet come from Telegram in batches of twenty.
+  for (var i = 0; i < 12 && people.activity.unknownNames > 0 && list.isConnected; i++) {
+    var n = await call('names');
+    if (!n.ok || !n.done) break;
+    people.list.forEach(function (x) { var k = n.names[x.id]; if (k) { x.name = x.name || k.name; x.username = x.username || k.username; } });
+    people.activity.unknownNames = n.left;
+    fill();
+  }
+};
+function avatar(name, kind) { return h('span', { class: 'av ' + (kind || ''), 'aria-hidden': 'true' }, (Array.from((name || '?').trim())[0] || '?').toUpperCase()); }
+function openPerson(id) { push(function (put) { person(put, id); }); }
+async function person(put, id) {
+  put(bar('Карточка'), skeleton());
+  var p = await call('user', { id: id });
+  if (!p.ok) return failed(put, p, bar('Карточка'));
+  var fact = function (k, v) { return [h('dt', null, k), h('dd', null, v)]; };
+  var x = p.restriction;
+  put(bar(p.name || (p.username ? '@' + p.username : 'ID ' + id)),
+    x && h('div', { class: 'card' }, h('p', { class: 'state bad' }, (x.kind === 'ban' ? 'Заблокирован' : 'Не может писать в поддержку') + (x.until ? ' до ' + stamp(x.until) : ', бессрочно') + (x.reason ? '. Причина: ' + x.reason : '')),
+      h('div', { class: 'btns' }, h('button', { class: 'btn slim', onclick: async function (e) { var r = await act(e.currentTarget, 'lift', { id: id, kind: x.kind }); if (r.ok) { toast('Ограничение снято'); draw(); } } }, 'Снять'))),
+    h('div', { class: 'card' }, h('dl', { class: 'facts', style: 'margin:0' }, p.username && fact('Username', h('a', { href: 'https://t.me/' + p.username, onclick: function (e) { e.preventDefault(); openTelegram('https://t.me/' + p.username); } }, '@' + p.username)), fact('Telegram ID', id),
+      fact('AstraGram', p.joined ? 'с ' + date(p.joined) + ', устройств: ' + p.devices : 'не подключён'), !!p.joined && fact('Приложение на связи', p.seen ? ago(p.seen, p.at) : 'ни разу'),
+      fact('Бот', !p.bot ? 'не запускал(а)' : p.bot.stopped ? 'остановлен' : 'с ' + date(p.bot.started)), fact('Ведёт огоньков', p.streaks), fact('Обращений за 30 дней', p.asked), fact('Отзывов', p.feedback))),
+    !p.me && h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: function () { openDialog(id, p.name); } }, 'Написать и посмотреть переписку'),
+      (!x || x.kind !== 'mute') && h('button', { class: 'btn quiet', onclick: function () { limitPerson(id, 'mute'); } }, 'Ограничить'), (!x || x.kind !== 'ban') && h('button', { class: 'btn warn', onclick: function () { limitPerson(id, 'ban'); } }, 'Заблокировать')));
+}
+async function limitPerson(id, kind) {
+  var time = h('select', null, [[3600, '1 час'], [86400, '1 день'], [604800, '1 неделя'], [2592000, '30 дней'], [0, 'Бессрочно']].map(function (o) { return h('option', { value: o[0], selected: o[0] === (kind === 'ban' ? 0 : 86400) }, o[1]); }));
+  var reason = h('input', { maxlength: 200, placeholder: 'Можно не писать' });
+  if (!(await ask(kind === 'ban' ? 'Заблокировать?' : 'Запретить писать в поддержку?', [h('p', null, kind === 'ban' ? 'Бот перестанет отвечать этому человеку, рассылки и напоминания тоже не придут. Он получит сообщение об этом.' : 'Огоньки и сайт продолжат работать. Человек получит сообщение об этом.'), h('label', { class: 'f' }, 'На сколько', time), h('label', { class: 'f' }, 'Причина, её увидит человек', reason)], kind === 'ban' ? 'Заблокировать' : 'Ограничить', true))) return;
+  var r = await act(null, 'restrict', { id: id, kind: kind, seconds: Number(time.value), reason: reason.value });
+  if (r.ok) { toast(kind === 'ban' ? 'Заблокирован' : 'Ограничен'); draw(); }
+}
+PART.dialogs = async function (put, fail) {
+  var r = await call('dialogs');
+  if (!r.ok) return fail(r);
+  put(h('div', { class: 'list' }, r.list.length ? r.list.map(function (x) {
+    return h('button', { class: 'row', onclick: function () { openDialog(x.id, x.name); } }, avatar(x.name), h('span', { class: 't' }, h('b', null, x.name), h('span', { class: x.live ? 'state on' : null }, x.live ? 'Чат у вас, ИИ молчит' : 'ИИ ответил: ' + x.answered + ', передано вам: ' + x.handed)), h('span', { class: 'end' }, ago(x.last, r.at)));
+  }) : empty('Пока никто не писал', 'Здесь будут диалоги за последние 30 дней.')));
+};
+function openDialog(id, name) {
+  push(async function (put) {
+    var head = bar(name || 'ID ' + id);
+    put(head, skeleton());
+    var r = await call('dialog', { id: id });
+    if (!r.ok) return failed(put, r, head);
+    conversation(put, { key: 'd' + id, head: head, first: r, max: 4000, right: 'dev', names: { me: r.person.first_name || 'Клиент', ai: 'ИИ' }, notes: {},
+      empty: empty('Переписки ещё нет', 'Сообщение придёт человеку в чат с ботом.'),
+      load: function () { return call('dialog', { id: id }); }, send: function (text) { return call('msg', { id: id, text: text }); },
+      after: function (s, apply) {
+        return h('div', { class: 'btns', style: 'justify-content:center' }, h('button', { class: 'btn quiet slim', onclick: async function (e) { var x = await act(e.currentTarget, s.live ? 'give' : 'take', { id: id }); if (x.ok) apply(x); } }, s.live ? 'Вернуть чат ИИ' : 'Взять чат на себя'), h('button', { class: 'btn quiet slim', onclick: function () { openPerson(id); } }, 'Карточка'));
+      } });
+  });
+}
+PART.feedback = async function (put, fail) {
+  var r = await call('feedback');
+  if (!r.ok) return fail(r);
+  put(r.list.length ? r.list.map(function (x) {
+    return h('article', { class: 'card' }, h('h3', null, x.kind === 'idea' ? 'Идея' : 'Ошибка'), h('p', { class: 'faint small' }, [x.name ? x.name + (x.username ? ' @' + x.username : '') : x.from ? 'ID ' + x.from : 'Отправитель не подтверждён', stamp(x.t), x.app].filter(Boolean).join(', ')),
+      h('p', { style: 'margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere' }, linked(x.text)), !!x.from && h('div', { class: 'btns' }, h('button', { class: 'btn quiet slim', onclick: function () { openDialog(x.from, x.name); } }, 'Ответить')));
+  }) : h('div', { class: 'card' }, empty('Отзывов нет', 'Сюда приходят ошибки и идеи из приложения.')));
+};
+PART.post = function (put) {
+  var field = h('textarea', { maxlength: 4000, value: post, placeholder: 'Что нового в AstraGram', oninput: function () { post = field.value; } });
+  var wrap = function (a, b) { return function () { var s = field.selectionStart, e = field.selectionEnd; field.setRangeText(a + field.value.slice(s, e) + b, s, e, 'end'); if (s === e) field.selectionStart = field.selectionEnd = s + a.length; post = field.value; field.focus(); }; };
+  put(h('label', { class: 'f', style: 'margin-top:0' }, 'Текст поста', field),
+    h('div', { class: 'btns', style: 'margin-top:8px' }, h('button', { class: 'btn quiet slim', onclick: wrap('<b>', '</b>') }, 'Жирный'), h('button', { class: 'btn quiet slim', onclick: wrap('<i>', '</i>') }, 'Курсив'), h('button', { class: 'btn quiet slim', onclick: wrap('<a href="https://">', '</a>') }, 'Ссылка')),
+    h('button', { class: 'btn wide', style: 'margin-top:16px', onclick: async function (e) {
+      var button = e.currentTarget, r = await act(button, 'post_preview', { text: field.value });
+      if (!r.ok) return;
+      if (!(await ask('Разослать пост?', ['Получат: ' + num(r.count) + '. Предпросмотр уже в вашем чате с ботом, люди увидят его точно так же. Не удаляйте его, пока рассылка идёт.', 'Отменить отправку потом нельзя.'], 'Разослать'))) { await call('post_cancel'); toast('Не отправлено, текст остался здесь'); return; }
+      var s = await act(button, 'post_send', { post: r.post });
+      if (s.ok) { post = ''; haptic('success'); toast('Рассылка началась, получателей: ' + num(s.count)); go('overview'); }
+    } }, 'Посмотреть и отправить'),
+    h('div', { class: 'list', style: 'margin-top:22px' }, row('plane', 'Пост с фото или видео', 'Бот попросит прислать его в чат', async function (e) { var r = await act(e.currentTarget, 'post_media'); if (r.ok) openTelegram(BOT); })));
+};
+PART.ai = async function (put, fail) {
+  var show = function (r) {
+    var question = h('input', { maxlength: 500, placeholder: 'Например: не приходят уведомления' }), report = h('div', { style: 'margin-top:10px' });
+    put(h('div', { class: 'list' }, h('button', { class: 'row', role: 'switch', 'aria-checked': String(!r.off), onclick: async function (e) { var x = await act(e.currentTarget, 'ai_set', { on: r.off }); if (x.ok) show(x); } },
+      h('span', { class: 't' }, h('b', null, 'ИИ отвечает клиентам'), h('span', null, !r.connected ? 'Ни одна модель не подключена к серверу' : r.off ? 'Выключен: все вопросы приходят вам' : 'Сложное передаёт вам')), h('span', { class: 'switch' }))),
+    h('div', { class: 'nums', style: 'margin-top:10px' }, [[r.answered, 'ответил за сутки'], [r.failed, 'не смог ответить'], [r.live, 'чатов ведёте вы'], [r.groq ? 'Есть' : 'Нет', 'запасной ИИ (Groq)']].map(function (x) { return h('div', null, h('b', null, x[0]), h('span', null, x[1])); })),
+    r.note && h('div', { class: 'card', style: 'margin-top:10px' }, h('p', null, r.note)),
+    r.error && h('div', { class: 'card', style: 'margin-top:10px' }, h('h3', null, 'Последняя ошибка, ' + stamp(r.error.t)), h('p', { class: 'muted small', style: 'margin-top:6px;overflow-wrap:anywhere' }, r.error.model + ': ' + r.error.text), h('p', { style: 'margin-top:8px' }, r.error.hint)),
+    h('div', { class: 'btns' }, h('button', { class: 'btn quiet', onclick: async function (e) { toast('Перезапускаю и проверяю'); var x = await act(e.currentTarget, 'ai_resume'); if (x.ok) show(x); } }, 'Перезапустить ИИ')),
+    h('p', { class: 'faint small', style: 'margin-top:8px' }, 'Включит ИИ, вернёт ему все ваши чаты и проверит, что он отвечает.'),
+    h('h2', null, 'Проверить ответ'), h('label', { class: 'f', style: 'margin-top:0' }, 'Вопрос клиента', question), h('button', { class: 'btn', style: 'margin-top:12px', onclick: async function (e) {
+      report.replaceChildren(h('div', { class: 'skel' }));
+      var x = await act(e.currentTarget, 'ai_test', { question: question.value });
+      report.replaceChildren();
+      if (x.ok) report.appendChild(h('div', { class: 'card' }, h('pre', null, x.report)));
+    } }, 'Спросить все модели'), report);
+  };
+  var r = await call('ai');
+  if (!r.ok) return fail(r);
+  show(r);
+};
+PART.bans = async function (put, fail) {
+  var r = await call('bans');
+  if (!r.ok) return fail(r);
+  put(h('div', { class: 'list' }, r.list.length ? r.list.map(function (x) {
+    return h('button', { class: 'row', onclick: function () { openPerson(x.id); } }, avatar(x.name || x.username, 'off'), h('span', { class: 't' }, h('b', null, x.name || (x.username ? '@' + x.username : 'ID ' + x.id)), h('span', null, (x.kind === 'ban' ? 'Заблокирован' : 'Не пишет в поддержку') + (x.reason ? ': ' + x.reason : ''))), h('span', { class: 'end' }, x.until ? 'до ' + stamp(x.until) : 'бессрочно'));
+  }) : empty('Ограничений нет', 'Заблокировать или ограничить можно в карточке человека.')));
+};
+

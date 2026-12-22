@@ -640,7 +640,11 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
 
   // 12. Admin panel: only Telegram-signed data from the admin's account opens it.
   const ADMIN = 800000000 + 80000000 + 7000000 + 825713;
-  const adminApi = (initData) => post('/api/admin', { initData });
+  // As the admin's site does: Telegram's data for a pass, then the numbers with it.
+  const adminApi = async (initData, action = 'overview') => {
+    const entry = await post('/api/admin', { action: 'hello', initData });
+    return entry.status === 200 ? post('/api/admin', { action, pass: entry.body.pass }) : entry;
+  };
   r = await adminApi(call({ op: 'webappdata', id: 300 }));
   check('admin api: other user refused', [r.status, r.body.list], [403, undefined]);
   r = await adminApi(call({ op: 'webappdata', id: 300, forge: ADMIN }));
@@ -664,13 +668,13 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   const queueReach = q('SELECT tg_id FROM friends WHERE stopped = 0 UNION SELECT tg_id FROM owners WHERE tg_id NOT IN (SELECT tg_id FROM friends WHERE stopped = 1)').filter((x) => x.tg_id !== ADMIN).length;
   check('reach equals broadcast recipients', r.body.users.reach, queueReach);
   check('counts add up', r.body.users.stopped >= 1 && r.body.users.botOnly >= 1 && r.body.users.all === r.body.list.length, true);
-  const names = await post('/api/admin', { initData: call({ op: 'webappdata', id: ADMIN }), action: 'names' });
+  const names = await adminApi(call({ op: 'webappdata', id: ADMIN }), 'names');
   check('names action looks up unknown names', [names.status, (names.body.names[4242] || {}).username], [200, 'tg4242']);
   r = await adminApi(call({ op: 'webappdata', id: ADMIN }));
   check('looked-up name kept', (r.body.list.find((x) => x.id === 4242) || {}).username, 'tg4242');
   q('DELETE FROM friends WHERE tg_id IN (5151, 5252)');
   r = await worker.fetch({ url: 'https://bot.example/admin', method: 'GET', headers: { get: () => null } }, env);
-  check('admin page served without data', [r.status, /api\/site/.test(r.body), /887825713/.test(r.body)], [200, true, false]);
+  check('admin page served without data', [r.status, /api\/admin/.test(r.body), /887825713/.test(r.body)], [200, true, false]);
   sent.length = 0;
   await update({ message_id: 90, from: admin, chat: { id: ADMIN, type: 'private' }, text: '/admin' });
   check('/admin sends the web-app button', sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard[0][0].web_app.url), ['https://bot.example/admin']);
@@ -728,13 +732,23 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('site: forged data refused', (await site('hello', { initData: call({ op: 'webappdata', id: 300, forge: ADMIN }) })).status, 403);
   check('site: no pass refused', (await site('home', {})).status, 401);
   const me = await hello(610);
-  check('site: hello', [me.ok, me.id, me.admin, me.streaks], [true, 610, false, []]);
+  check('site: hello', [me.ok, me.id, me.streaks], [true, 610, []]);
   check('site: pass moved to another account refused', (await site('home', { pass: me.pass.replace(/^610/, String(ADMIN)) })).status, 401);
   check('site: expired pass refused', (await site('home', { pass: me.pass.replace(/\.\d+\./, '.1.') })).status, 401);
-  for (const action of ['overview', 'names', 'user', 'dialogs', 'dialog', 'take', 'give', 'msg', 'restrict', 'lift', 'bans', 'feedback', 'ai', 'ai_set', 'ai_resume', 'ai_test', 'post_preview', 'post_send', 'post_cancel', 'post_media']) {
-    r = await site('a:' + action, { pass: me.pass, id: 5, text: 'x' });
-    if (r.status !== 403) check('site: a:' + action + ' only for the admin', r.status, 403);
+  // The two sites do not mix: neither pass opens the other's route, and the clients' route has no admin action at all.
+  const panel = async (action, more) => post('/api/admin', { action, ...more });
+  const boss = (await panel('hello', { initData: call({ op: 'webappdata', id: ADMIN }) })).body;
+  check('admin: signed in', [boss.ok, boss.id], [true, ADMIN]);
+  const bossAsClient = await hello(ADMIN);
+  check('admin: the clients\' pass does not open the panel', [(await panel('overview', { pass: me.pass })).status, (await panel('overview', { pass: bossAsClient.pass })).status], [401, 401]);
+  check('admin: its pass does not open the clients\' site', (await site('home', { pass: boss.pass })).status, 401);
+  const ADMIN_ACTIONS = ['overview', 'names', 'user', 'dialogs', 'dialog', 'take', 'give', 'msg', 'restrict', 'lift', 'bans', 'feedback', 'ai', 'ai_set', 'ai_resume', 'ai_test', 'post_preview', 'post_send', 'post_cancel', 'post_media'];
+  const taken = [];
+  for (const action of ADMIN_ACTIONS) {
+    if ((await site(action, { pass: bossAsClient.pass, id: 5, text: 'x' })).body.text !== 'unknown action') taken.push(action);
+    if ((await panel(action, { pass: me.pass, id: 5, text: 'x' })).status !== 401) taken.push('panel ' + action);
   }
+  check('site: no admin action on the clients\' route', taken, []);
   await sync('C', { v: 2, pairs: [{ ...restorePair, friend: 610, restorableDay: today - 1, day: today, theirs: 1 }] });
   r = await site('home', { pass: me.pass });
   check('site: streak listed', r.body.streaks.map((s) => [s.owner, s.mine, s.theirs, s.restore]), [[200, 1, 0, true]]);
@@ -755,40 +769,44 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('site: message shown as passed on', r.body.messages.map((m) => m.by), ['me', 'note']);
   const passed = sent.filter((m) => /с сайта:[^]*Не работает перевод/.test(m.text || ''));
   check('site: message in the inbox once, answerable', [passed.length, q('SELECT COUNT(*) AS c FROM support WHERE user_id = 610')[0].c], [1, 1]);
-  const boss = await hello(ADMIN);
-  check('site: the admin is known', boss.admin, true);
-  r = await site('a:dialog', { pass: boss.pass, id: 610 });
+  r = await panel('dialog', { pass: boss.pass, id: 610 });
   check('site admin: reads the dialog', r.body.messages.map((m) => m.text), ['Не работает перевод', 'Передано вам']);
   sent.length = 0;
-  r = await site('a:msg', { pass: boss.pass, id: 610, text: 'Уже чиним' });
+  r = await panel('msg', { pass: boss.pass, id: 610, text: 'Уже чиним' });
   check('site admin: answer delivered, chat taken over', [r.body.ok, r.body.live, sent.some((m) => m.chat_id === 610 && m.text === 'Уже чиним')], [true, true, true]);
   r = await site('chat', { pass: me.pass });
   check('site: the answer is in the chat', r.body.messages.slice(-1).map((m) => [m.by, m.text]), [['dev', 'Уже чиним']]);
   r = await site('chat', { pass: (await hello(611)).pass });
   check('site: another person sees none of it', r.body.messages, []);
-  r = await site('a:give', { pass: boss.pass, id: 610 });
+  r = await panel('give', { pass: boss.pass, id: 610 });
   check('site admin: chat given back', r.body.live, false);
   for (let i = 0; i < 12; i++) r = await site('send', { pass: me.pass, text: 'спам ' + i });
   check('site: flood stopped', [r.body.ok, q("SELECT COUNT(*) AS c FROM ai_log WHERE user_id = 610 AND question != ''")[0].c], [false, 10]);
-  await site('a:restrict', { pass: boss.pass, id: 610, kind: 'mute', seconds: 3600, reason: 'спам' });
+  await panel('restrict', { pass: boss.pass, id: 610, kind: 'mute', seconds: 3600, reason: 'спам' });
   check('site: a muted person cannot write', /не можете писать/.test((await site('send', { pass: me.pass, text: 'привет' })).body.text), true);
-  check('site admin: listed among restrictions', (await site('a:bans', { pass: boss.pass })).body.list.map((x) => [x.id, x.kind, x.reason]), [[610, 'mute', 'спам']]);
-  r = await site('a:lift', { pass: boss.pass, id: 610, kind: 'mute' });
+  check('site admin: listed among restrictions', (await panel('bans', { pass: boss.pass })).body.list.map((x) => [x.id, x.kind, x.reason]), [[610, 'mute', 'спам']]);
+  r = await panel('lift', { pass: boss.pass, id: 610, kind: 'mute' });
   check('site admin: restriction lifted', [r.body.ok, q('SELECT COUNT(*) AS c FROM bot_bans')[0].c], [true, 0]);
-  check('site admin: cannot restrict themselves', (await site('a:restrict', { pass: boss.pass, id: ADMIN, kind: 'ban' })).body.ok, false);
+  check('site admin: cannot restrict themselves', (await panel('restrict', { pass: boss.pass, id: ADMIN, kind: 'ban' })).body.ok, false);
   // A broadcast goes only after the preview is confirmed, and only once.
   const queued = () => q('SELECT COUNT(*) AS c FROM broadcast_queue')[0].c;
-  r = await site('a:post_preview', { pass: boss.pass, text: '<b>Новость</b>' });
+  r = await panel('post_preview', { pass: boss.pass, text: '<b>Новость</b>' });
   const shownPost = r.body;
   check('site admin: preview sends nothing out', [shownPost.ok, shownPost.count > 0, queued()], [true, true, 0]);
-  check('site admin: another post is not sent', [(await site('a:post_send', { pass: boss.pass, post: shownPost.post + 1 })).body.ok, queued()], [false, 0]);
-  r = await site('a:post_send', { pass: boss.pass, post: shownPost.post });
+  check('site admin: another post is not sent', [(await panel('post_send', { pass: boss.pass, post: shownPost.post + 1 })).body.ok, queued()], [false, 0]);
+  r = await panel('post_send', { pass: boss.pass, post: shownPost.post });
   check('site admin: post queued', [r.body.count, queued()], [shownPost.count, shownPost.count]);
-  check('site admin: not sent twice', [(await site('a:post_send', { pass: boss.pass, post: shownPost.post })).body.ok, queued()], [false, shownPost.count]);
+  check('site admin: not sent twice', [(await panel('post_send', { pass: boss.pass, post: shownPost.post })).body.ok, queued()], [false, shownPost.count]);
   q('DELETE FROM broadcast_queue'); q('DELETE FROM broadcasts');
-  for (const action of ['overview', 'user', 'dialogs', 'feedback', 'ai']) check('site admin: ' + action, (await site('a:' + action, { pass: boss.pass, id: 610 })).body.ok, true);
-  r = await worker.fetch({ url: 'https://bot.example/', method: 'GET', headers: { get: () => null } }, env);
-  check('site page: public part in, no one named', [r.status, /Как установить AstraGram/.test(r.body), /Боту:|Клиент ругается/.test(r.body), r.body.includes(String(ADMIN)), /script-src 'sha256-/.test(r.headers['content-security-policy'])], [200, true, false, false, true]);
+  for (const action of ['overview', 'user', 'dialogs', 'feedback', 'ai']) check('site admin: ' + action, (await panel(action, { pass: boss.pass, id: 610 })).body.ok, true);
+  const page = async (path) => worker.fetch({ url: 'https://bot.example' + path, method: 'GET', headers: { get: () => null } }, env);
+  const clientPage = await page('/'), adminPage = await page('/admin');
+  check('clients\' page: public part in, no one named', [clientPage.status, /Как установить AstraGram/.test(clientPage.body), /Боту:|Клиент ругается/.test(clientPage.body), clientPage.body.includes(String(ADMIN)), /script-src 'sha256-/.test(clientPage.headers['content-security-policy'])], [200, true, false, false, true]);
+  check('clients\' page: nothing of the admin\'s', /api\/admin|post_send|limitPerson|админ/i.test(clientPage.body), false);
+  check('admin\'s page: nothing of the clients\'', /api\/site|VIEWS\.support|Мои огоньки/.test(adminPage.body), false);
+  sent.length = 0;
+  await update({ message_id: 401, from: admin, chat: { id: ADMIN, type: 'private' }, text: '/menu' });
+  check('/menu: the admin gets only the panel', sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard.flat().filter((b) => b.web_app).map((b) => b.web_app.url)), [['https://bot.example/admin']]);
   sent.length = 0;
   await update({ message_id: 400, from: { id: 612, first_name: 'N', language_code: 'ru' }, chat: { id: 612, type: 'private' }, text: '/start' });
   check('/start opens the site', sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard[0][0].web_app.url), ['https://bot.example/']);

@@ -1,5 +1,7 @@
 import KNOWLEDGE from './knowledge.txt';
-import SITE_PAGE from './site.html';
+import SITE_SHELL from './site-shell.html';
+import SITE_CLIENT from './site-client.txt';
+import SITE_ADMIN from './site-admin.txt';
 // AstraGram streak bot (Cloudflare Worker + D1).
 //
 // AstraGram counts a streak (огонёк) on the phone from the chat's messages. When its user connects this bot, the app
@@ -2515,10 +2517,10 @@ async function drainBroadcast(env) {
 
 function adminPanel() {
   return {
-    text: '🛡 <b>Панель администратора</b>\n\nЛюди, диалоги, отзывы, рассылка и ИИ — на сайте. Отвечать клиентам можно и здесь: <b>reply</b> на пересланное сообщение.',
+    text: '🛡 <b>Админка AstraGram</b>\n\nЛюди, диалоги, отзывы, рассылка и ИИ — на отдельном сайте, он открывается только у вас. Отвечать клиентам можно и здесь: <b>reply</b> на пересланное сообщение.',
     parse_mode: 'HTML',
     reply_markup: { inline_keyboard: [
-      ...(workerOrigin ? [[{ text: '🛡 Открыть панель', web_app: { url: `${workerOrigin}/admin` } }]]
+      ...(workerOrigin ? [[{ text: '🛡 Открыть админку', web_app: { url: `${workerOrigin}/admin` } }]]
         : [[{ text: '📊 Статистика', callback_data: 'bc:stats' }], [{ text: '🤖 ИИ-помощник', callback_data: 'bc:ai' }]]),
       [{ text: '📢 Рассылка с фото или видео', callback_data: 'bc:new' }],
     ] },
@@ -2822,7 +2824,7 @@ async function handleModeration(env, text, targetId, where) {
 // The admin's own "/" menu: set for the admin's chat only (scope chat), so nobody else ever sees these commands; they
 // work only from the admin's ID anyway (isAdmin). Set at every deploy (/setup) and again whenever the list changed.
 const ADMIN_COMMANDS = [
-  { command: 'menu', description: '🛡 Открыть сайт и панель' },
+  { command: 'menu', description: '🛡 Открыть админку' },
   { command: 'post', description: '📢 Рассылка с фото или видео' },
   { command: 'cancel', description: '✖️ Отменить рассылку' },
   { command: 'resume', description: '🔄 Перезапустить ИИ' },
@@ -3092,6 +3094,8 @@ async function handleSetup(url, env) {
   await tg(env, 'setMyCommands', { commands: USER_COMMANDS });
   // The button beside the message field opens the site instead of the list of commands.
   const menu = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'AstraGram', web_app: { url: `${url.origin}/` } } });
+  // The admin's own chat gets the admin's site there instead.
+  await tg(env, 'setChatMenuButton', { chat_id: ADMIN_ID, menu_button: { type: 'web_app', text: 'Админка', web_app: { url: `${url.origin}/admin` } } });
   const admin = await setAdminCommands(env);
   await tg(env, 'setMyDescription', { description: BOT_DESCRIPTION });
   await tg(env, 'setMyShortDescription', { short_description: BOT_SHORT_DESCRIPTION });
@@ -3114,9 +3118,10 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/unlink') return handleUnlink(request, env);
     if (request.method === 'POST' && url.pathname === '/api/delete') return handleDelete(request, env);
     if (request.method === 'POST' && url.pathname === '/api/login') return handleLogin(request, env);
-    if (request.method === 'POST' && url.pathname === '/api/admin') return handleAdminApi(request, env);
+    if (request.method === 'POST' && url.pathname === '/api/admin') return handleAdminApi(request, env, ctx);
     if (request.method === 'POST' && url.pathname === '/api/site') return handleSiteApi(request, env, ctx);
-    if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) return sitePage();
+    if (request.method === 'GET' && url.pathname === '/') return sitePage('client');
+    if (request.method === 'GET' && url.pathname === '/admin') return sitePage('admin');
     // The page the signed web-app data is requested for: the app reads the data from the address and never opens it.
     if (url.pathname === '/webapp') return new Response('<!doctype html><title>AstraGram</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
     if (request.method === 'POST' && url.pathname === '/api/ai-check') return handleAiCheck(request, env);
@@ -3153,8 +3158,7 @@ export default {
 
 
 // ---------------------------------------------------------------------------------------------------------------
-// The admin's numbers and people. /api/admin answers only when Telegram's signed web-app data names the admin's account;
-// the site (below) shows the same through /api/site.
+// The admin's numbers and people, for the admin's site (GET /admin, handleAdminApi below).
 
 // The worker's own address, taken from Telegram's webhook calls, for the panel's web-app button.
 let workerOrigin = '';
@@ -3164,7 +3168,7 @@ function adminAppButton() {
   return {
     text: '🛡 <b>Админ-панель</b>\n\nСтатистика AstraGram: выпуски, скачивания, пользователи. Открывается только у вас.',
     parse_mode: 'HTML',
-    reply_markup: { inline_keyboard: [[{ text: '🛡 Открыть админ-панель', web_app: { url: `${workerOrigin}/admin` } }]] },
+    reply_markup: { inline_keyboard: [[{ text: '🛡 Открыть админку', web_app: { url: `${workerOrigin}/admin` } }]] },
   };
 }
 
@@ -3271,25 +3275,6 @@ async function adminResolveNames(env, t) {
   return { names, done: batch.length, left };
 }
 
-async function handleAdminApi(request, env) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ ok: false, error: 'body' }, 400);
-  }
-  const t = now();
-  const user = await verifiedWebAppUser(env, body && body.initData, t);
-  if (!user) return json({ ok: false, error: 'signature' }, 403);
-  if (!isAdmin(user.id)) return json({ ok: false, error: 'forbidden' }, 403);
-
-  // Names are looked up in small batches, one request each, so the panel opens at once and fills in as they arrive.
-  if (body.action === 'names') {
-    return json({ ok: true, ...(await adminResolveNames(env, t)) });
-  }
-  return json({ ok: true, ...(await adminOverview(env, t)) });
-}
-
 async function adminOverview(env, t) {
   const count = async (sql, ...args) => ((await env.DB.prepare(sql).bind(...args).first()) || {}).c || 0;
   const day = 86400;
@@ -3329,10 +3314,11 @@ async function adminOverview(env, t) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The site (GET /, site.html): everything the bot does, as pages. Opened from the bot it knows the person by Telegram's
-// signed web-app data; in an ordinary browser it shows only the public part (answers, settings, news). The page itself
-// holds nobody's data: it asks POST /api/site, which answers a person only about themselves and does the `a:` actions
-// only for the admin.
+// Two sites, kept apart. The clients' (GET /, site-client.txt) does everything the bot does for a person and asks
+// POST /api/site, which answers them only about themselves and has no admin action. The admin's (GET /admin,
+// site-admin.txt) asks POST /api/admin, which lets in only the admin's account. Each signs in by Telegram's web-app data
+// and gets its own pass: a clients' pass is not valid for the admin's route, even the admin's own. The look and the
+// helpers both share are in site-shell.html. The pages themselves hold nobody's data.
 
 // Telegram's signature is good for LOGIN_MAX_AGE, and a page stays open longer: "hello" swaps it for the server's own
 // pass, "<id>.<expires>.<ru>.<signature>", which the page keeps for as long as its tab lives.
@@ -3341,18 +3327,19 @@ const SITE_PASS = 6 * 3600;
 const SITE_MESSAGES = 10;
 const SITE_MESSAGE_MAX = 2000;
 
-async function sitePassSignature(env, body) {
-  return [...await hmac(new TextEncoder().encode(`${env.BOT_TOKEN}:site`), body)].map((b) => b.toString(16).padStart(2, '0')).join('');
+// `realm`: 'site' or 'admin'.
+async function sitePassSignature(env, realm, body) {
+  return [...await hmac(new TextEncoder().encode(`${env.BOT_TOKEN}:${realm}`), body)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function sitePass(env, id, ru, t) {
+async function sitePass(env, realm, id, ru, t) {
   const body = `${id}.${t + SITE_PASS}.${ru ? 1 : 0}`;
-  return `${body}.${await sitePassSignature(env, body)}`;
+  return `${body}.${await sitePassSignature(env, realm, body)}`;
 }
 
-async function sitePassUser(env, pass, t) {
+async function sitePassUser(env, realm, pass, t) {
   const match = typeof pass === 'string' && env.BOT_TOKEN ? pass.match(/^((\d{1,16})\.(\d{1,12})\.([01]))\.([0-9a-f]{64})$/) : null;
-  if (!match || !timingSafeEqual(await sitePassSignature(env, match[1]), match[5]) || Number(match[3]) <= t) return null;
+  if (!match || !timingSafeEqual(await sitePassSignature(env, realm, match[1]), match[5]) || Number(match[3]) <= t) return null;
   return { id: Number(match[2]), ru: match[4] === '1' };
 }
 
@@ -3375,27 +3362,33 @@ const SITE_INFO = (() => {
   };
 })();
 
-let siteResponse = null;
+const sitePages = {};
 
-// The page with the public part in it. Its one script is allowed by hash, so nothing a person writes can run there.
-async function sitePage() {
-  if (!siteResponse) {
-    const html = SITE_PAGE.replace('/*INFO*/null', () => JSON.stringify(SITE_INFO).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' '));
+// One of the two pages: the shell with that site's own script in it, so neither holds anything of the other (the
+// file's opening note stays on the server). The script
+// is allowed by hash, so nothing a person writes can run there.
+async function sitePage(which) {
+  if (!sitePages[which]) {
+    const page = which === 'admin' ? SITE_ADMIN
+      : SITE_CLIENT.replace('/*INFO*/null', () => JSON.stringify(SITE_INFO).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' '));
+    const html = SITE_SHELL.replace('/*PAGE*/', () => page.replace(/^(?:\/\/.*\n)+/, '')).replace('<title>AstraGram</title>', which === 'admin' ? '<title>AstraGram, админка</title><meta name="robots" content="noindex">' : '<title>AstraGram</title>');
     const script = (html.match(/<script id="site">([\s\S]*?)<\/script>/) || [])[1] || '';
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script)));
-    siteResponse = { html, hash: btoa(String.fromCharCode(...digest)) };
+    sitePages[which] = { html, hash: btoa(String.fromCharCode(...digest)) };
   }
-  return new Response(siteResponse.html, { headers: {
+  return new Response(sitePages[which].html, { headers: {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-cache',
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
     // Telegram's web version shows the page in a frame of its own.
-    'content-security-policy': `default-src 'none'; script-src 'sha256-${siteResponse.hash}' https://telegram.org; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org`,
+    'content-security-policy': `default-src 'none'; script-src 'sha256-${sitePages[which].hash}' https://telegram.org; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org`,
   } });
 }
 
-async function handleSiteApi(request, env, ctx) {
+// Both routes: reads the request, signs the person in, runs the action. `site`: {realm, allowed(id), home(who, t),
+// act(who, action, body, t)}. "hello" comes with Telegram's data, everything else with this route's own pass.
+async function siteApi(request, env, site) {
   let body;
   try {
     body = await request.json();
@@ -3406,27 +3399,44 @@ async function handleSiteApi(request, env, ctx) {
   workerOrigin = new URL(request.url).origin;
   const t = now();
   const action = String(body.action || '');
-
+  let who, pass;
   if (action === 'hello') {
     const user = await verifiedWebAppUser(env, body.initData, t);
     if (!user) return json({ ok: false, error: 'signature' }, 403);
+    if (!site.allowed(user.id)) return json({ ok: false, error: 'forbidden' }, 403);
     await rememberProfile(env, user);
-    const ru = isRussian(user);
-    return json({ ok: true, pass: await sitePass(env, user.id, ru, t), ...(await siteHome(env, user.id, ru, t)) });
+    who = { id: user.id, ru: isRussian(user) };
+    pass = await sitePass(env, site.realm, who.id, who.ru, t);
+  } else {
+    who = await sitePassUser(env, site.realm, body.pass, t);
+    if (!who) return json({ ok: false, error: 'session' }, 401);
+    if (!site.allowed(who.id)) return json({ ok: false, error: 'forbidden' }, 403);
   }
-
-  const who = await sitePassUser(env, body.pass, t);
-  if (!who) return json({ ok: false, error: 'session' }, 401);
   try {
-    if (action.startsWith('a:')) {
-      if (!isAdmin(who.id)) return json({ ok: false, error: 'forbidden' }, 403);
-      return json(await siteAdminAction(env, ctx, action.slice(2), body, t));
-    }
-    return json(await siteUserAction(env, ctx, who, action, body, t));
+    if (action === 'hello' || action === 'home') return json({ ok: true, id: who.id, pass, ...(await site.home(who, t)) });
+    return json(await site.act(who, action, body, t));
   } catch (error) {
-    console.error('site action failed', action, error && error.message);
+    console.error('site action failed', site.realm, action, error && error.message);
     return json({ ok: false, text: who.ru ? 'Не получилось. Попробуйте ещё раз.' : 'That did not work. Try again.' }, 500);
   }
+}
+
+function handleSiteApi(request, env, ctx) {
+  return siteApi(request, env, {
+    realm: 'site',
+    allowed: () => true,
+    home: (who, t) => siteHome(env, who.id, who.ru, t),
+    act: (who, action, body, t) => siteUserAction(env, ctx, who, action, body, t),
+  });
+}
+
+function handleAdminApi(request, env, ctx) {
+  return siteApi(request, env, {
+    realm: 'admin',
+    allowed: isAdmin,
+    home: async () => ({}),
+    act: (who, action, body, t) => siteAdminAction(env, ctx, action, body, t),
+  });
 }
 
 // Work that must finish even when the person closes the page.
@@ -3442,10 +3452,8 @@ async function siteHome(env, userId, ru, t) {
   const asked = new Set(((await env.DB.prepare('SELECT owner_id, day FROM restore_requests WHERE friend_id = ?').bind(userId).all()).results || []).map((r) => `${r.owner_id}:${r.day}`));
   const restriction = isAdmin(userId) ? null : await restrictionOf(env, userId, t);
   return {
-    id: userId,
     ru,
     at: t,
-    admin: isAdmin(userId),
     // A ban closes everything but the person's own data.
     streaks: restriction && restriction.kind === 'ban' ? [] : (await streakRows(env, userId)).map((row) => ({
       owner: row.owner_id,
@@ -3494,13 +3502,11 @@ async function siteDialog(env, userId, admin) {
 async function siteUserAction(env, ctx, who, action, body, t) {
   const { id, ru } = who;
   const restriction = isAdmin(id) ? null : await restrictionOf(env, id, t);
-  const own = ['home', 'reminders', 'delete'];
+  const own = ['reminders', 'delete'];
   if (restriction && (restriction.kind === 'ban' || ['send', 'human'].includes(action)) && !own.includes(action)) {
     return { ok: false, text: restrictionNote(restriction, ru, t) };
   }
   switch (action) {
-    case 'home':
-      return { ok: true, ...(await siteHome(env, id, ru, t)) };
     case 'restore':
       return requestRestore(env, int(body.owner, 0, Number.MAX_SAFE_INTEGER), id, ru);
     case 'mute':
