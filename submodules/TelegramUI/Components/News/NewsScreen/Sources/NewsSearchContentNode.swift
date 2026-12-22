@@ -62,10 +62,6 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         self.listView.readMetrics = nil
     }
 
-    deinit {
-        self.searchDisposable.dispose()
-    }
-
     override func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
         self.listView.reduceMotion = presentationData.reduceMotion
