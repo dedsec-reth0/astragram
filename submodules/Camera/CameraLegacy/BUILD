@@ -13,6 +13,7 @@ swift_library(
         "//submodules/Camera:CameraBundle",
     ],
     deps = [
+        "//submodules/AstraVoice",
         "//submodules/Camera",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/Display:Display",
