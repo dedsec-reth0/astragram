@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 const here = new URL('./', import.meta.url);
 const knowledge = await readFile(new URL('../knowledge.txt', here), 'utf8');
 const source = (await readFile(new URL('../worker.js', here), 'utf8'))
-  .replace("import KNOWLEDGE from './knowledge.txt';", () => `const KNOWLEDGE = ${JSON.stringify(knowledge)};`);
+  .replace("import KNOWLEDGE from './knowledge.txt';", () => `const KNOWLEDGE = ${JSON.stringify(knowledge)};`)
+  .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';");
 const copy = new URL('./worker.eval.mjs', here);
 await writeFile(copy, source + '\nexport { aiSystemPrompt, aiKindOf, aiParse, aiText, AI_MODELS };\n');
 const { aiSystemPrompt, aiKindOf, aiParse, aiText, AI_MODELS } = await import(copy.href);

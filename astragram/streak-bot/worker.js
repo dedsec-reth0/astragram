@@ -1,4 +1,7 @@
 import KNOWLEDGE from './knowledge.txt';
+import SITE_SHELL from './site-shell.html';
+import SITE_CLIENT from './site-client.txt';
+import SITE_ADMIN from './site-admin.txt';
 // AstraGram streak bot (Cloudflare Worker + D1).
 //
 // AstraGram counts a streak (огонёк) on the phone from the chat's messages. When its user connects this bot, the app
@@ -1020,13 +1023,7 @@ async function handleFeedback(request, env) {
 async function sendDonateMenu(env, chatId, ru) {
   const amounts = [50, 100, 250, 500];
   const links = await Promise.all(amounts.map(async (stars) => {
-    const reply = await tg(env, 'createInvoiceLink', {
-      title: ru ? 'Поддержать AstraGram' : 'Support AstraGram',
-      description: ru ? 'Спасибо, что помогаете AstraGram развиваться!' : 'Thank you for helping AstraGram grow!',
-      payload: `donate:${stars}`,
-      currency: 'XTR',
-      prices: [{ label: ru ? 'Поддержка AstraGram' : 'AstraGram support', amount: stars }],
-    }).catch(() => null);
+    const reply = await donationLink(env, stars, ru).catch(() => null);
     return reply && reply.ok && typeof reply.result === 'string' ? { stars, link: reply.result } : null;
   }));
   const buttons = links.filter(Boolean).map((x) => ({ text: `${x.stars} ⭐`, url: x.link }));
@@ -1050,16 +1047,19 @@ async function handleDonate(request, env) {
   }
   const stars = Number(body.stars);
   if (!Number.isInteger(stars) || stars < DONATION_MIN || stars > DONATION_MAX) return json({ error: 'bad amount' }, 400);
-  const ru = body.lang !== 'en';
-  const reply = await tg(env, 'createInvoiceLink', {
+  const reply = await donationLink(env, stars, body.lang !== 'en');
+  if (!reply.ok || typeof reply.result !== 'string') return json({ error: 'telegram' }, 502);
+  return json({ link: reply.result });
+}
+
+function donationLink(env, stars, ru) {
+  return tg(env, 'createInvoiceLink', {
     title: ru ? 'Поддержать AstraGram' : 'Support AstraGram',
     description: ru ? 'Спасибо, что помогаете AstraGram развиваться!' : 'Thank you for helping AstraGram grow!',
     payload: `donate:${stars}`,
     currency: 'XTR',
     prices: [{ label: ru ? 'Поддержка AstraGram' : 'AstraGram support', amount: stars }],
   });
-  if (!reply.ok || typeof reply.result !== 'string') return json({ error: 'telegram' }, 502);
-  return json({ link: reply.result });
 }
 
 async function handlePreCheckout(env, query) {
@@ -1224,11 +1224,16 @@ async function linkOwner(env, hash, tgId, firstName, t) {
 // ---------------------------------------------------------------------------------------------------------------
 // The bot
 
-async function streaksMessage(env, userId, ru) {
-  const rows = (await env.DB.prepare(
+// The streaks others keep with this person, without the owners they muted.
+async function streakRows(env, userId) {
+  return (await env.DB.prepare(
     `SELECT p.*, o.name AS owner_name, o.tz AS owner_tz FROM pairs p JOIN ${LATEST_OWNER} o ON o.tg_id = p.owner_id
      WHERE p.friend_id = ? AND p.owner_id NOT IN (SELECT owner_id FROM muted WHERE friend_id = ?) ORDER BY p.count DESC`
   ).bind(userId, userId).all()).results || [];
+}
+
+async function streaksMessage(env, userId, ru) {
+  const rows = await streakRows(env, userId);
   if (rows.length === 0) {
     return {
       text: ru
@@ -1386,6 +1391,10 @@ async function handleMessage(env, message) {
   }
 
   await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO UPDATE SET stopped = 0').bind(from.id, t).run();
+  if (text === '/start') {
+    await tg(env, 'sendMessage', { chat_id: from.id, ...userMenu(ru) });
+    return;
+  }
   const invite = text.match(/^\/start f(\d{1,20})$/);
   if (invite) {
     const ownerId = Number(invite[1]);
@@ -1407,21 +1416,30 @@ async function handleMessage(env, message) {
   }
   const reply = await streaksMessage(env, from.id, ru);
   const rows = reply.reply_markup ? reply.reply_markup.inline_keyboard : [];
-  rows.push([{ text: ru ? '💬 Поддержка' : '💬 Support', callback_data: 'u:support' }, { text: ru ? '❓ Как это работает' : '❓ How it works', callback_data: 'u:help' }]);
+  rows.push(...(siteRow(ru) || [[{ text: ru ? '💬 Поддержка' : '💬 Support', callback_data: 'u:support' }, { text: ru ? '❓ Как это работает' : '❓ How it works', callback_data: 'u:help' }]]));
   await tg(env, 'sendMessage', { chat_id: from.id, ...reply, reply_markup: { inline_keyboard: rows } });
 }
 
-// The user's menu: what the bot can do, as buttons. `unknown` when it answers a message it did not understand.
+// The bot's site (GET /) as a button that opens inside Telegram; null until the worker knows its own address.
+function siteRow(ru, path = '/') {
+  return workerOrigin ? [[{ text: ru ? '✨ Открыть AstraGram' : '✨ Open AstraGram', web_app: { url: workerOrigin + path } }]] : null;
+}
+
+// The user's menu: the site, where everything is, plus support in the chat (photos and videos can only be sent here).
+// `unknown` when it answers a message it did not understand.
 function userMenu(ru, unknown = false) {
+  const site = siteRow(ru);
+  const about = ru
+    ? 'Огоньки, ответы на вопросы, все настройки, новости и поддержка — на одной странице. Команды помнить не нужно.'
+    : 'Streaks, support, reminders and your data are on one page. There are no commands to remember.';
   return {
     text: unknown
-      ? (ru ? 'Я бот огоньков AstraGram 🔥 Выберите, что нужно:' : 'I am the AstraGram streak bot 🔥 Choose what you need:')
-      : (ru ? '🔥 <b>AstraGram · огоньки</b>\n\nВыберите, что нужно:' : '🔥 <b>AstraGram · streaks</b>\n\nChoose what you need:'),
+      ? (ru ? 'Не понял сообщение. Всё, что умеет бот, открывается кнопкой ниже.' : 'I did not get that. Everything the bot does opens with the button below.')
+      : (ru ? '👻 <b>AstraGram</b>\n\n' : '👻 <b>AstraGram</b>\n\n') + about,
     parse_mode: 'HTML',
     reply_markup: { inline_keyboard: [
-      [{ text: ru ? '🔥 Мои огоньки' : '🔥 My streaks', callback_data: 'u:streaks' }],
+      ...(site || [[{ text: ru ? '🔥 Мои огоньки' : '🔥 My streaks', callback_data: 'u:streaks' }], [{ text: ru ? '❓ Как это работает' : '❓ How it works', callback_data: 'u:help' }]]),
       [{ text: ru ? '💬 Написать в поддержку' : '💬 Write to support', callback_data: 'u:support' }],
-      [{ text: ru ? '❓ Как это работает' : '❓ How it works', callback_data: 'u:help' }],
     ] },
   };
 }
@@ -1527,22 +1545,20 @@ async function handleCallback(env, callback) {
     return;
   }
   const match = (callback.data || '').match(/^r:(\d+)$/);
-  let answer = ru ? 'Не получилось' : 'Could not do that';
-  if (match) {
-    const ownerId = Number(match[1]);
-    const t = now();
-    const pair = await env.DB.prepare(`SELECT p.*, o.name AS owner_name, o.tz AS owner_tz FROM pairs p JOIN ${LATEST_OWNER} o ON o.tg_id = p.owner_id WHERE p.owner_id = ? AND p.friend_id = ?`).bind(ownerId, from.id).first();
-    if (pair && canRestore(pair, t)) {
-      await env.DB.prepare('INSERT OR IGNORE INTO restore_requests (owner_id, friend_id, day, created_at) VALUES (?, ?, ?, ?)').bind(ownerId, from.id, pair.restorable_day, t).run();
-      pair.owner_name = cleanName(pair.owner_name);
-      answer = ru
-        ? `Готово: вчерашний день засчитается, как только AstraGram у ${pair.owner_name} выйдет на связь`
-        : `Done: yesterday counts as soon as ${pair.owner_name}'s AstraGram is online`;
-    } else {
-      answer = ru ? 'Восстановить уже нельзя' : 'It can no longer be restored';
-    }
-  }
+  const answer = match ? (await requestRestore(env, Number(match[1]), from.id, ru)).text : (ru ? 'Не получилось' : 'Could not do that');
   await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: answer, show_alert: true });
+}
+
+// A friend asks to restore yesterday: {ok, text to show them}. The owner's app picks the request up on its next sync.
+async function requestRestore(env, ownerId, friendId, ru) {
+  const t = now();
+  const pair = await env.DB.prepare(`SELECT p.*, o.name AS owner_name, o.tz AS owner_tz FROM pairs p JOIN ${LATEST_OWNER} o ON o.tg_id = p.owner_id WHERE p.owner_id = ? AND p.friend_id = ?`).bind(ownerId, friendId).first();
+  if (!pair || !canRestore(pair, t)) return { ok: false, text: ru ? 'Восстановить уже нельзя' : 'It can no longer be restored' };
+  await env.DB.prepare('INSERT OR IGNORE INTO restore_requests (owner_id, friend_id, day, created_at) VALUES (?, ?, ?, ?)').bind(ownerId, friendId, pair.restorable_day, t).run();
+  const name = cleanName(pair.owner_name);
+  return { ok: true, text: ru
+    ? `Готово: вчерашний день засчитается, как только AstraGram у ${name} выйдет на связь`
+    : `Done: yesterday counts as soon as ${name}'s AstraGram is online` };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2028,6 +2044,10 @@ async function withTyping(env, chatId, work) {
 // /aitest <question>: the admin's own check. Runs every model on the question as a client would ask it and reports
 // each one's answer or error, so a silent AI can be told apart from a missing answer in the knowledge.
 async function adminAiTest(env, question) {
+  await sendAdminLong(env, await aiTestReport(env, question));
+}
+
+async function aiTestReport(env, question) {
   const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Cloudflare: ${env.AI ? 'подключён' : 'НЕТ'}. Запасной (Groq): ${env.GROQ_API_KEY ? 'подключён' : 'нет ключа'}. Выключен командой /ai off: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
   let ok = 0;
   const known = aiKindOf(question);
@@ -2055,7 +2075,7 @@ async function adminAiTest(env, question) {
   }
   lines.push(ok ? `Итог: работает моделей ${ok} из ${aiModels(env).length}, клиентам отвечает первая рабочая (✅ выше всех).` : '🔴 Итог: ни одна модель не ответила — вопросы клиентов идут вам.',
     '«Передаст вам» — ИИ ответил клиенту и попросил разработчика подключиться (ошибка, оплата, нет ответа в базе).');
-  await sendAdminLong(env, lines.join('\n'));
+  return lines.join('\n');
 }
 
 // POST /api/ai-check {model, messages}: one model run for test/ai_eval.mjs, which checks a new prompt or knowledge
@@ -2116,6 +2136,12 @@ async function aiSupportReply(env, message, ru, forwarded) {
   const sent = await tg(env, 'sendMessage', { chat_id: from.id, text: '🤖 ' + reply.text + footer, reply_markup: { inline_keyboard: buttons } });
   if (!sent.ok) return false;
   await aiLog(env, from, question, reply.text, reply.human ? 1 : 0);
+  await aiReport(env, from, question, reply, forwarded);
+  return true;
+}
+
+// The AI's answer in the admin's inbox, under the client's forwarded message or, without one, with the question.
+async function aiReport(env, from, question, reply, forwarded) {
   const uname = from.username ? ` @${from.username}` : '';
   const head = reply.human ? '🙋 Нужен человек — ИИ ответил клиенту и передал вам:' : reply.kind ? AI_KINDS[reply.kind].note : '🤖 ИИ ответил:';
   const note = `${head}\n\n${reply.text}\n\n— Ответьте на это сообщение или нажмите «Взять чат на себя», чтобы переписываться с клиентом самому. Вся переписка: /dialog ${from.id}`;
@@ -2134,7 +2160,6 @@ async function aiSupportReply(env, message, ru, forwarded) {
   }
   const turns = await aiRemember(env, from.id, question, reply.kind ? `[${reply.kind}]` : reply.text);   // the label: the model repeats what it sees
   await kvSet(env, `aih:${from.id}`, JSON.stringify({ turns, t: now(), q: question.slice(0, AI_MAX_QUESTION), to: inboxMessage && inboxMessage.to, mid: inboxMessage && inboxMessage.id }));
-  return true;
 }
 
 // "Ask a human" under an AI answer: the admin gets a nudge as a reply to the AI's answer in the inbox.
@@ -2191,39 +2216,48 @@ async function userIsRussian(env, userId) {
   return true;
 }
 
+// The person as the bot last saw them, in the shape of Telegram's `from`.
+async function knownUser(env, userId) {
+  const profile = await env.DB.prepare('SELECT first_name, username FROM profiles WHERE tg_id = ?').bind(userId).first().catch(() => null);
+  return { id: userId, first_name: profile ? profile.first_name : '', username: profile ? profile.username : '' };
+}
+
 // After the admin's message reached a user: the chat is the admin's now, and the log shows what they wrote.
 async function onAdminRelay(env, userId, message) {
   const started = await startLive(env, userId);
-  const profile = await env.DB.prepare('SELECT first_name, username FROM profiles WHERE tg_id = ?').bind(userId).first().catch(() => null);
-  const from = { id: userId, first_name: profile ? profile.first_name : '', username: profile ? profile.username : '' };
-  await aiLog(env, from, '', (message.text || message.caption || '[медиа]').trim(), 3);
+  await aiLog(env, await knownUser(env, userId), '', (message.text || message.caption || '[медиа]').trim(), 3);
   if (started) {
     const chat = message.chat.id;
     await tg(env, 'sendMessage', { chat_id: chat, message_thread_id: message.message_thread_id, text: '🧑‍💻 Чат ваш: ИИ молчит, сообщения клиента приходят сюда сразу. Вернуть ИИ — кнопкой.', reply_markup: takeoverKeyboard(userId, true) });
   }
 }
 
+// The admin takes a client's chat over, or gives it back to the AI; the client is told.
+async function setTakeover(env, userId, take) {
+  const who = await knownUser(env, userId);
+  if (take) {
+    await startLive(env, userId);
+    await aiLog(env, who, '', '', 5);
+    return;
+  }
+  const was = await isLive(env, userId);
+  await env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`live:${userId}`).run();
+  await aiLog(env, who, '', '', 6);
+  if (was) {
+    const ru = await userIsRussian(env, userId);
+    await tg(env, 'sendMessage', { chat_id: userId, text: ru
+      ? '🤖 Разработчик вышел из чата. Если появится вопрос — /support, сначала ответит ИИ-помощник.'
+      : '🤖 The developer left the chat. For a new question use /support; the AI helper answers first.' });
+  }
+}
+
 async function handleTakeover(env, callback) {
   const [, action, id] = callback.data.split(':');
   const userId = Number(id);
-  const profile = await env.DB.prepare('SELECT first_name, username FROM profiles WHERE tg_id = ?').bind(userId).first().catch(() => null);
-  const who = { id: userId, first_name: profile ? profile.first_name : '', username: profile ? profile.username : '' };
-  if (action === 'take') {
-    await startLive(env, userId);
-    await aiLog(env, who, '', '', 5);
-    await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'Чат ваш: ИИ молчит, сообщения клиента приходят сюда сразу. Отвечайте на них.', show_alert: true });
-  } else {
-    const was = await isLive(env, userId);
-    await env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`live:${userId}`).run();
-    await aiLog(env, who, '', '', 6);
-    if (was) {
-      const ru = await userIsRussian(env, userId);
-      await tg(env, 'sendMessage', { chat_id: userId, text: ru
-        ? '🤖 Разработчик вышел из чата. Если появится вопрос — /support, сначала ответит ИИ-помощник.'
-        : '🤖 The developer left the chat. For a new question use /support; the AI helper answers first.' });
-    }
-    await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'ИИ снова отвечает этому клиенту.' });
-  }
+  await setTakeover(env, userId, action === 'take');
+  await tg(env, 'answerCallbackQuery', action === 'take'
+    ? { callback_query_id: callback.id, text: 'Чат ваш: ИИ молчит, сообщения клиента приходят сюда сразу. Отвечайте на них.', show_alert: true }
+    : { callback_query_id: callback.id, text: 'ИИ снова отвечает этому клиенту.' });
   if (callback.message) {
     await tg(env, 'editMessageReplyMarkup', { chat_id: callback.message.chat.id, message_id: callback.message.message_id, reply_markup: takeoverKeyboard(userId, action === 'take') });
   }
@@ -2279,6 +2313,11 @@ async function adminAiStatus(env, note) {
 // /resume: the AI answers everyone again. Turns it on, gives every taken-over chat back to it, forgets the last error
 // and asks one model a test question, so the admin sees at once whether it works.
 async function adminAiResume(env) {
+  const { returned, check } = await aiResume(env);
+  await adminAiStatus(env, `🔄 ИИ перезапущен: включён${returned ? `, ему возвращено чатов: ${returned}` : ''}.\n${check}`);
+}
+
+async function aiResume(env) {
   await kvSet(env, 'ai_off', '');
   const live = await liveChats(env);
   await env.DB.prepare("DELETE FROM kv WHERE key LIKE 'live:%' OR key IN ('ai_last_error', 'ai_fail_alert', 'ai_skip', 'ai_spent')").run();
@@ -2296,7 +2335,7 @@ async function adminAiResume(env) {
       }
     }
   }
-  await adminAiStatus(env, `🔄 ИИ перезапущен: включён${live.length ? `, ему возвращено чатов: ${live.length}` : ''}.\n${check}`);
+  return { returned: live.length, check };
 }
 
 // Sends `text` to the admin in pieces that fit a Telegram message.
@@ -2478,13 +2517,12 @@ async function drainBroadcast(env) {
 
 function adminPanel() {
   return {
-    text: '🛠 <b>Панель администратора</b>\n\n• Ответьте <b>reply</b> на пересланное сообщение пользователя, чтобы написать ему.\n• «Новый пост» — рассылка всем.\n• Если ИИ перестал отвечать — /resume.',
+    text: '🛡 <b>Админка AstraGram</b>\n\nЛюди, диалоги, отзывы, рассылка и ИИ — на отдельном сайте, он открывается только у вас. Отвечать клиентам можно и здесь: <b>reply</b> на пересланное сообщение.',
     parse_mode: 'HTML',
     reply_markup: { inline_keyboard: [
-      [{ text: '📢 Новый пост', callback_data: 'bc:new' }],
-      [{ text: '📊 Статистика', callback_data: 'bc:stats' }],
-      [{ text: '🤖 ИИ-помощник', callback_data: 'bc:ai' }],
-      ...(workerOrigin ? [[{ text: '🛡 Админ-панель', web_app: { url: `${workerOrigin}/admin` } }]] : []),
+      ...(workerOrigin ? [[{ text: '🛡 Открыть админку', web_app: { url: `${workerOrigin}/admin` } }]]
+        : [[{ text: '📊 Статистика', callback_data: 'bc:stats' }], [{ text: '🤖 ИИ-помощник', callback_data: 'bc:ai' }]]),
+      [{ text: '📢 Рассылка с фото или видео', callback_data: 'bc:new' }],
     ] },
   };
 }
@@ -2647,6 +2685,25 @@ function escapeHtml(value) {
   return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// Bans or mutes a person (`until`: 0 is until lifted) and tells them.
+async function restrict(env, userId, kind, until, reason, t) {
+  await env.DB.prepare('INSERT INTO bot_bans (tg_id, kind, until, reason, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET kind = excluded.kind, until = excluded.until, reason = excluded.reason, created_at = excluded.created_at')
+    .bind(userId, kind, until, reason, t).run();
+  // A banned or muted person's chat is no longer taken over by the admin, nor in support mode.
+  await kvSet(env, `live:${userId}`, '');
+  await kvSet(env, `bannote:${userId}`, kind === 'ban' ? String(t) : '');
+  await tg(env, 'sendMessage', { chat_id: userId, text: restrictionNote({ kind, until, reason }, true, t) });
+}
+
+// Lifts a ban or a mute and tells the person; false when there was none.
+async function liftRestriction(env, userId, kind) {
+  const removed = await env.DB.prepare('DELETE FROM bot_bans WHERE tg_id = ? AND kind = ?').bind(userId, kind).run();
+  if (!(removed.meta && removed.meta.changes)) return false;
+  await kvSet(env, `bannote:${userId}`, '');
+  await tg(env, 'sendMessage', { chat_id: userId, text: kind === 'ban' ? '✅ Доступ к боту AstraGram снова открыт.' : '✅ Вы снова можете писать в поддержку.' });
+  return true;
+}
+
 // A moderation command. `targetId`: the person of the forwarded message it replies to, or null (then the ID comes
 // from the text). `where`: where to answer. Returns false when the text is not a moderation command.
 async function handleModeration(env, text, targetId, where) {
@@ -2729,13 +2786,10 @@ async function handleModeration(env, text, targetId, where) {
 
   if (command === 'unban' || command === 'unmute') {
     const kind = command === 'unban' ? 'ban' : 'mute';
-    const removed = await env.DB.prepare('DELETE FROM bot_bans WHERE tg_id = ? AND kind = ?').bind(userId, kind).run();
-    if (!(removed.meta && removed.meta.changes)) {
+    if (!(await liftRestriction(env, userId, kind))) {
       await say(`У ${who} нет ${kind === 'ban' ? 'бана' : 'мута'}.`);
       return true;
     }
-    await kvSet(env, `bannote:${userId}`, '');
-    await tg(env, 'sendMessage', { chat_id: userId, text: kind === 'ban' ? '✅ Доступ к боту AstraGram снова открыт.' : '✅ Вы снова можете писать в поддержку.' });
     await say(`${kind === 'ban' ? '✅ Разблокирован' : '🔊 Мут снят'}: ${who}`);
     return true;
   }
@@ -2761,12 +2815,7 @@ async function handleModeration(env, text, targetId, where) {
     }
   }
   const reason = clip(args.trim(), 200) || '';
-  await env.DB.prepare('INSERT INTO bot_bans (tg_id, kind, until, reason, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET kind = excluded.kind, until = excluded.until, reason = excluded.reason, created_at = excluded.created_at')
-    .bind(userId, command, until, reason, t).run();
-  // A banned or muted person's chat is no longer taken over by the admin, nor in support mode.
-  await kvSet(env, `live:${userId}`, '');
-  await kvSet(env, `bannote:${userId}`, command === 'ban' ? String(t) : '');
-  await tg(env, 'sendMessage', { chat_id: userId, text: restrictionNote({ kind: command, until, reason }, true, t) });
+  await restrict(env, userId, command, until, reason, t);
   const term = until > 0 ? `на ${durationText(until - t)}` : 'бессрочно';
   await say(`${command === 'ban' ? '⛔ Заблокирован' : '🔇 Мут'} ${term}: ${who}${reason ? `\nПричина: ${escapeHtml(reason)}` : ''}\n\nСнять: <code>/${command === 'ban' ? 'unban' : 'unmute'} ${userId}</code>`);
   return true;
@@ -2775,25 +2824,17 @@ async function handleModeration(env, text, targetId, where) {
 // The admin's own "/" menu: set for the admin's chat only (scope chat), so nobody else ever sees these commands; they
 // work only from the admin's ID anyway (isAdmin). Set at every deploy (/setup) and again whenever the list changed.
 const ADMIN_COMMANDS = [
-  { command: 'post', description: '📢 Новый пост (рассылка)' },
-  { command: 'stats', description: '📊 Статистика' },
-  { command: 'dialogs', description: '💬 Диалоги клиентов с ИИ' },
-  { command: 'ai', description: '🤖 Состояние ИИ-помощника и кнопки управления' },
-  { command: 'resume', description: '🔄 Перезапустить ИИ (если перестал отвечать)' },
-  { command: 'ai_on', description: '▶️ Включить ИИ' },
-  { command: 'ai_off', description: '⏸ Выключить ИИ' },
-  { command: 'aitest', description: '🧪 Задать ИИ пробный вопрос' },
-  { command: 'ban', description: '⛔ Заблокировать: /ban ID причина (или ответом)' },
-  { command: 'unban', description: '✅ Разблокировать: /unban ID' },
-  { command: 'mute', description: '🔇 Мут на время: /mute ID 2ч причина' },
-  { command: 'unmute', description: '🔊 Снять мут: /unmute ID' },
-  { command: 'banlist', description: '📋 Кто заблокирован и в муте' },
-  { command: 'user', description: '👤 Карточка человека: /user ID' },
-  { command: 'msg', description: '✉️ Написать человеку: /msg ID текст' },
-  { command: 'admin', description: '🛡 Админ-панель (мини-приложение)' },
-  { command: 'menu', description: 'Панель администратора' },
+  { command: 'menu', description: '🛡 Открыть админку' },
+  { command: 'post', description: '📢 Рассылка с фото или видео' },
   { command: 'cancel', description: '✖️ Отменить рассылку' },
-  { command: 'streaks', description: '🔥 Мои огоньки' },
+  { command: 'resume', description: '🔄 Перезапустить ИИ' },
+];
+// Everybody's "/" menu is short too: the site does the rest. Commands that left these lists still work when typed.
+const USER_COMMANDS = [
+  { command: 'menu', description: 'Открыть AstraGram' },
+  { command: 'support', description: 'Написать в поддержку' },
+  { command: 'privacy', description: 'Какие данные хранит бот' },
+  { command: 'stop', description: 'Выключить напоминания и новости' },
 ];
 
 async function setAdminCommands(env) {
@@ -3050,23 +3091,19 @@ async function handleSetup(url, env) {
     secret_token: await webhookSecret(env),
     allowed_updates: ['message', 'callback_query', 'pre_checkout_query'],
   });
-  await tg(env, 'setMyCommands', { commands: [
-    { command: 'streaks', description: 'Мои огоньки' },
-    { command: 'menu', description: 'Меню' },
-    { command: 'support', description: 'Написать в поддержку' },
-    { command: 'help', description: 'Как работает огонёк' },
-    { command: 'privacy', description: 'Какие данные хранит бот' },
-    { command: 'stop', description: 'Выключить напоминания и новости' },
-    { command: 'paysupport', description: 'Помощь с оплатой' },
-  ] });
+  await tg(env, 'setMyCommands', { commands: USER_COMMANDS });
+  // The button beside the message field opens the site instead of the list of commands.
+  const menu = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'AstraGram', web_app: { url: `${url.origin}/` } } });
+  // The admin's own chat gets the admin's site there instead.
+  await tg(env, 'setChatMenuButton', { chat_id: ADMIN_ID, menu_button: { type: 'web_app', text: 'Админка', web_app: { url: `${url.origin}/admin` } } });
   const admin = await setAdminCommands(env);
   await tg(env, 'setMyDescription', { description: BOT_DESCRIPTION });
   await tg(env, 'setMyShortDescription', { short_description: BOT_SHORT_DESCRIPTION });
-  return json({ ok: hook.ok === true, username: me.result.username, server: url.origin, adminCommands: admin.ok === true ? ADMIN_COMMANDS.length : (admin.description || 'failed') });
+  return json({ ok: hook.ok === true, username: me.result.username, server: url.origin, menuButton: menu.ok === true, adminCommands: admin.ok === true ? ADMIN_COMMANDS.length : (admin.description || 'failed') });
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/tg') return handleTelegram(request, env);
     if (request.method === 'GET' && url.pathname === '/api/status') return handleStatus(env);
@@ -3081,13 +3118,14 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/unlink') return handleUnlink(request, env);
     if (request.method === 'POST' && url.pathname === '/api/delete') return handleDelete(request, env);
     if (request.method === 'POST' && url.pathname === '/api/login') return handleLogin(request, env);
-    if (request.method === 'POST' && url.pathname === '/api/admin') return handleAdminApi(request, env);
-    if (request.method === 'GET' && url.pathname === '/admin') return new Response(ADMIN_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline' https://telegram.org; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'" } });
+    if (request.method === 'POST' && url.pathname === '/api/admin') return handleAdminApi(request, env, ctx);
+    if (request.method === 'POST' && url.pathname === '/api/site') return handleSiteApi(request, env, ctx);
+    if (request.method === 'GET' && url.pathname === '/') return sitePage('client');
+    if (request.method === 'GET' && url.pathname === '/admin') return sitePage('admin');
     // The page the signed web-app data is requested for: the app reads the data from the address and never opens it.
     if (url.pathname === '/webapp') return new Response('<!doctype html><title>AstraGram</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
     if (request.method === 'POST' && url.pathname === '/api/ai-check') return handleAiCheck(request, env);
     if (url.pathname === '/setup') return handleSetup(url, env);
-    if (url.pathname === '/') return new Response('AstraGram streak bot', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     return new Response('not found', { status: 404 });
   },
   async scheduled(event, env, ctx) {
@@ -3120,8 +3158,7 @@ export default {
 
 
 // ---------------------------------------------------------------------------------------------------------------
-// Admin panel: a mini app (GET /admin) that only the admin can use. The page itself holds no data; it sends Telegram's
-// signed web-app data to /api/admin, which answers only when the signature names the admin's account.
+// The admin's numbers and people, for the admin's site (GET /admin, handleAdminApi below).
 
 // The worker's own address, taken from Telegram's webhook calls, for the panel's web-app button.
 let workerOrigin = '';
@@ -3131,7 +3168,7 @@ function adminAppButton() {
   return {
     text: '🛡 <b>Админ-панель</b>\n\nСтатистика AstraGram: выпуски, скачивания, пользователи. Открывается только у вас.',
     parse_mode: 'HTML',
-    reply_markup: { inline_keyboard: [[{ text: '🛡 Открыть админ-панель', web_app: { url: `${workerOrigin}/admin` } }]] },
+    reply_markup: { inline_keyboard: [[{ text: '🛡 Открыть админку', web_app: { url: `${workerOrigin}/admin` } }]] },
   };
 }
 
@@ -3238,23 +3275,7 @@ async function adminResolveNames(env, t) {
   return { names, done: batch.length, left };
 }
 
-async function handleAdminApi(request, env) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ ok: false, error: 'body' }, 400);
-  }
-  const t = now();
-  const user = await verifiedWebAppUser(env, body && body.initData, t);
-  if (!user) return json({ ok: false, error: 'signature' }, 403);
-  if (!isAdmin(user.id)) return json({ ok: false, error: 'forbidden' }, 403);
-
-  // Names are looked up in small batches, one request each, so the panel opens at once and fills in as they arrive.
-  if (body.action === 'names') {
-    return json({ ok: true, ...(await adminResolveNames(env, t)) });
-  }
-
+async function adminOverview(env, t) {
   const count = async (sql, ...args) => ((await env.DB.prepare(sql).bind(...args).first()) || {}).c || 0;
   const day = 86400;
   const people = (await adminPeople(env)).map(adminRowOut);
@@ -3282,255 +3303,388 @@ async function handleAdminApi(request, env) {
   };
   const last = await env.DB.prepare('SELECT total, delivered, failed, done, created_at FROM broadcasts ORDER BY id DESC LIMIT 1').first().catch(() => null);
 
-  return json({
-    ok: true,
+  return {
     at: t,
     releases: await releaseStats(env, t),
     users,
     activity,
     broadcast: last ? { total: last.total, delivered: last.delivered, failed: last.failed, done: !!last.done, at: last.created_at } : null,
     list: people,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Two sites, kept apart. The clients' (GET /, site-client.txt) does everything the bot does for a person and asks
+// POST /api/site, which answers them only about themselves and has no admin action. The admin's (GET /admin,
+// site-admin.txt) asks POST /api/admin, which lets in only the admin's account. Each signs in by Telegram's web-app data
+// and gets its own pass: a clients' pass is not valid for the admin's route, even the admin's own. The look and the
+// helpers both share are in site-shell.html. The pages themselves hold nobody's data.
+
+// Telegram's signature is good for LOGIN_MAX_AGE, and a page stays open longer: "hello" swaps it for the server's own
+// pass, "<id>.<expires>.<ru>.<signature>", which the page keeps for as long as its tab lives.
+const SITE_PASS = 6 * 3600;
+// Support messages one person can send from the site in ten minutes.
+const SITE_MESSAGES = 10;
+const SITE_MESSAGE_MAX = 2000;
+
+// `realm`: 'site' or 'admin'.
+async function sitePassSignature(env, realm, body) {
+  return [...await hmac(new TextEncoder().encode(`${env.BOT_TOKEN}:${realm}`), body)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sitePass(env, realm, id, ru, t) {
+  const body = `${id}.${t + SITE_PASS}.${ru ? 1 : 0}`;
+  return `${body}.${await sitePassSignature(env, realm, body)}`;
+}
+
+async function sitePassUser(env, realm, pass, t) {
+  const match = typeof pass === 'string' && env.BOT_TOKEN ? pass.match(/^((\d{1,16})\.(\d{1,12})\.([01]))\.([0-9a-f]{64})$/) : null;
+  if (!match || !timingSafeEqual(await sitePassSignature(env, realm, match[1]), match[5]) || Number(match[3]) <= t) return null;
+  return { id: Number(match[2]), ru: match[4] === '1' };
+}
+
+// The public part, made from the support knowledge: the answers clients get, the app's settings and the latest news.
+// The playbook's entries for the bot's own conduct are not for reading.
+const SITE_INFO = (() => {
+  const [faq, rest = ''] = KNOWLEDGE.split('\n# ВСЕ НАСТРОЙКИ');
+  const [settings] = rest.split('\n# SETTINGS NAMES');
+  const news = KNOWLEDGE.split('\n# ЧТО НОВОГО')[1] || '';
+  return {
+    faq: faq ? PLAYBOOK.filter((e) => e.answer && !/^(Клиент|Как взломать)/.test(e.title)).map((e) => ({ q: e.title, a: e.answer })) : [],
+    settings: settings.split(/^## /m).slice(1).map((block) => {
+      const [title, ...lines] = block.trim().split('\n');
+      return {
+        title: title.split('→').pop().trim(),
+        rows: lines.map((l) => l.match(/^«(.+?)»(?::\s*(.*))?$/)).filter(Boolean).map((m) => ({ name: m[1], text: m[2] || '' })),
+      };
+    }).filter((s) => s.rows.length),
+    news: news.split('\n').filter((l) => l.startsWith('• ')).map((l) => l.slice(2).trim()).slice(0, 40),
+  };
+})();
+
+const sitePages = {};
+
+// One of the two pages: the shell with that site's own script in it, so neither holds anything of the other (the
+// file's opening note stays on the server). The script
+// is allowed by hash, so nothing a person writes can run there.
+async function sitePage(which) {
+  if (!sitePages[which]) {
+    const page = which === 'admin' ? SITE_ADMIN
+      : SITE_CLIENT.replace('/*INFO*/null', () => JSON.stringify(SITE_INFO).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' '));
+    const html = SITE_SHELL.replace('/*PAGE*/', () => page.replace(/^(?:\/\/.*\n)+/, '')).replace('<title>AstraGram</title>', which === 'admin' ? '<title>AstraGram, админка</title><meta name="robots" content="noindex">' : '<title>AstraGram</title>');
+    const script = (html.match(/<script id="site">([\s\S]*?)<\/script>/) || [])[1] || '';
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script)));
+    sitePages[which] = { html, hash: btoa(String.fromCharCode(...digest)) };
+  }
+  return new Response(sitePages[which].html, { headers: {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-cache',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+    // Telegram's web version shows the page in a frame of its own.
+    'content-security-policy': `default-src 'none'; script-src 'sha256-${sitePages[which].hash}' https://telegram.org; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org`,
+  } });
+}
+
+// Both routes: reads the request, signs the person in, runs the action. `site`: {realm, allowed(id), home(who, t),
+// act(who, action, body, t)}. "hello" comes with Telegram's data, everything else with this route's own pass.
+async function siteApi(request, env, site) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: 'body' }, 400);
+  }
+  if (!body || typeof body !== 'object') return json({ ok: false, error: 'body' }, 400);
+  workerOrigin = new URL(request.url).origin;
+  const t = now();
+  const action = String(body.action || '');
+  let who, pass;
+  if (action === 'hello') {
+    const user = await verifiedWebAppUser(env, body.initData, t);
+    if (!user) return json({ ok: false, error: 'signature' }, 403);
+    if (!site.allowed(user.id)) return json({ ok: false, error: 'forbidden' }, 403);
+    await rememberProfile(env, user);
+    who = { id: user.id, ru: isRussian(user) };
+    pass = await sitePass(env, site.realm, who.id, who.ru, t);
+  } else {
+    who = await sitePassUser(env, site.realm, body.pass, t);
+    if (!who) return json({ ok: false, error: 'session' }, 401);
+    if (!site.allowed(who.id)) return json({ ok: false, error: 'forbidden' }, 403);
+  }
+  try {
+    if (action === 'hello' || action === 'home') return json({ ok: true, id: who.id, pass, ...(await site.home(who, t)) });
+    return json(await site.act(who, action, body, t));
+  } catch (error) {
+    console.error('site action failed', site.realm, action, error && error.message);
+    return json({ ok: false, text: who.ru ? 'Не получилось. Попробуйте ещё раз.' : 'That did not work. Try again.' }, 500);
+  }
+}
+
+function handleSiteApi(request, env, ctx) {
+  return siteApi(request, env, {
+    realm: 'site',
+    allowed: () => true,
+    home: (who, t) => siteHome(env, who.id, who.ru, t),
+    act: (who, action, body, t) => siteUserAction(env, ctx, who, action, body, t),
   });
 }
 
-const ADMIN_PAGE = String.raw`<!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="robots" content="noindex">
-<title>AstraGram · Админ</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>
-:root{--bg:#000;--text:#f5f5f7;--muted:rgba(245,245,247,.62);--faint:rgba(245,245,247,.36);--glass:rgba(255,255,255,.06);--glass-2:rgba(255,255,255,.1);--edge:rgba(255,255,255,.12);--edge-top:rgba(255,255,255,.28);--violet:#8b5cf6;--blue:#38bdf8;--green:#34d399;--red:#f87171;--amber:#fbbf24;
---display:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;--body:"SF Pro Text",-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.16,1,.3,1)}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--body);-webkit-font-smoothing:antialiased}
-body{min-height:100vh;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 32px);overflow-x:hidden}
-.bgfx{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(40vmax 40vmax at 75% 6%,rgba(139,92,246,.26),transparent 70%),radial-gradient(35vmax 35vmax at 8% 60%,rgba(56,189,248,.14),transparent 70%)}
-main{position:relative;z-index:2;max-width:720px;margin:0 auto}
-.glass{position:relative;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);box-shadow:inset 0 1px 0 var(--edge-top),inset 0 0 0 1px var(--edge);border-radius:20px}
-.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.1),rgba(255,255,255,.015) 40%,transparent 62%)}
-.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px 12px;margin:0 -14px 6px;background:rgba(0,0,0,.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 1px 0 rgba(255,255,255,.06)}
-.eyebrow{font:600 11px/1 var(--body);letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
-h1{margin:6px 0 0;font:800 30px/1.05 var(--display);letter-spacing:-.04em}
-.upd{margin-top:5px;font-size:12px;color:var(--faint)}
-.refresh{flex:none;height:44px;padding:0 16px;border:0;border-radius:22px;color:var(--text);font:600 14px var(--body);display:flex;align-items:center;gap:8px;background:var(--glass-2);box-shadow:inset 0 1px 0 var(--edge-top),inset 0 0 0 1px var(--edge);cursor:pointer}
-.refresh:active{transform:scale(.96)}
-.refresh svg{width:18px;height:18px;transition:transform .6s var(--ease)}
-.refresh.busy svg{animation:spin .9s linear infinite}
-.refresh[disabled]{opacity:.6}
-@keyframes spin{to{transform:rotate(360deg)}}
-.hero{padding:18px 18px 16px;margin-bottom:12px}
-.hero .big{display:flex;align-items:baseline;gap:8px}
-.hero .big b{font:800 54px/1 var(--display);letter-spacing:-.05em;font-variant-numeric:tabular-nums}
-.hero .big span{font-size:15px;color:var(--muted)}
-.hero p{margin:8px 0 14px;font-size:13.5px;line-height:1.45;color:var(--muted)}
-.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:rgba(255,255,255,.08);gap:2px}
-.bar i{display:block;height:100%}
-.legend{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:14px}
-.legend div{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
-.legend b{margin-left:auto;color:var(--text);font-variant-numeric:tabular-nums}
-.sw{flex:none;width:10px;height:10px;border-radius:3px}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
-@media(min-width:560px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.stat{padding:14px 14px 12px}
-.stat b{display:block;font:750 26px/1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.stat span{display:block;margin-top:7px;font-size:12px;line-height:1.25;color:var(--muted)}
-h2{font:700 18px var(--display);letter-spacing:-.02em;margin:24px 4px 10px;display:flex;justify-content:space-between;align-items:baseline}
-h2 small{font:500 13px var(--body);color:var(--faint)}
-.note{margin:0 4px 10px;font-size:12.5px;line-height:1.45;color:var(--faint)}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin:0 -14px;padding-left:14px;padding-right:14px;scrollbar-width:none}
-.chips::-webkit-scrollbar{display:none}
-.chip{flex:none;display:flex;align-items:center;gap:7px;height:36px;padding:0 13px;border:0;border-radius:18px;color:var(--muted);font:600 13.5px var(--body);background:var(--glass);box-shadow:inset 0 0 0 1px var(--edge);cursor:pointer}
-.chip em{font-style:normal;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
-.chip.on{color:#fff;background:linear-gradient(135deg,rgba(139,92,246,.55),rgba(56,189,248,.35));box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
-.chip.on em{color:rgba(255,255,255,.8)}
-input{width:100%;height:44px;border-radius:14px;border:0;padding:0 14px;margin:0 0 10px;background:var(--glass-2);color:var(--text);font:500 15px var(--body);outline:none;box-shadow:inset 0 0 0 1px var(--edge)}
-.card{padding:4px 0;overflow:hidden}
-.row{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid rgba(255,255,255,.06);cursor:pointer}
-.row:first-child{border-top:0}
-.row:active{background:rgba(255,255,255,.05)}
-.av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:700 16px var(--display);color:#fff;background:linear-gradient(135deg,var(--violet),var(--blue))}
-.av.bot{background:linear-gradient(135deg,#475569,#334155)}
-.av.off{background:linear-gradient(135deg,#7f1d1d,#451a1a)}
-.who{flex:1;min-width:0}
-.who .n{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.who .m{margin-top:2px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tags{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
-.tag{font:600 10.5px/1 var(--body);letter-spacing:.04em;padding:4px 7px;border-radius:7px;white-space:nowrap}
-.tag.app{color:#e4dcff;background:rgba(139,92,246,.3)}
-.tag.bot{color:#bfeaff;background:rgba(56,189,248,.22)}
-.tag.stop{color:#ffd0d0;background:rgba(248,113,113,.24)}
-.tag.badge{color:#fde8a6;background:rgba(251,191,36,.2)}
-.tag.me{color:#c9f7e3;background:rgba(52,211,153,.2)}
-.when{flex:none;text-align:right;font-size:12px;line-height:1.35;color:var(--faint);max-width:96px}
-.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--faint)}
-.dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
-.empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:14px}
-.prog{display:none;align-items:center;gap:10px;margin:0 2px 10px;padding:10px 14px;font-size:13px;color:var(--muted)}
-.prog.on{display:flex}
-.prog i{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:var(--blue);animation:spin .8s linear infinite}
-.rel .row{cursor:default;justify-content:space-between}
-.rel .v{font-weight:600;font-size:14.5px}.rel .d{font-size:12.5px;color:var(--muted)}
-details>summary{list-style:none;cursor:pointer}
-details>summary::-webkit-details-marker{display:none}
-.state{margin-top:36vh;text-align:center;color:var(--muted);padding:0 20px}
-.state b{display:block;font:800 24px var(--display);color:var(--text);margin-bottom:8px}
-.state button{margin-top:18px}
-.err{margin:0 2px 12px;padding:12px 14px;color:#ffd0d0;font-size:13.5px;background:rgba(248,113,113,.14);box-shadow:inset 0 0 0 1px rgba(248,113,113,.35);border-radius:14px}
-</style>
-</head>
-<body>
-<div class="bgfx"></div>
-<main id="app"><div class="state"><b>Загрузка…</b>Проверяем доступ</div></main>
-<script>
-var tgApp = window.Telegram && Telegram.WebApp;
-if (tgApp) { tgApp.ready(); tgApp.expand(); try { tgApp.setHeaderColor('#000000'); tgApp.setBackgroundColor('#000000'); } catch (e) {} }
-var app = document.getElementById('app');
-var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
-var num = function (n) { return Number(n || 0).toLocaleString('ru-RU'); };
-function ago(t, now) {
-  if (!t) return '';
-  var d = now - t;
-  if (d < 120) return 'сейчас';
-  if (d < 3600) return Math.floor(d / 60) + ' мин назад';
-  if (d < 86400) return Math.floor(d / 3600) + ' ч назад';
-  if (d < 30 * 86400) return Math.floor(d / 86400) + ' дн назад';
-  return new Date(t * 1000).toLocaleDateString('ru-RU');
-}
-function clock(t) { return new Date(t * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
-function stat(value, label) { return '<div class="stat glass"><b>' + value + '</b><span>' + label + '</span></div>'; }
-function deny(title, text, retry) {
-  app.innerHTML = '<div class="state"><b>' + title + '</b>' + text + (retry ? '<br><button class="refresh" id="retry">Повторить</button>' : '') + '</div>';
-  if (retry) document.getElementById('retry').onclick = function () { load(true); };
-}
-async function api(payload) {
-  var res = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-  return res.json();
-}
-var data = null, filter = 'all', query = '', busy = false, lookups = 0;
-var FILTERS = [
-  ['all', 'Все', function () { return true; }],
-  ['app', 'С AstraGram', function (x) { return x.app || x.badge; }],
-  ['bot', 'Только бот', function (x) { return x.bot && !x.app && !x.badge && !x.stopped; }],
-  ['stop', 'Остановили бота', function (x) { return x.stopped; }],
-];
-function visible() {
-  var q = query.trim().toLowerCase().replace(/^@/, '');
-  var f = FILTERS.filter(function (x) { return x[0] === filter; })[0][2];
-  return data.list.filter(function (x) {
-    return f(x) && (!q || (x.name || '').toLowerCase().indexOf(q) >= 0 || (x.username || '').toLowerCase().indexOf(q) >= 0 || String(x.id).indexOf(q) >= 0);
+function handleAdminApi(request, env, ctx) {
+  return siteApi(request, env, {
+    realm: 'admin',
+    allowed: isAdmin,
+    home: async () => ({}),
+    act: (who, action, body, t) => siteAdminAction(env, ctx, action, body, t),
   });
 }
-function rowHtml(x, now) {
-  var kind = x.stopped ? 'off' : (x.app || x.badge ? '' : 'bot');
-  var tags = '';
-  if (x.me) tags += '<span class="tag me">ВЫ</span>';
-  if (x.app || x.badge) tags += '<span class="tag app">ASTRAGRAM</span>';
-  if (x.bot && !x.stopped) tags += '<span class="tag bot">БОТ</span>';
-  if (x.stopped) tags += '<span class="tag stop">ОСТАНОВИЛ(А) БОТА</span>';
-  if (x.badge) tags += '<span class="tag badge">ЗНАЧОК</span>';
-  // When the app last reached this server, not when the person was online in Telegram (the bot cannot know that).
-  var online = x.lastSeen && now - x.lastSeen < 86400;
-  var when = x.lastSeen ? '<span class="dot' + (online ? ' on' : '') + '"></span>AstraGram: ' + ago(x.lastSeen, now) : (x.botStarted ? 'в боте с ' + new Date(x.botStarted * 1000).toLocaleDateString('ru-RU') : '');
-  var sub = x.username ? '@' + esc(x.username) : 'ID ' + x.id;
-  return '<div class="row" data-id="' + x.id + '" data-u="' + esc(x.username) + '"><div class="av ' + kind + '">' + esc((x.name || x.username || '?').trim().charAt(0).toUpperCase() || '?') + '</div><div class="who"><div class="n">' + esc(x.name || (x.username ? '@' + x.username : 'Имя не получено')) + '</div><div class="m">' + sub + '</div><div class="tags">' + tags + '</div></div><div class="when">' + when + '</div></div>';
+
+// Work that must finish even when the person closes the page.
+function finish(ctx, work) {
+  if (ctx && ctx.waitUntil) ctx.waitUntil(work.catch(() => {}));
+  return work;
 }
-function renderList() {
-  var box = document.getElementById('users');
-  if (!box) return;
-  var list = visible();
-  document.getElementById('count').textContent = num(list.length) + ' из ' + num(data.list.length);
-  box.innerHTML = list.map(function (x) { return rowHtml(x, data.at); }).join('') || '<div class="empty">Никого не найдено</div>';
-}
-function openUser(id, username) {
-  if (username) { var url = 'https://t.me/' + username; if (tgApp && tgApp.openTelegramLink) tgApp.openTelegramLink(url); else window.open(url, '_blank'); return; }
-  if (tgApp && tgApp.openTelegramLink) tgApp.openTelegramLink('tg://user?id=' + id);
-}
-function counts() {
-  var c = {};
-  FILTERS.forEach(function (f) { c[f[0]] = data.list.filter(f[2]).length; });
-  return c;
-}
-function paint() {
-  var r = data.releases, u = data.users, a = data.activity, b = data.broadcast, c = counts();
-  var other = Math.max(0, u.all - u.reach - u.stopped);
-  var pct = function (n) { return u.all ? (n / u.all * 100).toFixed(2) : 0; };
-  var html = '<div class="top"><div><div class="eyebrow">AstraGram · Админ</div><h1>Панель</h1><div class="upd" id="upd">Обновлено в ' + clock(data.at) + ' · ' + esc(r.latest || 'версия неизвестна') + '</div></div><button class="refresh' + (busy ? ' busy' : '') + '" id="refresh"' + (busy ? ' disabled' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>Обновить</button></div>';
-  html += '<div class="prog glass" id="prog"><i></i><span id="progText"></span></div>';
-  html += '<div class="hero glass"><div class="big"><b>' + num(u.reach) + '</b><span>получат рассылку из ' + num(u.all) + ' человек, которых знает бот</span></div>';
-  html += '<p>Рассылка идёт всем, кто нажал «Старт» в боте или подключил AstraGram, кроме остановивших бота. Поэтому людей в ней больше, чем пользователей приложения.</p>';
-  html += '<div class="bar"><i style="width:' + pct(u.app) + '%;background:var(--violet)"></i><i style="width:' + pct(u.botOnly) + '%;background:var(--blue)"></i><i style="width:' + pct(u.stopped) + '%;background:var(--red)"></i></div>';
-  html += '<div class="legend"><div><span class="sw" style="background:var(--violet)"></span>С AstraGram<b>' + num(u.app) + '</b></div><div><span class="sw" style="background:var(--blue)"></span>Только бот<b>' + num(u.botOnly) + '</b></div><div><span class="sw" style="background:var(--red)"></span>Остановили бота<b>' + num(u.stopped) + '</b></div>' + (other ? '<div><span class="sw" style="background:rgba(255,255,255,.3)"></span>Без бота, со значком<b>' + num(other) + '</b></div>' : '') + '</div></div>';
-  if (b) html += '<div class="note">Последняя рассылка, ' + ago(b.at, data.at) + ': доставлено ' + num(b.delivered) + ' из ' + num(b.total) + (b.failed ? ', не доставлено ' + num(b.failed) + ' (остановили бота)' : '') + (b.done ? '.' : ' — ещё идёт.') + '</div>';
-  html += '<div class="grid">' + [
-    [num(u.active1), 'AstraGram: активны за сутки'], [num(u.active7), 'активны за неделю'],
-    [num(u.new7), 'новых за неделю'], [num(u.badges), 'со значком'],
-    [num(a.streaks), 'огоньков'], [num(a.gifts7) + ' / ' + num(a.gifts), 'подарков нед / всего'],
-    [num(r.downloadsWeek), 'скачиваний за неделю'], [num(r.downloads), 'скачиваний всего'],
-  ].map(function (s) { return stat(s[0], s[1]); }).join('') + '</div>';
-  html += '<h2>Люди <small id="count"></small></h2><div class="chips" id="chips">' + FILTERS.map(function (f) { return '<button class="chip' + (f[0] === filter ? ' on' : '') + '" data-f="' + f[0] + '">' + f[1] + ' <em>' + num(c[f[0]]) + '</em></button>'; }).join('') + '</div>';
-  html += '<input id="q" placeholder="Поиск: имя, @юзернейм или ID" autocomplete="off" value="' + esc(query) + '"><div class="card glass" id="users"></div>';
-  html += '<h2>Выпуски <small>последние ' + r.list.length + '</small></h2><div class="card glass rel">' + r.list.map(function (x) { return '<div class="row"><div><div class="v">' + esc(x.name) + '</div><div class="d">' + ago(x.published, data.at) + '</div></div><div class="d">' + num(x.downloads) + ' скачиваний</div></div>'; }).join('') + '</div>';
-  app.innerHTML = html;
-  document.getElementById('refresh').onclick = function () { load(true); };
-  document.getElementById('chips').onclick = function (e) {
-    var t = e.target.closest('.chip');
-    if (!t) return;
-    filter = t.getAttribute('data-f');
-    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (el) { el.classList.toggle('on', el === t); });
-    renderList();
+
+async function siteHome(env, userId, ru, t) {
+  const friend = await env.DB.prepare('SELECT stopped FROM friends WHERE tg_id = ?').bind(userId).first();
+  const own = await env.DB.prepare('SELECT COUNT(*) AS n, MAX(count) AS best FROM pairs WHERE owner_id = ?').bind(userId).first();
+  const linked = await env.DB.prepare('SELECT MAX(last_sync) AS seen, COUNT(*) AS devices FROM owners WHERE tg_id = ?').bind(userId).first();
+  const asked = new Set(((await env.DB.prepare('SELECT owner_id, day FROM restore_requests WHERE friend_id = ?').bind(userId).all()).results || []).map((r) => `${r.owner_id}:${r.day}`));
+  const restriction = isAdmin(userId) ? null : await restrictionOf(env, userId, t);
+  return {
+    ru,
+    at: t,
+    // A ban closes everything but the person's own data.
+    streaks: restriction && restriction.kind === 'ban' ? [] : (await streakRows(env, userId)).map((row) => ({
+      owner: row.owner_id,
+      name: cleanName(row.owner_name),
+      count: row.restorable_day !== null ? Math.max(row.count, row.lost_count) : row.count,
+      mine: Math.min(row.theirs, row.need),
+      theirs: Math.min(row.mine, row.need),
+      need: row.need,
+      done: !!row.today_done,
+      restore: canRestore(row, t) && !asked.has(`${row.owner_id}:${row.restorable_day}`),
+      asked: canRestore(row, t) && asked.has(`${row.owner_id}:${row.restorable_day}`),
+      left: row.restores_left,
+      updated: row.updated_at,
+    })),
+    own: { count: (own && own.n) || 0, best: (own && own.best) || 0 },
+    app: { devices: (linked && linked.devices) || 0, seen: (linked && linked.seen) || 0 },
+    reminders: !!friend && friend.stopped === 0,
+    restriction: restriction ? { kind: restriction.kind, text: restrictionNote(restriction, ru, t) } : null,
   };
-  document.getElementById('q').addEventListener('input', function (e) { query = e.target.value; renderList(); });
-  document.getElementById('users').onclick = function (e) {
-    var row = e.target.closest('.row');
-    if (row) openUser(row.getAttribute('data-id'), row.getAttribute('data-u'));
-  };
-  renderList();
-  showProgress();
 }
-function showProgress() {
-  var p = document.getElementById('prog');
-  if (!p) return;
-  var left = data.activity.unknownNames;
-  p.classList.toggle('on', busy || left > 0 && lookups > 0);
-  document.getElementById('progText').textContent = left > 0 ? 'Получаю имена из Telegram: осталось ' + num(left) : 'Обновляю данные…';
+
+// The support conversation as a chat: [{t, by: me | ai | dev | note, text}]. The numbers are ai_log's handed_off.
+function siteChat(rows, admin) {
+  const out = [];
+  for (const r of rows) {
+    const say = (by, text) => { if (text) out.push({ t: r.created_at, by, text }); };
+    if (r.handed_off === 2) say('note', admin ? 'Клиент попросил человека' : 'human');
+    else if (r.handed_off === 3) say('dev', r.answer);
+    else if (r.handed_off === 4) say('me', r.question);
+    else if (r.handed_off === 5) say('note', admin ? 'Вы взяли чат на себя, ИИ молчит' : 'joined');
+    else if (r.handed_off === 6) say('note', admin ? 'ИИ снова отвечает' : 'left');
+    else {
+      say('me', r.question);
+      say('ai', r.answer);
+      if (r.handed_off === 1) say('note', admin ? 'Передано вам' : 'passed');
+    }
+  }
+  return out;
 }
-async function resolveNames() {
-  // Names the server does not have yet come in batches of twenty; the list updates after each.
-  var guard = 0;
-  while (data.activity.unknownNames > 0 && guard < 12) {
-    guard += 1; lookups += 1;
-    var res;
-    try { res = await api({ initData: tgApp.initData, action: 'names' }); } catch (e) { break; }
-    if (!res || !res.ok) break;
-    data.list.forEach(function (x) { var n = res.names[x.id]; if (n) { if (!x.name) x.name = n.name; if (!x.username) x.username = n.username; } });
-    data.activity.unknownNames = res.left;
-    renderList(); showProgress();
-    if (!res.done) break;
+
+async function siteDialog(env, userId, admin) {
+  const rows = (await env.DB.prepare('SELECT * FROM ai_log WHERE user_id = ? ORDER BY id DESC LIMIT 60').bind(userId).all()).results || [];
+  return { messages: siteChat(rows.reverse(), admin), live: await isLive(env, userId) };
+}
+
+async function siteUserAction(env, ctx, who, action, body, t) {
+  const { id, ru } = who;
+  const restriction = isAdmin(id) ? null : await restrictionOf(env, id, t);
+  const own = ['reminders', 'delete'];
+  if (restriction && (restriction.kind === 'ban' || ['send', 'human'].includes(action)) && !own.includes(action)) {
+    return { ok: false, text: restrictionNote(restriction, ru, t) };
+  }
+  switch (action) {
+    case 'restore':
+      return requestRestore(env, int(body.owner, 0, Number.MAX_SAFE_INTEGER), id, ru);
+    case 'mute':
+      await env.DB.prepare('INSERT OR IGNORE INTO muted (friend_id, owner_id) VALUES (?, ?)').bind(id, int(body.owner, 0, Number.MAX_SAFE_INTEGER)).run();
+      return { ok: true };
+    case 'reminders': {
+      const stopped = body.on ? 0 : 1;
+      await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET stopped = excluded.stopped').bind(id, t, stopped).run();
+      return { ok: true, reminders: !stopped };
+    }
+    case 'donate': {
+      const stars = Number(body.stars);
+      if (!Number.isInteger(stars) || stars < DONATION_MIN || stars > DONATION_MAX) return { ok: false, text: ru ? `Сумма от ${DONATION_MIN} до ${DONATION_MAX} звёзд` : `From ${DONATION_MIN} to ${DONATION_MAX} Stars` };
+      const reply = await donationLink(env, stars, ru);
+      return reply.ok && typeof reply.result === 'string' ? { ok: true, link: reply.result } : { ok: false, text: ru ? 'Telegram не открыл оплату. Попробуйте позже.' : 'Telegram did not open the payment. Try later.' };
+    }
+    case 'chat':
+      return { ok: true, ...(await siteDialog(env, id, false)) };
+    case 'send': {
+      const text = clip(body.text, SITE_MESSAGE_MAX);
+      if (text.length < 2) return { ok: false, text: ru ? 'Напишите сообщение' : 'Write a message' };
+      const recent = (await env.DB.prepare("SELECT COUNT(*) AS c FROM ai_log WHERE user_id = ? AND question != '' AND created_at > ?").bind(id, t - 600).first()).c;
+      if (recent >= SITE_MESSAGES) return { ok: false, text: ru ? 'Слишком много сообщений подряд. Подождите несколько минут.' : 'Too many messages in a row. Wait a few minutes.' };
+      await finish(ctx, siteSupport(env, await knownUser(env, id), text, ru));
+      return { ok: true, ...(await siteDialog(env, id, false)) };
+    }
+    case 'human':
+      if ((await env.DB.prepare('SELECT COUNT(*) AS c FROM ai_log WHERE user_id = ? AND handed_off = 2 AND created_at > ?').bind(id, t - 600).first()).c >= 2) {
+        return { ok: false, text: ru ? 'Уже передано разработчику, он ответит здесь.' : 'Already passed to the developer, who will answer here.' };
+      }
+      await askHuman(env, { from: await knownUser(env, id) }, ru);
+      return { ok: true, ...(await siteDialog(env, id, false)) };
+    case 'delete':
+      await deleteEverything(env, id);
+      return { ok: true };
+    default:
+      return { ok: false, text: 'unknown action' };
   }
 }
-async function load(manual) {
-  if (busy) return;
-  var initData = tgApp ? tgApp.initData : '';
-  if (!initData) return deny('Только в Telegram', 'Откройте панель кнопкой в боте.');
-  busy = true; lookups = 0;
-  var btn = document.getElementById('refresh');
-  if (btn) { btn.classList.add('busy'); btn.disabled = true; }
-  var res;
-  try { res = await api({ initData: initData }); } catch (e) { busy = false; if (data) { if (btn) { btn.classList.remove('busy'); btn.disabled = false; } var u = document.getElementById('upd'); if (u) u.textContent = 'Нет связи, показаны прошлые данные'; return; } return deny('Нет связи', 'Проверьте интернет и повторите.', true); }
-  if (!res || !res.ok) { busy = false; return deny('Доступ запрещён', 'Эта страница только для администратора AstraGram.'); }
-  data = res;
-  paint();
-  await resolveNames();
-  busy = false;
-  var b2 = document.getElementById('refresh'); if (b2) { b2.classList.remove('busy'); b2.disabled = false; }
-  var p = document.getElementById('prog'); if (p) p.classList.remove('on');
-  if (tgApp && tgApp.HapticFeedback && manual) { try { tgApp.HapticFeedback.notificationOccurred('success'); } catch (e) {} }
+
+// A support message written on the site: the AI answers as in the bot's chat, and the admin's inbox gets it either way.
+async function siteSupport(env, from, text, ru) {
+  const live = await isLive(env, from.id);
+  if (!live) {
+    const reply = await aiAnswer(env, from.id, text, ru).catch(() => null);
+    if (reply && reply.text) {
+      await aiLog(env, from, text, reply.text, reply.human ? 1 : 0);
+      await aiReport(env, from, text, reply, null);
+      return;
+    }
+  }
+  if (live) await kvSet(env, `live:${from.id}`, String(now() + LIVE_WINDOW));
+  await aiLog(env, from, text, '', live ? 4 : 1);
+  const { key } = await sendInbox(env, 'support', {
+    text: `💬 ${cleanName(from.first_name)}${from.username ? ` @${from.username}` : ''} (id ${from.id}), с сайта:\n\n${text}`,
+    reply_markup: takeoverKeyboard(from.id, live),
+  });
+  if (key) await env.DB.prepare('INSERT OR REPLACE INTO support (admin_msg_id, user_id, created_at) VALUES (?, ?, ?)').bind(key, from.id, now()).run();
 }
-load(false);
-</script>
-</body>
-</html>`;
+
+async function siteAdminAction(env, ctx, action, body, t) {
+  const id = int(body.id, 0, Number.MAX_SAFE_INTEGER);
+  const person = () => {
+    if (!id) return { ok: false, text: 'Не указан человек' };
+    return isAdmin(id) ? { ok: false, text: 'Это вы' } : null;
+  };
+  switch (action) {
+    case 'overview':
+      return { ok: true, ...(await adminOverview(env, t)), queued: (await env.DB.prepare('SELECT COUNT(*) AS c FROM broadcast_queue').first()).c };
+    case 'names':
+      return { ok: true, ...(await adminResolveNames(env, t)) };
+    case 'user': {
+      const profile = await env.DB.prepare('SELECT first_name, last_name, username FROM profiles WHERE tg_id = ?').bind(id).first();
+      const friend = await env.DB.prepare('SELECT started_at, stopped FROM friends WHERE tg_id = ?').bind(id).first();
+      const owner = await env.DB.prepare('SELECT MIN(created_at) AS joined, MAX(last_sync) AS seen, COUNT(*) AS devices FROM owners WHERE tg_id = ?').bind(id).first();
+      const count = async (sql) => (await env.DB.prepare(sql).bind(id).first()).c;
+      return {
+        ok: true, id, at: t, me: isAdmin(id),
+        name: profile ? [profile.first_name, profile.last_name].filter(Boolean).join(' ') : '',
+        username: (profile && profile.username) || '',
+        joined: (owner && owner.joined) || 0, seen: (owner && owner.seen) || 0, devices: (owner && owner.devices) || 0,
+        bot: friend ? { started: friend.started_at, stopped: friend.stopped === 1 } : null,
+        asked: await count('SELECT COUNT(*) AS c FROM support WHERE user_id = ?'),
+        streaks: await count('SELECT COUNT(*) AS c FROM pairs WHERE owner_id = ?'),
+        feedback: await count('SELECT COUNT(*) AS c FROM feedback WHERE tg_id = ? AND verified = 1'),
+        restriction: await restrictionOf(env, id, t),
+      };
+    }
+    case 'dialogs': {
+      const rows = (await env.DB.prepare('SELECT user_id, MAX(CASE WHEN handed_off IN (0, 1, 4) THEN name END) AS name, SUM(handed_off = 0) AS answered, SUM(handed_off IN (1, 2)) AS handed, MAX(created_at) AS last FROM ai_log GROUP BY user_id ORDER BY last DESC LIMIT 100').all()).results || [];
+      const live = new Set((await liveChats(env)).map((c) => c.id));
+      return { ok: true, at: t, list: rows.map((r) => ({ id: r.user_id, name: r.name || `ID ${r.user_id}`, answered: r.answered, handed: r.handed, last: r.last, live: live.has(r.user_id) })) };
+    }
+    case 'dialog':
+      return { ok: true, person: await knownUser(env, id), ...(await siteDialog(env, id, true)) };
+    case 'take':
+    case 'give': {
+      const no = person();
+      if (no) return no;
+      await setTakeover(env, id, action === 'take');
+      return { ok: true, ...(await siteDialog(env, id, true)) };
+    }
+    case 'msg': {
+      const no = person();
+      if (no) return no;
+      const text = clip(body.text, 4000);
+      if (!text) return { ok: false, text: 'Напишите сообщение' };
+      const sent = await tg(env, 'sendMessage', { chat_id: id, text, reply_markup: SUPPORT_REPLY_BUTTON });
+      if (!sent.ok) return { ok: false, text: 'Не доставлено: человек не запускал бота или остановил его.' };
+      // As with a reply in the inbox, the chat is the admin's from here on.
+      await startLive(env, id);
+      await aiLog(env, await knownUser(env, id), '', text, 3);
+      return { ok: true, ...(await siteDialog(env, id, true)) };
+    }
+    case 'restrict': {
+      const no = person();
+      if (no) return no;
+      if (!['ban', 'mute'].includes(body.kind)) return { ok: false, text: 'Не указано, что сделать' };
+      const seconds = int(body.seconds, 0, MAX_MUTE);
+      await restrict(env, id, body.kind, seconds ? t + seconds : 0, clip(body.reason, 200), t);
+      return { ok: true };
+    }
+    case 'lift':
+      return (await liftRestriction(env, id, body.kind === 'ban' ? 'ban' : 'mute')) ? { ok: true } : { ok: false, text: 'Ограничение уже снято' };
+    case 'bans': {
+      const rows = (await env.DB.prepare('SELECT b.tg_id AS id, b.kind, b.until, b.reason, p.first_name, p.username FROM bot_bans b LEFT JOIN profiles p ON p.tg_id = b.tg_id WHERE b.until = 0 OR b.until > ? ORDER BY b.created_at DESC LIMIT 200').bind(t).all()).results || [];
+      return { ok: true, at: t, list: rows.map((r) => ({ id: r.id, kind: r.kind, until: r.until, reason: r.reason, name: r.first_name || '', username: r.username || '' })) };
+    }
+    case 'feedback': {
+      const rows = (await env.DB.prepare('SELECT f.id, f.kind, f.text, f.tg_id, f.verified, f.app, f.created_at, p.first_name, p.username FROM feedback f LEFT JOIN profiles p ON p.tg_id = f.tg_id AND f.verified = 1 ORDER BY f.id DESC LIMIT 100').all()).results || [];
+      // An unproven sender's ID is only what they typed, so nobody is named and there is no one to answer.
+      return { ok: true, at: t, list: rows.map((r) => ({ id: r.id, kind: r.kind, text: r.text, app: r.app, t: r.created_at, from: r.verified ? r.tg_id : 0, name: r.first_name || '', username: r.username || '' })) };
+    }
+    case 'ai':
+      return siteAiStatus(env, t);
+    case 'ai_set':
+      await kvSet(env, 'ai_off', body.on ? '' : '1');
+      return siteAiStatus(env, t);
+    case 'ai_resume': {
+      const { returned, check } = await finish(ctx, aiResume(env));
+      return { ...(await siteAiStatus(env, t)), note: `${check}${returned ? ` Возвращено чатов ИИ: ${returned}.` : ''}` };
+    }
+    case 'ai_test':
+      return { ok: true, report: await aiTestReport(env, clip(body.question, 500) || 'Приложение перестало открываться, что делать?') };
+    case 'post_preview': {
+      const text = clip(body.text, 4000);
+      if (!text) return { ok: false, text: 'Напишите текст' };
+      // The post is copied from the admin's chat to everyone, so what arrives there is exactly what people get.
+      const sent = await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text, parse_mode: 'HTML' });
+      if (!sent.ok) return { ok: false, text: `Telegram не принял текст: ${sent.description || 'ошибка в оформлении'}` };
+      await kvSet(env, 'pending_post', JSON.stringify({ from_chat: ADMIN_ID, msg_id: sent.result.message_id }));
+      return { ok: true, post: sent.result.message_id, count: (await broadcastRecipients(env)).length };
+    }
+    case 'post_send': {
+      // Taken in one statement, so two presses never send the post twice.
+      const taken = await env.DB.prepare("DELETE FROM kv WHERE key = 'pending_post' AND value = ? RETURNING value").bind(JSON.stringify({ from_chat: ADMIN_ID, msg_id: int(body.post, 0, Number.MAX_SAFE_INTEGER) })).first();
+      if (!taken) return { ok: false, text: 'Этот пост уже отправлен или отменён' };
+      const count = await enqueueBroadcast(env, ADMIN_ID, int(body.post, 0, Number.MAX_SAFE_INTEGER));
+      return { ok: true, count };   // the cron sends it, a batch a minute
+    }
+    case 'post_cancel':
+      await kvSet(env, 'pending_post', '');
+      return { ok: true };
+    case 'post_media':
+      await promptForPost(env);
+      return { ok: true };
+    default:
+      return { ok: false, text: 'unknown action' };
+  }
+}
+
+async function siteAiStatus(env, t) {
+  const off = (await kvGet(env, 'ai_off')) === '1';
+  const day = (await env.DB.prepare("SELECT SUM(handed_off = 0) AS ok, SUM(handed_off = 1 AND answer = '') AS failed FROM ai_log WHERE created_at > ?").bind(t - 86400).first()) || {};
+  let error = null;
+  try {
+    const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
+    if (e) error = { t: e.t, model: e.model, text: String(e.error).slice(0, 300), hint: aiErrorHint(e) };
+  } catch (_) {}
+  return { ok: true, at: t, connected: aiModels(env).length > 0, off, groq: !!env.GROQ_API_KEY, answered: day.ok || 0, failed: day.failed || 0, live: (await liveChats(env)).length, error };
+}

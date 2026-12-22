@@ -5,7 +5,8 @@ import { readFile, writeFile, rm } from 'node:fs/promises';
 const here = new URL('./', import.meta.url);
 const knowledge = await readFile(new URL('../knowledge.txt', here), 'utf8');
 const source = (await readFile(new URL('../worker.js', here), 'utf8'))
-  .replace("import KNOWLEDGE from './knowledge.txt';", () => `const KNOWLEDGE = ${JSON.stringify(knowledge)};`);
+  .replace("import KNOWLEDGE from './knowledge.txt';", () => `const KNOWLEDGE = ${JSON.stringify(knowledge)};`)
+  .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';");
 const copy = new URL('./worker.kinds.mjs', here);
 await writeFile(copy, source + '\nexport { aiKindOf, aiParse, aiAnswer };\n');
 const { aiKindOf, aiParse, aiAnswer } = await import(copy.href);

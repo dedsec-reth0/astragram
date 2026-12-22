@@ -101,13 +101,14 @@ jobs:
           curl -fsS "$API/setWebhook" -H 'content-type: application/json' \
             -d "{\"url\":\"$URL/tg\",\"secret_token\":\"$SECRET\",\"allowed_updates\":[\"message\",\"callback_query\",\"pre_checkout_query\"],\"drop_pending_updates\":true}" > /dev/null
           curl -fsS "$API/setMyCommands" -H 'content-type: application/json' \
-            -d '{"commands":[{"command":"streaks","description":"Мои огоньки"},{"command":"menu","description":"Меню"},{"command":"support","description":"Написать в поддержку"},{"command":"help","description":"Как работает огонёк"},{"command":"privacy","description":"Какие данные хранит бот"},{"command":"stop","description":"Выключить напоминания и новости"},{"command":"paysupport","description":"Помощь с оплатой"}]}' > /dev/null
+            -d '{"commands":[{"command":"menu","description":"Открыть AstraGram"},{"command":"support","description":"Написать в поддержку"},{"command":"privacy","description":"Какие данные хранит бот"},{"command":"stop","description":"Выключить напоминания и новости"}]}' > /dev/null
           curl -fsS "$API/setMyDescription" -H 'content-type: application/json' \
             -d '{"description":"Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения после /support читает разработчик.\n\nЧто хранится и как удалить: /privacy\nhttps://dedsec-reth0.github.io/astragram/privacy/"}' > /dev/null
           curl -fsS "$API/setMyShortDescription" -H 'content-type: application/json' \
             -d '{"short_description":"Новости AstraGram, огоньки и поддержка. Какие данные хранит бот — /privacy"}' > /dev/null
-          # The admin's own command menu (scope: the admin's chat only), set by the worker's /setup, then checked.
+          # The button beside the message field, which opens the clients' site (the admin's site in the admin's chat), and the admin's own command menu (scope: the admin's chat only), set by the worker's /setup, then checked.
           curl -fsS "$URL/setup" > setup.json || true
+          [ "$(jq -r .menuButton setup.json 2>/dev/null)" = true ] || echo "::warning::The button that opens the bot's site was not set"
           ADMIN_CHAT=$((800000000 + 80000000 + 7000000 + 825713))
           ADMIN_MENU=$(curl -fsS "$API/getMyCommands" -H 'content-type: application/json' \
             -d "{\"scope\":{\"type\":\"chat\",\"chat_id\":$ADMIN_CHAT}}" | jq -r '.result | length' || echo 0)
