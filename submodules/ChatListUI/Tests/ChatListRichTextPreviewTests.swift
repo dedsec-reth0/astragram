@@ -122,6 +122,12 @@ final class ChatListRichTextPreviewTests: XCTestCase {
     }
 
     func testRestrictionOverridesRichContent() {
+        // AstraGram lifts the App Store's rules by default; Telegram's own behavior is what this checks.
+        let showsRestricted = AstraGramSettings.current.showAppStoreRestricted
+        AstraGramSettings.update { $0.showAppStoreRestricted = false }
+        defer {
+            AstraGramSettings.update { $0.showAppStoreRestricted = showsRestricted }
+        }
         let restricted = message("fallback", blocks: [.paragraph(.plain("rich"))], extraAttributes: [RestrictedContentMessageAttribute(rules: [RestrictionRule(platform: "ios", reason: "copyright", text: "Restricted")])])
         let result = selected([restricted])
         XCTAssertEqual(result.0, "Restricted")
