@@ -122,6 +122,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>Бот присылает новости и обновления AstraGram, напоминания об огоньках.</li>
   <li><strong>/stop</strong> выключает и напоминания, и новости.</li>
   <li><strong>/privacy</strong> — короткая версия этой страницы прямо в боте.</li>
+  <li><strong>/rules</strong> — правила бота: что нельзя и что будет за нарушение.</li>
  </ul>
 </section>
 
@@ -153,7 +154,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Отзывы, поддержка и донаты</h2>
  <ul>
   <li><strong>Отзыв из приложения:</strong> текст, версия приложения, версия iOS, модель устройства и IP-адрес (только для защиты от спама, стирается через 7 дней). ID, имя и username — только если вы сами включите «Указать аккаунт».</li>
-  <li><strong>/support в боте:</strong> ваше следующее сообщение пересылается разработчику, его ответы приходят вам.</li>
+  <li><strong>Сообщения боту:</strong> всё, что вы пишете боту или в поддержку, может прочитать разработчик. Сначала отвечает ИИ-помощник, ответы разработчика приходят вам. Копия сообщения остаётся в чате разработчика с ботом в Telegram.</li>
+  <li><strong>Нарушение <a href="https://t.me/infoastragram_bot">правил бота</a> (/rules):</strong> если вам на время запретили писать в поддержку или закрыли доступ к боту, сервер хранит ваш Telegram ID, вид ограничения, его начало, срок и причину. Видит это только разработчик.</li>
   <li><strong>Донаты:</strong> оплата идёт через Telegram Stars, AstraGram не видит платёжных данных. Разработчику приходят имя, username и ID отправителя.</li>
  </ul>
 </section>
@@ -187,7 +189,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Подключение аккаунта</td><td>30 дней без активности</td></tr>
   <tr><td>Значок</td><td>45 дней</td></tr>
   <tr><td>Подарки AstraGram</td><td>90 дней</td></tr>
-  <tr><td>Переписка поддержки</td><td>30 дней</td></tr>
+  <tr><td>Сообщения боту и поддержке на сервере</td><td>30 дней</td></tr>
+  <tr><td>Ограничение за нарушение правил</td><td>до конца срока или до снятия</td></tr>
   <tr><td>Отзывы</td><td>180 дней</td></tr>
   <tr><td>IP-адрес в отзыве</td><td>7 дней</td></tr>
   <tr><td>История восстановлений огоньков</td><td>≈ 1 год</td></tr>
@@ -200,7 +203,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Как управлять и удалить</h2>
  <ul>
   <li><strong>«AstraGram → Конфиденциальность и данные → Подключение к серверу»</strong> — выключить. Сервер удалит огоньки, значок, подарки и оформление, а приложение больше ничего не отправит. То же делает «Огоньки → Отключить бота».</li>
-  <li><strong>«Удалить мои данные с сервера»</strong> там же — сразу удаляет всё об аккаунте: имя и username, огоньки, подарки, оформление, значок, отзывы и переписку поддержки. Подключение при этом выключается, чтобы аккаунт не подключился снова.</li>
+  <li><strong>«Удалить мои данные с сервера»</strong> там же — сразу удаляет данные об аккаунте: имя и username, огоньки, подарки, оформление, значок, отзывы и переписку поддержки. Подключение при этом выключается, чтобы аккаунт не подключился снова. Остаются только действующее ограничение за нарушение правил и копия ваших сообщений в чате разработчика с ботом.</li>
   <li>Значок и проверку обновлений можно выключить отдельно.</li>
   <li><strong>/stop</strong> в боте — никаких напоминаний и новостей.</li>
   <li>Данные на устройстве удаляются вместе с приложением.</li>
@@ -281,6 +284,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>The bot sends AstraGram news and updates and streak reminders.</li>
   <li><strong>/stop</strong> turns off both reminders and news.</li>
   <li><strong>/privacy</strong> — a short version of this page right in the bot.</li>
+  <li><strong>/rules</strong> — the bot's rules: what is not allowed and what follows.</li>
  </ul>
 </section>
 
@@ -312,7 +316,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Feedback, support and donations</h2>
  <ul>
   <li><strong>Feedback from the app:</strong> the text, app version, iOS version, device model and IP address (only against spam, wiped after 7 days). ID, name and username only if you turn on “Include my account”.</li>
-  <li><strong>/support in the bot:</strong> your next message is forwarded to the developer, and their replies come back to you.</li>
+  <li><strong>Messages to the bot:</strong> the developer can read anything you write to the bot or to support. An AI helper answers first, and the developer's replies come back to you. A copy of the message stays in the developer's Telegram chat with the bot.</li>
+  <li><strong>Breaking the <a href="https://t.me/infoastragram_bot">bot's rules</a> (/rules):</strong> if you are kept from writing to support for a while or lose access to the bot, the server keeps your Telegram ID, the kind of restriction, its start, end and reason. Only the developer sees this.</li>
   <li><strong>Donations:</strong> paid with Telegram Stars; AstraGram never sees payment details. The developer gets the sender's name, username and ID.</li>
  </ul>
 </section>
@@ -346,7 +351,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Account connection</td><td>30 days without activity</td></tr>
   <tr><td>Badge</td><td>45 days</td></tr>
   <tr><td>AstraGram gifts</td><td>90 days</td></tr>
-  <tr><td>Support chats</td><td>30 days</td></tr>
+  <tr><td>Messages to the bot and support, on the server</td><td>30 days</td></tr>
+  <tr><td>A restriction for breaking the rules</td><td>until it ends or is lifted</td></tr>
   <tr><td>Feedback</td><td>180 days</td></tr>
   <tr><td>IP address in feedback</td><td>7 days</td></tr>
   <tr><td>Streak restore history</td><td>≈ 1 year</td></tr>
@@ -359,7 +365,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Your choices and deletion</h2>
  <ul>
   <li><strong>AstraGram → Privacy & Data → Server Connection</strong> — turn it off. The server deletes your streaks, badge, gifts and look, and the app sends it nothing more. Streaks → Disconnect bot does the same.</li>
-  <li><strong>Delete My Data from the Server</strong>, on the same screen, deletes everything about the account at once: name and username, streaks, gifts, look, badge, feedback and support chats. The connection turns off so the account doesn't connect again.</li>
+  <li><strong>Delete My Data from the Server</strong>, on the same screen, deletes the account's data at once: name and username, streaks, gifts, look, badge, feedback and support chats. The connection turns off so the account doesn't connect again. Only a restriction in force for breaking the rules and the copy of your messages in the developer's chat with the bot remain.</li>
   <li>The badge and update checks can be turned off separately.</li>
   <li><strong>/stop</strong> in the bot — no reminders and no news.</li>
   <li>Data on the device is removed with the app.</li>
