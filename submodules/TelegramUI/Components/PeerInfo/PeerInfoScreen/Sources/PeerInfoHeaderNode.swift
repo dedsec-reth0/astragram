@@ -1688,7 +1688,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     if mark.superview !== subtitleRatingView {
                         subtitleRatingView.addSubview(mark)
                     }
-                    mark.center = CGPoint(x: (subtitleRatingSize?.width ?? 0.0) - 3.0, y: 5.0)
+                    // The badge's shape ends about 7 pt inside the view: this is its upper right corner, above the digits.
+                    mark.center = CGPoint(x: (subtitleRatingSize?.width ?? 0.0) - 5.0, y: 7.5)
                 } else if let mark = self.astraRatingMark {
                     self.astraRatingMark = nil
                     mark.removeFromSuperview()
