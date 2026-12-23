@@ -1,7 +1,7 @@
 // The clients' site (GET /). It asks only /api/site, which knows nothing of the admin's actions; the admin's own site is
 // site-admin.txt. Put into site-shell.html by the server.
 var API = '/api/site', KEEP = 'pass';
-var INFO = /*INFO*/null || { faq: [], settings: [], news: [] };
+var INFO = /*INFO*/null || { rules: null, faq: [], settings: [], news: [] };
 function tabs() {
   var list = [['home', 'home', T('Главная', 'Home')], ['help', 'help', T('Ответы', 'Answers')]];
   if (me) list.push(['support', 'chat', T('Поддержка', 'Support')]);
@@ -119,6 +119,7 @@ VIEWS.more = function (put) {
     h('div', { class: 'list' }, me && row('star', T('Поддержать звёздами', 'Support with Stars'), T('AstraGram бесплатный, звёзды помогают его выпускать', 'AstraGram is free, Stars help to release it'), function () { push(donate); }),
       rowLink('load', T('Установить или обновить', 'Install or update'), T('Инструкция для iPhone', 'Guide for iPhone'), SITE + 'install/'),
       rowLink('code', T('Исходный код', 'Source code'), 'GitHub', 'https://github.com/dedsec-reth0/astragram')),
+    INFO.rules && [h('h2', null, T('Правила', 'Rules')), h('div', { class: 'list' }, row('help', T('Правила бота', 'Bot rules'), T('Что нельзя, что важно знать и что будет за нарушение', 'What is not allowed, what to know and what follows'), function () { push(rules); }))],
     h('h2', null, T('Ваши данные', 'Your data')),
     h('div', { class: 'list' }, row('lock', T('Что хранит AstraGram', 'What AstraGram keeps'), T('Номер телефона, чаты и контакты не хранятся', 'No phone number, chats or contacts'), function () { push(privacy); }),
       me && row('trash', T('Удалить мои данные', 'Delete my data'), T('С сервера, на всех устройствах', 'From the server, for all devices'), async function () {
@@ -129,9 +130,14 @@ VIEWS.more = function (put) {
         nav.hidden = true; app.replaceChildren(empty(T('Данные удалены', 'Your data is deleted'), T('Если снова открыть бота или подключить AstraGram, сервер начнёт с чистого листа.', 'If you open the bot or connect AstraGram again, the server starts from scratch.')));
       })));
 };
+function rules(put) {
+  var r = INFO.rules[ru ? 'ru' : 'en'];
+  put(bar(r.title), h('p', { class: 'muted' }, r.intro),
+    r.parts.map(function (p) { return [h('h2', null, p.title), h('div', { class: 'list' }, p.items.map(function (x) { return h('div', { class: 'news' }, x); }))]; }));
+}
 function privacy(put) {
-  var items = ru ? ['Ваш Telegram ID, имя, фамилия и username, время последней активности.', 'Огоньки: ID собеседника и сколько сообщений за день написал каждый. Сами сообщения на сервер не приходят.', 'Подарки и оформление AstraGram, которые видят другие пользователи.', 'Переписка с поддержкой, 30 дней. Её читает разработчик. ИИ-помощнику (Cloudflare Workers AI или Groq) уходит только текст вопроса, без имени и ID.', 'Отзывы из приложения, 180 дней. IP-адрес отправителя хранится 7 дней, против спама.']
-    : ['Your Telegram ID, first and last name, username and when you were last active.', 'Streaks: the other person\'s ID and how many messages each of you wrote that day. The messages themselves never reach the server.', 'AstraGram gifts and profile look, which other users can see.', 'The support chat, for 30 days. The developer reads it. The AI helper (Cloudflare Workers AI or Groq) gets only the text of a question, not your name or ID.', 'Feedback from the app, for 180 days. The sender\'s IP address is kept for 7 days, against spam.'];
+  var items = ru ? ['Ваш Telegram ID, имя, фамилия и username, время последней активности.', 'Огоньки: ID собеседника и сколько сообщений за день написал каждый. Сами сообщения на сервер не приходят.', 'Подарки и оформление AstraGram, которые видят другие пользователи.', 'Сообщения, которые вы пишете боту и в поддержку, 30 дней. Их читает разработчик, копия остаётся в его чате с ботом. ИИ-помощнику (Cloudflare Workers AI или Groq) уходит только текст вопроса, без имени и ID.', 'Отзывы из приложения, 180 дней. IP-адрес отправителя хранится 7 дней, против спама.', 'Если вас ограничили за нарушение правил: Telegram ID, вид ограничения, срок и причина. Кнопка «Удалить мои данные» действующее ограничение не снимает.']
+    : ['Your Telegram ID, first and last name, username and when you were last active.', 'Streaks: the other person\'s ID and how many messages each of you wrote that day. The messages themselves never reach the server.', 'AstraGram gifts and profile look, which other users can see.', 'Messages you write to the bot and support, for 30 days. The developer reads them, and a copy stays in the developer\'s chat with the bot. The AI helper (Cloudflare Workers AI or Groq) gets only the text of a question, not your name or ID.', 'Feedback from the app, for 180 days. The sender\'s IP address is kept for 7 days, against spam.', 'If you were restricted for breaking the rules: your Telegram ID, the kind of restriction, its end and the reason. "Delete my data" does not lift a restriction in force.'];
   put(bar(T('Что хранит AstraGram', 'What AstraGram keeps')), h('div', { class: 'list' }, items.map(function (x) { return h('div', { class: 'news' }, x); })),
     h('p', { class: 'muted', style: 'margin:14px 4px' }, T('Номер телефона, чаты и контакты на сервере не хранятся. Рекламы и трекеров нет, данные не продаются.', 'Your phone number, chats and contacts are not kept on the server. There are no ads or trackers, and data is never sold.')),
     h('div', { class: 'list' }, rowLink('lock', T('Полная политика', 'Full policy'), '', SITE + 'privacy/')));
