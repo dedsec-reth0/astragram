@@ -364,6 +364,22 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('A', { premiumLook: null, check: [] });
   check('turned off', r.body.premiumLooks[100], undefined);
 
+  // 9j. A rating set for oneself: seen by others, kept when the app says nothing, junk refused, taken off.
+  r = await gifts('A', { rating: 77, check: [] });
+  check('own rating comes back', r.body.ratings, { 100: 77 });
+  r = await gifts('A', { check: [] });
+  check('rating kept', r.body.ratings[100], 77);
+  r = await gifts('C', { check: [100, 101] });
+  check('others see the rating', r.body.ratings, { 100: 77 });
+  for (const bad of [0, -1, 1000, 1.5, '50', {}]) {
+    await gifts('A', { rating: 77, check: [] });
+    r = await gifts('A', { rating: bad, check: [] });
+    check(`bad rating ${JSON.stringify(bad)} is none`, r.body.ratings, {});
+  }
+  await gifts('A', { rating: 5, check: [] });
+  r = await gifts('A', { rating: null, check: [] });
+  check('rating taken off', r.body.ratings, {});
+
   // 9j. Gifts asked about with another linked account's token come back for that account too.
   r = await gifts('A', { check: [100] });
   check('the token owner is not dropped from check', Array.isArray(r.body.users[100]), true);
@@ -872,10 +888,11 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q("INSERT OR REPLACE INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (200, 'C', '', 'c', 1)");
   q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (200, 0, 0)');
   q("INSERT OR REPLACE INTO premium_look (tg_id, look, updated_at) VALUES (200, '{}', 1)");
+  q('INSERT OR REPLACE INTO custom_rating (tg_id, level, updated_at) VALUES (200, 5, 1)');
   q("INSERT INTO feedback (kind, text, tg_id, verified, ip, app, created_at) VALUES ('bug', 'x', 200, 1, '1.1.1.1', '', 1)");
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
   check('delete: ok', [r.status, r.body.ok], [200, true]);
-  for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id']]) {
+  for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id'], ['custom_rating', 'tg_id']]) {
     check(`delete: ${table} cleared`, q(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = 200`)[0].c, 0);
   }
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });

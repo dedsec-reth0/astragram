@@ -463,6 +463,10 @@ public enum AstraStreakBot {
         var worn: [Int64: AstraWornGift]?
         /// The Local Premium looks of the account and of the people asked about (nil from an older server).
         var premiumLooks: [Int64: AstraPremiumLooks.Look]?
+        /// The rating levels the people asked about set for themselves (nil from a server before them).
+        var ratings: [Int64: Int32]?
+        /// This account's own connection asked, so what goes only with it (the look, the rating) was taken.
+        var isOwn = false
         /// Which of the people asked about show the AstraGram badge (nil: this account does not show its own, or an
         /// older server).
         var badges: Set<Int64>?
@@ -496,15 +500,18 @@ public enum AstraStreakBot {
         var wear: String??
         /// The account's Local Premium look (`.some(nil)` takes it off); sent only with the account's own connection.
         var premiumLook: [String: Any]??
+        /// The rating the account set for itself (`.some(nil)` takes it off); sent only with the account's own connection.
+        var rating: Int32??
 
         var changesOwnData: Bool {
             return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.transfer != nil || self.wear != nil
         }
     }
 
-    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
+    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, rating: Int32?? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
         var change = VisualGiftsChange()
         change.premiumLook = premiumLook
+        change.rating = rating
         change.set = set
         change.send = send.map { (to: $0.to, gift: $0.gift, text: "", anonymous: false) }
         change.hide = hide
@@ -605,6 +612,9 @@ public enum AstraStreakBot {
             if isOwn, let premiumLook = change.premiumLook {
                 body["premiumLook"] = premiumLook.map { $0 as Any } ?? NSNull()
             }
+            if isOwn, let rating = change.rating {
+                body["rating"] = rating.map { NSNumber(value: $0) as Any } ?? NSNull()
+            }
             AstraStreakBot.request(path: "/api/gifts", token: token, body: body, statusCompletion: { object, status in
                 guard let object = object else {
                     // A token the server does not know: the next one on this device.
@@ -661,6 +671,16 @@ public enum AstraStreakBot {
                     }
                     premiumLooks = looks
                 }
+                var ratings: [Int64: Int32]?
+                if let value = object["ratings"] as? [String: Any] {
+                    var levels: [Int64: Int32] = [:]
+                    for (user, level) in value {
+                        if let user = Int64(user), let level = int64(level) {
+                            levels[user] = Int32(clamping: level)
+                        }
+                    }
+                    ratings = levels
+                }
                 var result = VisualGiftsResult(
                     users: users,
                     usersDate: usersDate,
@@ -673,6 +693,8 @@ public enum AstraStreakBot {
                     sent: int64(object["sent"])
                 )
                 result.premiumLooks = premiumLooks
+                result.ratings = ratings
+                result.isOwn = isOwn
                 result.badges = (object["badges"] as? [Any]).map { Set($0.compactMap(int64)) }
                 result.upgraded = look((object["upgraded"] as? [String: Any])?["u"])
                 result.transferred = int64(object["transferred"])

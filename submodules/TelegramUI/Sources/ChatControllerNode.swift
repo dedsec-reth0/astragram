@@ -5598,6 +5598,20 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
             return
         }
+        // AstraGram: ".plugin" sent on its own opens the plugins instead of going out.
+        if let controller = self.controller, self.chatPresentationInterfaceState.interfaceState.editMessage == nil, [".plugin", ".plugins"].contains(textInputPanelNode.inputTextState.inputText.string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+            var isStoredChat = false
+            if case .customChatContents = self.chatPresentationInterfaceState.subject {
+                isStoredChat = true
+            }
+            if !isStoredChat {
+                controller.updateChatPresentationInterfaceState(animated: true, interactive: false, { state in
+                    return state.updatedInterfaceState { $0.withUpdatedEffectiveInputState(ChatTextInputState()) }
+                })
+                controller.push(astraPluginsController(context: self.context))
+                return
+            }
+        }
         // AstraGram: "Confirm sending messages".
         if AstraGramSettings.current.confirmMessageSend && !self.astraMessageSendConfirmed, let controller = self.controller {
             let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }

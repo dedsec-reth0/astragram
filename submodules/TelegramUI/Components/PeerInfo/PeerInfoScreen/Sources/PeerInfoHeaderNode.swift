@@ -333,6 +333,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private var validLayout: (width: CGFloat, statusBarHeight: CGFloat, deviceMetrics: DeviceMetrics)?
     
     private var currentStarRating: TelegramStarRating?
+    /// AstraGram: the rating shown is one the person set for themselves (AstraOwnProfile); Telegram's own level beside it.
+    private var astraCustomRating: (isOwn: Bool, realLevel: Int32?)?
+    private var astraRatingMark: UILabel?
     private var currentPendingStarRating: TelegramStarPendingRating?
     
     init(context: AccountContext, controller: PeerInfoScreenImpl, avatarInitiallyExpanded: Bool, isInUserChat: Bool, isMediaOnly: Bool, isSettings: Bool, isMyProfile: Bool, forumTopicThreadId: Int64?, chatLocation: ChatLocation) {
@@ -1425,6 +1428,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 // AstraGram: the own number can be hidden here (Settings → AstraGram → Chats), for screenshots.
                 let astraHidePhone = AstraGramSettings.current.hideOwnPhone
                 var subtitle = astraHidePhone ? "" : formatPhoneNumber(context: self.context, number: user.phone ?? "")
+                if let customPhone = AstraOwnProfile.values(accountPeerId: self.context.account.peerId).phone {
+                    subtitle = "\(customPhone) \(AstraOwnProfile.mark)"
+                }
                 
                 if let mainUsername = user.addressName, !mainUsername.isEmpty {
                     subtitle = subtitle.isEmpty ? "@\(mainUsername)" : "\(subtitle) • @\(mainUsername)"
@@ -1591,6 +1597,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.currentPendingStarRating = nil
         }
 
+        // AstraGram: a rating the person set for themselves stands in for Telegram's, with a mark on the badge.
+        self.astraCustomRating = nil
+        if let peer, let level = AstraOwnProfile.rating(peerId: peer.id, accountPeerId: self.context.account.peerId) {
+            self.astraCustomRating = (peer.id == self.context.account.peerId, self.currentStarRating?.level)
+            self.currentStarRating = TelegramStarRating(level: level, currentLevelStars: 0, stars: 0, nextLevelStars: nil)
+            self.currentPendingStarRating = nil
+        }
+
         #if DEBUG && false
         if "".isEmpty {
             let starRating: TelegramStarRating
@@ -1633,6 +1647,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         guard let self, let peer = self.peer, let currentStarRating = self.currentStarRating else {
                             return
                         }
+                        if let custom = self.astraCustomRating {
+                            astraExplainCustomRating(context: self.context, isOwn: custom.isOwn, realLevel: custom.realLevel)
+                            return
+                        }
                         self.controller?.push(ProfileLevelInfoScreen(
                             context: self.context,
                             peer: peer,
@@ -1650,6 +1668,30 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             if let subtitleRatingView = subtitleRating.view {
                 if subtitleRatingView.superview == nil {
                     self.subtitleNodeContainer.view.addSubview(subtitleRatingView)
+                }
+                if self.astraCustomRating != nil {
+                    let mark: UILabel
+                    if let current = self.astraRatingMark {
+                        mark = current
+                    } else {
+                        mark = UILabel()
+                        mark.text = AstraOwnProfile.mark
+                        mark.font = Font.bold(11.0)
+                        mark.textColor = .white
+                        mark.layer.shadowColor = UIColor.black.cgColor
+                        mark.layer.shadowOpacity = 0.6
+                        mark.layer.shadowRadius = 1.0
+                        mark.layer.shadowOffset = CGSize()
+                        mark.sizeToFit()
+                        self.astraRatingMark = mark
+                    }
+                    if mark.superview !== subtitleRatingView {
+                        subtitleRatingView.addSubview(mark)
+                    }
+                    mark.center = CGPoint(x: (subtitleRatingSize?.width ?? 0.0) - 3.0, y: 2.0)
+                } else if let mark = self.astraRatingMark {
+                    self.astraRatingMark = nil
+                    mark.removeFromSuperview()
                 }
             }
         } else {
@@ -3140,6 +3182,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         return result
     }
     
+    /// AstraGram: whether `point` (in this view) is on the name or the line under it, across the whole width.
+    func astraNameContains(_ point: CGPoint) -> Bool {
+        guard !self.isSearching, !(self.state?.isEditing ?? false) else {
+            return false
+        }
+        let container = self.regularContentNode.view
+        let area = self.titleNodeRawContainer.frame.union(self.subtitleNodeRawContainer.frame).insetBy(dx: 0.0, dy: -6.0)
+        let localPoint = self.view.convert(point, to: container)
+        return localPoint.y >= area.minY && localPoint.y <= area.maxY
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let result = super.hitTest(point, with: event) else {
             return nil
