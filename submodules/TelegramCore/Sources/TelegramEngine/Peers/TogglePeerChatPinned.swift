@@ -60,6 +60,7 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
             if count > limitCount, itemIds.firstIndex(of: itemId) == nil {
                 return .limitExceeded(count: sameKind.count, limit: limitCount)
             } else {
+                let previousItemIds = itemIds
                 if let index = itemIds.firstIndex(of: itemId) {
                     itemIds.remove(at: index)
                 } else {
@@ -67,6 +68,7 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                 }
                 addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
                 transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+                AstraPinJournal.changed(accountPeerId: accountPeerId, groupId: groupId, source: .user, before: previousItemIds, after: itemIds)
                 return .done
             }
         case let .filter(filterId):
@@ -117,8 +119,12 @@ func _internal_getPinnedItemIds(transaction: Transaction, location: TogglePeerCh
 func _internal_reorderPinnedItemIds(transaction: Transaction, location: TogglePeerChatPinnedLocation, itemIds: [PinnedItemId]) -> Bool {
     switch location {
     case let .group(groupId):
-        if transaction.getPinnedItemIds(groupId: groupId) != itemIds {
+        let previousItemIds = transaction.getPinnedItemIds(groupId: groupId)
+        if previousItemIds != itemIds {
             transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+            if let accountPeerId = (transaction.getState() as? AuthorizedAccountState)?.peerId {
+                AstraPinJournal.changed(accountPeerId: accountPeerId, groupId: groupId, source: .user, before: previousItemIds, after: itemIds)
+            }
             addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
             return true
         } else {
