@@ -197,15 +197,15 @@ private enum AstraAIEntry: ItemListNodeEntry {
         case let .header(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .endpoint(title, value):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: "https://api.openai.com/v1", type: .regular(capitalization: false, autocorrection: false), spacing: 16.0, sectionId: self.section, textUpdated: { text in
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: value, placeholder: "https://api.openai.com/v1", type: .regular(capitalization: false, autocorrection: false), spacing: 16.0, sectionId: self.section, textUpdated: { text in
                 arguments.update { $0.aiEndpoint = text }
             }, action: {})
         case let .apiKey(title, value):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: "sk-…", type: .password, spacing: 16.0, sectionId: self.section, textUpdated: { text in
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: value, placeholder: "sk-…", type: .password, spacing: 16.0, sectionId: self.section, textUpdated: { text in
                 arguments.update { $0.aiApiKey = text }
             }, action: {})
         case let .model(title, value):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: "gpt-4o-mini", type: .regular(capitalization: false, autocorrection: false), spacing: 16.0, sectionId: self.section, textUpdated: { text in
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: value, placeholder: "gpt-4o-mini", type: .regular(capitalization: false, autocorrection: false), spacing: 16.0, sectionId: self.section, textUpdated: { text in
                 arguments.update { $0.aiModel = text }
             }, action: {})
         case let .test(title):

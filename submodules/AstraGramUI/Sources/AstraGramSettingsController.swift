@@ -409,7 +409,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
         }
 
         func toggle(_ title: String, _ value: Bool, enabled: Bool = true, _ apply: @escaping (inout AstraGramSettingsValues, Bool) -> Void) -> ListViewItem {
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, sectionId: section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, maximumNumberOfLines: 2, sectionId: section, style: .blocks, updated: { value in
                 AstraHaptics.toggle()
                 arguments.update { settings in
                     apply(&settings, value)
@@ -463,7 +463,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 arguments.openTool(.deletedMark)
             })
         case let .editedMark(title, value, placeholder):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), alignment: .right, maxLength: 24, sectionId: section, textUpdated: { text in
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: value, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), alignment: .right, maxLength: 24, sectionId: section, textUpdated: { text in
                 arguments.update { $0.editedMark = text }
             }, action: {})
         case let .showSeconds(title, value):
