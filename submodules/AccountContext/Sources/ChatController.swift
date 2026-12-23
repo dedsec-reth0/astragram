@@ -1056,6 +1056,8 @@ public enum ChatInputTextCommand: Equatable {
     case command(PeerCommand)
     case shortcut(ShortcutMessageList.Item)
     case astraPlugin(AstraChatPluginCommand)
+    /// Shown after "." while no plugin gives a command: opens the plugin store.
+    case astraPluginStore
 }
 
 public struct ChatInputQueryCommandsResult: Equatable {

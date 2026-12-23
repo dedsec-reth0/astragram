@@ -280,8 +280,12 @@ private func updatedContextQueryResultStateForQuery(context: AccountContext, pee
             let russian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
             return AstraPluginManager.shared.commands
             |> map { commands -> (ChatPresentationInputQueryResult?) -> ChatPresentationInputQueryResult? in
-                let matching = commands.filter { $0.name.lowercased().hasPrefix(normalizedQuery) }.map { command -> ChatInputTextCommand in
+                var matching = commands.filter { $0.name.lowercased().hasPrefix(normalizedQuery) }.map { command -> ChatInputTextCommand in
                     return .astraPlugin(AstraChatPluginCommand(name: command.name, hint: command.hint(russian: russian), pluginTitle: command.plugin.title(russian: russian), category: command.plugin.category))
+                }
+                if commands.isEmpty && normalizedQuery.isEmpty {
+                    // Without a plugin that has commands the dot would show nothing at all.
+                    matching.append(.astraPluginStore)
                 }
                 return { _ in return .commands(ChatInputQueryCommandsResult(
                     commands: matching,

@@ -434,6 +434,7 @@ public struct AstraStrings {
 
     // The plugin store.
     public var pluginStore: String { t("Магазин плагинов", "Plugin Store") }
+    public var pluginStoreCommandsHint: String { t("команды для чата", "commands for chats") }
     public var pluginStoreIntro: String { t("Код каждого плагина проверен и открыт. Плагины из магазина не выходят в интернет и видят только то, что написано на их странице.", "The code of every plugin is checked and open. Plugins from the store cannot go online and see only what their page says.") }
     public var pluginStoreOffline: String { t("Не удалось обновить магазин. Показаны плагины, которые уже загружены в приложение.", "Couldn't update the store. These are the plugins the app already has.") }
     public var pluginStoreInstalled: String { t("Установлен", "Installed") }

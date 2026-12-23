@@ -178,6 +178,12 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
                 commandText = "." + command.name
                 commandDescription = command.hint
                 pluginIcon = astraPluginIcon(category: command.category)
+            case .astraPluginStore:
+                let astraStrings = AstraStrings(item.presentationData.strings)
+                ownerName = "AstraGram"
+                commandText = astraStrings.pluginStore
+                commandDescription = astraStrings.pluginStoreCommandsHint
+                pluginIcon = astraPluginIcon(category: "")
             case let .shortcut(shortcut):
                 // Shown by the panel as a chat list row, never here.
                 ownerName = ""

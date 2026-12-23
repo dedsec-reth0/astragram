@@ -7,6 +7,7 @@ import TelegramPresentationData
 import TelegramUIPreferences
 import MergeLists
 import AccountContext
+import AstraGramUI
 import ChatPresentationInterfaceState
 import ChatControllerInteraction
 import ItemListUI
@@ -22,6 +23,7 @@ private enum CommandChatInputContextPanelEntryStableId: Hashable {
     case command(PeerCommand)
     case shortcut(Int32)
     case astraPlugin(String)
+    case astraPluginStore
 }
 
 private struct CommandChatInputContextPanelEntry: Comparable, Identifiable {
@@ -74,6 +76,8 @@ private struct CommandChatInputContextPanelEntry: Comparable, Identifiable {
                 }
             case let .astraPlugin(command):
                 return .astraPlugin(command.name)
+            case .astraPluginStore:
+                return .astraPluginStore
             }
         }
     }
@@ -92,7 +96,7 @@ private struct CommandChatInputContextPanelEntry: Comparable, Identifiable {
             switch command.command {
             case let .command(command):
                 return CommandChatInputPanelItem(context: context, presentationData: ItemListPresentationData(presentationData), command: .command(command), commandSelected: commandSelected)
-            case .astraPlugin:
+            case .astraPlugin, .astraPluginStore:
                 return CommandChatInputPanelItem(context: context, presentationData: ItemListPresentationData(presentationData), command: command.command, commandSelected: commandSelected)
             case let .shortcut(shortcut):
                 let chatListNodeInteraction = ChatListNodeInteraction(
@@ -401,6 +405,14 @@ final class CommandChatInputContextPanelNode: ChatInputContextPanelNode {
                     }
                     return (textInputState.replacingFlatRange(range, with: "." + command.name + " "), inputMode)
                 }
+            case .astraPluginStore:
+                interfaceInteraction.updateTextInputStateAndMode { textInputState, inputMode in
+                    guard let (_, range) = astraPluginCommandQuery(textInputState) else {
+                        return (textInputState, inputMode)
+                    }
+                    return (textInputState.replacingFlatRange(range, with: ""), inputMode)
+                }
+                interfaceInteraction.getNavigationController()?.pushViewController(astraPluginStoreController(context: strongSelf.context))
             }
         }, openEditShortcuts: { [weak self] in
             guard let self, let interfaceInteraction = self.interfaceInteraction else {
@@ -482,7 +494,7 @@ final class CommandChatInputContextPanelNode: ChatInputContextPanelNode {
                     itemHeight = VerticalListContextResultsChatInputPanelButtonItemNode.itemHeight(style: .round)
                 case let .command(command):
                     switch command.command {
-                    case .command, .astraPlugin:
+                    case .command, .astraPlugin, .astraPluginStore:
                         itemHeight = MentionChatInputPanelItemNode.itemHeight
                     case .shortcut:
                         itemHeight = 58.0

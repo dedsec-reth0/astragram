@@ -110,7 +110,7 @@ private enum AstraPluginStoreLoad {
 }
 
 /// AstraGram → Plugins → Plugin Store.
-func astraPluginStoreController(context: AccountContext) -> ViewController {
+public func astraPluginStoreController(context: AccountContext) -> ViewController {
     var pushControllerImpl: ((ViewController) -> Void)?
 
     let arguments = AstraPluginStoreArguments(perform: { action in
