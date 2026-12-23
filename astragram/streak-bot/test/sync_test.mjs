@@ -787,6 +787,21 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('site admin: listed among restrictions', (await panel('bans', { pass: boss.pass })).body.list.map((x) => [x.id, x.kind, x.reason]), [[610, 'mute', 'спам']]);
   r = await panel('lift', { pass: boss.pass, id: 610, kind: 'mute' });
   check('site admin: restriction lifted', [r.body.ok, q('SELECT COUNT(*) AS c FROM bot_bans')[0].c], [true, 0]);
+  // /rules answers everybody, a banned person too, who gets nothing else.
+  const said = async (text, id = 610) => {
+    sent.length = 0;
+    await tgUpdate({ message: { message_id: 1, from: { id, first_name: 'R', language_code: 'ru' }, chat: { id, type: 'private' }, text } }, secret);
+    return sent.filter((x) => x.chat_id === id && x.text).map((x) => x.text).join('\n');
+  };
+  check('rules: shown', /Что нельзя/.test(await said('/rules')), true);
+  check('rules: shown to the admin', /Что нельзя/.test(await said('/rules', ADMIN)), true);
+  sent.length = 0;
+  await panel('restrict', { pass: boss.pass, id: 610, kind: 'ban', reason: 'реклама' });
+  check('rules: named in the notice of a ban', sent.some((x) => x.chat_id === 610 && /реклама[\s\S]*\/rules/.test(x.text || '')), true);
+  check('rules: shown to a banned person', /Что нельзя/.test(await said('/rules')), true);
+  check('privacy: shown to a banned person', /Что хранит/.test(await said('/privacy')), true);
+  check('rules: nothing else for a banned person', await said('/menu'), '');
+  await panel('lift', { pass: boss.pass, id: 610, kind: 'ban' });
   check('site admin: cannot restrict themselves', (await panel('restrict', { pass: boss.pass, id: ADMIN, kind: 'ban' })).body.ok, false);
   // A broadcast goes only after the preview is confirmed, and only once.
   const queued = () => q('SELECT COUNT(*) AS c FROM broadcast_queue')[0].c;
