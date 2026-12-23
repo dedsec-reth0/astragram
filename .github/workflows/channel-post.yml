@@ -5,10 +5,12 @@ name: Channel post
 #   cover.jpg   - the picture (1280x720)
 #   caption.txt - the text, plain, up to 1024 characters (longer text goes out as a separate message after the photo)
 #   video.txt   - optional: path of an mp4 in this branch (e.g. videos/x.mp4); then the video is sent instead of the photo
+# A folder with poll.json instead of caption.txt is a poll: {"question": "...", "options": ["...", "..."]}, without buttons.
+# Several new folders in one push are sent in the order of their names.
 # Every post gets two buttons under it: GitHub (download the IPA) and AltStore (add the source). Telegram buttons open
 # only http(s) links, so both go to install/index.html of this branch on GitHub Pages, which opens altstore:// or starts
 # the download of the latest IPA. Until Pages serves that page, the buttons fall back to the release and the README.
-# Adding a new caption.txt to this branch posts it once. Re-post by hand with "Run workflow" and the folder name.
+# Adding a new caption.txt or poll.json to this branch posts it once. Re-post by hand with "Run workflow" and the folder name.
 
 on:
   push:
@@ -83,9 +85,9 @@ jobs:
           if [ -n "${INPUT_POST:-}" ]; then
             dirs="posts/$INPUT_POST"
           elif [ -z "${BEFORE:-}" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            dirs=$(git ls-files 'posts/*/caption.txt' | xargs -r -n1 dirname)
+            dirs=$(git ls-files 'posts/*/caption.txt' 'posts/*/poll.json' | xargs -r -n1 dirname | sort -u)
           else
-            dirs=$(git diff --name-only --diff-filter=A "$BEFORE" HEAD -- 'posts/*/caption.txt' | xargs -r -n1 dirname)
+            dirs=$(git diff --name-only --diff-filter=A "$BEFORE" HEAD -- 'posts/*/caption.txt' 'posts/*/poll.json' | xargs -r -n1 dirname | sort -u)
           fi
           echo "dirs=$(echo $dirs)" >> "$GITHUB_OUTPUT"
           echo "Posts to send: ${dirs:-none}"
@@ -99,6 +101,16 @@ jobs:
           [ -n "$BOT_TOKEN" ] || { echo "::error::STREAK_BOT_TOKEN secret is missing"; exit 1; }
           api="https://api.telegram.org/bot$BOT_TOKEN"
           for d in $DIRS; do
+            if [ -f "$d/poll.json" ]; then
+              q=$(jq -er '.question' "$d/poll.json"); opts=$(jq -ec '[.options[] | {text: .}]' "$d/poll.json")
+              res=$(curl -sS -X POST "$api/sendPoll" --form-string "chat_id=$CHANNEL" --form-string "question=$q" \
+                --form-string "options=$opts" --form-string "is_anonymous=true")
+              if echo "$res" | jq -e '.ok' >/dev/null; then
+                echo "::notice::$d posted: https://t.me/astragram_news/$(echo "$res" | jq -r '.result.message_id')"; continue
+              else
+                echo "::error::$d: $(echo "$res" | jq -r '.description')"; exit 1
+              fi
+            fi
             [ -f "$d/caption.txt" ] || { echo "::error::$d/caption.txt not found"; exit 1; }
             len=$(python3 -c "import sys;print(len(open(sys.argv[1],encoding='utf-8').read().strip()))" "$d/caption.txt")
             echo "$d: caption $len characters"
