@@ -1,0 +1,154 @@
+// The clients' site (GET /). It asks only /api/site, which knows nothing of the admin's actions; the admin's own site is
+// site-admin.txt. Put into site-shell.html by the server.
+var API = '/api/site', KEEP = 'pass';
+var INFO = /*INFO*/null || { faq: [], settings: [], news: [] };
+function tabs() {
+  var list = [['home', 'home', T('Главная', 'Home')], ['help', 'help', T('Ответы', 'Answers')]];
+  if (me) list.push(['support', 'chat', T('Поддержка', 'Support')]);
+  list.push(['more', 'more', T('Ещё', 'More')]);
+  return list;
+}
+function entered(r) {
+  ru = r.ru;
+  document.documentElement.lang = ru ? 'ru' : 'en';
+  document.addEventListener('visibilitychange', async function () {
+    if (document.hidden || tab !== 'home' || stack.length) return;
+    var x = await call('home');
+    if (x.ok && tab === 'home' && !stack.length && !document.querySelector('dialog')) { me = x; draw(); }
+  });
+}
+// An ordinary browser: the public part shows without signing in.
+function outside() { return true; }
+
+// ---- Home
+VIEWS.home = function (put) {
+  var hero = h('header', { class: 'hero' }, h('img', { src: ICON, alt: '', width: 76, height: 76 }), h('h1', null, 'AstraGram'),
+    h('p', null, me ? T('Огоньки, ответы на вопросы и поддержка. Всё, что раньше было командами бота.', 'Streaks, answers and support: everything that used to be bot commands.')
+      : T('Telegram для iPhone с режимом призрака, удалёнными сообщениями и плагинами.', 'Telegram for iPhone with ghost mode, deleted messages and plugins.')),
+    !me && h('a', { class: 'btn', href: BOT, target: '_blank', rel: 'noopener' }, icon('plane'), T('Открыть в Telegram', 'Open in Telegram')));
+  if (!me) {
+    put(hero, h('p', { class: 'muted', style: 'margin:16px 4px 0' }, T('Ваши огоньки и переписка с поддержкой видны, когда страница открыта из бота: так Telegram подтверждает, что это вы.', 'Your streaks and support chat show when the page is opened from the bot: that is how Telegram confirms it is you.')), howStreaks(), shortcuts());
+    return;
+  }
+  put(hero, me.restriction && h('div', { class: 'card', style: 'margin-top:10px' }, h('p', { class: 'state bad', style: 'white-space:pre-line' }, me.restriction.text)),
+    h('h2', null, T('Мои огоньки', 'My streaks')), streaks(), howStreaks(), shortcuts());
+};
+function streaks() {
+  var own = me.own.count ? h('p', { class: 'muted small', style: 'margin:12px 4px 0' }, T('Ещё ', 'Your AstraGram also keeps ') + me.own.count + T(' ' + many(me.own.count, 'огонёк ведёт', 'огонька ведёт', 'огоньков ведёт') + ' ваш AstraGram, лучший: ', me.own.count === 1 ? ' streak, the best is ' : ' streaks, the best is ') + me.own.best + ' ' + days(me.own.best) + T('. Они видны в приложении, в профиле собеседника.', '. See them in the app, on the other person\'s profile.')) : null;
+  if (!me.streaks.length) {
+    return [h('div', { class: 'card' }, empty(T('Здесь появятся огоньки с друзьями', 'Streaks with friends show up here'), T('Огонёк начинает тот, у кого есть AstraGram: в вашем профиле он нажимает «Огонёк» и подключает бота.', 'Someone with AstraGram starts one: on your profile they tap Streak and connect the bot.'))), own];
+  }
+  return [me.streaks.map(function (s) {
+    var line = function (label, n, friend) { return [h('span', null, label), h('span', { class: 'dots' + (friend ? ' friend' : '') }, Array.from({ length: s.need }, function (_, i) { return h('i', { class: i < n ? 'on' : null }); })), h('b', null, n + '/' + s.need)]; };
+    return h('article', { class: 'card' },
+      h('div', { class: 'streak' }, h('div', { class: 'n' }, num(s.count), h('small', null, days(s.count))), h('h3', null, s.name),
+        h('p', { class: 'state' + (s.done ? ' on' : s.restore ? ' wait' : '') }, s.done ? T('Сегодня засчитано', 'Counted today') : s.asked ? T('Восстановление отправлено', 'Restore requested') : s.restore ? T('Вчера пропущено', 'Yesterday was missed') : T('Сегодня ещё не засчитано', 'Not counted yet today'))),
+      h('div', { class: 'steps' }, line(T('Вы', 'You'), s.mine), line(T('Друг', 'Friend'), s.theirs, true)),
+      s.restore && h('div', { class: 'btns' }, h('button', { class: 'btn wide', onclick: async function (e) {
+        var r = await act(e.currentTarget, 'restore', { owner: s.owner });
+        if (r.ok) { haptic('success'); toast(r.text); s.restore = false; s.asked = true; draw(); }
+      } }, T('Восстановить вчерашний день', 'Restore yesterday'))),
+      s.restore && h('p', { class: 'faint small', style: 'margin-top:8px' }, T('Осталось на неделе: ', 'Left this week: ') + s.left),
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px' }, h('span', { class: 'faint small' }, T('Обновлено ', 'Updated ') + ago(s.updated, me.at)),
+        h('button', { class: 'link', onclick: async function (e) {
+          var button = e.currentTarget;
+          if (!(await ask(T('Убрать огонёк с ', 'Remove the streak with ') + s.name + '?', T('Он больше не появится здесь, и напоминаний о нём не будет. Вернуть его отсюда нельзя.', 'It will not show up here again and you get no reminders about it. This cannot be undone here.'), T('Убрать', 'Remove'), true))) return;
+          var r = await act(button, 'mute', { owner: s.owner });
+          if (r.ok) { me.streaks = me.streaks.filter(function (x) { return x !== s; }); draw(); }
+        } }, T('Убрать огонёк', 'Remove'))));
+  }), own];
+}
+function howStreaks() {
+  return [h('h2', null, T('Как растёт огонёк', 'How a streak grows')), h('div', { class: 'card' }, h('p', { class: 'muted' }, T('День засчитывается, когда каждый из вас написал другому хотя бы 3 сообщения. Пропущенный день можно вернуть на следующий, до 5 раз в неделю. Если не вернуть, счёт начнётся заново.', 'A day counts when each of you wrote the other at least 3 messages. A missed day can be restored the next day, up to 5 times a week. Otherwise the count starts over.')))];
+}
+function shortcuts() {
+  return [h('h2', null, T('Приложение', 'The app')), h('div', { class: 'list' },
+    rowLink('load', T('Установить или обновить', 'Install or update'), T('Инструкция для iPhone', 'Guide for iPhone'), SITE + 'install/'),
+    row('star', T('Что нового', 'What is new'), ru && INFO.news[0] ? INFO.news[0].slice(0, 90) + (INFO.news[0].length > 90 ? '…' : '') : '', function () { helpPart = 'news'; go('help'); }))];
+}
+
+// ---- Answers, settings, news
+var helpPart = 'faq', helpQuery = '';
+VIEWS.help = function (put) {
+  var list = h('div', { class: 'list' });
+  var fill = function () {
+    var q = helpQuery.trim().toLowerCase().replace(/ё/g, 'е');
+    var words = q.split(/\s+/).filter(Boolean);
+    var has = function (text) { text = text.toLowerCase().replace(/ё/g, 'е'); return words.every(function (w) { return text.indexOf(w.length > 5 ? w.slice(0, -2) : w) >= 0; }); };
+    var out;
+    if (helpPart === 'faq') out = INFO.faq.filter(function (x) { return has(x.q + ' ' + x.a); }).map(function (x) { return h('details', null, h('summary', null, x.q, icon('down')), h('div', { class: 'a' }, linked(x.a))); });
+    else if (helpPart === 'news') out = INFO.news.filter(has).map(function (x) { return h('div', { class: 'news' }, linked(x)); });
+    else out = INFO.settings.map(function (s) {
+      var rows = has(s.title) ? s.rows : s.rows.filter(function (r) { return has(s.title + ' ' + r.name + ' ' + r.text); });
+      return rows.length && h('details', { open: !!q }, h('summary', null, s.title, h('span', { class: 'faint small' }, rows.length), icon('down')), rows.map(function (r) { return h('div', { class: 'set' }, h('b', null, r.name), r.text && h('p', null, r.text)); }));
+    }).filter(Boolean);
+    list.replaceChildren();
+    add(list, out.length ? out : empty(T('Ничего не нашлось', 'Nothing found'), me ? T('Спросите в поддержке: там ответит ИИ, а если он не знает, разработчик.', 'Ask support: the AI answers, and the developer when it cannot.') : T('Попробуйте другое слово.', 'Try another word.'),
+      me && h('button', { class: 'btn', onclick: function () { go('support'); } }, T('Написать в поддержку', 'Write to support'))));
+  };
+  put(h('h1', null, T('Ответы', 'Answers')), !ru && h('p', { class: 'muted', style: 'margin-top:6px' }, 'This part is in Russian only. Support answers in English.'),
+    h('input', { type: 'search', 'aria-label': T('Поиск', 'Search'), placeholder: T('Поиск, например «уведомления»', 'Search'), value: helpQuery, style: 'margin-top:14px', oninput: function (e) { helpQuery = e.target.value; fill(); } }),
+    seg([['faq', T('Вопросы', 'Questions')], ['settings', T('Все настройки', 'All settings')], ['news', T('Что нового', 'What is new')]], helpPart, function (v) { helpPart = v; draw(); }), list);
+  fill();
+};
+VIEWS.support = async function (put) {
+  var head = h('div', { style: 'margin-bottom:16px' }, h('h1', null, T('Поддержка', 'Support')), h('p', { class: 'muted small', style: 'margin-top:6px' }, T('Сразу отвечает ИИ, сложное передаёт разработчику. Его ответ придёт и сюда, и в чат с ботом. Фото и видео отправляйте ', 'The AI answers at once and passes hard questions to the developer, whose reply comes both here and to the bot chat. Send photos and videos '), h('a', { href: BOT, onclick: function (e) { e.preventDefault(); openTelegram(BOT); } }, T('в чат с ботом', 'to the bot chat')), '.'));
+  if (me.restriction) return put(head, empty(T('Сообщения закрыты', 'Messages are closed'), me.restriction.text));
+  put(head, skeleton());
+  var r = await call('chat');
+  if (!r.ok) return failed(put, r, head);
+  conversation(put, { key: 'support', head: head, first: r, max: 2000, right: 'me', thinks: true,
+    names: { ai: T('ИИ-помощник', 'AI helper'), dev: T('Разработчик', 'Developer') },
+    notes: { human: T('Вы позвали разработчика, он ответит здесь', 'You asked for the developer, who will answer here'), joined: T('К чату подключился разработчик', 'The developer joined'), left: T('Разработчик вышел, снова отвечает ИИ', 'The developer left, the AI answers again'), passed: T('Передано разработчику, он ответит здесь', 'Passed to the developer, who will answer here') },
+    empty: empty(T('Спросите об AstraGram', 'Ask about AstraGram'), T('Не работает функция, вопрос по оплате или есть идея: напишите одним сообщением. Если что-то сломалось, добавьте модель iPhone, версию iOS и AstraGram.', 'Something broken, a payment question or an idea: write it in one message. If something broke, add the iPhone model and the iOS and AstraGram versions.')),
+    load: function () { return call('chat'); }, send: function (text) { return call('send', { text: text }); },
+    after: function (s, apply) {
+      var m = s.messages[s.messages.length - 1];
+      return m && m.by === 'ai' && !s.live && h('button', { class: 'btn quiet slim', style: 'align-self:flex-start', onclick: async function (e) { var x = await act(e.currentTarget, 'human'); if (x.ok) apply(x); } }, T('Позвать разработчика', 'Ask the developer'));
+    } });
+};
+
+// ---- More
+VIEWS.more = function (put) {
+  put(h('h1', { style: 'margin-bottom:16px' }, T('Ещё', 'More')),
+    me && h('div', { class: 'list' }, h('button', { class: 'row', role: 'switch', 'aria-checked': String(me.reminders), onclick: async function (e) {
+      var button = e.currentTarget, r = await act(button, 'reminders', { on: !me.reminders });
+      if (r.ok) { me.reminders = r.reminders; button.setAttribute('aria-checked', String(r.reminders)); }
+    } }, icon('bell'), h('span', { class: 't' }, h('b', null, T('Напоминания и новости', 'Reminders and news')), h('span', null, T('Бот напишет вечером, если огонёк может погаснуть, и пришлёт новости AstraGram', 'The bot writes in the evening when a streak may go out, and sends AstraGram news'))), h('span', { class: 'switch' }))),
+    h('h2', null, 'AstraGram'),
+    h('div', { class: 'list' }, me && row('star', T('Поддержать звёздами', 'Support with Stars'), T('AstraGram бесплатный, звёзды помогают его выпускать', 'AstraGram is free, Stars help to release it'), function () { push(donate); }),
+      rowLink('load', T('Установить или обновить', 'Install or update'), T('Инструкция для iPhone', 'Guide for iPhone'), SITE + 'install/'),
+      rowLink('code', T('Исходный код', 'Source code'), 'GitHub', 'https://github.com/dedsec-reth0/astragram')),
+    h('h2', null, T('Ваши данные', 'Your data')),
+    h('div', { class: 'list' }, row('lock', T('Что хранит AstraGram', 'What AstraGram keeps'), T('Номер телефона, чаты и контакты не хранятся', 'No phone number, chats or contacts'), function () { push(privacy); }),
+      me && row('trash', T('Удалить мои данные', 'Delete my data'), T('С сервера, на всех устройствах', 'From the server, for all devices'), async function () {
+        if (!(await ask(T('Удалить все данные?', 'Delete all data?'), T('С сервера исчезнут огоньки, подарки AstraGram, значок, переписка с поддержкой и привязка приложения. Отменить нельзя. Аккаунт Telegram и чаты не изменятся.', 'Streaks, AstraGram gifts, the badge, the support chat and the app link go from the server. This cannot be undone. Your Telegram account and chats do not change.'), T('Удалить', 'Delete'), true))) return;
+        var r = await act(null, 'delete');
+        if (!r.ok) return;
+        try { sessionStorage.removeItem(KEEP); } catch (e) {}
+        nav.hidden = true; app.replaceChildren(empty(T('Данные удалены', 'Your data is deleted'), T('Если снова открыть бота или подключить AstraGram, сервер начнёт с чистого листа.', 'If you open the bot or connect AstraGram again, the server starts from scratch.')));
+      })));
+};
+function privacy(put) {
+  var items = ru ? ['Ваш Telegram ID, имя, фамилия и username, время последней активности.', 'Огоньки: ID собеседника и сколько сообщений за день написал каждый. Сами сообщения на сервер не приходят.', 'Подарки и оформление AstraGram, которые видят другие пользователи.', 'Переписка с поддержкой, 30 дней. Её читает разработчик. ИИ-помощнику (Cloudflare Workers AI или Groq) уходит только текст вопроса, без имени и ID.', 'Отзывы из приложения, 180 дней. IP-адрес отправителя хранится 7 дней, против спама.']
+    : ['Your Telegram ID, first and last name, username and when you were last active.', 'Streaks: the other person\'s ID and how many messages each of you wrote that day. The messages themselves never reach the server.', 'AstraGram gifts and profile look, which other users can see.', 'The support chat, for 30 days. The developer reads it. The AI helper (Cloudflare Workers AI or Groq) gets only the text of a question, not your name or ID.', 'Feedback from the app, for 180 days. The sender\'s IP address is kept for 7 days, against spam.'];
+  put(bar(T('Что хранит AstraGram', 'What AstraGram keeps')), h('div', { class: 'list' }, items.map(function (x) { return h('div', { class: 'news' }, x); })),
+    h('p', { class: 'muted', style: 'margin:14px 4px' }, T('Номер телефона, чаты и контакты на сервере не хранятся. Рекламы и трекеров нет, данные не продаются.', 'Your phone number, chats and contacts are not kept on the server. There are no ads or trackers, and data is never sold.')),
+    h('div', { class: 'list' }, rowLink('lock', T('Полная политика', 'Full policy'), '', SITE + 'privacy/')));
+}
+function donate(put) {
+  var amount = 100, input = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 10000, value: 100, oninput: function () { amount = Number(input.value); mark(); } });
+  var picks = h('div', { class: 'seg', style: 'margin-bottom:0' }), pay = h('button', { class: 'btn wide', style: 'margin-top:16px', onclick: async function () {
+    var r = await act(pay, 'donate', { stars: amount });
+    if (!r.ok) return;
+    var w = tg();
+    if (w && w.openInvoice) w.openInvoice(r.link, function (s) { if (s === 'paid') { haptic('success'); toast(T('Спасибо за поддержку!', 'Thank you for your support!')); } });
+    else window.open(r.link, '_blank', 'noopener');
+  } });
+  var mark = function () {
+    picks.replaceChildren.apply(picks, [50, 100, 250, 500].map(function (n) { return h('button', { 'aria-pressed': String(n === amount), onclick: function () { amount = n; input.value = n; mark(); } }, n + ' ⭐'); }));
+    pay.textContent = T('Поддержать на ', 'Give ') + num(amount) + ' ⭐';
+  };
+  mark();
+  put(bar(T('Поддержать звёздами', 'Support with Stars')), h('p', { class: 'muted' }, T('AstraGram бесплатный и делается в свободное время. Звёзды помогают оплатить то, что нужно для выпуска. Оплату проводит Telegram.', 'AstraGram is free and made in spare time. Stars help pay for what releases need. Telegram handles the payment.')), picks, h('label', { class: 'f' }, T('Своя сумма', 'Another amount'), input), pay);
+}
