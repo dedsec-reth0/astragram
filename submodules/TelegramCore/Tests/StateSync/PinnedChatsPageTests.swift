@@ -91,6 +91,21 @@ final class PinnedChatsPageTests: StateSyncTestCase {
         XCTAssertEqual(self.pinned(), [chats[1]])
     }
 
+    /// `AstraPinJournal` names the page that took a pin off and keeps the order it replaced.
+    func testAPageThatTakesAPinOffIsInTheJournal() {
+        let key = AstraPinJournal.key(accountPeerId: StateSyncFixture.accountPeerId, groupId: .root)
+        UserDefaults.standard.removeObject(forKey: key)
+        defer {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        let chats = self.seedChats([201, 202])
+        self.pin(chats, queueing: false)
+        self.storePage(server: [chats[1]])
+        let lost = UserDefaults.standard.dictionary(forKey: key)?["lost"] as? [[String: Any]] ?? []
+        XCTAssertEqual(lost.compactMap { $0["source"] as? String }, ["page"])
+        XCTAssertEqual((lost.first?["ids"] as? [NSNumber])?.map { $0.int64Value }, chats.map { $0.toInt64() })
+    }
+
     /// Every pin taken off by the user still reaches the server as an empty list.
     func testUnpinningEveryChatReachesTheServer() throws {
         let world = TruthWorld(seed: 1, initialMessagesPerChat: 3 ... 8, baseDate: self.baseDate, shape: TruthShape.small.withOutbox)

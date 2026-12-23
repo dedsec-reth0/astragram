@@ -556,7 +556,7 @@ private func writeAccountReset(postbox: Postbox, network: Network, accountPeerId
                         return true
                     }
                 }
-                setServerPinnedItemIds(transaction: transaction, accountPeerId: accountPeerId, groupId: .root, server: replacePinnedItemIds.map(PinnedItemId.peer), local: localPinnedItemIds, since: fetched.pinnedWriteMark)
+                setServerPinnedItemIds(transaction: transaction, accountPeerId: accountPeerId, groupId: .root, server: replacePinnedItemIds.map(PinnedItemId.peer), local: localPinnedItemIds, since: fetched.pinnedWriteMark, source: .reset)
             }
             
             for (peerId, summary) in fetchedChats.mentionTagSummaries {

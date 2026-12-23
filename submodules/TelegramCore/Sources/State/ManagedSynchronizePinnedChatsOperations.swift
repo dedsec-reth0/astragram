@@ -261,7 +261,9 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
             }, postbox: postbox, source: .network(network), accountPeerId: accountPeerId, parsedPeers: parsedPeers, storeMessages: storeMessages, resolveThreads: false, { transaction, additionalPeers, additionalMessages -> Signal<Void, NoError> in
                 updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers.union(with: additionalPeers))
                 
+                let replacedItemIds = transaction.getPinnedItemIds(groupId: groupId)
                 transaction.setPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)
+                AstraPinJournal.changed(accountPeerId: accountPeerId, groupId: groupId, source: .sync, before: replacedItemIds, after: resultingItemIds)
                 // AstraGram: the server refuses the whole order when it is over the account's real limit.
                 let sentItemIds = AstraLocalPins.storingExtra(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, list: resultingItemIds, serverCount: serverItemIds.count)
                 
@@ -323,6 +325,8 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                         }
                     }
                     
+                    AstraPinJournal.sent(accountPeerId: accountPeerId, groupId: groupId, serverCount: serverItemIds.count, sentCount: inputDialogPeers.count)
+                    let sentCount = inputDialogPeers.count
                     return requestRetryingTransientErrors(network.request(Api.functions.messages.reorderPinnedDialogs(flags: 1 << 0, folderId: groupId.rawValue, order: inputDialogPeers)), once: once, logTag: "SynchronizePinnedChats", describe: { "messages.reorderPinnedDialogs" })
                     |> `catch` { _ -> Signal<Api.Bool, NoError> in
                         return .single(Api.Bool.boolFalse)
@@ -332,7 +336,10 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                             // The server holds this list now: a read of its pinned chats sent before is older (owner,
                             // 2026-11-05: "Epoch guard, both (Recommended)"; `setServerPinnedItemIds(since:)`).
                             if case .boolTrue = result {
+                                AstraPinJournal.answered(accountPeerId: accountPeerId, groupId: groupId, sentCount: sentCount, accepted: true)
                                 transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: sentItemIds)
+                            } else {
+                                AstraPinJournal.answered(accountPeerId: accountPeerId, groupId: groupId, sentCount: sentCount, accepted: false)
                             }
                         }
                     }
