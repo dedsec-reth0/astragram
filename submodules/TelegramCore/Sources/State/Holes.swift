@@ -1840,7 +1840,7 @@ func writeFetchedChatListPage(transaction: Transaction, accountPeerId: PeerId, g
     
     if let replacePinnedItemIds = fetchedChats.pinnedItemIds {
         // A queued local pinned change is kept, its base moved to this list (M6b, "keep local, re-base").
-        setServerPinnedItemIds(transaction: transaction, groupId: groupId, server: replacePinnedItemIds.map(PinnedItemId.peer), since: pinnedWriteMark)
+        setServerPinnedItemIds(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, server: replacePinnedItemIds.map(PinnedItemId.peer), since: pinnedWriteMark)
     }
     
     // A channel's dialog above its stored pts (the core path leaves the pts to the channel machine) counts updates still on

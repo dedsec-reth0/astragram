@@ -79,7 +79,7 @@ extension ReplayContext {
                     // A queued local pinned change (a reorder) is kept, its base moved to the pushed order (M6b).
                     // Guarded by the pinned lists' writes answered since the batch's state was read (owner, 2026-11-05:
                     // "Epoch guard, both (Recommended)").
-                    setServerPinnedItemIds(transaction: transaction, groupId: groupId, server: itemIds, since: finalState.state.pinnedItemsWriteMark)
+                    setServerPinnedItemIds(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, server: itemIds, since: finalState.state.pinnedItemsWriteMark)
                 } else {
                     addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
                 }

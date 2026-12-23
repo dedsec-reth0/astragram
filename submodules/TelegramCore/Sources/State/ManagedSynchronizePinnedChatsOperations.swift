@@ -238,6 +238,10 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                 }
             }
             
+            // AstraGram: the pins above the server's limit (Local Premium) are not ones another device removed.
+            let serverItemIds = remoteItemIds
+            remoteItemIds = AstraLocalPins.withStoredExtra(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, server: serverItemIds, base: initialRemoteItemIds, local: localItemIds)
+            
             var resultingItemIds: [PinnedItemId]
             if initialRemoteItemIds == localItemIds {
                 resultingItemIds = remoteItemIds
@@ -258,6 +262,8 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                 updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers.union(with: additionalPeers))
                 
                 transaction.setPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)
+                // AstraGram: the server refuses the whole order when it is over the account's real limit.
+                let sentItemIds = AstraLocalPins.storingExtra(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, list: resultingItemIds, serverCount: serverItemIds.count)
                 
                 transaction.updateCurrentPeerNotificationSettings(notificationSettings)
                 
@@ -304,11 +310,11 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                 // A private chat or basic group without an anchor takes its dialog's top (R1).
                 setFirstHistoryAnchorsFromDialogTops(transaction: transaction, tops: dialogTopMessages)
                 
-                if remoteItemIds == resultingItemIds {
+                if serverItemIds == sentItemIds {
                     return .complete()
                 } else {
                     var inputDialogPeers: [Api.InputDialogPeer] = []
-                    for itemId in resultingItemIds {
+                    for itemId in sentItemIds {
                         switch itemId {
                             case let .peer(peerId):
                                 if let peer = transaction.getPeer(peerId), let inputDialogPeer = apiInputDialogPeer(peer) {
@@ -326,7 +332,7 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                             // The server holds this list now: a read of its pinned chats sent before is older (owner,
                             // 2026-11-05: "Epoch guard, both (Recommended)"; `setServerPinnedItemIds(since:)`).
                             if case .boolTrue = result {
-                                transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: resultingItemIds)
+                                transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: sentItemIds)
                             }
                         }
                     }
