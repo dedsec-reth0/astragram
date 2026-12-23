@@ -227,13 +227,13 @@ public enum AstraOwnProfile {
     }
 
     /// `nanograms` as `parseGrams` reads it back.
-    public static func gramsText(_ nanograms: Int64) -> String {
+    public static func gramsText(_ nanograms: Int64, decimalSeparator: String = ".") -> String {
         let whole = nanograms / AstraOwnProfile.nanogramsPerGram
         var fraction = String(format: "%09lld", nanograms % AstraOwnProfile.nanogramsPerGram)
         while fraction.hasSuffix("0") {
             fraction.removeLast()
         }
-        return fraction.isEmpty ? "\(whole)" : "\(whole).\(fraction)"
+        return fraction.isEmpty ? "\(whole)" : "\(whole)\(decimalSeparator)\(fraction)"
     }
 
     public static func parseRating(_ text: String) -> Int32? {

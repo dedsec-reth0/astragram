@@ -39,8 +39,8 @@ public func astraOwnProfileMenu(context: AccountContext, present: @escaping (Vie
                 AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = nil })
             })
         }),
-        button(title(strings.ownProfileGrams, values.nanograms.map { AstraOwnProfile.gramsText($0) }), {
-            astraOwnProfilePrompt(context: context, title: strings.ownProfileGrams, message: strings.ownProfileLocalHint, value: values.nanograms.map { AstraOwnProfile.gramsText($0) }, keyboardType: .decimalPad, apply: { text in
+        button(title(strings.ownProfileGrams, values.nanograms.map { AstraOwnProfile.gramsText($0, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator) }), {
+            astraOwnProfilePrompt(context: context, title: strings.ownProfileGrams, message: strings.ownProfileLocalHint, value: values.nanograms.map { AstraOwnProfile.gramsText($0, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator) }, keyboardType: .decimalPad, apply: { text in
                 guard let nanograms = AstraOwnProfile.parseGrams(text) else {
                     return false
                 }
