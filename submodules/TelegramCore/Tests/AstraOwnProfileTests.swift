@@ -33,6 +33,7 @@ final class AstraOwnProfileTests: XCTestCase {
             XCTAssertEqual(AstraOwnProfile.parseGrams(AstraOwnProfile.gramsText(value)), value)
         }
         XCTAssertEqual(AstraOwnProfile.gramsText(12_500_000_000), "12.5")
+        XCTAssertEqual(AstraOwnProfile.gramsText(12_500_000_000, decimalSeparator: ","), "12,5")
     }
 
     /// A device that never set a rating must not take off the one another device set.

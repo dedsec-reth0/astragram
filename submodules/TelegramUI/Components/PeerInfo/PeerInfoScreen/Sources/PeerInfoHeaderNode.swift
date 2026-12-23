@@ -1688,7 +1688,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     if mark.superview !== subtitleRatingView {
                         subtitleRatingView.addSubview(mark)
                     }
-                    mark.center = CGPoint(x: (subtitleRatingSize?.width ?? 0.0) - 3.0, y: 2.0)
+                    mark.center = CGPoint(x: (subtitleRatingSize?.width ?? 0.0) - 3.0, y: 5.0)
                 } else if let mark = self.astraRatingMark {
                     self.astraRatingMark = nil
                     mark.removeFromSuperview()

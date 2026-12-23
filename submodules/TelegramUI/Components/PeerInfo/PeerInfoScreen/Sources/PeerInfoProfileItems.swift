@@ -187,7 +187,7 @@ func infoItems(
         // AstraGram: "hide my number in settings" leaves the number out of the own profile.
         if user.id == context.account.peerId, let customPhone = AstraOwnProfile.values(accountPeerId: user.id).phone {
             // AstraGram: the number the user made up (the triple tap menu) stands in for the real one, on this device only.
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: AstraStrings(presentationData.strings).ownProfileCustomPhone, text: customPhone, textColor: .accent, action: { _, _ in
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: "\(AstraOwnProfile.mark) " + AstraStrings(presentationData.strings).ownProfileCustomPhone, text: customPhone, textColor: .accent, action: { _, _ in
                 UIPasteboard.general.string = customPhone
                 astraCopiedToast(context: context, presentationData.strings.Conversation_PhoneCopied)
             }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
