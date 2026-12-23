@@ -472,7 +472,7 @@ async function syncList(env, owner, body, pairs, t) {
 // returning it would give anyone the IDs of every AstraGram user. A badge nobody refreshed in BADGE_DAYS is dropped.
 const BADGE_DAYS = 45;
 const MAX_BADGE_CHECK = 1000;
-// /api/gifts makes six chunked lookups per `check` (meta, lists, received, worn, looks, badges): 300 IDs are 4 chunks each,
+// /api/gifts makes seven chunked lookups per `check` (meta, lists, received, worn, looks, ratings, badges): 300 IDs are 4 chunks each,
 // which with its fixed queries stays under the free plan's 50 D1 queries per invocation.
 const MAX_GIFT_CHECK = 300;
 const D1_CHUNK = 90;
@@ -725,6 +725,10 @@ function premiumLook(value) {
   return look;
 }
 
+// The rating level an account set for itself: 1 to MAX_CUSTOM_RATING, or null.
+const MAX_CUSTOM_RATING = 999;
+const customRating = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_CUSTOM_RATING) ? v : null;
+
 async function handleGifts(request, env) {
   const owner = await ownerFromRequest(request, env);
   if (!owner) return json({ error: 'not linked' }, 401);
@@ -893,6 +897,15 @@ async function handleGifts(request, env) {
       await env.DB.prepare('INSERT INTO premium_look (tg_id, look, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET look = excluded.look, updated_at = excluded.updated_at').bind(owner.tg_id, JSON.stringify(look), t).run();
     }
   }
+  // The rating the account set for itself, shown (as such) by other AstraGram apps; null takes it off.
+  if (body.rating !== undefined) {
+    const level = customRating(body.rating);
+    if (level === null) {
+      await env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(owner.tg_id).run();
+    } else {
+      await env.DB.prepare('INSERT INTO custom_rating (tg_id, level, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at').bind(owner.tg_id, level, t).run();
+    }
+  }
   // The account and the checked people, once each.
   const wornIds = [...new Set([owner.tg_id, ...check])];
   // Everything the answer needs, read in one batch: every separate query is a trip to the database, which may be on
@@ -907,6 +920,7 @@ async function handleGifts(request, env) {
     mine: [env.DB.prepare('SELECT gifts FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id)],
     worn: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, ref FROM visual_gift_worn WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     looks: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, look FROM premium_look WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
+    ratings: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, level FROM custom_rating WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     ownBadge: badgeStatements(env, [owner.tg_id], t),
     badges: badgeStatements(env, check, t),
   };
@@ -1003,7 +1017,9 @@ async function handleGifts(request, env) {
       if (look) premiumLooks[r.tg_id] = look;
     } catch {}
   }
-  const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks };
+  const ratings = {};
+  for (const r of rowsOf.ratings) ratings[r.tg_id] = r.level;
+  const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings };
   // Which of the checked people show the AstraGram badge, so an opened profile gets it with its gifts. Only for an
   // account that shows its own, as with /api/badge.
   if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
@@ -1171,6 +1187,7 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM badges WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
   ]);
   return json({ ok: true });
@@ -1212,6 +1229,7 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
     env.DB.prepare('DELETE FROM visual_gift_sends WHERE from_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM check_budget WHERE tg_id = ?').bind(tgId),
@@ -1421,8 +1439,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки и оформление AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts and profile look, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление и поставленный себе рейтинг AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look and a rating you set for yourself, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
