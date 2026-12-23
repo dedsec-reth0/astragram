@@ -1795,6 +1795,20 @@ func writeFetchedChatListPage(transaction: Transaction, accountPeerId: PeerId, g
         Logger.shared.log("State", "chat list page of \(groupId): keeping the stored folder of \(keptFolders.map { "\($0)" }.sorted()), their folder moves are queued or changed since the request")
     }
     
+    // AstraGram: this device's pinned chats, read before the loops below take the pinning index off every chat the page
+    // lists. Read after them the list was empty, which the merge with a queued entry took for the user unpinning every
+    // chat, and the entry's sync then sent the empty list to the server. A chat the page places in another folder is
+    // left out, as at an account reset (the later archive wins).
+    let localPinnedItemIds = transaction.getPinnedItemIds(groupId: groupId).filter { item in
+        switch item {
+        case let .peer(peerId):
+            if let pageGroupId = fetchedChats.peerGroupIds[peerId], pageGroupId != groupId, !keptFolders.contains(peerId) {
+                return false
+            }
+            return true
+        }
+    }
+    
     for peerId in fetchedChats.chatPeerIds where !keptFolders.contains(peerId) {
         if let peer = transaction.getPeer(peerId) {
             transaction.updatePeerChatListInclusion(peerId, inclusion: .ifHasMessagesOrOneOf(groupId: groupId, pinningIndex: transaction.getPeerChatListIndex(peerId)?.1.pinningIndex, minTimestamp: minTimestampForPeerInclusion(peer)))
@@ -1840,7 +1854,7 @@ func writeFetchedChatListPage(transaction: Transaction, accountPeerId: PeerId, g
     
     if let replacePinnedItemIds = fetchedChats.pinnedItemIds {
         // A queued local pinned change is kept, its base moved to this list (M6b, "keep local, re-base").
-        setServerPinnedItemIds(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, server: replacePinnedItemIds.map(PinnedItemId.peer), since: pinnedWriteMark)
+        setServerPinnedItemIds(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, server: replacePinnedItemIds.map(PinnedItemId.peer), local: localPinnedItemIds, since: pinnedWriteMark)
     }
     
     // A channel's dialog above its stored pts (the core path leaves the pts to the channel machine) counts updates still on
