@@ -106,6 +106,34 @@ final class PinnedChatsPageTests: StateSyncTestCase {
         XCTAssertEqual((lost.first?["ids"] as? [NSNumber])?.map { $0.int64Value }, chats.map { $0.toInt64() })
     }
 
+    /// "Restore Pins" pins what a page took off, leaves out a chat now in the archive, and queues the sync.
+    func testLostPinsAreRestoredFromTheJournal() {
+        let accountPeerId = StateSyncFixture.accountPeerId
+        let key = AstraPinJournal.key(accountPeerId: accountPeerId, groupId: .root)
+        UserDefaults.standard.removeObject(forKey: key)
+        defer {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        let chats = self.seedChats([201, 202, 203])
+        self.pin(chats, queueing: false)
+        AstraPinJournal.checkLast(accountPeerId: accountPeerId, groupId: .root, current: chats.map(PinnedItemId.peer))
+        self.storePage(server: [chats[1]], archived: [chats[2]])
+        XCTAssertEqual(self.pinned(), [chats[1]])
+        // The page's own entry leaves out the chat it archived; the one before it keeps the whole order.
+        guard let entry = AstraPinHistory.entries(accountPeerId: accountPeerId).lost.first(where: { $0.peerIds == chats }) else {
+            return XCTFail("the whole order is not in the journal")
+        }
+        let restored = self.fixture.transaction { transaction -> AstraPinHistory.Restored in
+            return AstraPinHistory.restore(transaction: transaction, accountPeerId: accountPeerId, groupId: .root, lost: entry.peerIds.map { .peer($0) })
+        }
+        XCTAssertEqual(restored, AstraPinHistory.Restored(peerIds: [chats[0]], alreadyPinned: 1, missing: 1, overLimit: 0))
+        XCTAssertEqual(self.pinned(), [chats[0], chats[1]])
+        XCTAssertEqual(AstraPinHistory.entries(accountPeerId: accountPeerId).log.first?.source, .restore)
+        // With the sync queued, a page of the server's older list keeps the restored pin.
+        self.storePage(server: [chats[1]])
+        XCTAssertEqual(self.pinned(), [chats[0], chats[1]])
+    }
+
     /// Every pin taken off by the user still reaches the server as an empty list.
     func testUnpinningEveryChatReachesTheServer() throws {
         let world = TruthWorld(seed: 1, initialMessagesPerChat: 3 ... 8, baseDate: self.baseDate, shape: TruthShape.small.withOutbox)

@@ -4,17 +4,19 @@ import SwiftSignalKit
 
 /// AstraGram: what changed the pinned chats of an account's folder, kept on this device to find out why pins vanish.
 /// It works with the app's logs off, holds no titles and no texts, has a fixed size and is sent nowhere. It only
-/// watches: nothing reads it to decide what is pinned or sent.
+/// watches: no sync reads it. `AstraPinHistory` shows it to the user.
 ///
 /// It is in the app's defaults (Library/Preferences), under `astragram.pinJournal.<account>.<folder>`:
 /// - `log`: the latest changes: `t` (unix time), `source`, `before` and `after` (how many were pinned), for a server's
 ///   answer also `result`;
 /// - `lost`: the same for changes that took pins off without the user, with `ids`: the whole order before;
 /// - `last`: the order after the latest change.
-enum AstraPinJournal {
-    enum Source: String {
+public enum AstraPinJournal {
+    public enum Source: String {
         /// The user pinned, unpinned or moved a chat on this device.
         case user
+        /// The user brought lost pins back (`AstraPinHistory`).
+        case restore
         /// A page of the chat list.
         case page
         /// The server's update (a chat pinned, unpinned or moved elsewhere).

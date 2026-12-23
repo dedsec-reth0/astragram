@@ -479,6 +479,67 @@ public struct AstraStrings {
         return t("Плагин из магазина заменит установленный из файла \(old). Данные старого плагина будут удалены.", "The store's plugin replaces \(old), installed from a file. What the old plugin kept is deleted.")
     }
 
+    // Pin history
+    public var pinHistory: String { t("История закрепов", "Pin History") }
+    public var pinHistoryLost: String { t("ПРОПАВШИЕ ЗАКРЕПЫ", "LOST PINS") }
+    public var pinHistoryLostEmpty: String { t("Закрепы сами не пропадали.", "No pins were lost.") }
+    public var pinHistoryLog: String { t("ПОСЛЕДНИЕ ИЗМЕНЕНИЯ", "LATEST CHANGES") }
+    public var pinHistoryLogEmpty: String { t("Изменений пока нет.", "No changes yet.") }
+    public var pinHistoryCopy: String { t("Скопировать", "Copy") }
+    public var pinHistoryFooter: String { t("История этого аккаунта хранится только на этом устройстве. В копии нет названий и текста: только номера чатов. Скрытые чаты и чаты под замком в копии не указаны.", "This account's history stays on this device. A copy has no names or texts, only chat numbers. Hidden and locked chats are left out of it.") }
+    public var pinHistoryRestore: String { t("Вернуть закрепы", "Restore Pins") }
+    public var pinHistoryRestoreFailed: String { t("Возвращать нечего.", "There is nothing to restore.") }
+    public var pinHistoryArchive: String { t("Архив", "Archive") }
+
+    func pinHistorySource(_ entry: AstraPinHistory.Entry) -> String {
+        switch entry.source {
+        case .user: return t("Вы изменили закрепы", "You changed the pins")
+        case .restore: return t("Вы вернули закрепы", "You restored the pins")
+        case .page: return t("Загрузка списка чатов", "Chat list loaded")
+        case .update: return t("Обновление от Telegram", "Update from Telegram")
+        case .reset: return t("Полная перезагрузка аккаунта", "Account reloaded in full")
+        case .sync: return t("Синхронизация закрепов", "Pin sync")
+        case .send: return t("Отправка в Telegram", "Sent to Telegram")
+        case .answer: return entry.accepted == true ? t("Telegram принял закрепы", "Telegram accepted the pins") : t("Telegram не принял закрепы", "Telegram did not accept the pins")
+        case .other: return t("Другая причина: например, чат удалён или убран в архив", "Another reason, such as a deleted or archived chat")
+        }
+    }
+
+    func pinHistoryCounts(_ entry: AstraPinHistory.Entry) -> String {
+        switch entry.source {
+        case .send: return t("В Telegram было: \(entry.before), отправлено: \(entry.after)", "Telegram had: \(entry.before), sent: \(entry.after)")
+        case .answer: return t("В списке: \(entry.after)", "In the list: \(entry.after)")
+        default: return t("Было: \(entry.before), стало: \(entry.after)", "Before: \(entry.before), after: \(entry.after)")
+        }
+    }
+
+    func pinHistoryRestoreText(names: [String], locked: Int, restored: AstraPinHistory.Restored) -> String {
+        var lines: [String] = []
+        if names.isEmpty && locked == 0 {
+            lines.append(self.pinHistoryRestoreFailed)
+        } else {
+            lines.append(t("Будут закреплены:", "These will be pinned:"))
+            lines.append(contentsOf: names)
+            if locked != 0 {
+                lines.append(t("Скрытые или под замком: \(locked)", "Hidden or locked: \(locked)"))
+            }
+        }
+        if restored.alreadyPinned != 0 {
+            lines.append(t("Уже закреплены: \(restored.alreadyPinned)", "Already pinned: \(restored.alreadyPinned)"))
+        }
+        if restored.missing != 0 {
+            lines.append(t("Больше нет в этом списке: \(restored.missing)", "No longer in this list: \(restored.missing)"))
+        }
+        if restored.overLimit != 0 {
+            lines.append(t("Не поместятся в лимит: \(restored.overLimit)", "Over the limit: \(restored.overLimit)"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func pinHistoryRestored(_ count: Int) -> String {
+        return t("Возвращено закрепов: \(count)", "Pins restored: \(count)")
+    }
+
     // Pages of the AstraGram settings (the main page lists them, Telegram-settings style).
     public var pageGhost: String { t("Режим призрака", "Ghost Mode") }
     public var pageHistory: String { t("Удалённые и правки", "Deleted and Edited") }
