@@ -1034,9 +1034,28 @@ public enum ChatControllerPresentationMode: Equatable {
     case inline(NavigationController?)
 }
 
+/// A command of an installed AstraGram plugin, suggested after "." the way a bot's commands are after "/".
+public struct AstraChatPluginCommand: Equatable {
+    /// Without the dot.
+    public let name: String
+    /// An example from the plugin's page, or the plugin's name.
+    public let hint: String
+    public let pluginTitle: String
+    /// The plugin's category in the store, which picks its icon.
+    public let category: String
+    
+    public init(name: String, hint: String, pluginTitle: String, category: String) {
+        self.name = name
+        self.hint = hint
+        self.pluginTitle = pluginTitle
+        self.category = category
+    }
+}
+
 public enum ChatInputTextCommand: Equatable {
     case command(PeerCommand)
     case shortcut(ShortcutMessageList.Item)
+    case astraPlugin(AstraChatPluginCommand)
 }
 
 public struct ChatInputQueryCommandsResult: Equatable {

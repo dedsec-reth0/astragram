@@ -443,7 +443,7 @@ public struct AstraStrings {
     public var pluginStoreUsage: String { t("КАК ПОЛЬЗОВАТЬСЯ", "HOW TO USE") }
     public func pluginStoreUsageFooter(hasCommands: Bool) -> String {
         if hasCommands {
-            return t("Напишите команду в любом чате и отправьте. Сама команда в чат не попадёт, уйдёт только её результат, если он есть.", "Type a command in any chat and send it. The command itself is not sent, only its result, if it has one.")
+            return t("Поставьте точку в начале сообщения и выберите команду из списка. Сама команда в чат не попадёт, уйдёт только её результат, если он есть.", "Type a dot at the start of a message and pick a command from the list. The command itself is not sent, only its result, if it has one.")
         }
         return t("Команд нет, плагин работает сам, пока включён.", "There are no commands; the plugin works by itself while it is on.")
     }

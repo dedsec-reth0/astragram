@@ -9,6 +9,7 @@ import TelegramUIPreferences
 import AvatarNode
 import AccountContext
 import ItemListUI
+import AstraGramUI
 
 final class CommandChatInputPanelItem: ListViewItem {
     var neighborDescriptor: AnyEquatable {
@@ -17,12 +18,13 @@ final class CommandChatInputPanelItem: ListViewItem {
 
     fileprivate let context: AccountContext
     fileprivate let presentationData: ItemListPresentationData
-    fileprivate let command: PeerCommand
-    fileprivate let commandSelected: (PeerCommand, Bool) -> Void
+    /// A bot's command or an AstraGram plugin's.
+    fileprivate let command: ChatInputTextCommand
+    fileprivate let commandSelected: (ChatInputTextCommand, Bool) -> Void
     
     let selectable: Bool = true
     
-    public init(context: AccountContext, presentationData: ItemListPresentationData, command: PeerCommand, commandSelected: @escaping (PeerCommand, Bool) -> Void) {
+    public init(context: AccountContext, presentationData: ItemListPresentationData, command: ChatInputTextCommand, commandSelected: @escaping (ChatInputTextCommand, Bool) -> Void) {
         self.context = context
         self.presentationData = presentationData
         self.command = command
@@ -88,6 +90,7 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
     
     private var item: CommandChatInputPanelItem?
     private let avatarNode: AvatarNode
+    private let pluginIconNode: ASImageNode
     private let textNode: TextNode
     private let ephemeralIconNode: ASImageNode
     private let separatorNode: ASDisplayNode
@@ -98,6 +101,10 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
     
     init() {
         self.avatarNode = AvatarNode(font: avatarFont)
+        self.pluginIconNode = ASImageNode()
+        self.pluginIconNode.isLayerBacked = true
+        self.pluginIconNode.displaysAsynchronously = false
+        self.pluginIconNode.contentMode = .scaleAspectFit
         self.textNode = TextNode()
         self.ephemeralIconNode = ASImageNode()
         self.ephemeralIconNode.isLayerBacked = true
@@ -120,6 +127,7 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
         self.addSubnode(self.separatorNode)
         
         self.addSubnode(self.avatarNode)
+        self.addSubnode(self.pluginIconNode)
         self.addSubnode(self.textNode)
         self.addSubnode(self.ephemeralIconNode)
         self.addSubnode(self.arrowNode)
@@ -152,10 +160,32 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
             let leftInset: CGFloat = 55.0 + params.leftInset
             let rightInset: CGFloat = 10.0 + params.rightInset
             
-            let peerName = item.command.peer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+            let ownerName: String
+            let commandText: String
+            let commandDescription: String
+            var isEphemeral = false
+            var peer: EnginePeer?
+            var pluginIcon: UIImage?
+            switch item.command {
+            case let .command(command):
+                ownerName = command.peer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                commandText = "/" + command.command.text
+                commandDescription = command.command.description
+                isEphemeral = command.command.isEphemeral
+                peer = command.peer
+            case let .astraPlugin(command):
+                ownerName = command.pluginTitle
+                commandText = "." + command.name
+                commandDescription = command.hint
+                pluginIcon = astraPluginIcon(category: command.category)
+            case let .shortcut(shortcut):
+                // Shown by the panel as a chat list row, never here.
+                ownerName = ""
+                commandText = "/" + shortcut.shortcut
+                commandDescription = ""
+            }
             
             let commandString = NSMutableAttributedString()
-            let commandText = "/" + item.command.command.text
             commandString.append(NSAttributedString(string: commandText, font: textFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor))
             let command = commandString.string
 
@@ -165,15 +195,15 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
             let ephemeralIconSize = CGSize(width: 14.0, height: 17.0)
             
             var updatedEphemeralIconImage: UIImage?
-            if item.command.command.isEphemeral {
+            if isEphemeral {
                 if currentItem?.presentationData.theme !== item.presentationData.theme {
                     updatedEphemeralIconImage = generateTintedImage(image: generateScaledImage(image: UIImage(bundleImageName: "Chat/Message/Hidden"), size: ephemeralIconSize, opaque: false), color: item.presentationData.theme.list.itemSecondaryTextColor)
                 }
                 commandString.append(NSAttributedString(string: "    ", font: textFont, textColor: item.presentationData.theme.list.itemSecondaryTextColor))
             }
             
-            if !item.command.command.description.isEmpty {
-                commandString.append(NSAttributedString(string: "  " + item.command.command.description, font: descriptionFont, textColor: item.presentationData.theme.list.itemSecondaryTextColor))
+            if !commandDescription.isEmpty {
+                commandString.append(NSAttributedString(string: "  " + commandDescription, font: descriptionFont, textColor: item.presentationData.theme.list.itemSecondaryTextColor))
             }
             
             let (textLayout, textApply) = makeTextLayout(TextNodeLayoutArguments(attributedString: commandString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - rightInset - 40.0, height: 100.0), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
@@ -193,13 +223,19 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
                     if let _ = updatedEphemeralIconImage {
                         strongSelf.ephemeralIconNode.image = updatedEphemeralIconImage
                     }
-                    strongSelf.ephemeralIconNode.isHidden = !item.command.command.isEphemeral
+                    strongSelf.ephemeralIconNode.isHidden = !isEphemeral
                     
-                    strongSelf.avatarNode.setPeer(context: item.context, theme: item.presentationData.theme, peer: item.command.peer, emptyColor: item.presentationData.theme.list.mediaPlaceholderColor)
+                    strongSelf.avatarNode.isHidden = peer == nil
+                    if let peer {
+                        strongSelf.avatarNode.setPeer(context: item.context, theme: item.presentationData.theme, peer: peer, emptyColor: item.presentationData.theme.list.mediaPlaceholderColor)
+                    }
+                    strongSelf.pluginIconNode.isHidden = pluginIcon == nil
+                    strongSelf.pluginIconNode.image = pluginIcon
                     
                     let _ = textApply()
                     
                     strongSelf.avatarNode.frame = CGRect(origin: CGPoint(x: params.leftInset + 12.0, y: floor((nodeLayout.contentSize.height - 30.0) / 2.0)), size: CGSize(width: 30.0, height: 30.0))
+                    strongSelf.pluginIconNode.frame = strongSelf.avatarNode.frame
                     strongSelf.textNode.frame = CGRect(origin: CGPoint(x: leftInset, y: floor((nodeLayout.contentSize.height - textLayout.size.height) / 2.0)), size: textLayout.size)
                     strongSelf.ephemeralIconNode.frame = CGRect(origin: CGPoint(x: leftInset + ceil(commandSize.width) + 3.0, y: floor((nodeLayout.contentSize.height - ephemeralIconSize.height) / 2.0)), size: ephemeralIconSize)
                     
@@ -212,8 +248,8 @@ final class CommandChatInputPanelItemNode: ListViewItemNode {
                     
                     strongSelf.highlightedBackgroundNode.frame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: params.width, height: nodeLayout.size.height + UIScreenPixel))
                 
-                    strongSelf.activateAreaNode.accessibilityLabel = "\(peerName), \(command)"
-                    strongSelf.activateAreaNode.accessibilityValue = item.command.command.description
+                    strongSelf.activateAreaNode.accessibilityLabel = "\(ownerName), \(command)"
+                    strongSelf.activateAreaNode.accessibilityValue = commandDescription
                     strongSelf.activateAreaNode.frame = CGRect(origin: .zero, size: nodeLayout.size)
                 }
             })

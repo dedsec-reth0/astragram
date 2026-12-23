@@ -13,12 +13,13 @@ import TelegramNotices
 import ChatPresentationInterfaceState
 import ChatContextQuery
 import ChatControllerInteraction
+import AstraGramUI
 
 func contextQueryResultStateForChatInterfacePresentationState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, currentQueryStates: inout [ChatPresentationInputQueryKind: (ChatPresentationInputQuery, Disposable)], requestBotLocationStatus: @escaping (EnginePeer.Id) -> Void) -> [ChatPresentationInputQueryKind: ChatContextQueryUpdate] {
     let inputQueries = inputContextQueriesForChatPresentationIntefaceState(chatPresentationInterfaceState).filter({ query in
         if chatPresentationInterfaceState.editMessageState != nil {
             switch query {
-                case .contextRequest, .command, .emoji:
+                case .contextRequest, .command, .emoji, .astraPluginCommand:
                     return false
                 default:
                     return true
@@ -274,6 +275,22 @@ private func updatedContextQueryResultStateForQuery(context: AccountContext, pee
             }
             |> castError(ChatContextQueryError.self)
             return signal |> then(commands)
+        case let .astraPluginCommand(query):
+            let normalizedQuery = query.lowercased()
+            let russian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+            return AstraPluginManager.shared.commands
+            |> map { commands -> (ChatPresentationInputQueryResult?) -> ChatPresentationInputQueryResult? in
+                let matching = commands.filter { $0.name.lowercased().hasPrefix(normalizedQuery) }.map { command -> ChatInputTextCommand in
+                    return .astraPlugin(AstraChatPluginCommand(name: command.name, hint: command.hint(russian: russian), pluginTitle: command.plugin.title(russian: russian), category: command.plugin.category))
+                }
+                return { _ in return .commands(ChatInputQueryCommandsResult(
+                    commands: matching,
+                    accountPeer: nil,
+                    hasShortcuts: false,
+                    query: normalizedQuery
+                )) }
+            }
+            |> castError(ChatContextQueryError.self)
         case let .contextRequest(addressName, query):
             guard let chatPeerId = chatLocation.peerId else {
                 return .single({ _ in return .contextRequestResult(nil, nil) })
