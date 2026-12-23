@@ -33,6 +33,7 @@ extension AstraStrings {
         case 46: return ru ? "Убирает полосу историй над списком чатов." : "Removes the stories strip above the chat list."
         case 47: return ru ? "Перед отправкой стикера или GIF спрашивает подтверждение — чтобы не отправить случайно." : "Asks before sending a sticker or GIF, so none goes out by accident."
         case 48: return ru ? "Лёгкая вибрация при переключателях и действиях AstraGram." : "Light vibration on AstraGram switches and actions."
+        case 212: return ru ? "Что и когда меняло закреплённые чаты этого аккаунта. Пропавшие закрепы можно вернуть." : "What changed this account's pinned chats, and when. Lost pins can be brought back."
         case 52: return ru ? "Сообщения заблокированных людей скрыты в группах." : "Messages from people you blocked are hidden in groups."
         case 53: return ru ? "Убирает блок «Похожие каналы» под каналами." : "Removes the Similar Channels block under channels."
         case 54: return ru ? "Без цифр непрочитанного на вкладках папок." : "No unread counts on folder tabs."

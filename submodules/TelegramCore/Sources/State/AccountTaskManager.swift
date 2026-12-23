@@ -327,6 +327,7 @@ final class AccountTaskManager {
         /// the launch's catch-up runs and an edit goes out.
         private func outboxLoops() -> DisposableSet {
             let loops = DisposableSet()
+            loops.add(AstraPinJournal.checkAtLaunch(postbox: self.stateManager.postbox, accountPeerId: self.stateManager.accountPeerId).start())
             loops.add(managedSynchronizePinnedChatsOperations(postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId, stateManager: self.stateManager, tag: OperationLogTags.SynchronizePinnedChats).start())
             loops.add(managedSynchronizePinnedChatsOperations(postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId, stateManager: self.stateManager, tag: OperationLogTags.SynchronizePinnedSavedChats).start())
             loops.add(managedSynchronizeGroupedPeersOperations(postbox: self.stateManager.postbox, network: self.stateManager.network, stateManager: self.stateManager).start())

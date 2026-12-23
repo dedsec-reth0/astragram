@@ -47,7 +47,9 @@ private func pinnedChatsLogPeerId(_ groupId: PeerGroupId) -> PeerId {
 /// taken as the server's instead (the truth server's old seed 239; owner, 2026-11-05: "Epoch guard, both
 /// (Recommended)": a reset read the server's list before the app's reorder landed and wrote it after, with no entry
 /// queued any more, over the app's pin).
-func setServerPinnedItemIds(transaction: Transaction, groupId: PeerGroupId, server readServer: [PinnedItemId], local: [PinnedItemId]? = nil, since mark: Int64?) {
+///
+/// AstraGram: `source` is who writes, for `AstraPinJournal`; the account's pins above the server's limit (`AstraLocalPins`) stay after the server's.
+func setServerPinnedItemIds(transaction: Transaction, accountPeerId: PeerId, groupId: PeerGroupId, server readServer: [PinnedItemId], local: [PinnedItemId]? = nil, since mark: Int64?, source: AstraPinJournal.Source) {
     var server = readServer
     if let mark, let written = transaction.pinnedItemsServerWrite(groupId: groupId, since: mark) {
         Logger.shared.log("State", "pinned chats \(groupId.rawValue): the server's list read is older than the sync's write answered since; taking the write's")
@@ -61,17 +63,20 @@ func setServerPinnedItemIds(transaction: Transaction, groupId: PeerGroupId, serv
         }
         return true
     })
+    let stored = transaction.getPinnedItemIds(groupId: groupId)
+    server = AstraLocalPins.withStoredExtra(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, server: server, base: queued?.base ?? local ?? stored, local: local ?? stored)
     guard let queued else {
         transaction.setPinnedItemIds(groupId: groupId, itemIds: server)
+        AstraPinJournal.changed(accountPeerId: accountPeerId, groupId: groupId, source: source, before: local ?? stored, after: server)
         return
     }
-    let stored = transaction.getPinnedItemIds(groupId: groupId)
     let merged = mergedPinnedItemIds(base: queued.base, local: local ?? stored, server: server)
     // A writer that passes `local` (the reset) has just changed the chat list, so the stored list is no guide: the merge
     // is always written.
     if local != nil || merged != stored {
         transaction.setPinnedItemIds(groupId: groupId, itemIds: merged)
     }
+    AstraPinJournal.changed(accountPeerId: accountPeerId, groupId: groupId, source: source, before: local ?? stored, after: merged)
     transaction.operationLogUpdateEntry(peerId: logPeerId, tag: OperationLogTags.SynchronizePinnedChats, tagLocalIndex: queued.index, { entry in
         guard entry != nil else {
             return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)

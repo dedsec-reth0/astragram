@@ -57,8 +57,10 @@ extension ReplayContext {
                         } else {
                             var currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
                             if !currentItemIds.contains(.peer(peerId)) {
+                                let previousItemIds = currentItemIds
                                 currentItemIds.insert(.peer(peerId), at: 0)
                                 transaction.setPinnedItemIds(groupId: groupId, itemIds: currentItemIds)
+                                AstraPinJournal.changed(accountPeerId: accountPeerId, groupId: groupId, source: .update, before: previousItemIds, after: currentItemIds)
                             }
                         }
                 }
@@ -67,8 +69,10 @@ extension ReplayContext {
                     case let .peer(peerId):
                         var currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
                         if let index = currentItemIds.firstIndex(of: .peer(peerId)) {
+                            let previousItemIds = currentItemIds
                             currentItemIds.remove(at: index)
                             transaction.setPinnedItemIds(groupId: groupId, itemIds: currentItemIds)
+                            AstraPinJournal.changed(accountPeerId: accountPeerId, groupId: groupId, source: .update, before: previousItemIds, after: currentItemIds)
                         } else {
                             addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
                         }
@@ -79,7 +83,7 @@ extension ReplayContext {
                     // A queued local pinned change (a reorder) is kept, its base moved to the pushed order (M6b).
                     // Guarded by the pinned lists' writes answered since the batch's state was read (owner, 2026-11-05:
                     // "Epoch guard, both (Recommended)").
-                    setServerPinnedItemIds(transaction: transaction, groupId: groupId, server: itemIds, since: finalState.state.pinnedItemsWriteMark)
+                    setServerPinnedItemIds(transaction: transaction, accountPeerId: accountPeerId, groupId: groupId, server: itemIds, since: finalState.state.pinnedItemsWriteMark, source: .update)
                 } else {
                     addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
                 }
