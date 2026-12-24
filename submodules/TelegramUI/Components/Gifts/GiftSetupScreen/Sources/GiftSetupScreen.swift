@@ -2130,7 +2130,12 @@ private final class GiftSetupScreenComponent: Component {
             transition.setFrame(view: self.bottomEdgeEffectView, frame: bottomEdgeEffectFrame)
             self.bottomEdgeEffectView.update(content: theme.list.blocksBackgroundColor, blur: true, alpha: 1.0, rect: bottomEdgeEffectFrame, edge: .bottom, edgeSize: bottomEdgeEffectFrame.height, transition: transition)
             if self.bottomEdgeEffectView.superview == nil {
-                self.containerView.addSubview(self.bottomEdgeEffectView)
+                // AstraGram: under the button of the visual gift, which is already there: over it, the blur hides the button.
+                if let astraButtonView = self.astraActionButton.view, astraButtonView.superview === self.containerView {
+                    self.containerView.insertSubview(self.bottomEdgeEffectView, belowSubview: astraButtonView)
+                } else {
+                    self.containerView.addSubview(self.bottomEdgeEffectView)
+                }
             }
             
             let actionButtonFrame = CGRect(origin: CGPoint(x: rawSideInset + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - astraButtonExtra - actionButtonSize.height), size: actionButtonSize)

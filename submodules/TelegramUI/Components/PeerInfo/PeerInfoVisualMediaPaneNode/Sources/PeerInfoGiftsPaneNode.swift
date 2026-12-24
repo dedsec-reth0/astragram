@@ -884,15 +884,17 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
                 }
                 let astraTitle = astraVisualGiftButtonTitle(context: self.context, isOwn: self.peerId == self.context.account.peerId)
                 let accentColor = presentationData.theme.list.itemAccentColor
+                // Solid: the gifts scroll under the button.
+                let astraFillColor = presentationData.theme.list.itemBlocksBackgroundColor
                 let astraButtonSize = astraButton.update(
                     transition: transition,
                     component: AnyComponent(
                         ButtonComponent(
                             background: ButtonComponent.Background(
                                 style: .glass,
-                                color: accentColor.withMultipliedAlpha(0.1),
+                                color: astraFillColor.mixedWith(accentColor, alpha: 0.15),
                                 foreground: accentColor,
-                                pressedColor: accentColor.withMultipliedAlpha(0.2)
+                                pressedColor: astraFillColor.mixedWith(accentColor, alpha: 0.3)
                             ),
                             content: AnyComponentWithIdentity(
                                 id: AnyHashable(astraTitle),
