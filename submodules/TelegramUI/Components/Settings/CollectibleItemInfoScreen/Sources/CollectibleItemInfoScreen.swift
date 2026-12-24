@@ -210,7 +210,7 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
             switch component.initialData.subject {
             case .username:
                 iconAnimationName = "anim_collectible_username"
-            case .phoneNumber:
+            case .phoneNumber, .astraNumber:
                 iconAnimationName = "anim_collectible_generic"
             }
             let iconSize = self.icon.update(
@@ -294,6 +294,13 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                         break
                     }
                 }
+            case let .astraNumber(number):
+                titleText.append(NSAttributedString(string: number.title, font: Font.semibold(16.0), textColor: environment.theme.list.itemPrimaryTextColor))
+                let numberRange = (number.title as NSString).range(of: number.phoneNumber)
+                if numberRange.location != NSNotFound {
+                    titleText.addAttribute(.foregroundColor, value: environment.theme.list.itemAccentColor, range: numberRange)
+                }
+                textText.append(NSAttributedString(string: number.text, font: Font.regular(15.0), textColor: environment.theme.list.itemPrimaryTextColor))
             }
             
             let currencySymbolRange = (textText.string as NSString).range(of: "~")
@@ -421,6 +428,12 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
             contentHeight += textSize.height
             contentHeight += 21.0
             
+            // AstraGram: there is no sale to learn more about, so the button copies the number and the second one is left out.
+            var astraNumber: String?
+            if case let .astraNumber(number) = component.initialData.subject {
+                astraNumber = number.phoneNumber
+            }
+            
             let buttonSize = self.button.update(
                 transition: transition,
                 component: AnyComponent(ButtonComponent(
@@ -431,7 +444,7 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                         pressedColor: environment.theme.list.itemCheckColors.fillColor.withMultipliedAlpha(0.8)
                     ),
                     content: AnyComponentWithIdentity(id: AnyHashable(0 as Int), component: AnyComponent(
-                        Text(text: environment.strings.CollectibleItemInfo_ButtonOpenInfo, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor)
+                        Text(text: astraNumber == nil ? environment.strings.CollectibleItemInfo_ButtonOpenInfo : environment.strings.CollectibleItemInfo_ButtonCopyPhone, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor)
                     )),
                     isEnabled: true,
                     displaysProgress: false,
@@ -445,6 +458,12 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                             component.context.sharedContext.applicationBindings.openUrl(username.info.url)
                         case let .phoneNumber(phoneNumber):
                             component.context.sharedContext.applicationBindings.openUrl(phoneNumber.info.url)
+                        case let .astraNumber(number):
+                            UIPasteboard.general.string = number.phoneNumber
+                            if let environment = self.environment {
+                                let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
+                                environment.controller()?.present(UndoOverlayController(presentationData: presentationData, content: .linkCopied(title: nil, text: environment.strings.Chat_ToastPhoneNumberCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                            }
                         }
                         
                         component.dismiss()
@@ -461,13 +480,17 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                 transition.setFrame(view: buttonView, frame: buttonFrame)
             }
             contentHeight += buttonSize.height
+            if astraNumber != nil {
+                contentHeight += environment.safeInsets.bottom.isZero ? 24.0 : (environment.safeInsets.bottom + 8.0)
+                return CGSize(width: availableSize.width, height: contentHeight)
+            }
             contentHeight += 5.0
             
             let copyButtonTitle: String
             switch component.initialData.subject {
             case .username:
                 copyButtonTitle = environment.strings.CollectibleItemInfo_ButtonCopyUsername
-            case .phoneNumber:
+            case .phoneNumber, .astraNumber:
                 copyButtonTitle = environment.strings.CollectibleItemInfo_ButtonCopyPhone
             }
                 
@@ -494,6 +517,9 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                         case let .phoneNumber(phoneNumber):
                             let formattedPhoneNumber = formatPhoneNumber(context: component.context, number: phoneNumber.phoneNumber)
                             UIPasteboard.general.string = formattedPhoneNumber
+                            toastText = environment.strings.Chat_ToastPhoneNumberCopied
+                        case let .astraNumber(number):
+                            UIPasteboard.general.string = number.phoneNumber
                             toastText = environment.strings.Chat_ToastPhoneNumberCopied
                         }
                         
@@ -673,8 +699,16 @@ public class CollectibleItemInfoScreen: ViewControllerComponentContainer {
             }
         }
         
+        /// AstraGram: a number the person made up for their own profile. It was never sold, so there is no sale to show.
+        struct AstraNumber {
+            var phoneNumber: String
+            var title: String
+            var text: String
+        }
+        
         case username(Username)
         case phoneNumber(PhoneNumber)
+        case astraNumber(AstraNumber)
     }
     
     public final class InitialData: CollectibleItemInfoScreenInitialData {
@@ -686,12 +720,20 @@ public class CollectibleItemInfoScreen: ViewControllerComponentContainer {
             self.subject = subject
         }
         
+        /// AstraGram: the card of a made-up number (AstraOwnProfile), with its own wording in place of the sale's.
+        public init(peer: EnginePeer, astraPhoneNumber: String, title: String, text: String) {
+            self.peer = peer
+            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: astraPhoneNumber, title: title, text: text))
+        }
+        
         public var collectibleItemInfo: TelegramCollectibleItemInfo {
             switch self.subject {
             case let .username(username):
                 return username.info
             case let .phoneNumber(phoneNumber):
                 return phoneNumber.info
+            case let .astraNumber(number):
+                return TelegramCollectibleItemInfo(subject: .phoneNumber(number.phoneNumber), purchaseDate: 0, currency: "", currencyAmount: 0, cryptoCurrency: "", cryptoCurrencyAmount: 0, url: "")
             }
         }
     }

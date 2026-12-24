@@ -29,17 +29,20 @@ private final class SheetContent: Component {
     let peer: EnginePeer
     let starRating: TelegramStarRating
     let pendingStarRating: TelegramStarPendingRating?
+    let astraNote: String?
     
     init(
         context: AccountContext,
         peer: EnginePeer,
         starRating: TelegramStarRating,
-        pendingStarRating: TelegramStarPendingRating?
+        pendingStarRating: TelegramStarPendingRating?,
+        astraNote: String?
     ) {
         self.context = context
         self.peer = peer
         self.starRating = starRating
         self.pendingStarRating = pendingStarRating
+        self.astraNote = astraNote
     }
     
     static func ==(lhs: SheetContent, rhs: SheetContent) -> Bool {
@@ -135,7 +138,11 @@ private final class SheetContent: Component {
                     }
                 }
             } else {
-                descriptionTextString = environment.strings.ProfileLevelInfo_OtherDescription(component.peer.compactDisplayTitle).string
+                // AstraGram: Telegram's text says the rating reflects the person's activity, which a made-up one does not.
+                descriptionTextString = component.astraNote ?? environment.strings.ProfileLevelInfo_OtherDescription(component.peer.compactDisplayTitle).string
+            }
+            if component.peer.id == component.context.account.peerId, let astraNote = component.astraNote {
+                secondaryDescriptionTextString = astraNote
             }
             
             var titleItems: [AnimatedTextComponent.Item] = []
@@ -338,7 +345,7 @@ private final class SheetContent: Component {
                             }
                         },
                         tapAction: { [weak self] attributes, _ in
-                            guard let self else {
+                            guard let self, self.component?.astraNote == nil else {
                                 return
                             }
                             self.isPreviewingPendingRating = !self.isPreviewingPendingRating
@@ -506,17 +513,20 @@ private final class ProfileLevelInfoSheetComponent: CombinedComponent {
     private let peer: EnginePeer
     private let starRating: TelegramStarRating
     private let pendingStarRating: TelegramStarPendingRating?
+    private let astraNote: String?
     
     init(
         context: AccountContext,
         peer: EnginePeer,
         starRating: TelegramStarRating,
-        pendingStarRating: TelegramStarPendingRating?
+        pendingStarRating: TelegramStarPendingRating?,
+        astraNote: String?
     ) {
         self.context = context
         self.peer = peer
         self.starRating = starRating
         self.pendingStarRating = pendingStarRating
+        self.astraNote = astraNote
     }
     
     static func ==(lhs: ProfileLevelInfoSheetComponent, rhs: ProfileLevelInfoSheetComponent) -> Bool {
@@ -574,7 +584,8 @@ private final class ProfileLevelInfoSheetComponent: CombinedComponent {
                         context: context.component.context,
                         peer: context.component.peer,
                         starRating: context.component.starRating,
-                        pendingStarRating: context.component.pendingStarRating
+                        pendingStarRating: context.component.pendingStarRating,
+                        astraNote: context.component.astraNote
                     )),
                     titleItem: nil,
                     leftItem: AnyComponent(
@@ -654,7 +665,8 @@ public final class ProfileLevelInfoScreen: ViewControllerComponentContainer {
         peer: EnginePeer,
         starRating: TelegramStarRating,
         pendingStarRating: TelegramStarPendingRating?,
-        customTheme: PresentationTheme?
+        customTheme: PresentationTheme?,
+        astraNote: String? = nil
     ) {
         self.context = context
         
@@ -670,7 +682,8 @@ public final class ProfileLevelInfoScreen: ViewControllerComponentContainer {
                 context: context,
                 peer: peer,
                 starRating: starRating,
-                pendingStarRating: pendingStarRating
+                pendingStarRating: pendingStarRating,
+                astraNote: astraNote
             ),
             navigationBarAppearance: .none,
             statusBarStyle: .ignore,

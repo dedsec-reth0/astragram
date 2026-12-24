@@ -31,6 +31,8 @@ final class StarsBalanceComponent: Component {
     let secondaryActionCooldownUntilTimestamp: Int32?
     let secondaryAction: (() -> Void)?
     let additionalAction: AnyComponent<Empty>?
+    /// AstraGram: the count is one the person made up; a mark follows it and a tap on it explains.
+    let astraExplainBalance: (() -> Void)?
     
     init(
         theme: PresentationTheme,
@@ -49,7 +51,8 @@ final class StarsBalanceComponent: Component {
         secondaryActionIcon: UIImage? = nil,
         secondaryActionCooldownUntilTimestamp: Int32? = nil,
         secondaryAction: (() -> Void)? = nil,
-        additionalAction: AnyComponent<Empty>? = nil
+        additionalAction: AnyComponent<Empty>? = nil,
+        astraExplainBalance: (() -> Void)? = nil
     ) {
         self.theme = theme
         self.strings = strings
@@ -68,6 +71,7 @@ final class StarsBalanceComponent: Component {
         self.secondaryActionIcon = secondaryActionIcon
         self.secondaryAction = secondaryAction
         self.additionalAction = additionalAction
+        self.astraExplainBalance = astraExplainBalance
     }
     
     static func ==(lhs: StarsBalanceComponent, rhs: StarsBalanceComponent) -> Bool {
@@ -107,6 +111,9 @@ final class StarsBalanceComponent: Component {
         if lhs.rate != rhs.rate {
             return false
         }
+        if (lhs.astraExplainBalance == nil) != (rhs.astraExplainBalance == nil) {
+            return false
+        }
         return true
     }
     
@@ -119,6 +126,7 @@ final class StarsBalanceComponent: Component {
         private var secondaryButton = ComponentView<Empty>()
         
         private var additionalButton = ComponentView<Empty>()
+        private var astraExplainButton: UIButton?
         
         private var component: StarsBalanceComponent?
         private weak var state: EmptyComponentState?
@@ -135,6 +143,10 @@ final class StarsBalanceComponent: Component {
         
         required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
+        }
+        
+        @objc private func astraExplainPressed() {
+            self.component?.astraExplainBalance?()
         }
         
         func update(component: StarsBalanceComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
@@ -275,6 +287,10 @@ final class StarsBalanceComponent: Component {
                 }
             }
             
+            if component.astraExplainBalance != nil {
+                subtitleText = (subtitleText.map { "\($0) " } ?? "") + AstraOwnProfile.mark
+            }
+            
             if let subtitleText {
                 let subtitleSize = self.subtitle.update(
                     transition: .immediate,
@@ -297,6 +313,25 @@ final class StarsBalanceComponent: Component {
                 contentHeight += subtitleSize.height
             } else {
                 self.subtitle.view?.removeFromSuperview()
+            }
+            
+            if component.astraExplainBalance != nil {
+                let button: UIButton
+                if let current = self.astraExplainButton {
+                    button = current
+                } else {
+                    button = UIButton(type: .custom)
+                    button.addTarget(self, action: #selector(self.astraExplainPressed), for: .touchUpInside)
+                    self.astraExplainButton = button
+                }
+                button.accessibilityLabel = subtitleText
+                self.addSubview(button)
+                // The stone beside a Gram balance keeps its own touches.
+                let titleMinX = self.title.view?.frame.minX ?? 0.0
+                button.frame = CGRect(x: titleMinX, y: 0.0, width: max(0.0, availableSize.width - titleMinX - sideInset), height: contentHeight)
+            } else if let button = self.astraExplainButton {
+                self.astraExplainButton = nil
+                button.removeFromSuperview()
             }
             
             if component.actionAvailable {

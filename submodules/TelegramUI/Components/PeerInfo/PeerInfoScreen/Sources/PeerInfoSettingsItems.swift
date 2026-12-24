@@ -293,8 +293,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             interaction.openSettings(.premium)
         }))
     }
-    // AstraGram: the balances the user made up (the triple tap menu) stand in for the real ones here, with a mark. The
-    // screens these rows open, and everything that spends, keep the real balance.
+    // AstraGram: the balances the user made up (the triple tap menu) stand in for the real ones here and on
+    // the screens these rows open, with a mark. Everything that spends keeps the real balance.
     let astraOwnValues = AstraOwnProfile.values(accountPeerId: context.account.peerId)
     if let starsBalance = astraOwnValues.stars.map({ StarsAmount(value: $0, nanos: 0) }) ?? data.starsState?.balance {
         if !isPremiumDisabled || abs(starsBalance.value) > 0 {

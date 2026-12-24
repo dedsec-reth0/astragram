@@ -126,14 +126,8 @@ private func astraOwnProfilePrompt(context: AccountContext, title: String, messa
     top.present(alert, animated: true)
 }
 
-/// A tap on a made-up rating: whose it is, and Telegram's own level when there is one.
-public func astraExplainCustomRating(context: AccountContext, isOwn: Bool, realLevel: Int32?) {
+/// A tap on a made-up balance: that it is one, and the real balance (`real`, with its currency).
+public func astraExplainCustomBalance(context: AccountContext, real: String) {
     let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
-    astraToast(context: context, strings.customRatingExplanation(isOwn: isOwn, realLevel: realLevel))
-}
-
-/// The "copied" note under a made-up number.
-public func astraCopiedToast(context: AccountContext, _ text: String) {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: text), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
+    astraToast(context: context, strings.ownProfileBalanceExplanation(real: real))
 }
