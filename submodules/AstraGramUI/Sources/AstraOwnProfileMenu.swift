@@ -16,7 +16,7 @@ public func astraOwnProfileMenu(context: AccountContext, present: @escaping (Vie
     let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
 
     func title(_ name: String, _ value: String?) -> String {
-        return value.map { "\(name): \($0) \(AstraOwnProfile.mark)" } ?? name
+        return value.map { "\(name): \($0)\(AstraOwnProfile.markSuffix(isOwn: true))" } ?? name
     }
 
     let sheet = ActionSheetController(presentationData: presentationData)
@@ -161,7 +161,7 @@ private func astraVisualAwardsMenu(context: AccountContext, present: @escaping (
     for award in AstraVisualAward.allCases {
         let value = values.awards?[award.rawValue]
         let name = strings.awardName(award)
-        items.append(ActionSheetButtonItem(title: value.map { "\(name): \($0) \(AstraOwnProfile.mark)" } ?? name, color: .accent, action: { [weak sheet] in
+        items.append(ActionSheetButtonItem(title: value.map { "\(name): \($0)\(AstraOwnProfile.markSuffix(isOwn: true))" } ?? name, color: .accent, action: { [weak sheet] in
             sheet?.dismissAnimated()
             astraOwnProfilePrompt(context: context, title: name, message: strings.ownProfileAwardHint(award), value: value.map { "\($0)" }, keyboardType: .numberPad, apply: { text in
                 guard let number = AstraOwnProfile.parseAward(text, award) else {
@@ -174,7 +174,7 @@ private func astraVisualAwardsMenu(context: AccountContext, present: @escaping (
             })
         }))
     }
-    items.append(ActionSheetButtonItem(title: values.tag.map { "\(strings.ownProfileTag): \($0) \(AstraOwnProfile.mark)" } ?? strings.ownProfileTag, color: .accent, action: { [weak sheet] in
+    items.append(ActionSheetButtonItem(title: values.tag.map { "\(strings.ownProfileTag): \($0)\(AstraOwnProfile.markSuffix(isOwn: true))" } ?? strings.ownProfileTag, color: .accent, action: { [weak sheet] in
         sheet?.dismissAnimated()
         astraOwnProfilePrompt(context: context, title: strings.ownProfileTag, message: strings.ownProfileTagHint, value: values.tag, keyboardType: .default, apply: { text in
             guard let tag = AstraOwnProfile.parseTag(text) else {

@@ -7,6 +7,19 @@ final class AstraOwnProfileTests: XCTestCase {
         return EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(id))
     }
 
+    /// One's own made-up values carry no mark unless asked for; other people's do unless turned off.
+    func testMarkDefaults() throws {
+        XCTAssertFalse(AstraGramSettingsValues.default.showOwnVisualMarks)
+        XCTAssertTrue(AstraGramSettingsValues.default.showOthersVisualMarks)
+        // Settings saved before the two existed.
+        var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(AstraGramSettingsValues.default)) as? [String: Any])
+        stored["showOwnVisualMarks"] = nil
+        stored["showOthersVisualMarks"] = nil
+        let decoded = try JSONDecoder().decode(AstraGramSettingsValues.self, from: JSONSerialization.data(withJSONObject: stored))
+        XCTAssertFalse(decoded.showOwnVisualMarks)
+        XCTAssertTrue(decoded.showOthersVisualMarks)
+    }
+
     func testParsing() {
         XCTAssertEqual(AstraOwnProfile.parseStars("1 000 000"), 1_000_000)
         XCTAssertEqual(AstraOwnProfile.parseStars("0"), 0)

@@ -329,6 +329,9 @@ public struct AstraStrings {
     public var glassMaterialClear: String { t("Прозрачный", "Clear") }
     public var glassMaterialMatte: String { t("Матовый", "Matte") }
     public var springPresses: String { t("Пружинящие нажатия", "Springy Presses") }
+    public var showOwnVisualMarks: String { t("Пометка ✎ на своих визуальных значениях", "✎ Mark on My Visual Values") }
+    public var showOthersVisualMarks: String { t("Пометка «визуал» у других людей", "\"Visual\" Mark on Other People") }
+    public var visualGiftNote: String { t("Визуальный подарок AstraGram ✎", "A visual AstraGram gift ✎") }
     public var showAstraGiftRibbon: String { t("Надпись AstraGram на подарках", "AstraGram Label on Gifts") }
     public var doubleTapAction: String { t("Двойной тап по сообщению", "Double Tap on a Message") }
     public var doubleTapActionNames: [String] {
@@ -506,6 +509,7 @@ public struct AstraStrings {
             ? t("Визуальный баланс: вы поставили его сами, этих денег в кошельке нет.", "A visual balance: you set it yourself, this money is not in the wallet.")
             : t("Визуальный баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "A visual AstraGram balance the person set themselves: this money is not in the wallet.")
     }
+    /// On one's own card, where the mark is asked for (`AstraOwnProfile.showsMark`).
     public var visualWalletNotice: String { t("Визуальный баланс \(AstraOwnProfile.mark)", "Visual balance \(AstraOwnProfile.mark)") }
     public var visualUsername: String { t("визуальный юзернейм", "visual username") }
     public func visualUsernameExplanation(isOwn: Bool) -> String {

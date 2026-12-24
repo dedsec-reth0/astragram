@@ -1611,7 +1611,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
             let astraVisual = self.headerNode.astraVisualWallet.map { balance -> PeerWalletScreen.AstraVisual in
                 let strings = AstraStrings(self.presentationData.strings)
-                return PeerWalletScreen.AstraVisual(balance: balance, name: "\(AstraOwnProfile.mark) \(strings.visualWord.uppercased())", text: strings.visualWalletExplanation(isOwn: false), gifts: self.headerNode.astraWalletGifts)
+                return PeerWalletScreen.AstraVisual(balance: balance, name: AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraOwnProfile.mark) \(strings.visualWord.uppercased())" : "", text: strings.visualWalletExplanation(isOwn: false), gifts: self.headerNode.astraWalletGifts)
             }
             let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, astraVisual: astraVisual, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
                 guard let self, let controller = self.controller else { return }
@@ -6229,6 +6229,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     fileprivate func astraApplyFlowTint(_ color: UIColor?) {
         let themeChanged = (self.astraFlowTint == nil) != (color == nil)
         self.astraFlowTint = color
+        self.headerNode.astraFlowColor = color
         if themeChanged {
             let cardColor: UIColor? = color.flatMap { self.astraCardColor($0) }
             for (_, section) in self.regularSections {
@@ -7916,7 +7917,7 @@ private final class AstraTripleTapDelegate: NSObject, UIGestureRecognizerDelegat
 }
 
 /// AstraGram: the texts of the cards on a colored profile: white, the links too (a blue link does not read on a color).
-private let astraSurfaceTheme: PresentationTheme = {
+let astraSurfaceTheme: PresentationTheme = {
     let base = customizeDefaultDarkPresentationTheme(theme: defaultDarkPresentationTheme, editing: false, title: nil, accentColor: UIColor(rgb: 0xffffff), backgroundColors: [], bubbleColors: [], animateBubbleColors: false, wallpaper: nil, baseColor: nil)
     // Grey secondary texts (business hours, labels) are lost on a coloured card: they are a see-through white.
     let list = base.list.withUpdated(itemSecondaryTextColor: UIColor(white: 1.0, alpha: 0.72), itemPlaceholderTextColor: UIColor(white: 1.0, alpha: 0.5), itemBlocksSeparatorColor: UIColor(white: 1.0, alpha: 0.16))

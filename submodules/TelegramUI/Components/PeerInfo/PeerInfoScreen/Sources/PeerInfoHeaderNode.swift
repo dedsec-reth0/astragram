@@ -158,6 +158,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private let astraFlowOverlay = UIView()
     /// AstraGram: the rest of the profile takes on the flowing color too (nil: back to the theme).
     var astraFlowTintUpdated: ((UIColor?) -> Void)?
+    /// The color the profile's surface has now (it moves with the music), set by the screen. In a light theme the bars are
+    /// of the same color; a dark theme's stay dark.
+    var astraFlowColor: UIColor? {
+        didSet {
+            guard let color = self.astraFlowColor, color != oldValue, !self.isSettings, let theme = self.presentationData?.theme, !theme.overallDarkAppearance else {
+                return
+            }
+            self.headerEdgeEffectView.updateColor(color: color, transition: .immediate)
+            self.editingEdgeEffectView.updateColor(color: color, transition: .immediate)
+        }
+    }
     /// AstraGram: how strong the music's vignette is now (0: none).
     var astraMusicVignetteUpdated: ((CGFloat) -> Void)?
     private var astraBubbleGifts: (EnginePeer.Id, Signal<[ProfileGiftsContext.State.StarGift], NoError>)?
@@ -875,7 +886,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         self.editingContentNode.alpha = state.isEditing ? 1.0 : 0.0
         
-        let editingContentHeight = self.editingContentNode.update(width: width, leftInset: sideInsets.sectionLeft, rightInset: sideInsets.sectionRight, statusBarHeight: statusBarHeight, navigationHeight: navigationHeight, presentedInFormSheet: presentedInFormSheet, peer: state.isEditing ? peer : nil, threadData: threadData, chatLocation: self.chatLocation, cachedData: cachedData, isContact: isContact, isSettings: isSettings || isMyProfile, presentationData: presentationData, transition: transition)
+        // AstraGram: a light theme's profile keeps its colored surface when it is scrolled up, so the bar over it is of that
+        // color with white texts, as the cards and the tabs are.
+        let astraBarColor: UIColor? = self.isSettings || presentationData.theme.overallDarkAppearance ? nil : self.astraFlowColor
+        
+        let editingContentHeight = self.editingContentNode.update(width: width, leftInset: sideInsets.sectionLeft, rightInset: sideInsets.sectionRight, statusBarHeight: statusBarHeight, navigationHeight: navigationHeight, presentedInFormSheet: presentedInFormSheet, peer: state.isEditing ? peer : nil, threadData: threadData, chatLocation: self.chatLocation, cachedData: cachedData, isContact: isContact, isSettings: isSettings || isMyProfile, presentationData: astraBarColor != nil ? presentationData.withUpdated(theme: astraSurfaceTheme) : presentationData, transition: transition)
         transition.updateFrame(node: self.editingContentNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -contentOffset), size: CGSize(width: width, height: editingContentHeight)))
         
         let avatarOverlayFarme = self.editingContentNode.convert(self.editingContentNode.avatarNode.frame, to: self)
@@ -884,11 +899,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let avatarFrame = CGRect(origin: CGPoint(x: hasStrip ? bandCenteredOrigin(width: avatarSize, margin: 16.0) : floor((width - avatarSize) / 2.0), y: statusBarHeight + 22.0), size: CGSize(width: avatarSize, height: avatarSize))
         
         let regularNavigationContentsAccentColor: UIColor = peer?.effectiveProfileColor != nil ? .white : presentationData.theme.list.itemAccentColor
-        let collapsedHeaderNavigationContentsAccentColor = presentationData.theme.list.itemAccentColor
+        let collapsedHeaderNavigationContentsAccentColor: UIColor = astraBarColor != nil ? .white : presentationData.theme.list.itemAccentColor
         let expandedAvatarNavigationContentsAccentColor: UIColor = .white
         
         let regularNavigationContentsPrimaryColor: UIColor = peer?.effectiveProfileColor != nil ? .white : presentationData.theme.list.itemPrimaryTextColor
-        let collapsedHeaderNavigationContentsPrimaryColor = presentationData.theme.list.itemPrimaryTextColor
+        let collapsedHeaderNavigationContentsPrimaryColor: UIColor = astraBarColor != nil ? .white : presentationData.theme.list.itemPrimaryTextColor
         let expandedAvatarNavigationContentsPrimaryColor: UIColor = .white
         
         let regularContentButtonBackgroundColor: UIColor
@@ -945,7 +960,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         self.contentButtonBackgroundColor = regularNavigationContentsSecondaryColor.mixedWith(regularContentButtonBackgroundColor, alpha: 0.5)
         
-        let collapsedHeaderNavigationContentsSecondaryColor = presentationData.theme.list.itemSecondaryTextColor
+        let collapsedHeaderNavigationContentsSecondaryColor: UIColor = astraBarColor != nil ? UIColor(white: 1.0, alpha: 0.72) : presentationData.theme.list.itemSecondaryTextColor
         let expandedAvatarNavigationContentsSecondaryColor: UIColor = .white
         
         let navigationContentsAccentColor: UIColor
@@ -975,7 +990,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let editingEdgeEffectHeight: CGFloat = 40.0
         let editingEdgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: width, height: navigationHeight + 10.0))
         transition.updateFrame(view: self.editingEdgeEffectView, frame: editingEdgeEffectFrame)
-        self.editingEdgeEffectView.update(content: presentationData.theme.list.blocksBackgroundColor, blur: true, rect: editingEdgeEffectFrame, edge: .top, edgeSize: editingEdgeEffectHeight, transition: ComponentTransition(transition))
+        self.editingEdgeEffectView.update(content: astraBarColor ?? presentationData.theme.list.blocksBackgroundColor, blur: true, rect: editingEdgeEffectFrame, edge: .top, edgeSize: editingEdgeEffectHeight, transition: ComponentTransition(transition))
         let editingBackgroundAlpha: CGFloat
         if state.isEditing {
             editingBackgroundAlpha = max(0.0, min(1.0, contentOffset / 20.0))
@@ -1469,14 +1484,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 let astraHidePhone = AstraGramSettings.current.hideOwnPhone
                 var subtitle = astraHidePhone ? "" : formatPhoneNumber(context: self.context, number: user.phone ?? "")
                 if let customPhone = AstraOwnProfile.values(accountPeerId: self.context.account.peerId).phone {
-                    subtitle = "\(customPhone) \(AstraOwnProfile.mark)"
+                    subtitle = "\(customPhone)\(AstraOwnProfile.markSuffix(isOwn: true))"
                 }
                 
                 if let mainUsername = user.addressName, !mainUsername.isEmpty {
                     subtitle = subtitle.isEmpty ? "@\(mainUsername)" : "\(subtitle) • @\(mainUsername)"
                 } else if let visualUsername = astraDrawn.usernames.first {
-                    // AstraGram: with no username on Telegram, the first one the person added themselves, with the mark.
-                    subtitle = subtitle.isEmpty ? "@\(visualUsername) \(AstraOwnProfile.mark)" : "\(subtitle) • @\(visualUsername) \(AstraOwnProfile.mark)"
+                    // AstraGram: with no username on Telegram, the first one the person added themselves.
+                    subtitle = subtitle.isEmpty ? "@\(visualUsername)\(AstraOwnProfile.markSuffix(isOwn: true))" : "\(subtitle) • @\(visualUsername)\(AstraOwnProfile.markSuffix(isOwn: true))"
                 }
                 if subtitle.isEmpty {
                     // Without a username the line would be empty, the star level badge left on its own under the name.
@@ -1695,7 +1710,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         }
                         // AstraGram: a made-up rating opens the same card, which says where the rating came from.
                         let astraNote = self.astraCustomRating.map { custom in
-                            return "\(AstraOwnProfile.mark) " + AstraStrings(presentationData.strings).customRatingExplanation(isOwn: custom.isOwn, realLevel: custom.realLevel)
+                            return (AstraOwnProfile.showsMark(isOwn: custom.isOwn) ? "\(AstraOwnProfile.mark) " : "") + AstraStrings(presentationData.strings).customRatingExplanation(isOwn: custom.isOwn, realLevel: custom.realLevel)
                         }
                         self.controller?.push(ProfileLevelInfoScreen(
                             context: self.context,
@@ -1716,7 +1731,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 if subtitleRatingView.superview == nil {
                     self.subtitleNodeContainer.view.addSubview(subtitleRatingView)
                 }
-                if self.astraCustomRating != nil {
+                if let custom = self.astraCustomRating, AstraOwnProfile.showsMark(isOwn: custom.isOwn) {
                     let mark: UILabel
                     if let current = self.astraRatingMark {
                         mark = current
@@ -1751,7 +1766,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
         // The rating is positioned with a 1 pt overlap at the text's leading edge.
         // AstraGram: the mark of a made-up rating sticks out of the badge, so the text starts a little further.
-        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 + (self.astraCustomRating == nil ? 0.0 : 4.0) } ?? 0.0
+        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 + (self.astraCustomRating.map { AstraOwnProfile.showsMark(isOwn: $0.isOwn) } == true ? 4.0 : 0.0) } ?? 0.0
         let subtitleConstrainedSize: CGSize
         let expandedSubtitleConstrainedSize: CGSize
         if self.isSettings {
@@ -2831,7 +2846,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.updateUnderHeaderContentsAlpha?(1.0 - realAreaExpansionFraction, transition)
         }
         
-        self.headerEdgeEffectView.update(content: presentationData.theme.list.plainBackgroundColor, blur: true, rect: edgeEffectFrame, edge: .top, edgeSize: edgeEffectHeight, transition: ComponentTransition(transition))
+        self.headerEdgeEffectView.update(content: astraBarColor ?? presentationData.theme.list.plainBackgroundColor, blur: true, rect: edgeEffectFrame, edge: .top, edgeSize: edgeEffectHeight, transition: ComponentTransition(transition))
         
         navigationTransition.updateAlpha(layer: self.headerEdgeEffectView.layer, alpha: state.isEditing ? 0.0 : 1.0)
         
@@ -2860,7 +2875,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 return componentView
             }()
             let astraStrings = AstraStrings(presentationData.strings)
-            let formattedBalance = formatTonAmountText(currentWalletBalance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) + (self.astraVisualWallet != nil ? " \(AstraOwnProfile.mark)" : "")
+            let formattedBalance = formatTonAmountText(currentWalletBalance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) + (self.astraVisualWallet != nil ? AstraOwnProfile.markSuffix(isOwn: astraIsOwn) : "")
             let decimalSeparator = presentationData.dateTimeFormat.decimalSeparator
             let isOverlay = self.isAvatarExpanded || hasBackground
             let primaryColor = isOverlay ? UIColor.white : presentationData.theme.list.itemPrimaryTextColor
@@ -2874,7 +2889,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 iconColor = presentationData.theme.list.itemAccentColor
             }
             // AstraGram: somebody else's visual balance says so in place of "Balance".
-            let balanceTitle = self.astraVisualWallet != nil && !astraIsOwn ? astraStrings.visualWord : presentationData.strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let balanceTitle = self.astraVisualWallet != nil && !astraIsOwn && AstraOwnProfile.showsMark(isOwn: false) ? astraStrings.visualWord : presentationData.strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
             // Shrink unusually long amounts/localizations to fit the profile band.
             let maximumBalanceWidth = max(1.0, width - stripLeft - stripRight - 32.0)
             let titleWidth = (balanceTitle as NSString).size(withAttributes: [.font: Font.regular(12.0)]).width
@@ -3206,9 +3221,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.performButtonAction?(buttonNode.key, nil, gesture)
     }
     
-    /// AstraGram: the pencil every made-up value carries, on the check mark's corner.
+    /// AstraGram: the pencil made-up values carry (`AstraOwnProfile.showsMark`), on the check mark's corner.
     private func updateAstraCheckMarks() {
-        guard self.astraVisualCheckIsOwn != nil else {
+        guard let isOwn = self.astraVisualCheckIsOwn, AstraOwnProfile.showsMark(isOwn: isOwn) else {
             for mark in self.astraCheckMarks {
                 mark.removeFromSuperview()
             }

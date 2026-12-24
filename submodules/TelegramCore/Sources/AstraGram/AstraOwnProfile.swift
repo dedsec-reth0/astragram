@@ -102,10 +102,27 @@ public struct AstraSharedProfile: Codable, Equatable {
 /// nothing that spends, buys or signs in reads them. The Stars and Gram balances and the number never leave this device (a
 /// made-up balance or somebody else's number could deceive people). The rating, the wallet, the check mark and the
 /// usernames nobody has go to the streak bot's server, for other AstraGram users, whose apps call them visual in words and
-/// draw the check mark in a colour Telegram does not use. Wherever one of these is drawn it carries `mark`.
+/// draw the check mark in a colour Telegram does not use. Each is drawn with `mark` where the settings ask for it: by
+/// default on other people's values, not on one's own. A tap on one always says what it is.
 public enum AstraOwnProfile {
     /// Follows every made-up value on screen (a text character, not an emoji).
     public static let mark = "\u{270E}"
+
+    /// Whether made-up values carry the mark: one's own and other people's have a setting each.
+    public static func showsMark(isOwn: Bool) -> Bool {
+        let settings = AstraGramSettings.current
+        return isOwn ? settings.showOwnVisualMarks : settings.showOthersVisualMarks
+    }
+
+    /// What goes right after a made-up value: a space and the mark, or nothing.
+    public static func markSuffix(isOwn: Bool) -> String {
+        return AstraOwnProfile.showsMark(isOwn: isOwn) ? " \(AstraOwnProfile.mark)" : ""
+    }
+
+    /// The screens that show made-up values draw them again (the mark's settings changed).
+    static func redraw() {
+        AstraOwnProfile.changesPipe.putNext(Void())
+    }
 
     public static let maxStars: Int64 = 999_999_999_999
     public static let maxGrams: Int64 = 999_999_999

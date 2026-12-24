@@ -134,6 +134,11 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var springPresses: Bool
     /// The "AstraGram" ribbon on AstraGram's free gifts (off: they look like any gift).
     public var showAstraGiftRibbon: Bool
+    /// The mark (`AstraOwnProfile.mark`) on the account's own made-up values: off, they look like Telegram's.
+    public var showOwnVisualMarks: Bool = false
+    /// The mark on the values other AstraGram users made up. On unless this device's user turns it off, so nobody is
+    /// taken in by somebody else's made-up check mark or balance.
+    public var showOthersVisualMarks: Bool = true
     /// No share button beside channel posts and forwarded messages (sharing stays in the message menu).
     public var hideShareButton: Bool = false
     /// Voice messages are transcribed with Apple's speech recognition instead of Telegram's: free, without Premium.
@@ -589,6 +594,8 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.glassMaterial = try container.decodeIfPresent(Int.self, forKey: .glassMaterial) ?? d.glassMaterial
         self.springPresses = try container.decodeIfPresent(Bool.self, forKey: .springPresses) ?? d.springPresses
         self.showAstraGiftRibbon = try container.decodeIfPresent(Bool.self, forKey: .showAstraGiftRibbon) ?? d.showAstraGiftRibbon
+        self.showOwnVisualMarks = try container.decodeIfPresent(Bool.self, forKey: .showOwnVisualMarks) ?? d.showOwnVisualMarks
+        self.showOthersVisualMarks = try container.decodeIfPresent(Bool.self, forKey: .showOthersVisualMarks) ?? d.showOthersVisualMarks
         self.hideShareButton = try container.decodeIfPresent(Bool.self, forKey: .hideShareButton) ?? d.hideShareButton
         self.onDeviceTranscription = try container.decodeIfPresent(Bool.self, forKey: .onDeviceTranscription) ?? d.onDeviceTranscription
         self.keptMediaLimitGB = try container.decodeIfPresent(Int.self, forKey: .keptMediaLimitGB) ?? d.keptMediaLimitGB
@@ -923,9 +930,12 @@ public final class AstraGramSettings {
 
     /// Changes the settings, stores them and notifies observers. Safe to call from any queue.
     public static func update(_ f: (inout AstraGramSettingsValues) -> Void) {
+        var marksChanged = false
         let updated = AstraGramSettings.state.modify { current in
+            let previous = current
             var current = current
             f(&current)
+            marksChanged = previous.showOwnVisualMarks != current.showOwnVisualMarks || previous.showOthersVisualMarks != current.showOthersVisualMarks
             return current
         }
         // Not saved while the stored settings could not be read: the defaults in memory would replace them for good.
@@ -933,6 +943,9 @@ public final class AstraGramSettings {
             AstraGramSettings.defaults.set(data, forKey: AstraGramSettings.defaultsKey)
         }
         AstraGramSettings.publish(updated)
+        if marksChanged {
+            AstraOwnProfile.redraw()
+        }
     }
 
     /// Replaces the settings with values encoded as JSON (keys left out keep their default values). Used by the

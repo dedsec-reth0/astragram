@@ -462,6 +462,9 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         strongSelf.topStripeNode.backgroundColor = itemSeparatorColor
                         strongSelf.bottomStripeNode.backgroundColor = itemSeparatorColor
                         strongSelf.backgroundNode.backgroundColor = itemBackgroundColor
+                        // AstraGram: a switch that is off takes its color from the system's appearance, nearly invisible in a
+                        // light app on a dark phone.
+                        strongSelf.switchNode.view.overrideUserInterfaceStyle = item.presentationData.theme.overallDarkAppearance ? .dark : .light
                         strongSelf.switchNode.frameColor = item.presentationData.theme.list.itemSwitchColors.frameColor
                         strongSelf.switchNode.contentColor = item.presentationData.theme.list.itemSwitchColors.contentColor
                         strongSelf.switchNode.handleColor = item.presentationData.theme.list.itemSwitchColors.handleColor

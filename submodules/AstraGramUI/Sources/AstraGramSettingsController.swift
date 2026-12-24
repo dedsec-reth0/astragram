@@ -370,7 +370,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
             130, 139, 195, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
-            110, 184, 185, 111, 121, 112, 113, 114, 115, 202, 119, 120, 122, 123, 124, 116, 117, 118, 199, 200
+            110, 184, 185, 111, 121, 112, 113, 114, 115, 202, 119, 120, 142, 213, 214, 122, 123, 124, 116, 117, 118, 199, 200
         ]
         var order: [Int32: Int] = [:]
         for (index, id) in ids.enumerated() {
@@ -869,6 +869,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.button(id: 119, section: .look, title: strings.glassMaterial, label: [strings.glassMaterialStandard, strings.glassMaterialClear, strings.glassMaterialMatte][max(0, min(2, settings.glassMaterial))], kind: .glassMaterial))
     entries.append(.flag(id: 120, section: .look, title: strings.springPresses, value: settings.springPresses, enabled: true, keyPath: \.springPresses))
     entries.append(.flag(id: 142, section: .look, title: strings.showAstraGiftRibbon, value: settings.showAstraGiftRibbon, enabled: true, keyPath: \.showAstraGiftRibbon))
+    entries.append(.flag(id: 213, section: .look, title: strings.showOwnVisualMarks, value: settings.showOwnVisualMarks, enabled: true, keyPath: \.showOwnVisualMarks))
+    entries.append(.flag(id: 214, section: .look, title: strings.showOthersVisualMarks, value: settings.showOthersVisualMarks, enabled: true, keyPath: \.showOthersVisualMarks))
     entries.append(.flag(id: 122, section: .look, title: strings.astraBadge, value: settings.astraBadge, enabled: true, keyPath: \.astraBadge))
     entries.append(.button(id: 123, section: .look, title: strings.astraBadgeClear, label: "", kind: .clearBadge))
     entries.append(.button(id: 124, section: .look, title: strings.streaks, label: "", kind: .streaks))

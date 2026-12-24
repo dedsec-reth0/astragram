@@ -48,6 +48,8 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
     override func viewDidLoad() {
         super.viewDidLoad()
         let theme = self.presentationData.theme
+        // The app's theme may differ from the system's: UIKit's title would be white on a light screen.
+        self.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
         self.view.backgroundColor = theme.list.blocksBackgroundColor
         self.title = self.giftTo == nil ? self.text("Магазин подарков", "Gift Shop") : self.text("Подарить", "Give a Gift")
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: self.text("Отмена", "Cancel"), style: .plain, target: self, action: #selector(self.cancelPressed))
@@ -412,6 +414,7 @@ public func astraOpenGiftShop(context: AccountContext, giftTo: EnginePeer? = nil
     }
     let navigation = UINavigationController(rootViewController: AstraGiftShopController(context: context, giftTo: giftTo))
     navigation.modalPresentationStyle = .pageSheet
+    navigation.overrideUserInterfaceStyle = context.sharedContext.currentPresentationData.with({ $0 }).theme.overallDarkAppearance ? .dark : .light
     top.present(navigation, animated: true)
 }
 
@@ -429,6 +432,8 @@ public struct AstraVisualGiftAction {
     public var menu: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
     /// A free upgrade, revealed with Telegram's upgrade animation: the gift's item as a unique one, or nil.
     public var upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
+    /// Says on the gift's screen that the gift is visual, where the settings ask for the mark.
+    public var note: String?
 }
 
 public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void = { _ in }, open: @escaping (ProfileGiftsContext.State.StarGift) -> Void = { _ in }) -> AstraVisualGiftAction? {
@@ -459,6 +464,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                 }
             })
         })
+        action.note = AstraOwnProfile.showsMark(isOwn: true) ? AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).visualGiftNote : nil
         var menu: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
         menu.append((isWorn ? text("Снять", "Take Off") : text("Носить", "Wear"), isWorn ? "Premium/Collectible/Unwear" : "Premium/Collectible/Wear", false, later {
             astraWearVisualGift(context: context, entry: isWorn ? nil : entry)
@@ -541,7 +547,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
     guard peerId.namespace == Namespaces.Peer.CloudUser else {
         return nil
     }
-    return AstraVisualGiftAction(title: isRussian ? "Подарить бесплатно" : "Give a Free Gift", action: {
+    var action = AstraVisualGiftAction(title: isRussian ? "Подарить бесплатно" : "Give a Free Gift", action: {
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
         |> deliverOnMainQueue).start(next: { peer in
             guard let peer else {
@@ -553,6 +559,8 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             })
         })
     }, wear: nil, isWorn: false, setHidden: nil)
+    action.note = AstraOwnProfile.showsMark(isOwn: false) ? AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).visualGiftNote : nil
+    return action
 }
 
 /// The admin's upgrade: one Telegram sheet after another (model, pattern, backdrop with their rarity), then the number.
