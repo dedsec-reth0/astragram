@@ -50,6 +50,7 @@ swift_library(
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
         "//submodules/TelegramUI/Components/ContextControllerImpl",
         "//submodules/TelegramUI/Components/CheckComponent",
+        "//submodules/AstraGramUI",
     ],
     visibility = [
         "//visibility:public",

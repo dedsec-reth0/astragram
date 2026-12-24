@@ -8,6 +8,9 @@ import TelegramPresentationData
 import TelegramUIPreferences
 import PresentationDataUtils
 import AccountContext
+import AstraGramUI
+import ButtonComponent
+import GiftSetupScreen
 import ComponentFlow
 import ViewControllerComponent
 import MultilineTextComponent
@@ -1284,6 +1287,9 @@ final class GiftStoreScreenComponent: Component {
         private let subtitle = ComponentView<Empty>()
         private let content = ComponentView<Empty>()
         private let starsFilter = ComponentView<Empty>()
+        /// AstraGram: gives the gift itself, not upgraded, as a visual one.
+        private let astraGiveButton = ComponentView<Empty>()
+        private let astraBottomEdgeEffectView = EdgeEffectView()
                 
         private var starsStateDisposable: Disposable?
         /// The Grams balance the corner button shows (`giftGramsBalance`): the wallet plus the Gram earnings available to withdraw.
@@ -1530,6 +1536,53 @@ final class GiftStoreScreenComponent: Component {
                 transition.setFrame(view: titleView, frame: CGRect(origin: CGPoint(x: floor((availableSize.width - titleSize.width) / 2.0), y: topInset + 22.0), size: titleSize))
             }
                             
+            // AstraGram: the collectibles listed here are Telegram's, for sale; the visual gift is the ordinary one, which
+            // its receiver upgrades. People only: the server keeps no visual gifts of channels.
+            var contentSafeInsets = environment.safeInsets
+            if component.peerId.namespace == Namespaces.Peer.CloudUser {
+                let title = astraVisualOrdinaryGiftButtonTitle(context: component.context, isOwn: component.peerId == component.context.account.peerId)
+                let buttonInsets = ContainerViewLayout.concentricInsets(bottomInset: environment.safeInsets.bottom, innerDiameter: 52.0, sideInset: 32.0)
+                let buttonSize = self.astraGiveButton.update(
+                    transition: .immediate,
+                    component: AnyComponent(ButtonComponent(
+                        background: ButtonComponent.Background(
+                            style: .glass,
+                            color: theme.list.itemCheckColors.fillColor,
+                            foreground: theme.list.itemCheckColors.foregroundColor,
+                            pressedColor: theme.list.itemCheckColors.fillColor.withMultipliedAlpha(0.9)
+                        ),
+                        content: AnyComponentWithIdentity(
+                            id: AnyHashable(title),
+                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: title, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
+                        ),
+                        isEnabled: true,
+                        action: { [weak self] in
+                            guard let self, let component = self.component, let controller = self.environment?.controller() else {
+                                return
+                            }
+                            controller.push(GiftSetupScreen(context: component.context, peerId: component.peerId, subject: .starGift(component.gift, nil)))
+                        }
+                    )),
+                    environment: {},
+                    containerSize: CGSize(width: availableSize.width - environment.safeInsets.left - environment.safeInsets.right - buttonInsets.left - buttonInsets.right, height: 52.0)
+                )
+                let buttonFrame = CGRect(origin: CGPoint(x: environment.safeInsets.left + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - buttonSize.height), size: buttonSize)
+                let edgeHeight = availableSize.height - buttonFrame.minY + 16.0
+                let edgeFrame = CGRect(origin: CGPoint(x: 0.0, y: availableSize.height - edgeHeight), size: CGSize(width: availableSize.width, height: edgeHeight))
+                self.astraBottomEdgeEffectView.update(content: theme.list.blocksBackgroundColor, blur: true, alpha: 1.0, rect: edgeFrame, edge: .bottom, edgeSize: edgeFrame.height, transition: transition)
+                if self.astraBottomEdgeEffectView.superview == nil {
+                    self.addSubview(self.astraBottomEdgeEffectView)
+                }
+                transition.setFrame(view: self.astraBottomEdgeEffectView, frame: edgeFrame)
+                if let buttonView = self.astraGiveButton.view {
+                    if buttonView.superview == nil {
+                        self.addSubview(buttonView)
+                    }
+                    transition.setFrame(view: buttonView, frame: buttonFrame)
+                }
+                contentSafeInsets.bottom = max(contentSafeInsets.bottom, edgeHeight - 16.0)
+            }
+            
             let controller = environment.controller
             self.content.parentState = state
             let contentSize = self.content.update(
@@ -1541,7 +1594,7 @@ final class GiftStoreScreenComponent: Component {
                         theme: theme,
                         strings: strings,
                         dateTimeFormat: environment.dateTimeFormat,
-                        safeInsets: environment.safeInsets,
+                        safeInsets: contentSafeInsets,
                         statusBarHeight: environment.statusBarHeight,
                         navigationHeight: environment.navigationHeight,
                         overNavigationContainer: component.overNavigationContainer,
@@ -1618,7 +1671,7 @@ final class GiftStoreScreenComponent: Component {
                     environment: {},
                     containerSize: CGSize(width: availableSize.width - headerSideInset * 2.0, height: 100.0)
                 )
-                self.starsFilterLayout = (starsFilterSize, availableSize, environment.safeInsets.bottom)
+                self.starsFilterLayout = (starsFilterSize, availableSize, contentSafeInsets.bottom)
                 self.updateStarsFilterFrame(transition: transition)
             }
             

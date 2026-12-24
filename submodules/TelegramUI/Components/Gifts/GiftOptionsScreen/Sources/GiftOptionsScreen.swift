@@ -9,6 +9,7 @@ import TelegramUIPreferences
 import TelegramNotices
 import PresentationDataUtils
 import AccountContext
+import AstraGramUI
 import ComponentFlow
 import ViewControllerComponent
 import MultilineTextComponent
@@ -215,6 +216,8 @@ final class GiftOptionsScreenComponent: Component {
                         self._effectiveStarGifts = (filteredGifts, self.starsFilter, state.starGiftsVersion)
                         return filteredGifts
                     } else {
+                        // AstraGram: the ordinary gifts first, the ones that become collectible under them.
+                        let allGifts = astraOrdinaryGiftsFirst(allGifts)
                         var sortedGifts = allGifts
                         if self.component?.hasBirthday == true {
                             var updatedGifts: [StarGift] = []
@@ -545,9 +548,21 @@ final class GiftOptionsScreenComponent: Component {
                                 )
                                 mainController.push(storeController)
                             } else {
+                                // AstraGram: a sold-out gift can still be given as a visual one, not upgraded.
+                                var customAction: GiftViewScreen.CustomAction?
+                                if component.peerId.namespace == Namespaces.Peer.CloudUser {
+                                    let peerId = component.peerId
+                                    customAction = GiftViewScreen.CustomAction(title: astraVisualGiftButtonTitle(context: context, isOwn: peerId == context.account.peerId), action: { [weak mainController] in
+                                        // After the gift's screen has gone.
+                                        Queue.mainQueue().after(0.4, {
+                                            mainController?.push(GiftSetupScreen(context: context, peerId: peerId, subject: .starGift(gift, nil)))
+                                        })
+                                    })
+                                }
                                 let giftController = GiftViewScreen(
                                     context: component.context,
-                                    subject: .soldOutGift(gift)
+                                    subject: .soldOutGift(gift),
+                                    customAction: customAction
                                 )
                                 mainController.push(giftController)
                             }

@@ -108,7 +108,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
                 return
             }
             var result: [StarGift.Gift] = []
-            for gift in gifts {
+            for gift in astraOrdinaryGiftsFirst(gifts) {
                 if case let .generic(gift) = gift {
                     result.append(gift)
                 }
@@ -360,6 +360,26 @@ public func astraVisualGiftButtonTitle(context: AccountContext, isOwn: Bool) -> 
     return isRussian ? "Подарить визуально" : "Give as Visual"
 }
 
+/// The same where Telegram lists the collectibles of a gift for sale: says that the visual one is the ordinary gift.
+public func astraVisualOrdinaryGiftButtonTitle(context: AccountContext, isOwn: Bool) -> String {
+    let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+    if isOwn {
+        return isRussian ? "Добавить обычный визуально" : "Add Ordinary as Visual"
+    }
+    return isRussian ? "Подарить обычный визуально" : "Give Ordinary as Visual"
+}
+
+/// The gifts in their order, the ordinary ones before those that become collectible.
+public func astraOrdinaryGiftsFirst(_ gifts: [StarGift]) -> [StarGift] {
+    func isOrdinary(_ gift: StarGift) -> Bool {
+        guard case let .generic(gift) = gift else {
+            return false
+        }
+        return (gift.availability?.resale ?? 0) == 0 && AstraGiftCatalog.hasNoUniqueVersions(gift)
+    }
+    return gifts.filter { isOrdinary($0) } + gifts.filter { !isOrdinary($0) }
+}
+
 /// Telegram's "send a gift" screen: gives the gift chosen there for free, as a visual one, with what was typed there. For
 /// the account itself the gift goes on its own profile. `completion` runs once it is given.
 public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift, text: String, anonymous: Bool, completion: @escaping () -> Void) {
@@ -511,9 +531,18 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             }
             astraCraftVisualGift(context: context, entry: current, push: push)
         }))
-        menu.append((text("Передать", "Transfer"), "Chat/Context Menu/Replace", false, later {
-            astraTransferVisualGift(context: context, entry: entry, push: push)
-        }))
+        // Only an ordinary gift is given: whoever has it upgrades it.
+        if entry.meta.unique == nil {
+            menu.append((text("Передать", "Transfer"), "Chat/Context Menu/Replace", false, later {
+                // The gift as it is now: the screen keeps this menu after an upgrade.
+                let current = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == entry.ref }) ?? entry
+                guard current.meta.unique == nil else {
+                    astraToast(context: context, text("Улучшенный подарок передать нельзя: дарятся только обычные", "An upgraded gift can't be passed on: only ordinary gifts are given"))
+                    return
+                }
+                astraTransferVisualGift(context: context, entry: current, push: push)
+            }))
+        }
         menu.append((text("Убрать навсегда", "Remove for Good"), "Chat/Context Menu/Delete", true, later {
             if let received = entry.received {
                 AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { _ in })
@@ -806,7 +835,7 @@ private func astraTransferVisualGift(context: AccountContext, entry: AstraVisual
         Queue.mainQueue().after(0.4, {
             astraAskCaption(
                 title: isRussian ? "Передать подарок \(name)?" : "Transfer the gift to \(name)?",
-                message: isRussian ? "Подарок уйдёт из вашего профиля в профиль \(name) вместе с улучшением. В чат с \(name) уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s, with its upgrade. A message about it goes to your chat with \(name).",
+                message: isRussian ? "Подарок уйдёт из вашего профиля в профиль \(name). В чат с \(name) уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s. A message about it goes to your chat with \(name).",
                 isRussian: isRussian,
                 done: { text, anonymous in
                     AstraVisualGifts.transfer(context: context, entry: entry, to: peer.id, text: text, anonymous: anonymous, completion: { result in
