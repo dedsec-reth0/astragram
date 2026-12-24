@@ -372,6 +372,7 @@ public struct PresentationResourcesSettings {
     public static let permissions = renderSettingsIcon(name: "Item List/Icons/Key", backgroundColors: [colorGray])
     public static let autoTranslate = renderSettingsIcon(name: "Item List/Icons/Translation", backgroundColors: [colorPurple])
     public static let emojiStatus = renderSettingsIcon(name: "Item List/Icons/Status", backgroundColors: [colorBlue])
+    public static let astraCheck = renderSettingsIcon(name: "Item List/Icons/Checkbox", backgroundColors: [colorBlue])
     public static let location = renderSettingsIcon(name: "Item List/Icons/Location", backgroundColors: [colorLightBlue])
     public static let camera = renderSettingsIcon(name: "Item List/Icons/Video", backgroundColors: [colorGreen])
     public static let microphone = renderSettingsIcon(name: "Item List/Icons/Microphone", backgroundColors: [colorOrange])

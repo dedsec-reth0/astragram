@@ -99,7 +99,7 @@ private enum AstraOwnProfileEntry: ItemListNodeEntry {
                 arguments.open(row)
             })
         case let .check(_, _, title, value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.emojiStatus, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.astraCheck, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setChecked(value)
             })
         case let .award(_, _, award, title, label):

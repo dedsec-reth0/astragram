@@ -1093,6 +1093,9 @@ extension PeerInfoGiftsCoverComponent.View {
             }
             return AstraGiftBubblesView.Item(id: id, gift: gift)
         }
+        // The name starts 9 points under the avatar.
+        bubbles.nameTop = avatarCenter.y + component.avatarSize.height / 2.0 + 8.0
+        bubbles.keepOut = peerInfoGiftsCoverSideExclusionRects(width: availableSize.width, height: component.defaultHeight, statusBarHeight: component.statusBarHeight, topLeftButtonsSize: component.topLeftButtonsSize, topRightButtonsSize: component.topRightButtonsSize, sideInsets: component.sideInsets)
         bubbles.update(
             context: component.context,
             items: items,

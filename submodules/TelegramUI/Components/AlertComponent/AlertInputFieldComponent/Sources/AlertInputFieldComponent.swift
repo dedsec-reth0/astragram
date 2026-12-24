@@ -264,6 +264,9 @@ public final class AlertInputFieldComponent: Component {
             if self.textField.returnKeyType != component.returnKeyType {
                 self.textField.returnKeyType = component.returnKeyType
             }
+            if self.textField.keyboardType != component.keyboardType {
+                self.textField.keyboardType = component.keyboardType
+            }
             self.textField.keyboardAppearance = environment.theme.overallDarkAppearance ? .dark : .light
             if let resetText {
                 self.textField.text = resetText
