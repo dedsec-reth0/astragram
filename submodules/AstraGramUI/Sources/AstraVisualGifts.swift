@@ -294,9 +294,15 @@ public enum AstraVisualGifts {
         UserDefaults.standard.set(unique.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
         UserDefaults.standard.set(true, forKey: AstraVisualGifts.unsentKey(accountPeerId))
         AstraVisualGifts.changed()
-        AstraVisualGifts.refresh(context: context, sendMine: true, completion: { sent in
-            completion(sent)
-            if !sent {
+        // On its own, asking about nobody: a refresh asks about everyone in the chats, and the server refuses it whole once
+        // the hour's checks are used up. The gift then showed on this device only, and could not be upgraded or crafted.
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.set = unique
+        AstraVisualGifts.change(context: context, change, completion: { result, _ in
+            if case .done = result {
+                completion(true)
+            } else {
+                completion(false)
                 // Right after connecting, the server may not know the token yet: one more try soon, then every half hour.
                 Queue.mainQueue().after(30.0, {
                     AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
@@ -418,7 +424,15 @@ public enum AstraVisualGifts {
 
     /// Sends one change of the account's own gifts and stores the answer.
     private static func change(context: AccountContext, _ change: AstraStreakBot.VisualGiftsChange, completion: @escaping (ChangeResult, AstraStreakBot.VisualGiftsResult?) -> Void) {
-        AstraStreakBot.visualGifts(accountPeerId: context.account.peerId, change: change, check: [], completion: { result in
+        let accountPeerId = context.account.peerId
+        var change = change
+        // A list the server has not taken yet goes first (it reads the list before the rest): a gift it does not know
+        // cannot be upgraded, crafted, pinned or passed on.
+        if change.set == nil && AstraVisualGifts.isUnsent(accountPeerId) {
+            change.set = AstraVisualGifts.mine(accountPeerId: accountPeerId)
+        }
+        let sentList = change.set
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [], completion: { result in
             Queue.mainQueue().async {
                 guard let result else {
                     completion(.failed, nil)
@@ -426,6 +440,11 @@ public enum AstraVisualGifts {
                 }
                 switch result.status {
                 case 200:
+                    // Unless the list changed again meanwhile.
+                    if let sentList, sentList == AstraVisualGifts.mine(accountPeerId: accountPeerId) {
+                        UserDefaults.standard.removeObject(forKey: AstraVisualGifts.unsentKey(accountPeerId))
+                        UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
+                    }
                     AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false)
                     completion(.done, result)
                 case 429:
