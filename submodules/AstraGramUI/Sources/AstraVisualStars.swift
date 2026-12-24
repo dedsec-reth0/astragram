@@ -89,15 +89,11 @@ enum AstraVisualStars {
         let isRussian = astraIsRussian(context)
         let alert = UIAlertController(
             title: isRussian ? "Не хватает визуальных звёзд" : "Not Enough Visual Stars",
-            message: isRussian ? "Подарок стоит \(text(price)), у вас \(text(balance)). Накрутите сколько нужно: настоящие звёзды не тратятся." : "The gift costs \(text(price)), you have \(text(balance)). Set as many as you need: real Stars are not spent.",
+            message: isRussian ? "Подарок стоит \(text(price)), у вас \(text(balance)). Настоящие звёзды не тратятся." : "The gift costs \(text(price)), you have \(text(balance)). Real Stars are not spent.",
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: isRussian ? "Накрутить" : "Set Balance", style: .default, handler: { _ in
-            Queue.mainQueue().after(0.3, {
-                AstraVisualStars.edit(context: context)
-            })
-        }))
+        // The balance is set in AstraGram's own settings only; nothing here opens a purchase or a top-up.
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
         astraTopViewController()?.present(alert, animated: true)
         return false
     }

@@ -60,7 +60,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         self.view.backgroundColor = theme.list.blocksBackgroundColor
         self.title = self.giftTo == nil ? self.text("Магазин", "Gift Shop") : self.text("Подарить", "Give a Gift")
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: self.text("Закрыть", "Close"), style: .plain, target: self, action: #selector(self.closePressed))
-        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "", style: .done, target: self, action: #selector(self.balancePressed))
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "", style: .plain, target: nil, action: nil)
 
         // The theme's accent color, not UIKit's blue (gray with Monochrome).
         self.navigationItem.leftBarButtonItem?.tintColor = theme.list.itemAccentColor
@@ -296,9 +296,6 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         self.dismiss(animated: true)
     }
 
-    @objc private func balancePressed() {
-        AstraVisualStars.edit(context: self.context)
-    }
 }
 
 private final class AstraGiftShopCell: UICollectionViewCell {
