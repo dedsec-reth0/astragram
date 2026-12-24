@@ -2096,8 +2096,8 @@ private final class GiftSetupScreenComponent: Component {
             )
             // AstraGram: people only: the server keeps no visual gifts of channels.
             var astraButtonExtra: CGFloat = 0.0
-            if case let .starGift(astraGift, _) = component.subject, component.peerId.namespace == Namespaces.Peer.CloudUser {
-                let astraTitle = astraVisualGiftButtonTitle(context: component.context, isOwn: isSelfGift, price: astraGift.price)
+            if case .starGift = component.subject, component.peerId.namespace == Namespaces.Peer.CloudUser {
+                let astraTitle = astraVisualGiftButtonTitle(context: component.context, isOwn: isSelfGift, namesStars: true)
                 let accentColor = theme.list.itemAccentColor
                 let astraButtonSize = self.astraActionButton.update(
                     transition: .immediate,
@@ -2110,7 +2110,7 @@ private final class GiftSetupScreenComponent: Component {
                         ),
                         content: AnyComponentWithIdentity(
                             id: AnyHashable(astraTitle),
-                            component: AnyComponent(MultilineTextComponent(text: .plain(astraStarsText(astraTitle, font: Font.semibold(16.0), color: accentColor))))
+                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: astraTitle, font: Font.semibold(16.0), textColor: accentColor, paragraphAlignment: .center))))
                         ),
                         isEnabled: true,
                         action: { [weak self] in

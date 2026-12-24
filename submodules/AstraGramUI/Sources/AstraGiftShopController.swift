@@ -291,15 +291,14 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
     })
 }
 
-/// The title of the button under Telegram's own on the screens that send a gift; `price` is in visual stars, its "#" is
-/// the star (`astraStarsText`).
-public func astraVisualGiftButtonTitle(context: AccountContext, isOwn: Bool, price: Int64? = nil) -> String {
+/// The title of the button under Telegram's own on the screens that send a gift. With `namesStars` it says which stars
+/// are spent: on the last screen it stands right under the button that spends Telegram's real ones, at the same price.
+public func astraVisualGiftButtonTitle(context: AccountContext, isOwn: Bool, namesStars: Bool = false) -> String {
     let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
-    let suffix = price.map { " · # \(AstraVisualStars.number($0))" } ?? ""
     if isOwn {
-        return (isRussian ? "Купить" : "Buy") + suffix
+        return (isRussian ? "Купить" : "Buy") + (namesStars ? (isRussian ? " за звёзды AstraGram" : " with AstraGram Stars") : "")
     }
-    return (isRussian ? "Подарить" : "Give") + suffix
+    return (isRussian ? "Подарить" : "Give") + (namesStars ? (isRussian ? " звёздами AstraGram" : " with AstraGram Stars") : "")
 }
 
 /// The gifts in their order, the ordinary ones before those that become collectible.
