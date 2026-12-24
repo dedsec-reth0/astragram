@@ -653,7 +653,7 @@ const MAX_RECEIVED = 100;
 const GIFTS_PER_SENDER = 10;
 const giftId = (id) => ((typeof id === 'string' || Number.isSafeInteger(id)) && /^[0-9]{1,20}$/.test(String(id)) ? String(id) : null);
 
-const MAX_PINNED_GIFTS = 12;
+const MAX_PINNED_GIFTS = 6;
 // How many upgraded gifts a craft takes at most, and its chance in percent by their number (shown by the app too).
 const MAX_CRAFT_GIFTS = 4;
 const CRAFT_CHANCES = { 2: 40, 3: 65, 4: 90 };

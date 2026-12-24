@@ -102,7 +102,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 
         // The catalog is kept on the device and refreshed by the app every hour; this asks for a fresh copy as well.
         let _ = self.context.engine.payments.keepStarGiftsUpdated().start()
-        self.disposable = (self.context.engine.payments.cachedStarGifts()
+        self.disposable = (AstraGiftCatalog.gifts(context: self.context)
         |> deliverOnMainQueue).start(next: { [weak self] gifts in
             guard let self, let gifts else {
                 return
@@ -143,7 +143,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
         let width = floor((collectionView.bounds.width - 32.0 - 20.0) / 3.0)
-        return CGSize(width: max(60.0, width), height: 154.0)
+        return CGSize(width: max(60.0, width), height: 154.0 + AstraGiftShopCell.titleHeight)
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
@@ -159,8 +159,11 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         } else if let availability = gift.availability {
             ribbon = GiftItemComponent.Ribbon(text: self.text("1 из \(availability.total)", "1 of \(availability.total)"), color: .blue)
         }
-        let size = self.collectionView(collectionView, layout: collectionView.collectionViewLayout, sizeForItemAt: indexPath)
+        var size = self.collectionView(collectionView, layout: collectionView.collectionViewLayout, sizeForItemAt: indexPath)
+        size.height -= AstraGiftShopCell.titleHeight
         cell.update(
+            title: gift.title ?? "",
+            titleColor: self.presentationData.theme.list.itemSecondaryTextColor,
             component: GiftItemComponent(
                 context: self.context,
                 style: .glass,
@@ -292,9 +295,23 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 }
 
 private final class AstraGiftShopCell: UICollectionViewCell {
-    private let item = ComponentView<Empty>()
+    static let titleHeight: CGFloat = 20.0
 
-    func update(component: GiftItemComponent, size: CGSize) {
+    private let item = ComponentView<Empty>()
+    private let titleLabel = UILabel()
+
+    /// `size` is the gift's; its name takes `titleHeight` more under it.
+    func update(title: String, titleColor: UIColor, component: GiftItemComponent, size: CGSize) {
+        if self.titleLabel.superview == nil {
+            self.titleLabel.font = Font.regular(12.0)
+            self.titleLabel.textAlignment = .center
+            self.titleLabel.adjustsFontSizeToFitWidth = true
+            self.titleLabel.minimumScaleFactor = 0.8
+            self.contentView.addSubview(self.titleLabel)
+        }
+        self.titleLabel.text = title
+        self.titleLabel.textColor = titleColor
+        self.titleLabel.frame = CGRect(x: 2.0, y: size.height + 2.0, width: size.width - 4.0, height: AstraGiftShopCell.titleHeight - 4.0)
         let itemSize = self.item.update(
             transition: .immediate,
             component: AnyComponent(component),
@@ -521,7 +538,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                     }
                     AstraHaptics.success()
                     let _ = (combineLatest(
-                        context.engine.payments.cachedStarGifts() |> filter { $0 != nil } |> take(1),
+                        AstraGiftCatalog.gifts(context: context) |> filter { $0 != nil } |> take(1),
                         AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
                     )
                     |> take(1)

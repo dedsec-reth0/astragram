@@ -2780,6 +2780,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     // AstraGram: on the Settings header too: the user's own AstraGram gifts float around their avatar there
                     // (under the buttons, which keep their touches).
                     astraBubbleGifts: self.astraBubbleGiftsSignal(peerId: peer.id, giftsContext: profileGiftsContext),
+                    // Two buttons on the right of the user's own screens, one on other profiles.
+                    astraButtonWidths: (left: 62.0, right: self.isSettings || self.isMyProfile ? 138.0 : 76.0),
                     astraBubbleTouched: { [weak self] gift in
                         guard let self, !self.isSettings else {
                             return
