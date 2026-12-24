@@ -158,6 +158,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private let astraFlowOverlay = UIView()
     /// AstraGram: the rest of the profile takes on the flowing color too (nil: back to the theme).
     var astraFlowTintUpdated: ((UIColor?) -> Void)?
+    /// The color the profile's surface has now (it moves with the music), set by the screen. In a light theme the bars are
+    /// of the same color; a dark theme's stay dark.
+    var astraFlowColor: UIColor? {
+        didSet {
+            guard let color = self.astraFlowColor, color != oldValue, !self.isSettings, let theme = self.presentationData?.theme, !theme.overallDarkAppearance else {
+                return
+            }
+            self.headerEdgeEffectView.updateColor(color: color, transition: .immediate)
+            self.editingEdgeEffectView.updateColor(color: color, transition: .immediate)
+        }
+    }
     /// AstraGram: how strong the music's vignette is now (0: none).
     var astraMusicVignetteUpdated: ((CGFloat) -> Void)?
     private var astraBubbleGifts: (EnginePeer.Id, Signal<[ProfileGiftsContext.State.StarGift], NoError>)?
@@ -875,17 +886,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         self.editingContentNode.alpha = state.isEditing ? 1.0 : 0.0
         
-        let editingContentHeight = self.editingContentNode.update(width: width, leftInset: sideInsets.sectionLeft, rightInset: sideInsets.sectionRight, statusBarHeight: statusBarHeight, navigationHeight: navigationHeight, presentedInFormSheet: presentedInFormSheet, peer: state.isEditing ? peer : nil, threadData: threadData, chatLocation: self.chatLocation, cachedData: cachedData, isContact: isContact, isSettings: isSettings || isMyProfile, presentationData: presentationData, transition: transition)
+        // AstraGram: a light theme's profile keeps its colored surface when it is scrolled up, so the bar over it is of that
+        // color with white texts, as the cards and the tabs are.
+        let astraBarColor: UIColor? = self.isSettings || presentationData.theme.overallDarkAppearance ? nil : self.astraFlowColor
+        
+        let editingContentHeight = self.editingContentNode.update(width: width, leftInset: sideInsets.sectionLeft, rightInset: sideInsets.sectionRight, statusBarHeight: statusBarHeight, navigationHeight: navigationHeight, presentedInFormSheet: presentedInFormSheet, peer: state.isEditing ? peer : nil, threadData: threadData, chatLocation: self.chatLocation, cachedData: cachedData, isContact: isContact, isSettings: isSettings || isMyProfile, presentationData: astraBarColor != nil ? presentationData.withUpdated(theme: astraSurfaceTheme) : presentationData, transition: transition)
         transition.updateFrame(node: self.editingContentNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -contentOffset), size: CGSize(width: width, height: editingContentHeight)))
         
         let avatarOverlayFarme = self.editingContentNode.convert(self.editingContentNode.avatarNode.frame, to: self)
         transition.updateFrame(node: self.avatarOverlayNode, frame: avatarOverlayFarme)
         
         let avatarFrame = CGRect(origin: CGPoint(x: hasStrip ? bandCenteredOrigin(width: avatarSize, margin: 16.0) : floor((width - avatarSize) / 2.0), y: statusBarHeight + 22.0), size: CGSize(width: avatarSize, height: avatarSize))
-        
-        // AstraGram: a light theme's profile keeps its colored surface when it is scrolled up, so the bar over it is of that
-        // color with white texts, as the cards and the tabs are.
-        let astraBarColor: UIColor? = self.isSettings || presentationData.theme.overallDarkAppearance ? nil : (self.astraSurface ?? self.astraMusicMoodColor)
         
         let regularNavigationContentsAccentColor: UIColor = peer?.effectiveProfileColor != nil ? .white : presentationData.theme.list.itemAccentColor
         let collapsedHeaderNavigationContentsAccentColor: UIColor = astraBarColor != nil ? .white : presentationData.theme.list.itemAccentColor
