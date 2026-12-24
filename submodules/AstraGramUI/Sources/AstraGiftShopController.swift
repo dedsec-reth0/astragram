@@ -360,15 +360,6 @@ public func astraVisualGiftButtonTitle(context: AccountContext, isOwn: Bool) -> 
     return isRussian ? "Подарить визуально" : "Give as Visual"
 }
 
-/// The same where Telegram lists the collectibles of a gift for sale: says that the visual one is the ordinary gift.
-public func astraVisualOrdinaryGiftButtonTitle(context: AccountContext, isOwn: Bool) -> String {
-    let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
-    if isOwn {
-        return isRussian ? "Добавить обычный визуально" : "Add Ordinary as Visual"
-    }
-    return isRussian ? "Подарить обычный визуально" : "Give Ordinary as Visual"
-}
-
 /// The gifts in their order, the ordinary ones before those that become collectible.
 public func astraOrdinaryGiftsFirst(_ gifts: [StarGift]) -> [StarGift] {
     func isOrdinary(_ gift: StarGift) -> Bool {
