@@ -20,14 +20,6 @@ final class AstraOwnProfileTests: XCTestCase {
         XCTAssertTrue(decoded.showOthersVisualMarks)
     }
 
-    func testGiftMessageNumber() {
-        let id: Int64 = 5_170_145_012_310_081_615
-        let given = AstraGiftMessage.text(giftId: id, title: "Plush Pepe", number: 12, isRussian: true)
-        XCTAssertEqual(AstraGiftMessage.giftId(in: given), id)
-        XCTAssertEqual(AstraGiftMessage.number(in: given), 12)
-        XCTAssertNil(AstraGiftMessage.number(in: AstraGiftMessage.text(giftId: id, title: "Plush Pepe", isRussian: true) + "\n\n#7"))
-    }
-
     func testParsing() {
         XCTAssertEqual(AstraOwnProfile.parseStars("1 000 000"), 1_000_000)
         XCTAssertEqual(AstraOwnProfile.parseStars("0"), 0)

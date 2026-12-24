@@ -312,20 +312,17 @@ public enum AstraVisualGifts {
     }
 
     enum GiveResult {
-        /// The look of a gift given upgraded; nil for an ordinary one.
-        case given(AstraUniqueLook?)
+        case given
         /// Today's gifts are used up, or the recipient's profile has no room (from this account or at all).
         case limit
         case failed
     }
 
     /// Gives `gift` to `to` for free: it shows on their profile in AstraGram, from this account.
-    /// `look`: gives it upgraded to a unique one.
-    static func give(context: AccountContext, to: EnginePeer.Id, gift: Int64, look: LookNames? = nil, text caption: String = "", anonymous: Bool = false, completion: @escaping (GiveResult) -> Void) {
+    static func give(context: AccountContext, to: EnginePeer.Id, gift: Int64, text caption: String = "", anonymous: Bool = false, completion: @escaping (GiveResult) -> Void) {
         let accountPeerId = context.account.peerId
         var change = AstraStreakBot.VisualGiftsChange()
         change.send = (to: to.id._internalGetInt64Value(), gift: gift, text: caption, anonymous: anonymous)
-        change.sendLook = look
         AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [to.id._internalGetInt64Value()], completion: { result in
             Queue.mainQueue().async {
                 guard let result = result else {
@@ -336,20 +333,19 @@ public enum AstraVisualGifts {
                     completion(.limit)
                     return
                 }
-                guard let sent = result.sent else {
+                guard result.sent != nil else {
                     completion(.failed)
                     return
                 }
-                let given = result.received[to.id._internalGetInt64Value()]?.first(where: { $0.id == sent })?.meta?.unique
                 // A message in the chat, as Telegram sends for a real gift.
-                AstraVisualGifts.sendGiftMessage(context: context, to: to, gift: gift, number: given?.number, text: caption)
+                AstraVisualGifts.sendGiftMessage(context: context, to: to, gift: gift, text: caption)
                 // The recipient's profile shows it at once.
                 var received = AstraVisualGifts.received(accountPeerId: accountPeerId)
                 for (user, gifts) in result.received {
                     received[user] = gifts
                 }
                 AstraVisualGifts.storeReceived(received, accountPeerId: accountPeerId)
-                completion(.given(given))
+                completion(.given)
             }
         })
     }
@@ -498,7 +494,9 @@ public enum AstraVisualGifts {
         case failed
     }
 
-    /// Upgrades a gift to the look given. The admin may pick the number too, and may change an upgraded gift again.
+    /// Upgrades a gift to a unique one: a model, a pattern and a backdrop picked from Telegram's list for the gift, each
+    /// as often as on Telegram (by its rarity); the server numbers it.
+    /// The admin's own pick of a unique look (model, pattern, backdrop, number), applied even to an upgraded gift.
     static func upgradeChosen(context: AccountContext, entry: Entry, model: String, pattern: String, backdrop: String, number: Int32?, completion: @escaping (UpgradeResult) -> Void) {
         var change = AstraStreakBot.VisualGiftsChange()
         change.upgrade = (ref: entry.ref, model: model, pattern: pattern, backdrop: backdrop)
@@ -523,73 +521,62 @@ public enum AstraVisualGifts {
         return accountPeerId.namespace == Namespaces.Peer.CloudUser && accountPeerId.id._internalGetInt64Value() == AstraVisualGifts.adminAccountId
     }
 
-    typealias LookNames = (model: String, pattern: String, backdrop: String)
-
-    /// A model, a pattern and a backdrop from Telegram's list for a gift, each as often as on Telegram (by its rarity);
-    /// nil when Telegram has no unique versions of it.
-    static func randomLook(_ attributes: [StarGift.UniqueGift.Attribute]) -> LookNames? {
-        // How often Telegram gives each: its chance in thousandths, or a share for the named rarities.
-        func weight(_ rarity: StarGift.UniqueGift.Attribute.Rarity) -> Int32 {
-            switch rarity {
-            case let .permille(value):
-                return max(1, value)
-            case .uncommon:
-                return 50
-            case .rare:
-                return 20
-            case .epic:
-                return 8
-            case .legendary:
-                return 3
-            }
-        }
-        func pick(_ type: StarGift.UniqueGift.Attribute.AttributeType) -> String? {
-            var items: [(name: String, weight: Int32)] = []
-            for attribute in attributes where attribute.attributeType == type {
-                switch attribute {
-                case let .model(name, _, rarity, crafted):
-                    // A crafted model comes only from crafting, never from an upgrade.
-                    if !crafted {
-                        items.append((name, weight(rarity)))
-                    }
-                case let .pattern(name, _, rarity):
-                    items.append((name, weight(rarity)))
-                case let .backdrop(name, _, _, _, _, _, rarity):
-                    items.append((name, weight(rarity)))
-                case .originalInfo:
-                    break
-                }
-            }
-            let total = items.reduce(0) { $0 + Int($1.weight) }
-            guard total > 0 else {
-                return nil
-            }
-            var roll = Int.random(in: 0 ..< total)
-            for item in items {
-                roll -= Int(item.weight)
-                if roll < 0 {
-                    return item.name
-                }
-            }
-            return items.last?.name
-        }
-        guard let model = pick(.model), let pattern = pick(.pattern), let backdrop = pick(.backdrop) else {
-            return nil
-        }
-        return (model: model, pattern: pattern, backdrop: backdrop)
-    }
-
-    /// Upgrades a gift to a unique one, with a look picked at random (`randomLook`); the server numbers it.
     static func upgrade(context: AccountContext, entry: Entry, completion: @escaping (UpgradeResult) -> Void) {
         let _ = (context.engine.payments.getStarGiftUpgradeAttributes(giftId: entry.gift)
         |> take(1)
         |> deliverOnMainQueue).start(next: { attributes in
-            guard let names = AstraVisualGifts.randomLook(attributes ?? []) else {
+            let attributes = attributes ?? []
+            // How often Telegram gives each: its chance in thousandths, or a share for the named rarities.
+            func weight(_ rarity: StarGift.UniqueGift.Attribute.Rarity) -> Int32 {
+                switch rarity {
+                case let .permille(value):
+                    return max(1, value)
+                case .uncommon:
+                    return 50
+                case .rare:
+                    return 20
+                case .epic:
+                    return 8
+                case .legendary:
+                    return 3
+                }
+            }
+            func pick(_ type: StarGift.UniqueGift.Attribute.AttributeType) -> String? {
+                var items: [(name: String, weight: Int32)] = []
+                for attribute in attributes where attribute.attributeType == type {
+                    switch attribute {
+                    case let .model(name, _, rarity, crafted):
+                        // A crafted model comes only from crafting, never from an upgrade.
+                        if !crafted {
+                            items.append((name, weight(rarity)))
+                        }
+                    case let .pattern(name, _, rarity):
+                        items.append((name, weight(rarity)))
+                    case let .backdrop(name, _, _, _, _, _, rarity):
+                        items.append((name, weight(rarity)))
+                    case .originalInfo:
+                        break
+                    }
+                }
+                let total = items.reduce(0) { $0 + Int($1.weight) }
+                guard total > 0 else {
+                    return nil
+                }
+                var roll = Int.random(in: 0 ..< total)
+                for item in items {
+                    roll -= Int(item.weight)
+                    if roll < 0 {
+                        return item.name
+                    }
+                }
+                return items.last?.name
+            }
+            guard let model = pick(.model), let pattern = pick(.pattern), let backdrop = pick(.backdrop) else {
                 completion(.notUpgradable)
                 return
             }
             var change = AstraStreakBot.VisualGiftsChange()
-            change.upgrade = (ref: entry.ref, model: names.model, pattern: names.pattern, backdrop: names.backdrop)
+            change.upgrade = (ref: entry.ref, model: model, pattern: pattern, backdrop: backdrop)
             AstraVisualGifts.change(context: context, change, completion: { result, answer in
                 if case .done = result, let look = answer?.upgraded {
                     AstraVisualGifts.updateMetaLocally(accountPeerId: context.account.peerId, entry: entry, { meta in
@@ -721,7 +708,7 @@ public enum AstraVisualGifts {
                     UserDefaults.standard.set(ids.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
                     AstraVisualGifts.changed()
                 }
-                AstraVisualGifts.sendGiftMessage(context: context, to: to, gift: entry.gift, number: entry.meta.unique?.number, text: text)
+                AstraVisualGifts.sendGiftMessage(context: context, to: to, gift: entry.gift, text: text)
                 AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
             }
             completion(result)
@@ -746,12 +733,12 @@ public enum AstraVisualGifts {
 
     /// The message a gift sends to the chat, as Telegram sends for a real gift: AstraGram draws it as a gift card, other
     /// apps show its text (with the caption).
-    private static func sendGiftMessage(context: AccountContext, to: EnginePeer.Id, gift: Int64, number: Int32?, text caption: String) {
+    private static func sendGiftMessage(context: AccountContext, to: EnginePeer.Id, gift: Int64, text caption: String) {
         guard let item = AstraGiftMessage.gift(id: gift) else {
             return
         }
         let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
-        var text = AstraGiftMessage.text(giftId: gift, title: item.title ?? (isRussian ? "подарок" : "gift"), number: number, isRussian: isRussian)
+        var text = AstraGiftMessage.text(giftId: gift, title: item.title ?? (isRussian ? "подарок" : "gift"), isRussian: isRussian)
         if !caption.isEmpty {
             text += "\n\n" + caption
         }
