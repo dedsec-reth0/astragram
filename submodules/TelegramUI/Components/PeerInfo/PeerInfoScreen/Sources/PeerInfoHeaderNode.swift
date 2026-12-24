@@ -3435,6 +3435,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             return nil
         }
         
+        // AstraGram: the name's touch areas (a long press copies it) stay in place when the header scrolls away. Without
+        // this they swallow the taps on the settings row that has moved under them.
+        if self.buttonsContainerNode.alpha == 0.0, [self.titleNodeRawContainer.view, self.subtitleNodeRawContainer.view, self.usernameNodeRawContainer.view].contains(result) {
+            return nil
+        }
+        
         return result
     }
     
