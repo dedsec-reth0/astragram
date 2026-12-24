@@ -333,6 +333,7 @@ func applyStoredMessageConfirmation(transaction: Transaction, accountPeerId: Pee
     let deletedIds = deleteStoredMessagesAsReceivedDeletion(transaction: transaction, mediaBox: mediaBox, ids: missingIds)
     if !refreshed.isEmpty {
         updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: confirmation.peers)
+        AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: mediaBox, messages: refreshed)
         let _ = transaction.addMessages(refreshed, location: .Random)
     }
 

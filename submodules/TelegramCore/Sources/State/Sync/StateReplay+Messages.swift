@@ -128,6 +128,7 @@ extension ReplayContext {
             }
         }
 
+        AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: mediaBox, messages: messages)
         let _ = transaction.addMessages(messages, location: location)
         if atTheTop {
             for message in messages {

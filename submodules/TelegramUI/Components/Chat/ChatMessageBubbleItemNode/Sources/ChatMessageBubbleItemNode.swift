@@ -61,6 +61,7 @@ import ChatMessageContactBubbleContentNode
 import ChatMessageEventLogPreviousDescriptionContentNode
 import ChatMessageEventLogPreviousLinkContentNode
 import ChatMessageEventLogPreviousMessageContentNode
+import AstraPreviousTextBubbleContentNode
 import ChatMessageGameBubbleContentNode
 import ChatMessageInvoiceBubbleContentNode
 import ChatMessageMapBubbleContentNode
@@ -485,6 +486,25 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
         needReactions = false
     }
     
+    // AstraGram: the text an edited message had before stands above its current one; a caption that was removed leaves it
+    // under the media.
+    var isMessageOptions = false
+    if let subject = item.associatedData.subject, case .messageOptions = subject {
+        // A preview of what a forward or a reply sends: the current text only.
+        isMessageOptions = true
+    }
+    if !hideAllAdditionalInfo && !isMessageOptions && item.additionalContent == nil {
+        if let index = result.firstIndex(where: { $0.1 == ChatMessageTextBubbleContentNode.self || $0.1 == ChatMessageRichDataBubbleContentNode.self }) {
+            let entry = result[index]
+            if astraPreviousText(context: item.context, message: entry.0) != nil {
+                result.insert((entry.0, AstraPreviousTextBubbleContentNode.self, entry.2, BubbleItemAttributes(isAttachment: false, neighborType: .text, neighborSpacing: .default)), at: index)
+            }
+        } else if case let .message(message, _, _, itemAttributes, _) = item.content, message.text.isEmpty, !isAction, !hasSeparateCommentsButton, result.last?.1 == ChatMessageMediaBubbleContentNode.self, astraPreviousText(context: item.context, message: message) != nil {
+            result.append((message, AstraPreviousTextBubbleContentNode.self, itemAttributes, BubbleItemAttributes(isAttachment: false, neighborType: .text, neighborSpacing: .default)))
+            needReactions = false
+        }
+    }
+    
     if let additionalContent = item.additionalContent {
         switch additionalContent {
             case let .eventLogPreviousMessage(previousMessage):
@@ -552,7 +572,7 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
     // checks, files, games, invoices and restricted messages keep their reactions: those go under the message instead, or
     // into a reactions footer above a comments row or after an album of files.
     if item.bubbleStyle.isBubbleless && !reactionsAreInline && !isAction && !hideAllAdditionalInfo {
-        let statusReactionClasses: [AnyClass] = [ChatMessageTextBubbleContentNode.self, ChatMessageWebpageBubbleContentNode.self, ChatMessageRichDataBubbleContentNode.self, ChatMessageFactCheckBubbleContentNode.self, ChatMessageFileBubbleContentNode.self, ChatMessageGameBubbleContentNode.self, ChatMessageInvoiceBubbleContentNode.self, ChatMessageRestrictedBubbleContentNode.self]
+        let statusReactionClasses: [AnyClass] = [ChatMessageTextBubbleContentNode.self, ChatMessageWebpageBubbleContentNode.self, ChatMessageRichDataBubbleContentNode.self, ChatMessageFactCheckBubbleContentNode.self, AstraPreviousTextBubbleContentNode.self, ChatMessageFileBubbleContentNode.self, ChatMessageGameBubbleContentNode.self, ChatMessageInvoiceBubbleContentNode.self, ChatMessageRestrictedBubbleContentNode.self]
         let hasReactions = (astraHidesReactions(message: firstMessage, accountPeerId: item.context.account.peerId) ? nil : mergedMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId)))?.reactions.isEmpty == false
         let endsWithComments = result.last?.1 == ChatMessageCommentFooterContentNode.self
         switch chatMessageBubblelessReactionsPlacement(
