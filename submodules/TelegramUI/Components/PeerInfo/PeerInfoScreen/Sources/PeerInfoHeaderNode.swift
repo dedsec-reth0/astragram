@@ -1474,6 +1474,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 
                 if let mainUsername = user.addressName, !mainUsername.isEmpty {
                     subtitle = subtitle.isEmpty ? "@\(mainUsername)" : "\(subtitle) • @\(mainUsername)"
+                } else if let visualUsername = astraDrawn.usernames.first {
+                    // AstraGram: with no username on Telegram, the first one the person added themselves, with the mark.
+                    subtitle = subtitle.isEmpty ? "@\(visualUsername) \(AstraOwnProfile.mark)" : "\(subtitle) • @\(visualUsername) \(AstraOwnProfile.mark)"
                 }
                 if subtitle.isEmpty {
                     // Without a username the line would be empty, the star level badge left on its own under the name.
