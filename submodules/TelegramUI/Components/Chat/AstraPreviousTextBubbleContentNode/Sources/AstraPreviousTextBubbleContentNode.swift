@@ -53,17 +53,22 @@ public final class AstraPreviousTextBubbleContentNode: ChatMessageBubbleContentN
             
             return (contentProperties, nil, initialWidth, { constrainedSize, position in
                 let (refinedWidth, finalizeLayout) = continueLayout(constrainedSize, position)
+                // The block brings no room of its own under a photo or a video.
+                var topInset: CGFloat = 0.0
+                if case let .linear(top, _) = position, case .Neighbour(_, .media, _) = top {
+                    topInset = 7.0
+                }
                 
                 return (refinedWidth, { boundingWidth in
                     let (size, apply) = finalizeLayout(boundingWidth)
                     
-                    return (size, { [weak self] animation, synchronousLoads, applyInfo in
+                    return (CGSize(width: size.width, height: size.height + topInset), { [weak self] animation, synchronousLoads, applyInfo in
                         if let strongSelf = self {
                             strongSelf.item = item
                             
                             apply(animation, synchronousLoads, applyInfo)
                             
-                            strongSelf.contentNode.frame = CGRect(origin: CGPoint(), size: size)
+                            strongSelf.contentNode.frame = CGRect(origin: CGPoint(x: 0.0, y: topInset), size: size)
                         }
                     })
                 })
