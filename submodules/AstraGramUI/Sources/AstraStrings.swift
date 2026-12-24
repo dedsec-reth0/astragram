@@ -485,18 +485,20 @@ public struct AstraStrings {
 
     // The menu a triple tap on the own name opens.
     public var ownProfileMenuText: String { t("Свои значения в профиле. Это только вид: в Telegram ничего не меняется.", "Values of your own on your profile. Only the look: nothing changes on Telegram.") }
+    public var ownProfileTitle: String { t("Свои значения", "Your Own Values") }
+    public var ownProfileBalancesHeader: String { t("БАЛАНСЫ", "BALANCES") }
+    public var ownProfileProfileHeader: String { t("ПРОФИЛЬ", "PROFILE") }
+    public var ownProfileCheck: String { t("Галочка", "Check Mark") }
+    public func ownProfileWithdrawn(_ amount: String) -> String { t("\(amount) Gram теперь в вашем визуальном кошельке", "\(amount) Gram is now in your visual wallet") }
     public var ownProfileStars: String { t("Баланс звёзд", "Stars Balance") }
     public var ownProfileGrams: String { t("Баланс Gram", "Gram Balance") }
     public var ownProfileRating: String { t("Рейтинг", "Rating") }
     public var ownProfilePhone: String { t("Номер", "Number") }
-    public var ownProfileAddPhone: String { t("Добавить номер", "Add a Number") }
     public var ownProfileWallet: String { t("Кошелёк Gram", "Gram Wallet") }
     public var ownProfileWalletHint: String { t("Баланс под именем в профиле. Другие пользователи AstraGram увидят его со словом «Визуал», если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "The balance under the name on your profile. Other AstraGram users see it with the word \"Visual\" while the AstraGram server connection is on. An empty field brings the real one back.") }
     public var ownProfileUsernames: String { t("Юзернеймы", "Usernames") }
     public var ownProfileUsernamesHint: String { t("До 5 через пробел, от 4 символов: латиница, цифры и _. Свободные увидят и другие пользователи AstraGram, с пометкой. Занятые кем-то видны только вам. Пустое поле уберёт их.", "Up to 5 separated by spaces, from 4 characters: Latin letters, digits and _. Other AstraGram users see the free ones too, marked. The ones somebody has are visible only to you. An empty field takes them off.") }
     public func ownProfileUsernamesTaken(_ names: String) -> String { t("Видно только вам, потому что имя занято или его не удалось проверить: \(names)", "Visible only to you, as the name is taken or could not be checked: \(names)") }
-    public var ownProfileCheckOn: String { t("Поставить галочку", "Add a Check Mark") }
-    public var ownProfileCheckOff: String { t("Убрать галочку", "Take the Check Mark Off") }
     public var ownProfileCheckAdded: String { t("Галочка в профиле. У себя вы видите синюю, другие пользователи AstraGram видят фиолетовую с пометкой ✎", "The check mark is on your profile. You see a blue one, other AstraGram users a purple one marked ✎") }
     public func visualCheckExplanation(isOwn: Bool) -> String {
         return isOwn
@@ -568,7 +570,7 @@ public struct AstraStrings {
     public var ownProfileBadValue: String { t("Такое значение не подходит", "This value does not fit") }
     public func ownProfilePhoneTitle(_ phone: String) -> String { t("\(phone) — свой номер в профиле", "\(phone) is a number of your own in the profile of") }
     public var ownProfilePhoneText: String { t("Этот номер добавлен в AstraGram и виден только вам. К аккаунту Telegram он не привязан.", "This number was added in AstraGram and only you see it. It is not linked to the Telegram account.") }
-    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки и вывод идут с настоящего.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases and withdrawals use the real one.") }
+    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки идут с настоящего.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases use the real one.") }
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {
         let real = realLevel.map { t(" Уровень в Telegram: \($0).", " The level in Telegram: \($0).") } ?? ""
         return (isOwn

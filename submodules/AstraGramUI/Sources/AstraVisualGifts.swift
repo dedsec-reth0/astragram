@@ -77,8 +77,8 @@ public enum AstraVisualGifts {
         }
     }
 
-    /// The most gifts pinned to the top of a profile (as on Telegram).
-    public static let maxPinned = 6
+    /// The most visual gifts pinned to the top of a profile (the server allows as many; Telegram's own limit is 6).
+    public static let maxPinned = 12
 
     private static let refreshInterval: Double = 30.0 * 60.0
     private static var timers: [EnginePeer.Id: SwiftSignalKit.Timer] = [:]
@@ -417,7 +417,7 @@ public enum AstraVisualGifts {
         case done
         /// Today's gifts are used up, or the recipient's profile has no room (from this account or at all).
         case limit
-        /// Six gifts are pinned already.
+        /// `maxPinned` gifts are pinned already.
         case pinLimit
         case failed
     }
@@ -541,10 +541,10 @@ public enum AstraVisualGifts {
     }
 
     static func upgrade(context: AccountContext, entry: Entry, completion: @escaping (UpgradeResult) -> Void) {
-        let _ = (context.engine.payments.getStarGiftUpgradeAttributes(giftId: entry.gift)
+        let _ = (AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
         |> take(1)
         |> deliverOnMainQueue).start(next: { attributes in
-            let attributes = attributes ?? []
+            let attributes = attributes[entry.gift] ?? []
             // How often Telegram gives each: its chance in thousandths, or a share for the named rarities.
             func weight(_ rarity: StarGift.UniqueGift.Attribute.Rarity) -> Int32 {
                 switch rarity {
@@ -891,16 +891,93 @@ public enum AstraVisualGifts {
         let _ = enqueueMessages(account: context.account, peerId: to, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
     }
 
+    /// A gift Telegram always sells and never upgrades (the bear, the heart, the rose and so on).
+    static func isOrdinary(_ gift: StarGift.Gift) -> Bool {
+        return gift.availability == nil && gift.upgradeStars == nil && gift.title == nil
+    }
+
+    /// Telegram has no unique versions of an ordinary gift. AstraGram's keep the gift's own model and take the patterns
+    /// and backdrops of another gift, `donor`: the same one on every device, so that all of them draw one look.
+    private static func ordinaryAttributes(gift: StarGift.Gift, donor: [StarGift.UniqueGift.Attribute]) -> [StarGift.UniqueGift.Attribute] {
+        let looks = donor.filter { attribute in
+            switch attribute {
+            case .pattern, .backdrop:
+                return true
+            case .model, .originalInfo:
+                return false
+            }
+        }
+        return looks.isEmpty ? [] : [.model(name: "Classic", file: gift.file, rarity: .permille(1000), crafted: false)] + looks
+    }
+
+    /// Telegram names only the gifts it upgrades, in English for everyone.
+    private static func ordinaryTitle(_ gift: StarGift.Gift) -> String {
+        var emoji = ""
+        for attribute in gift.file.attributes {
+            if case let .Sticker(displayText, _, _) = attribute {
+                emoji = displayText
+            } else if case let .CustomEmoji(_, _, alt, _) = attribute {
+                emoji = alt
+            }
+        }
+        let names: [Character: String] = ["\u{1F9F8}": "Teddy Bear", "\u{1F49D}": "Love Heart", "\u{1F381}": "Gift Box", "\u{1F339}": "Red Rose", "\u{1F382}": "Birthday Cake", "\u{1F490}": "Bouquet", "\u{1F680}": "Rocket", "\u{1F37E}": "Champagne", "\u{1F3C6}": "Trophy", "\u{1F48D}": "Diamond Ring", "\u{1F48E}": "Gem"]
+        return emoji.first.flatMap { names[$0] } ?? "Gift"
+    }
+
+    /// The variants an upgrade spins through: Telegram's preview, or for an ordinary gift some of its AstraGram ones.
+    static func upgradePreview(context: AccountContext, gift: StarGift.Gift) -> Signal<StarGiftUpgradePreview?, NoError> {
+        guard AstraVisualGifts.isOrdinary(gift) else {
+            return context.engine.payments.starGiftUpgradePreview(giftId: gift.id)
+        }
+        return AstraVisualGifts.attributes(context: context, giftIds: [gift.id])
+        |> take(1)
+        |> map { attributes -> StarGiftUpgradePreview? in
+            let all = attributes[gift.id] ?? []
+            func some(_ type: StarGift.UniqueGift.Attribute.AttributeType) -> [StarGift.UniqueGift.Attribute] {
+                return Array(all.filter { $0.attributeType == type }.shuffled().prefix(12))
+            }
+            let patterns = some(.pattern)
+            let backdrops = some(.backdrop)
+            // The spin picks a different one each time: it needs two at least.
+            guard patterns.count > 1, backdrops.count > 1 else {
+                return nil
+            }
+            return StarGiftUpgradePreview(attributes: some(.model) + patterns + backdrops, prices: [], nextPrices: [])
+        }
+    }
+
     /// Telegram's unique-gift attributes of each of `giftIds` (cached by Telegram's own code).
     static func attributes(context: AccountContext, giftIds: Set<Int64>) -> Signal<[Int64: [StarGift.UniqueGift.Attribute]], NoError> {
         if giftIds.isEmpty {
             return .single([:])
         }
-        return combineLatest(giftIds.map { id in
-            context.engine.payments.getStarGiftUpgradeAttributes(giftId: id)
-            |> take(1)
-            |> map { (id, $0 ?? []) }
-        })
+        return context.engine.payments.cachedStarGifts()
+        |> filter { $0 != nil }
+        |> take(1)
+        |> mapToSignal { catalog -> Signal<[(Int64, [StarGift.UniqueGift.Attribute])], NoError> in
+            var ordinary: [Int64: StarGift.Gift] = [:]
+            var donor: Int64?
+            for item in catalog ?? [] {
+                guard case let .generic(gift) = item else {
+                    continue
+                }
+                if AstraVisualGifts.isOrdinary(gift) {
+                    ordinary[gift.id] = gift
+                } else if gift.upgradeStars != nil {
+                    donor = min(donor ?? gift.id, gift.id)
+                }
+            }
+            return combineLatest(giftIds.map { id -> Signal<(Int64, [StarGift.UniqueGift.Attribute]), NoError> in
+                if let gift = ordinary[id], let donor {
+                    return context.engine.payments.getStarGiftUpgradeAttributes(giftId: donor)
+                    |> take(1)
+                    |> map { (id, AstraVisualGifts.ordinaryAttributes(gift: gift, donor: $0 ?? [])) }
+                }
+                return context.engine.payments.getStarGiftUpgradeAttributes(giftId: id)
+                |> take(1)
+                |> map { (id, $0 ?? []) }
+            })
+        }
         |> map { list -> [Int64: [StarGift.UniqueGift.Attribute]] in
             return Dictionary(list, uniquingKeysWith: { lhs, _ in lhs })
         }
@@ -932,7 +1009,7 @@ public enum AstraVisualGifts {
         return StarGift.UniqueGift(
             id: id,
             giftId: gift.id,
-            title: gift.title ?? "",
+            title: gift.title ?? AstraVisualGifts.ordinaryTitle(gift),
             number: look.number,
             slug: "",
             owner: ownerPeerId.map { .peerId($0) } ?? .name(""),

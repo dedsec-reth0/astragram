@@ -53,6 +53,8 @@ swift_library(
         "//submodules/Pasteboard:Pasteboard",
         "//submodules/AppBundle:AppBundle",
         "//submodules/ComponentFlow:ComponentFlow",
+        "//submodules/TelegramUI/Components/AlertComponent",
+        "//submodules/TelegramUI/Components/AlertComponent/AlertInputFieldComponent",
         "//submodules/TelegramUI/Components/Gifts/GiftItemComponent:GiftItemComponent",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",

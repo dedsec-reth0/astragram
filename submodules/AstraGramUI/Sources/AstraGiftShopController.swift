@@ -563,6 +563,11 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
     return action
 }
 
+/// The variants a visual gift's free upgrade spins through (`AstraVisualGifts.upgradePreview`).
+public func astraVisualGiftUpgradePreview(context: AccountContext, gift: StarGift.Gift) -> Signal<StarGiftUpgradePreview?, NoError> {
+    return AstraVisualGifts.upgradePreview(context: context, gift: gift)
+}
+
 /// The admin's upgrade: one Telegram sheet after another (model, pattern, backdrop with their rarity), then the number.
 private func astraAdminUpgrade(context: AccountContext, entry: AstraVisualGifts.Entry) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -589,8 +594,9 @@ private func astraAdminUpgrade(context: AccountContext, entry: AstraVisualGifts.
         ])])
         present(sheet)
     }
-    let _ = (context.engine.payments.getStarGiftUpgradeAttributes(giftId: entry.gift)
+    let _ = (AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
     |> take(1)
+    |> map { $0[entry.gift] }
     |> deliverOnMainQueue).start(next: { attributes in
         var models: [(String, String)] = []
         var patterns: [(String, String)] = []

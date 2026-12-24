@@ -5,6 +5,7 @@ import AsyncDisplayKit
 import TelegramCore
 import SwiftSignalKit
 import AccountContext
+import AstraGramUI
 import TelegramPresentationData
 import PresentationDataUtils
 import ComponentFlow
@@ -601,7 +602,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                     // AstraGram: a visual gift's free upgrade spins through the same preview.
                     let astraUpgrades = (getController() as? GiftViewScreen)?.customAction?.upgrade != nil
                     if astraUpgrades {
-                        self.upgradePreviewDisposable.add((context.engine.payments.starGiftUpgradePreview(giftId: gift.id)
+                        self.upgradePreviewDisposable.add((astraVisualGiftUpgradePreview(context: context, gift: gift)
                         |> deliverOnMainQueue).start(next: { [weak self] upgradePreview in
                             guard let self, let upgradePreview else {
                                 return
@@ -4559,7 +4560,10 @@ private final class GiftViewSheetContent: CombinedComponent {
                 } else if upgraded {
                     descriptionText = strings.Gift_View_UpgradedDescription
                 } else if incoming {
-                    if let _ = upgradeStars {
+                    if (controller() as? GiftViewScreen)?.customAction?.upgrade != nil {
+                        // AstraGram: a visual gift can always be upgraded.
+                        descriptionText = strings.Gift_View_UpgradeDescription
+                    } else if let _ = upgradeStars {
                         descriptionText = strings.Gift_View_FreeUpgradeDescription
                     } else if let gift = subject.arguments?.gift, case let .generic(gift) = gift, gift.availability != nil, !upgraded {
                         if canUpgrade || upgradeStars != nil {

@@ -2857,11 +2857,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         guard case .ended = recognizer.state else {
             return
         }
-        astraOwnProfileMenu(context: self.context, present: { [weak self] controller in
-            self?.controller?.present(controller, in: .window(.root))
-        }, push: { [weak self] controller in
-            self?.controller?.push(controller)
-        })
+        AstraHaptics.toggle()
+        self.controller?.push(astraOwnProfileController(context: self.context))
     }
         
     var canAttachVideo: Bool?

@@ -24,8 +24,10 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         /// The bubble's own resting size (they differ, as in the concept).
         /// A share of the middle size (`AstraGiftBubblesView.radius`).
         let sizeFactor: CGFloat
+        /// Below 1 when there are so many that at full size they would push each other off the ring.
+        var crowdFactor: CGFloat = 1.0
         var baseRadius: CGFloat {
-            return AstraGiftBubblesView.radius * self.sizeFactor
+            return AstraGiftBubblesView.radius * self.sizeFactor * self.crowdFactor
         }
         var home: CGPoint = .zero
         /// The resting place as distance and angle from the avatar: it turns slowly, so the bubbles swirl.
@@ -285,6 +287,13 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             // Spread evenly round the ring, turned as the ring is now (they glide to their new places).
             for (index, bubble) in next.enumerated() {
                 bubble.orbitSlot = CGFloat(index) * 2.0 * .pi / CGFloat(next.count)
+            }
+        }
+        let crowdFactor = min(1.0, sqrt(8.0 / CGFloat(max(1, next.count))))
+        for bubble in next where bubble.crowdFactor != crowdFactor {
+            bubble.crowdFactor = crowdFactor
+            if bubble !== self.dragged {
+                bubble.targetRadius = bubble.baseRadius
             }
         }
         self.bubbles = next

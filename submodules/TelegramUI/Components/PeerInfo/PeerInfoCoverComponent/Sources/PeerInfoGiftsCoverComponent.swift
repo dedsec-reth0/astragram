@@ -1031,7 +1031,7 @@ extension PeerInfoGiftsCoverComponent.View {
                 guard let self else {
                     return
                 }
-                self.astraBubbleItems = Array(gifts.prefix(10))
+                self.astraBubbleItems = Array(gifts.prefix(12))
                 if !self.isUpdatingValue {
                     self.stateValue?.updated(transition: .immediate)
                 }
@@ -1080,7 +1080,7 @@ extension PeerInfoGiftsCoverComponent.View {
                 edgePadding: 4.0,
                 seed: UInt(self.astraBubbleItems.count) &+ 7
             )
-            self.astraBubbleHomes = generator.generatePositions(count: max(10, self.astraBubbleItems.count), itemSize: itemSize)
+            self.astraBubbleHomes = generator.generatePositions(count: max(12, self.astraBubbleItems.count), itemSize: itemSize)
         }
         let homes = self.astraBubbleHomes.map { getAbsolutePosition(position: $0, centerPoint: avatarCenter) }
         let items = self.astraBubbleItems.enumerated().map { index, gift -> AstraGiftBubblesView.Item in
