@@ -214,9 +214,14 @@ public enum AstraStreakBot {
         // Called exactly once: with the bot found, or with false when it cannot be found (no network, the lookup
         // ending without a result, or no answer in 10 s), so the caller always goes on (the invite is still sent).
         var finished = false
+        var found = false
+        // Telegram keeps the connection of the account on screen only; another account's requests here would wait until
+        // it is opened. It counts as in use until the bot is connected.
+        let inUse = context.sharedContext.setAccountUserInterfaceInUse(account.id)
         let finish: (Bool) -> Void = { linked in
             if !finished {
                 finished = true
+                inUse.dispose()
                 completion(linked)
             }
         }
@@ -234,12 +239,20 @@ public enum AstraStreakBot {
                 finish(false)
                 return
             }
+            found = true
             let fallback = {
                 AstraStreakBot.setToken(token, accountPeerId: account.peerId)
                 // messages.startBot, not a sent message: the token must not pass through the plugins' outgoing hook
                 // (a plugin could read it or put its own token in its place). The bot still gets "/start l<token>".
-                let _ = engine.messages.requestStartBot(botPeerId: peer.id, payload: "l\(token)").startStandalone()
-                finish(true)
+                // Connected only once Telegram took the start: without that the server does not know the token.
+                let _ = (engine.messages.requestStartBot(botPeerId: peer.id, payload: "l\(token)")
+                |> map { _ -> Bool in true }
+                |> then(.single(true))
+                |> take(1)
+                |> timeout(10.0, queue: Queue.mainQueue(), alternate: .single(false))
+                |> deliverOnMainQueue).startStandalone(next: { started in
+                    finish(started)
+                })
             }
             var base = AstraStreakBot.serverURL
             while base.hasSuffix("/") {
@@ -269,7 +282,10 @@ public enum AstraStreakBot {
                 })
             })
         }, completed: {
-            finish(false)
+            // The lookup also completes right after it found the bot, long before the server answers the login.
+            if !found {
+                finish(false)
+            }
         })
     }
 
