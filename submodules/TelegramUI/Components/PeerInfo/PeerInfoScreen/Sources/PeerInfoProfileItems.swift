@@ -1031,6 +1031,29 @@ func infoItems(
         }
     }
 
+    // AstraGram: the awards and the member tag the person drew on their profile, each labelled visual.
+    if case let .user(user)? = data.peer, user.botInfo == nil, !user.isScam, !user.isFake, isMyProfile || user.id != context.account.peerId {
+        let strings = AstraStrings(presentationData.strings)
+        let drawn = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId)
+        let isOwn = user.id == context.account.peerId
+        var rows: [(id: String, name: String, text: String)] = []
+        for award in AstraVisualAward.allCases {
+            if let value = drawn.awards?[award.rawValue] {
+                rows.append((award.rawValue, strings.awardName(award), strings.awardValue(award, value)))
+            }
+        }
+        if let tag = drawn.tag {
+            rows.append(("tag", strings.ownProfileTag, tag))
+        }
+        for row in rows {
+            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.award.\(row.id)", label: strings.visualAwardLabel(row.name), text: "\(row.text) \(AstraOwnProfile.mark)", textColor: .primary, action: { _, _ in
+                astraToast(context: context, strings.visualAwardExplanation(isOwn: isOwn))
+            }, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
+    }
+
     // AstraGram: the numeric ID (in the Bot API form), tap to copy.
     if let peer = data.peer, !isMyProfile {
         let rawId = peer.id.id._internalGetInt64Value()

@@ -89,6 +89,35 @@ final class AstraOwnProfileTests: XCTestCase {
         XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
     }
 
+    /// Income and prizes stay on this device; a level, a place and a tag go to others.
+    func testSharedAwards() {
+        let account = self.peer(987654327)
+        defer {
+            AstraOwnProfile.update(accountPeerId: account, { $0 = AstraOwnProfileValues() })
+            AstraOwnProfile.noteProfileSent(AstraSharedProfile(), accountPeerId: account)
+        }
+        AstraOwnProfile.update(accountPeerId: account, { $0.awards = ["channel": 5000, "premium": 12] })
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
+        AstraOwnProfile.update(accountPeerId: account, {
+            $0.awards?["boost"] = 7
+            $0.tag = "Hero"
+        })
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account), AstraSharedProfile(awards: ["boost": 7], tag: "Hero"))
+        XCTAssertEqual(AstraOwnProfile.drawn(peerId: account, accountPeerId: account).awards?.count, 3)
+
+        XCTAssertEqual(AstraOwnProfile.parseAward("120", .premium), 120)
+        for text in ["0", "121", "-1", "1.5", "x"] {
+            XCTAssertNil(AstraOwnProfile.parseAward(text, .premium), text)
+        }
+        XCTAssertEqual(AstraOwnProfile.parseTag("  a\nb "), "a b")
+        XCTAssertNil(AstraOwnProfile.parseTag(" \n"))
+
+        // A server's answer is cut to what may be shared.
+        AstraOwnProfile.setOthersProfiles([5: AstraSharedProfile(awards: ["boost": 3, "channel": 9, "auction": 0])], accountPeerId: account)
+        XCTAssertEqual(AstraOwnProfile.drawn(peerId: self.peer(5), accountPeerId: account), AstraSharedProfile(awards: ["boost": 3]))
+        AstraOwnProfile.setOthersProfiles([:], accountPeerId: account)
+    }
+
     func testOthersProfiles() {
         let account = self.peer(987654326)
         AstraOwnProfile.setOthersProfiles([5: AstraSharedProfile(wallet: 1_000_000_000, isChecked: true, usernames: ["free_name", "x"]), 6: AstraSharedProfile(wallet: -1)], accountPeerId: account)

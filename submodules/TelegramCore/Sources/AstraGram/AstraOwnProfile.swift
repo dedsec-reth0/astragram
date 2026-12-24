@@ -2,6 +2,38 @@ import Foundation
 import Postbox
 import SwiftSignalKit
 
+/// The awards Telegram gives for something done, drawn on the own profile as a number (`AstraOwnProfileValues.awards`).
+public enum AstraVisualAward: String, CaseIterable {
+    /// The level of a boosted channel.
+    case boost
+    /// The place in a gift auction.
+    case auction
+    /// Stars won in a giveaway.
+    case giveaway
+    /// Months of gifted Premium.
+    case premium
+    /// Stars a channel earned.
+    case channel
+    /// Stars an affiliate program earned.
+    case partner
+
+    /// Income and prizes could deceive people: only a level and a place go to others.
+    public var isShared: Bool {
+        return self == .boost || self == .auction
+    }
+
+    public var maxValue: Int64 {
+        switch self {
+        case .boost, .auction:
+            return 9999
+        case .premium:
+            return 120
+        case .giveaway, .channel, .partner:
+            return AstraOwnProfile.maxStars
+        }
+    }
+}
+
 /// What the user set for their own profile in the menu a triple tap on their name opens. Nil: Telegram's own value.
 public struct AstraOwnProfileValues: Codable, Equatable {
     /// The Stars balance shown in Settings.
@@ -20,6 +52,10 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     public var usernames: [String]?
     /// Those of `usernames` that Telegram said nobody has: only these are shown to others.
     public var freeUsernames: [String]?
+    /// The awards drawn on the profile, by `AstraVisualAward.rawValue`.
+    public var awards: [String: Int64]?
+    /// A member tag, as groups give; others see it too.
+    public var tag: String?
 
     public init(stars: Int64? = nil, nanograms: Int64? = nil, rating: Int32? = nil, phone: String? = nil) {
         self.stars = stars
@@ -35,7 +71,8 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     /// The part other AstraGram users get, besides the rating.
     public var shared: AstraSharedProfile {
         let names = (self.usernames ?? []).filter { self.freeUsernames?.contains($0) == true }
-        return AstraSharedProfile(wallet: self.wallet, isChecked: self.isChecked == true, usernames: names)
+        let awards = (self.awards ?? [:]).filter { AstraVisualAward(rawValue: $0.key)?.isShared == true }
+        return AstraSharedProfile(wallet: self.wallet, isChecked: self.isChecked == true, usernames: names, awards: awards, tag: self.tag)
     }
 }
 
@@ -44,15 +81,20 @@ public struct AstraSharedProfile: Codable, Equatable {
     public var wallet: Int64?
     public var isChecked: Bool
     public var usernames: [String]
+    /// By `AstraVisualAward.rawValue`; nil when there are none.
+    public var awards: [String: Int64]?
+    public var tag: String?
 
-    public init(wallet: Int64? = nil, isChecked: Bool = false, usernames: [String] = []) {
+    public init(wallet: Int64? = nil, isChecked: Bool = false, usernames: [String] = [], awards: [String: Int64] = [:], tag: String? = nil) {
         self.wallet = wallet
         self.isChecked = isChecked
         self.usernames = usernames
+        self.awards = awards.isEmpty ? nil : awards
+        self.tag = tag
     }
 
     public var isEmpty: Bool {
-        return self.wallet == nil && !self.isChecked && self.usernames.isEmpty
+        return self.wallet == nil && !self.isChecked && self.usernames.isEmpty && self.awards == nil && self.tag == nil
     }
 }
 
@@ -70,6 +112,8 @@ public enum AstraOwnProfile {
     public static let maxRating: Int32 = 999
     public static let maxPhoneLength = 32
     public static let maxUsernames = 5
+    /// As long as Telegram's own member tags.
+    public static let maxTagLength = 16
 
     private static let nanogramsPerGram: Int64 = 1_000_000_000
 
@@ -232,6 +276,14 @@ public enum AstraOwnProfile {
             profile.wallet = nil
         }
         profile.usernames = Array(profile.usernames.filter { AstraOwnProfile.isUsername($0) }.prefix(AstraOwnProfile.maxUsernames))
+        let awards = (profile.awards ?? [:]).filter { key, value in
+            guard let award = AstraVisualAward(rawValue: key), award.isShared else {
+                return false
+            }
+            return value >= 1 && value <= award.maxValue
+        }
+        profile.awards = awards.isEmpty ? nil : awards
+        profile.tag = profile.tag.flatMap { AstraOwnProfile.parseTag($0) }
         return profile.isEmpty ? nil : profile
     }
 
@@ -260,7 +312,7 @@ public enum AstraOwnProfile {
     public static func drawn(peerId: PeerId, accountPeerId: PeerId) -> AstraSharedProfile {
         if peerId == accountPeerId {
             let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
-            return AstraSharedProfile(wallet: values.wallet, isChecked: values.isChecked == true, usernames: values.usernames ?? [])
+            return AstraSharedProfile(wallet: values.wallet, isChecked: values.isChecked == true, usernames: values.usernames ?? [], awards: values.awards ?? [:], tag: values.tag)
         }
         guard peerId.namespace == Namespaces.Peer.CloudUser else {
             return AstraSharedProfile()
@@ -413,6 +465,20 @@ public enum AstraOwnProfile {
             return nil
         }
         return Int32(value)
+    }
+
+    /// A whole number `award` can show.
+    public static func parseAward(_ text: String, _ award: AstraVisualAward) -> Int64? {
+        guard let value = AstraOwnProfile.digits(AstraOwnProfile.compact(text)), value >= 1, value <= award.maxValue else {
+            return nil
+        }
+        return value
+    }
+
+    /// A member tag: one line, cut to `maxTagLength`; nil when nothing is left.
+    public static func parseTag(_ text: String) -> String? {
+        let line = String(text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces).prefix(AstraOwnProfile.maxTagLength)).trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? nil : line
     }
 
     /// Any text on one line, cut to `maxPhoneLength`; nil when nothing is left.

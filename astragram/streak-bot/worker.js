@@ -654,6 +654,9 @@ const GIFTS_PER_SENDER = 10;
 const giftId = (id) => ((typeof id === 'string' || Number.isSafeInteger(id)) && /^[0-9]{1,20}$/.test(String(id)) ? String(id) : null);
 
 const MAX_PINNED_GIFTS = 6;
+// How many upgraded gifts a craft takes at most, and its chance in percent by their number (shown by the app too).
+const MAX_CRAFT_GIFTS = 4;
+const CRAFT_CHANCES = { 2: 40, 3: 65, 4: 90 };
 const GIFT_TEXT_MAX = 255;
 const giftRef = (ref) => (typeof ref === 'string' && /^[or][0-9]{1,20}$/.test(ref) ? ref : null);
 
@@ -731,6 +734,8 @@ const customRating = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_CUSTOM_RA
 // The rest an account drew on its own profile: a wallet balance in nanograms (a decimal string: it passes 2^53), a check
 // mark, usernames. Apps show it to others only as visual (AstraOwnProfile.swift). Null: nothing valid is left.
 const MAX_CUSTOM_NAMES = 5;
+const MAX_CUSTOM_AWARD = 9999;
+const MAX_CUSTOM_TAG = 16;
 const customProfile = (v) => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
@@ -739,6 +744,14 @@ const customProfile = (v) => {
   if (Array.isArray(v.names)) {
     const names = [...new Set(v.names.slice(0, MAX_CUSTOM_NAMES).filter((n) => typeof n === 'string' && /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(n)))];
     if (names.length) out.names = names;
+  }
+  // A boost level, a place in a gift auction, a member tag. Income and prizes are never sent, and are dropped if they are.
+  for (const key of ['boost', 'auction']) {
+    if (Number.isInteger(v[key]) && v[key] >= 1 && v[key] <= MAX_CUSTOM_AWARD) out[key] = v[key];
+  }
+  if (typeof v.tag === 'string') {
+    const tag = [...v.tag.replace(/\s+/g, ' ').trim()].slice(0, MAX_CUSTOM_TAG).join('').trim();
+    if (tag) out.tag = tag;
   }
   return Object.keys(out).length ? out : null;
 };
@@ -865,6 +878,37 @@ async function handleGifts(request, env) {
       await setGiftMeta(env, owner.tg_id, ref, { unique_look: JSON.stringify(look) });
     }
     upgraded = { ref, u: look };
+  }
+  // Crafting, as Telegram's: two to four upgraded gifts go in and, with luck, the first comes back with a crafted model.
+  // The others are used up either way, and a failed craft uses up the first too. The chance is AstraGram's own (Telegram
+  // does not say its own) and is rolled here, so an app cannot choose it.
+  let crafted = null;
+  if (body.craft && typeof body.craft === 'object') {
+    const refs = Array.isArray(body.craft.refs) ? [...new Set(body.craft.refs.slice(0, MAX_CRAFT_GIFTS + 1).map(giftRef))] : [];
+    const m = clip(body.craft.model, 64), p = clip(body.craft.pattern, 64), b = clip(body.craft.backdrop, 64);
+    if (refs.length < 2 || refs.length > MAX_CRAFT_GIFTS || refs.includes(null) || !m || !p || !b) return json({ error: 'bad craft' }, 400);
+    const looks = [];
+    for (const ref of refs) {
+      const row = (await ownedGift(env, owner.tg_id, ref)) ? await env.DB.prepare('SELECT unique_look FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).first() : null;
+      const look = row ? uniqueLook(row.unique_look) : null;
+      if (!look) return json({ error: 'bad craft' }, 400);
+      looks.push(look);
+    }
+    const success = Math.random() * 100 < CRAFT_CHANCES[refs.length];
+    const used = success ? refs.slice(1) : refs;
+    const own = await ownGiftList(env, owner.tg_id);
+    const left = own.filter((id) => !used.includes(`o${id}`));
+    if (left.length !== own.length) await saveOwnGiftList(env, owner.tg_id, left, t);
+    for (const ref of used) {
+      if (ref[0] === 'r') await env.DB.prepare('DELETE FROM visual_gift_received WHERE id = ? AND to_id = ?').bind(int(ref.slice(1), 1, Number.MAX_SAFE_INTEGER, 0), owner.tg_id).run();
+      await env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).run();
+      await env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).run();
+    }
+    crafted = { success, ref: refs[0] };
+    if (success) {
+      crafted.u = { n: looks[0].n, m, p, b };
+      await setGiftMeta(env, owner.tg_id, refs[0], { unique_look: JSON.stringify(crafted.u) });
+    }
   }
   // Passing a gift on to someone else: it leaves this profile (with its upgrade) and shows on theirs, from this account.
   let transferred = null;
@@ -1067,6 +1111,7 @@ async function handleGifts(request, env) {
   if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
   if (sent !== null) reply.sent = sent;
   if (upgraded) reply.upgraded = upgraded;
+  if (crafted) reply.crafted = crafted;
   if (transferred !== null) reply.transferred = transferred;
   return json(reply);
 }
@@ -1483,8 +1528,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка и юзернеймы AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark and usernames you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
