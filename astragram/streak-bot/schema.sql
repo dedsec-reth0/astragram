@@ -243,7 +243,8 @@ CREATE TABLE IF NOT EXISTS profiles (
 
 -- The support AI's conversations, so the admin can read what it told whom (/dialogs, /dialog <id>). One row per
 -- support message: the user's text and the AI's answer, or an empty answer when it passed the message to the admin
--- (handed_off = 1) or the user asked for a human (handed_off = 2). Kept 30 days; deleted with the user's data.
+-- (handed_off = 1) or the user asked for a human (handed_off = 2); 7 is Claude's answer to a waiting client
+-- (/api/agent). Kept 30 days; deleted with the user's data.
 CREATE TABLE IF NOT EXISTS ai_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
