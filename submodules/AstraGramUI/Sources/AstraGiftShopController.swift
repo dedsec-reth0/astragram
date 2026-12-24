@@ -319,7 +319,7 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
             AstraHaptics.success()
             text = isRussian ? "Подарок для \(name) уже в профиле: его видят пользователи AstraGram" : "The gift is on \(name)'s profile: AstraGram users see it"
         case .limit:
-            text = isRussian ? "На сегодня подарки закончились: можно дарить до 20 в день" : "No more gifts today: up to 20 a day"
+            text = isRussian ? "Сейчас подарить нельзя: можно до 20 подарков в день, до 10 одному человеку и до 100 в одном профиле" : "Can't give it now: up to 20 gifts a day, 10 to one person and 100 on one profile"
         case .failed:
             text = isRussian ? "Не получилось подарить. Проверьте интернет и попробуйте ещё раз" : "Couldn't give the gift. Check the connection and try again"
         }
@@ -759,7 +759,7 @@ private func astraChangeFailed(context: AccountContext, _ result: AstraVisualGif
     case .done:
         break
     case .limit:
-        astraToast(context: context, isRussian ? "На сегодня подарки закончились: можно дарить до 20 в день" : "No more gifts today: up to 20 a day")
+        astraToast(context: context, isRussian ? "Сейчас подарить нельзя: можно до 20 подарков в день, до 10 одному человеку и до 100 в одном профиле" : "Can't give it now: up to 20 gifts a day, 10 to one person and 100 on one profile")
     case .pinLimit:
         astraToast(context: context, isRussian ? "Закрепить можно не больше \(AstraVisualGifts.maxPinned) подарков" : "You can pin up to \(AstraVisualGifts.maxPinned) gifts")
     case .failed:

@@ -772,7 +772,11 @@ async function handleGifts(request, env) {
     ? [...new Set(body.check.slice(0, MAX_GIFT_CHECK).map((id) => int(id, 1, Number.MAX_SAFE_INTEGER, 0)).filter((id) => id > 0))]
     : [];
   // Refused before anything changes, so a refused request did nothing (the app takes it for a failure).
-  if (!(await takeCheckBudget(env, owner.tg_id, check.length, t))) return json({ error: 'too often' }, 429);
+  // A gift asks about its recipient only, and that costs nothing: the answer comes with a gift that was taken, so
+  // GIFTS_PER_DAY limits it, and an app that spent the budget on its launches can still give.
+  const givesTo = body.send && typeof body.send === 'object' ? int(body.send.to, 1, Number.MAX_SAFE_INTEGER, 0) : 0;
+  const isGiftOnly = givesTo > 0 && check.length === 1 && check[0] === givesTo;
+  if (!isGiftOnly && !(await takeCheckBudget(env, owner.tg_id, check.length, t))) return json({ error: 'too often' }, 429);
   if (Array.isArray(body.gifts)) {
     // Gift IDs are 64-bit; they travel as decimal strings. A number past 2^53 has already been rounded by JSON.parse, so it
     // is dropped rather than stored as some other gift.

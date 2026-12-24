@@ -313,7 +313,7 @@ public enum AstraVisualGifts {
 
     enum GiveResult {
         case given
-        /// Today's gifts are used up.
+        /// Today's gifts are used up, or the recipient's profile has no room (from this account or at all).
         case limit
         case failed
     }
@@ -409,7 +409,7 @@ public enum AstraVisualGifts {
 
     enum ChangeResult {
         case done
-        /// Today's gifts are used up.
+        /// Today's gifts are used up, or the recipient's profile has no room (from this account or at all).
         case limit
         /// Six gifts are pinned already.
         case pinLimit
