@@ -37,6 +37,8 @@ public final class PeerInfoGiftsCoverComponent: Component {
     public let action: (ProfileGiftsContext.State.StarGift) -> Void
     /// AstraGram: the pinned gifts shown as jelly bubbles (Telegram's and AstraGram's), in place of the gift icons.
     public let astraBubbleGifts: Signal<[ProfileGiftsContext.State.StarGift], NoError>?
+    /// AstraGram: the navigation buttons as the bubbles go round them, from the screen's edges.
+    public let astraButtonWidths: (left: CGFloat, right: CGFloat)
     /// AstraGram: a bubble was touched (the header takes on the gift's colors).
     public let astraBubbleTouched: ((ProfileGiftsContext.State.StarGift) -> Void)?
     /// AstraGram: the profile's flowing color (nil: no bubbles).
@@ -60,6 +62,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         bottomHeight: CGFloat,
         action: @escaping (ProfileGiftsContext.State.StarGift) -> Void,
         astraBubbleGifts: Signal<[ProfileGiftsContext.State.StarGift], NoError>? = nil,
+        astraButtonWidths: (left: CGFloat, right: CGFloat) = (62.0, 76.0),
         astraBubbleTouched: ((ProfileGiftsContext.State.StarGift) -> Void)? = nil,
         astraTintChanged: ((UIColor?) -> Void)? = nil
     ) {
@@ -80,6 +83,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         self.bottomHeight = bottomHeight
         self.action = action
         self.astraBubbleGifts = astraBubbleGifts
+        self.astraButtonWidths = astraButtonWidths
         self.astraBubbleTouched = astraBubbleTouched
         self.astraTintChanged = astraTintChanged
     }
@@ -125,6 +129,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
             return false
         }
         if lhs.bottomHeight != rhs.bottomHeight {
+            return false
+        }
+        if lhs.astraButtonWidths != rhs.astraButtonWidths {
             return false
         }
         return true
@@ -1031,7 +1038,7 @@ extension PeerInfoGiftsCoverComponent.View {
                 guard let self else {
                     return
                 }
-                self.astraBubbleItems = Array(gifts.prefix(10))
+                self.astraBubbleItems = Array(gifts.prefix(6))
                 if !self.isUpdatingValue {
                     self.stateValue?.updated(transition: .immediate)
                 }
@@ -1093,6 +1100,9 @@ extension PeerInfoGiftsCoverComponent.View {
             }
             return AstraGiftBubblesView.Item(id: id, gift: gift)
         }
+        // The name starts 9 points under the avatar.
+        bubbles.nameTop = avatarCenter.y + component.avatarSize.height / 2.0 + 8.0
+        bubbles.keepOut = peerInfoGiftsCoverSideExclusionRects(width: availableSize.width, height: component.defaultHeight, statusBarHeight: component.statusBarHeight, topLeftButtonsSize: CGSize(width: component.astraButtonWidths.left, height: 48.0), topRightButtonsSize: CGSize(width: component.astraButtonWidths.right, height: 48.0), sideInsets: component.sideInsets)
         bubbles.update(
             context: component.context,
             items: items,

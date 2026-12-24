@@ -102,6 +102,15 @@ final class AstraOwnProfileTests: XCTestCase {
         XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
     }
 
+    /// A visual withdrawal adds up, and never past what a wallet can hold.
+    func testAddingGrams() {
+        let gram: Int64 = 1_000_000_000
+        XCTAssertEqual(AstraOwnProfile.addingGrams(0, 5 * gram), 5 * gram)
+        XCTAssertEqual(AstraOwnProfile.addingGrams(2 * gram, 3 * gram), 5 * gram)
+        XCTAssertEqual(AstraOwnProfile.addingGrams(AstraOwnProfile.maxGrams * gram, gram), AstraOwnProfile.maxGrams * gram)
+        XCTAssertEqual(AstraOwnProfile.addingGrams(Int64.max, Int64.max), AstraOwnProfile.maxGrams * gram)
+    }
+
     /// Income and prizes stay on this device; a level, a place and a tag go to others.
     func testSharedAwards() {
         let account = self.peer(987654327)

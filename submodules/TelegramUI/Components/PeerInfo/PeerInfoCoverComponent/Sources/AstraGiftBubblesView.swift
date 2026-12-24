@@ -80,6 +80,10 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private var avatarCenter: CGPoint = .zero
     private var avatarRadius: CGFloat = 45.0
     private var area: CGRect = .zero
+    /// Where the name starts: the bubbles pass above it.
+    var nameTop: CGFloat?
+    /// The navigation buttons (and a side strip): the bubbles go round them.
+    var keepOut: [CGRect] = []
     private var displayLink: CADisplayLink?
     private var time: CGFloat = 0.0
 
@@ -524,7 +528,12 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                 bubble.orbitAngle = self.ringAngle + bubble.orbitSlot
                 bubble.depth = sin(bubble.orbitAngle)
                 let t = self.time * bubble.speed + bubble.phase
-                let target = CGPoint(x: self.avatarCenter.x + cos(bubble.orbitAngle) * bubble.orbitRadius + sin(t * 0.9) * 2.0, y: self.avatarCenter.y + sin(bubble.orbitAngle) * bubble.orbitRadius * AstraBubbleTuning.current.orbitTilt + sin(t * 0.7 + 1.0) * 2.0)
+                // In front of the avatar the ring is flatter where the name leaves less room for it.
+                var height = bubble.orbitRadius * AstraBubbleTuning.current.orbitTilt
+                if bubble.depth > 0.0, let nameTop = self.nameTop {
+                    height = min(height, max(0.0, nameTop - self.avatarCenter.y - self.reach(bubble) - 2.0))
+                }
+                let target = self.outsideButtons(CGPoint(x: self.avatarCenter.x + cos(bubble.orbitAngle) * bubble.orbitRadius + sin(t * 0.9) * 2.0, y: self.avatarCenter.y + sin(bubble.orbitAngle) * height + sin(t * 0.7 + 1.0) * 2.0), radius: self.reach(bubble))
                 // Follows its place closely; let go, it flies back with a bounce.
                 let snapping = self.time < bubble.snapUntil
                 // Soft enough that the bubbles can push each other aside and never sink into one another.
@@ -594,6 +603,18 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                     }
                 }
             }
+        }
+        // Off the name and the buttons, unless a finger holds it or it is still flying back. Not at once, so that a
+        // bubble the others pushed there glides out.
+        let share = min(1.0, dt * 20.0)
+        for bubble in self.bubbles where bubble !== self.dragged && self.time >= bubble.snapUntil {
+            let reach = self.reach(bubble)
+            var free = self.outsideButtons(bubble.position, radius: reach)
+            if let nameTop = self.nameTop {
+                free.y = min(free.y, nameTop - reach)
+            }
+            bubble.position.x += (free.x - bubble.position.x) * share
+            bubble.position.y += (free.y - bubble.position.y) * share
         }
         for bubble in self.bubbles {
             // Soft walls.
@@ -687,6 +708,34 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private func drawnRadius(_ bubble: Bubble) -> CGFloat {
         let depthScale: CGFloat = bubble === self.dragged ? 1.0 : (1.0 + 0.16 * bubble.depth)
         return bubble.radius * depthScale * (1.0 + AstraGiftBubblesView.eggHeight) / 2.0
+    }
+
+    /// How far the resting bubble reaches from its center (up and down, where the egg is longer).
+    private func reach(_ bubble: Bubble) -> CGFloat {
+        return bubble.baseRadius * (1.0 + 0.16 * bubble.depth) * AstraGiftBubblesView.eggHeight
+    }
+
+    /// The nearest place to `point` where a bubble of `radius` touches none of the buttons, inside the header.
+    private func outsideButtons(_ point: CGPoint, radius: CGFloat) -> CGPoint {
+        var result = point
+        for rect in self.keepOut {
+            let zone = rect.insetBy(dx: -radius, dy: -radius)
+            guard zone.contains(result) else {
+                continue
+            }
+            var moves: [CGPoint] = [CGPoint(x: 0.0, y: zone.maxY - result.y)]
+            if zone.minX > self.area.minX + radius {
+                moves.append(CGPoint(x: zone.minX - result.x, y: 0.0))
+            }
+            if zone.maxX < self.area.maxX - radius {
+                moves.append(CGPoint(x: zone.maxX - result.x, y: 0.0))
+            }
+            if let move = moves.min(by: { abs($0.x) + abs($0.y) < abs($1.x) + abs($1.y) }) {
+                result.x += move.x
+                result.y += move.y
+            }
+        }
+        return result
     }
 
     private func updateOrbits() {

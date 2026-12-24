@@ -40,6 +40,8 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     public var stars: Int64?
     /// The Gram balance shown in Settings, in nanograms.
     public var nanograms: Int64?
+    /// What was "withdrawn" from that balance to `wallet`: it still counts in the lifetime total.
+    public var withdrawnNanograms: Int64?
     /// The rating level shown on the profile; other AstraGram users see it too.
     public var rating: Int32?
     /// The number shown on the own profile, as typed.
@@ -133,6 +135,12 @@ public enum AstraOwnProfile {
     public static let maxTagLength = 16
 
     private static let nanogramsPerGram: Int64 = 1_000_000_000
+
+    /// The sum of two made-up Gram amounts (in nanograms), no more than one can be.
+    public static func addingGrams(_ lhs: Int64, _ rhs: Int64) -> Int64 {
+        let limit = AstraOwnProfile.maxGrams * AstraOwnProfile.nanogramsPerGram
+        return min(limit, min(limit, lhs) + min(limit, rhs))
+    }
 
     private static let changesPipe = ValuePipe<Void>()
 

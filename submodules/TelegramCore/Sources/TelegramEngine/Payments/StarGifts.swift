@@ -3672,6 +3672,8 @@ private final class CraftGiftsContextImpl {
     private let queue: Queue
     private let account: Account
     private let giftId: Int64
+    /// AstraGram: set when visual gifts are crafted, on the device's list instead of Telegram's.
+    private let local: AstraLocalCraft?
 
     private let disposable = MetaDisposable()
     private let craftDisposable = MetaDisposable()
@@ -3691,12 +3693,14 @@ private final class CraftGiftsContextImpl {
         queue: Queue,
         account: Account,
         giftId: Int64,
-        limit: Int32
+        limit: Int32,
+        local: AstraLocalCraft?
     ) {
         self.queue = queue
         self.account = account
         self.giftId = giftId
         self.limit = limit
+        self.local = local
 
         self.loadMore()
     }
@@ -3707,6 +3711,9 @@ private final class CraftGiftsContextImpl {
     }
 
     func craft(references: [StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
+        if let local = self.local {
+            return local.craft(references)
+        }
         return _internal_craftStarGift(account: self.account, references: references)
     }
 
@@ -3739,6 +3746,21 @@ private final class CraftGiftsContextImpl {
 
         self.dataState = .loading
         self.pushState()
+
+        if let local = self.local {
+            self.disposable.set((local.gifts
+            |> take(1)
+            |> deliverOn(self.queue)).start(next: { [weak self] gifts in
+                guard let self else {
+                    return
+                }
+                self.gifts = gifts
+                self.count = Int32(gifts.count)
+                self.dataState = .ready(canLoadMore: false, nextOffset: nil)
+                self.pushState()
+            }))
+            return
+        }
 
         let signal: Signal<([ProfileGiftsContext.State.StarGift], Int32, String?), NoError> = network.request(Api.functions.payments.getCraftStarGifts(giftId: giftId, offset: initialNextOffset ?? "", limit: limit))
         |> map(Optional.init)
@@ -3817,17 +3839,21 @@ public final class CraftGiftsContext {
     }
 
     public let giftId: Int64
+    /// AstraGram: what crafts visual gifts; nil for Telegram's own crafting.
+    public let local: AstraLocalCraft?
 
     public init(
         account: Account,
         giftId: Int64,
-        limit: Int32 = 36
+        limit: Int32 = 36,
+        local: AstraLocalCraft? = nil
     ) {
         self.giftId = giftId
+        self.local = local
 
         let queue = self.queue
         self.impl = QueueLocalObject(queue: queue, generate: {
-            return CraftGiftsContextImpl(queue: queue, account: account, giftId: giftId, limit: limit)
+            return CraftGiftsContextImpl(queue: queue, account: account, giftId: giftId, limit: limit, local: local)
         })
     }
 

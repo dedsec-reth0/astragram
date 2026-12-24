@@ -25,6 +25,7 @@ import Markdown
 import InfoParagraphComponent
 import PresentationDataUtils
 import GiftViewScreen
+import AstraGramUI
 import PeerInfoCoverComponent
 import LottieComponent
 import TooltipUI
@@ -364,6 +365,7 @@ private final class CraftGiftPageContent: Component {
                     selectedGifts[index] = gift
                 }
             }
+            selectedGifts = astraWithCraftChances(selectedGifts, local: component.craftContext.local)
                                     
             var craftContentHeight: CGFloat = 0.0
             var infoContentHeight: CGFloat = 0.0
@@ -489,6 +491,11 @@ private final class CraftGiftPageContent: Component {
             var backdropAttributeCount: [ResaleGiftsContext.Attribute: (Int32, Int)] = [:]
             var patternAttributeCount: [ResaleGiftsContext.Attribute: (Int32, Int)] = [:]
             for (index, gift) in selectedGifts {
+                // AstraGram: visual gifts of different kinds go together, but only the first one's kind can pass on its
+                // pattern and backdrop.
+                if component.craftContext.local != nil && gift.gift.giftId != selectedMainGift.giftId {
+                    continue
+                }
                 for attribute in gift.gift.attributes {
                     switch attribute {
                     case let .backdrop(_, id, _, _, _, _, _):
@@ -1219,12 +1226,22 @@ private final class CraftGiftPageContent: Component {
                             }
                             if let _ = view {
                                 if case let .gift(gift) = component.result {
+                                    var customAction = GiftViewScreen.CustomAction(title: environment.strings.Gift_Craft_CraftingFailed_CraftAnotherGift, action: {
+                                        component.craftAnotherGift()
+                                    })
+                                    if component.craftContext.local != nil {
+                                        // AstraGram: the menu of a visual gift, as on the profile.
+                                        let action = astraVisualGiftAction(context: component.context, peerId: component.context.account.peerId, item: gift, push: { [weak navigationController = controller.navigationController as? NavigationController] controller in
+                                            navigationController?.pushViewController(controller)
+                                        })
+                                        if let action {
+                                            customAction = GiftViewScreen.CustomAction(title: customAction.title, action: customAction.action, wear: action.wear, isWorn: action.isWorn, setHidden: action.setHidden, menu: action.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, note: action.note)
+                                        }
+                                    }
                                     let giftController = GiftViewScreen(
                                         context: component.context,
                                         subject: .profileGift(component.context.account.peerId, gift),
-                                        customAction: .init(title: environment.strings.Gift_Craft_CraftingFailed_CraftAnotherGift, action: {
-                                            component.craftAnotherGift()
-                                        })
+                                        customAction: customAction
                                     )
                                     if let navigationController = controller.navigationController {
                                         navigationController.pushViewController(giftController, animated: true)
@@ -1592,7 +1609,7 @@ private final class SheetContainerComponent: CombinedComponent {
                         starsTopUpOptions: starsTopUpOptionsPromise.get(),
                         selectGift: { [weak navigationController] item in
                             if let navigationController{
-                                let craftController = GiftCraftScreen(context: component.context, gift: item.gift, profileGiftsContext: profileGiftsContext)
+                                let craftController = GiftCraftScreen(context: component.context, gift: item.gift, profileGiftsContext: profileGiftsContext, local: component.craftContext.local)
                                 navigationController.pushViewController(craftController)
                             }
                         }
@@ -1611,10 +1628,8 @@ private final class SheetContainerComponent: CombinedComponent {
                 theme.list.itemCheckColors.fillColor
             )
             var permilleValue: Int32 = 0
-            for id in state.selectedGiftIds.values {
-                if let gift = externalState.giftsMap[id] {
-                    permilleValue += gift.gift.craftChancePermille ?? 0
-                }
+            for gift in astraWithCraftChances(state.selectedGiftIds.compactMapValues { externalState.giftsMap[$0] }, local: component.craftContext.local).values {
+                permilleValue += gift.gift.craftChancePermille ?? 0
             }
             if permilleValue >= 950 {
                 colors.0 = UIColor(rgb: 0x1b3b3d)
@@ -1746,6 +1761,12 @@ private final class SheetContainerComponent: CombinedComponent {
                         
             let hideButtons = displayState == .crafting
             
+            var canCraft = state.selectedGiftIds.count > 0
+            if component.craftContext.local != nil, !state.displayFailure {
+                // AstraGram: a visual craft takes at least two gifts, and the first is the one that changes.
+                canCraft = state.selectedGiftIds.count > 1 && state.selectedGiftIds[0] != nil
+            }
+            
             let sheet = sheet.update(
                 component: ResizableSheetComponent<EnvironmentType>(
                     content: AnyComponent<EnvironmentType>(
@@ -1841,7 +1862,7 @@ private final class SheetContainerComponent: CombinedComponent {
                                 pressedColor: environment.theme.list.itemCheckColors.fillColor.withMultipliedAlpha(0.9)
                             ),
                             content: buttonContent,
-                            isEnabled: state.displayInfo ? true : state.selectedGiftIds.count > 0,
+                            isEnabled: state.displayInfo ? true : canCraft,
                             displaysProgress: state.inProgress,
                             action: { [weak state] in
                                 guard let state else {
@@ -1985,11 +2006,12 @@ public class GiftCraftScreen: ViewControllerComponentContainer {
     public init(
         context: AccountContext,
         gift: StarGift.UniqueGift,
-        profileGiftsContext: ProfileGiftsContext?
+        profileGiftsContext: ProfileGiftsContext?,
+        local: AstraLocalCraft? = nil
     ) {
         self.profileGiftsContext = profileGiftsContext
         
-        let craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)
+        let craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId, local: local)
         super.init(
             context: context,
             component: SheetContainerComponent(
@@ -2033,6 +2055,20 @@ public class GiftCraftScreen: ViewControllerComponentContainer {
 }
 
 
+/// AstraGram: visual gifts' chance goes by how many are put in, so each gift's part of it is set here. Telegram's own
+/// gifts carry theirs.
+func astraWithCraftChances(_ gifts: [Int32: GiftItem], local: AstraLocalCraft?) -> [Int32: GiftItem] {
+    guard let local else {
+        return gifts
+    }
+    var result: [Int32: GiftItem] = [:]
+    for (position, index) in gifts.keys.sorted().enumerated() {
+        if let item = gifts[index] {
+            result[index] = GiftItem(gift: item.gift.astraForCraft(chancePermille: local.chancePermille(position: position, count: gifts.count)), reference: item.reference)
+        }
+    }
+    return result
+}
 
 struct GiftCraftConfiguration {
     static var defaultValue: GiftCraftConfiguration {

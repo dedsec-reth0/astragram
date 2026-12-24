@@ -102,7 +102,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 
         // The catalog is kept on the device and refreshed by the app every hour; this asks for a fresh copy as well.
         let _ = self.context.engine.payments.keepStarGiftsUpdated().start()
-        self.disposable = (self.context.engine.payments.cachedStarGifts()
+        self.disposable = (AstraGiftCatalog.gifts(context: self.context)
         |> deliverOnMainQueue).start(next: { [weak self] gifts in
             guard let self, let gifts else {
                 return
@@ -143,7 +143,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
         let width = floor((collectionView.bounds.width - 32.0 - 20.0) / 3.0)
-        return CGSize(width: max(60.0, width), height: 154.0)
+        return CGSize(width: max(60.0, width), height: 154.0 + AstraGiftShopCell.titleHeight)
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
@@ -159,8 +159,11 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         } else if let availability = gift.availability {
             ribbon = GiftItemComponent.Ribbon(text: self.text("1 из \(availability.total)", "1 of \(availability.total)"), color: .blue)
         }
-        let size = self.collectionView(collectionView, layout: collectionView.collectionViewLayout, sizeForItemAt: indexPath)
+        var size = self.collectionView(collectionView, layout: collectionView.collectionViewLayout, sizeForItemAt: indexPath)
+        size.height -= AstraGiftShopCell.titleHeight
         cell.update(
+            title: gift.title ?? "",
+            titleColor: self.presentationData.theme.list.itemSecondaryTextColor,
             component: GiftItemComponent(
                 context: self.context,
                 style: .glass,
@@ -292,9 +295,23 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 }
 
 private final class AstraGiftShopCell: UICollectionViewCell {
-    private let item = ComponentView<Empty>()
+    static let titleHeight: CGFloat = 20.0
 
-    func update(component: GiftItemComponent, size: CGSize) {
+    private let item = ComponentView<Empty>()
+    private let titleLabel = UILabel()
+
+    /// `size` is the gift's; its name takes `titleHeight` more under it.
+    func update(title: String, titleColor: UIColor, component: GiftItemComponent, size: CGSize) {
+        if self.titleLabel.superview == nil {
+            self.titleLabel.font = Font.regular(12.0)
+            self.titleLabel.textAlignment = .center
+            self.titleLabel.adjustsFontSizeToFitWidth = true
+            self.titleLabel.minimumScaleFactor = 0.8
+            self.contentView.addSubview(self.titleLabel)
+        }
+        self.titleLabel.text = title
+        self.titleLabel.textColor = titleColor
+        self.titleLabel.frame = CGRect(x: 2.0, y: size.height + 2.0, width: size.width - 4.0, height: AstraGiftShopCell.titleHeight - 4.0)
         let itemSize = self.item.update(
             transition: .immediate,
             component: AnyComponent(component),
@@ -492,7 +509,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                 astraToast(context: context, text("Сначала улучшите подарок: крафтить можно только улучшенные", "Upgrade the gift first: only upgraded gifts can be crafted"))
                 return
             }
-            astraCraftVisualGift(context: context, entry: current)
+            astraCraftVisualGift(context: context, entry: current, push: push)
         }))
         menu.append((text("Передать", "Transfer"), "Chat/Context Menu/Replace", false, later {
             astraTransferVisualGift(context: context, entry: entry, push: push)
@@ -521,7 +538,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                     }
                     AstraHaptics.success()
                     let _ = (combineLatest(
-                        context.engine.payments.cachedStarGifts() |> filter { $0 != nil } |> take(1),
+                        AstraGiftCatalog.gifts(context: context) |> filter { $0 != nil } |> take(1),
                         AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
                     )
                     |> take(1)
@@ -563,6 +580,11 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
     return action
 }
 
+/// The variants a visual gift's free upgrade spins through (`AstraVisualGifts.upgradePreview`).
+public func astraVisualGiftUpgradePreview(context: AccountContext, gift: StarGift.Gift) -> Signal<StarGiftUpgradePreview?, NoError> {
+    return AstraVisualGifts.upgradePreview(context: context, gift: gift)
+}
+
 /// The admin's upgrade: one Telegram sheet after another (model, pattern, backdrop with their rarity), then the number.
 private func astraAdminUpgrade(context: AccountContext, entry: AstraVisualGifts.Entry) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -589,8 +611,9 @@ private func astraAdminUpgrade(context: AccountContext, entry: AstraVisualGifts.
         ])])
         present(sheet)
     }
-    let _ = (context.engine.payments.getStarGiftUpgradeAttributes(giftId: entry.gift)
+    let _ = (AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
     |> take(1)
+    |> map { $0[entry.gift] }
     |> deliverOnMainQueue).start(next: { attributes in
         var models: [(String, String)] = []
         var patterns: [(String, String)] = []
@@ -661,16 +684,14 @@ private func astraRarityName(_ rarity: StarGift.UniqueGift.Attribute.Rarity, isR
     }
 }
 
-/// Crafting: pick one to three more upgraded gifts, see the chance, and confirm (the gifts put in are used up).
-private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGifts.Entry) {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    let isRussian = presentationData.strings.baseLanguageCode.astraUsesRussianTexts
+/// Crafting, on Telegram's own screen (the gifts put in are used up).
+private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGifts.Entry, push: @escaping (ViewController) -> Void) {
+    let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
     func text(_ ru: String, _ en: String) -> String {
         return isRussian ? ru : en
     }
     let accountPeerId = context.account.peerId
-    let others = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter { $0.ref != entry.ref && $0.meta.unique != nil }
-    guard !others.isEmpty else {
+    guard AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).contains(where: { $0.ref != entry.ref && $0.meta.unique != nil }) else {
         astraToast(context: context, text("Для крафта нужны хотя бы два улучшенных визуальных подарка", "Crafting takes at least two upgraded visual gifts"))
         return
     }
@@ -681,69 +702,17 @@ private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGif
             astraToast(context: context, text("У этого подарка в Telegram нет моделей для крафта. Подойдут, например, Desk Calendar и Jingle Bells", "Telegram has no crafted models of this gift. Try Desk Calendar or Jingle Bells, for example"))
             return
         }
-        let sheet = ActionSheetController(presentationData: presentationData)
-        var selected = Set<String>()
-        var items: [ActionSheetItem] = [ActionSheetTextItem(title: text("Что добавить к подарку «\(entry.meta.unique?.model ?? "")»? До трёх. Шанс: 2 подарка \(AstraVisualGifts.craftChance(count: 2))%, 3 подарка \(AstraVisualGifts.craftChance(count: 3))%, 4 подарка \(AstraVisualGifts.craftChance(count: 4))%.", "What goes in with “\(entry.meta.unique?.model ?? "")”? Up to three. Chance: 2 gifts \(AstraVisualGifts.craftChance(count: 2))%, 3 gifts \(AstraVisualGifts.craftChance(count: 3))%, 4 gifts \(AstraVisualGifts.craftChance(count: 4))%."))]
-        for other in others {
-            guard let look = other.meta.unique else {
-                continue
-            }
-            let index = items.count
-            let title = "\(AstraGiftMessage.gift(id: other.gift)?.title ?? text("Подарок", "Gift")) #\(look.number)"
-            items.append(ActionSheetCheckboxItem(title: title, label: look.model, value: false, action: { [weak sheet] _ in
-                if selected.contains(other.ref) {
-                    selected.remove(other.ref)
-                } else if selected.count < AstraVisualGifts.maxCraftGifts - 1 {
-                    selected.insert(other.ref)
-                } else {
-                    AstraHaptics.warning()
-                    return
-                }
-                let isSelected = selected.contains(other.ref)
-                sheet?.updateItem(groupIndex: 0, itemIndex: index, { item in
-                    guard let item = item as? ActionSheetCheckboxItem else {
-                        return item
-                    }
-                    return ActionSheetCheckboxItem(title: item.title, label: item.label, value: isSelected, action: item.action)
-                })
-            }))
-        }
-        items.append(ActionSheetButtonItem(title: text("Скрафтить", "Craft"), color: .accent, font: .bold, action: { [weak sheet] in
-            let picked = others.filter { selected.contains($0.ref) }
-            guard !picked.isEmpty else {
-                AstraHaptics.warning()
+        let local = AstraVisualGifts.localCraft(context: context)
+        let _ = (local.gifts
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { gifts in
+            let reference = StarGiftReference.slug(slug: AstraVisualGifts.craftSlug(entry))
+            guard let item = gifts.first(where: { $0.reference == reference }), case let .unique(gift) = item.gift else {
+                astraToast(context: context, text("Не получилось. Проверьте интернет и попробуйте ещё раз", "Couldn't do it. Check the connection and try again"))
                 return
             }
-            sheet?.dismissAnimated()
-            Queue.mainQueue().after(0.35, {
-                let chance = AstraVisualGifts.craftChance(count: picked.count + 1)
-                let alert = UIAlertController(title: text("Скрафтить подарок?", "Craft the gift?"), message: text("Шанс \(chance)%. Если повезёт, подарок «\(entry.meta.unique?.model ?? "")» получит особую модель, а добавленные подарки исчезнут. Если нет, исчезнут все \(picked.count + 1).", "The chance is \(chance)%. With luck “\(entry.meta.unique?.model ?? "")” gets a special model and the gifts put in are gone. Without it, all \(picked.count + 1) are gone."), preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
-                alert.addAction(UIAlertAction(title: text("Скрафтить", "Craft"), style: .destructive, handler: { _ in
-                    AstraVisualGifts.craft(context: context, entry: entry, others: picked, completion: { result in
-                        switch result {
-                        case let .crafted(look, rarity):
-                            AstraHaptics.success()
-                            astraToast(context: context, text("Получилось! Новая модель: \(look.model). Редкость: \(astraRarityName(rarity, isRussian: true))", "It worked! New model: \(look.model) (\(astraRarityName(rarity, isRussian: false)))"))
-                        case .unlucky:
-                            AstraHaptics.warning()
-                            astraToast(context: context, text("Не повезло: подарки исчезли", "No luck: the gifts are gone"))
-                        case .notCraftable:
-                            astraToast(context: context, text("У этого подарка в Telegram нет моделей для крафта", "Telegram has no crafted models of this gift"))
-                        case .failed:
-                            astraToast(context: context, text("Не получилось. Проверьте интернет и попробуйте ещё раз", "Couldn't do it. Check the connection and try again"))
-                        }
-                    })
-                }))
-                astraPresent(alert)
-            })
-        }))
-        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
-            ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak sheet] in
-                sheet?.dismissAnimated()
-            })
-        ])])
-        context.sharedContext.mainWindow?.present(sheet, on: .root, blockInteraction: false, completion: {})
+            push(context.sharedContext.makeAstraCraftScreen(context: context, gift: gift, local: local))
+        })
     })
 }
 

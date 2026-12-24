@@ -618,6 +618,10 @@ extension HarnessSharedAccountContext {
     public func makeGiftAuctionWearPreviewScreen(context: AccountContext, auctionContext: GiftAuctionContext, acquiredGifts: Signal<[GiftAuctionAcquiredGift], NoError>?, attributes: [StarGift.UniqueGift.Attribute], completion: @escaping () -> Void) -> ViewController {
         fatalError("harness: SharedAccountContext.makeGiftAuctionWearPreviewScreen is not provided")
     }
+    public func makeAstraCraftScreen(context: AccountContext, gift: StarGift.UniqueGift, local: AstraLocalCraft) -> ViewController {
+        fatalError("harness: SharedAccountContext.makeAstraCraftScreen is not provided")
+    }
+
     public func makeGiftCraftScreen(context: AccountContext, gift: StarGift.UniqueGift, profileGiftsContext: ProfileGiftsContext?) -> ViewController {
         fatalError("harness: SharedAccountContext.makeGiftCraftScreen is not provided")
     }

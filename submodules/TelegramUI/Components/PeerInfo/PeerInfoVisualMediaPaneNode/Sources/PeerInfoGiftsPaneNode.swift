@@ -1059,12 +1059,48 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }
     }
     
+    /// AstraGram: the menu of the gift's "…" button, on a long press in the grid.
+    private func astraVisualGiftContextAction(gift: ProfileGiftsContext.State.StarGift, view: UIView, gesture: ContextGesture, presentationData: PresentationData) {
+        let action = astraVisualGiftAction(context: self.context, peerId: self.peerId, item: gift, push: { [weak self] controller in
+            self?.parentController?.push(controller)
+        }, open: { [weak self] item in
+            self?.giftsListView.astraOpenVisualGift(item)
+        })
+        let items: [ContextMenuItem] = (action?.menu ?? []).map { item in
+            return .action(ContextMenuActionItem(text: item.title, textColor: item.isDestructive ? .destructive : .primary, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: item.icon), color: item.isDestructive ? theme.contextMenu.destructiveColor : theme.contextMenu.primaryColor)
+            }, action: { c, _ in
+                c?.dismiss(completion: {
+                    item.action()
+                })
+            }))
+        }
+        guard !items.isEmpty else {
+            gesture.cancel()
+            return
+        }
+        let contextController = makeContextController(
+            context: self.context,
+            presentationData: presentationData,
+            source: .controller(ContextControllerContentSourceImpl(controller: GiftContextPreviewController(context: self.context, gift: gift), sourceView: view)),
+            items: .single(ContextController.Items(content: .list(items))), gesture: gesture
+        )
+        self.parentController?.presentInGlobalOverlay(contextController)
+    }
+    
     private func contextAction(gift: ProfileGiftsContext.State.StarGift, view: UIView, gesture: ContextGesture) {
         guard let currentParams = self.currentParams else {
             return
         }
         let presentationData = currentParams.presentationData
         let strings = presentationData.strings
+        
+        // AstraGram: a visual gift isn't on Telegram's servers, so it never gets Telegram's menu, only its own (empty on
+        // someone else's profile).
+        if gift.astraIsVisual {
+            self.astraVisualGiftContextAction(gift: gift, view: view, gesture: gesture, presentationData: presentationData)
+            return
+        }
         
         let canManage = self.peerId == self.context.account.peerId || self.canManage
         var canReorder = false

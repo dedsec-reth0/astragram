@@ -785,7 +785,7 @@ final class StarsTransactionsScreenComponent: Component {
                                 theme: environment.theme,
                                 dateTimeFormat: environment.dateTimeFormat,
                                 title: environment.strings.Ton_LifetimeProceeds,
-                                value: astraBalance.map { CurrencyAmount(amount: max($0, self.revenueState?.balances.overallRevenue.amount ?? .zero), currency: .ton) } ?? self.revenueState?.balances.overallRevenue ?? CurrencyAmount(amount: .zero, currency: .ton),
+                                value: astraBalance.map { CurrencyAmount(amount: max(StarsAmount(value: AstraOwnProfile.addingGrams($0.value, astraOwnValues.withdrawnNanograms ?? 0), nanos: 0), self.revenueState?.balances.overallRevenue.amount ?? .zero), currency: .ton) } ?? self.revenueState?.balances.overallRevenue ?? CurrencyAmount(amount: .zero, currency: .ton),
                                 rate: self.revenueState?.usdRate ?? 0.0
                             )))
                         ],
@@ -822,7 +822,7 @@ final class StarsTransactionsScreenComponent: Component {
                             currency: component.starsContext.ton ? .ton : .stars,
                             rate: component.starsContext.ton ? self.revenueState?.usdRate : nil,
                             actionTitle: component.starsContext.ton ? environment.strings.Ton_Withdraw : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),
-                            actionAvailable: (!premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled) && (!component.starsContext.ton || tonWithdrawAvailable || astraBalance != nil),
+                            actionAvailable: (!premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled) && (!component.starsContext.ton || tonWithdrawAvailable || (astraBalance ?? .zero) > .zero),
                             actionIsEnabled: true,
                             actionIcon: component.starsContext.ton ? nil : PresentationResourcesItemList.itemListRoundTopupIcon(environment.theme),
                             action: { [weak self] in
@@ -830,8 +830,12 @@ final class StarsTransactionsScreenComponent: Component {
                                     return
                                 }
                                 if component.starsContext.ton {
-                                    if !tonWithdrawAvailable, let astraExplainBalance {
-                                        astraExplainBalance()
+                                    if !tonWithdrawAvailable, let astraBalance {
+                                        // AstraGram: a made-up balance goes to the made-up wallet, after Telegram's question.
+                                        let context = component.context
+                                        environment.controller()?.present(tonRevenueWalletWithdrawalConfirmationController(context: context, amount: astraBalance.value, commit: {
+                                            astraWithdrawVisualGrams(context: context)
+                                        }), in: .window(.root))
                                     } else {
                                         component.withdraw()
                                     }
