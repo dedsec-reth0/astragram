@@ -1605,9 +1605,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             guard let self, let controller = self.controller, let peer = self.data?.peer else { return }
             let isOwn = peer.id == self.context.account.peerId
             // AstraGram: a visual balance opens the same card, which says what it is; there is no address and nothing to send to.
+            if isOwn, let balance = self.headerNode.astraVisualWallet {
+                self.astraOpenOwnVisualWallet(balance: balance, peer: peer, sourceView: self.headerNode.walletBalance?.view)
+                return
+            }
             let astraVisual = self.headerNode.astraVisualWallet.map { balance -> PeerWalletScreen.AstraVisual in
                 let strings = AstraStrings(self.presentationData.strings)
-                return PeerWalletScreen.AstraVisual(balance: balance, name: isOwn ? AstraOwnProfile.mark : "\(AstraOwnProfile.mark) \(strings.visualWord.uppercased())", text: strings.visualWalletExplanation(isOwn: isOwn))
+                return PeerWalletScreen.AstraVisual(balance: balance, name: "\(AstraOwnProfile.mark) \(strings.visualWord.uppercased())", text: strings.visualWalletExplanation(isOwn: false), gifts: self.headerNode.astraWalletGifts)
             }
             let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, astraVisual: astraVisual, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
                 guard let self, let controller = self.controller else { return }

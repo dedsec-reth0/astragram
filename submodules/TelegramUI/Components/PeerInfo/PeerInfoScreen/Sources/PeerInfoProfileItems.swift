@@ -222,9 +222,9 @@ func infoItems(
         if let mainUsername = user.addressName {
             var additionalUsernames: String?
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
-            let shownNames = usernames.map { "@\($0.username)" } + (astraIsOwn ? astraNames.map { "@\($0) \(AstraOwnProfile.mark)" } : [])
+            let shownNames = usernames.map { "@\($0.username)" } + (astraIsOwn ? astraNames.map { "@\($0)" } : [])
             if !shownNames.isEmpty {
-                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(shownNames.joined(separator: ", ")).string
+                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(shownNames.joined(separator: ", ")).string + (astraIsOwn && !astraNames.isEmpty ? " \(AstraOwnProfile.mark)" : "")
             }
             
             items[currentPeerInfoSection]!.append(

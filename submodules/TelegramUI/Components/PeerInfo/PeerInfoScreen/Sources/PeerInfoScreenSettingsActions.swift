@@ -313,8 +313,7 @@ extension PeerInfoScreenNode {
             guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {
                 // AstraGram: the visual wallet's row opens its card.
                 if let balance = AstraOwnProfile.values(accountPeerId: self.context.account.peerId).wallet, let peer = self.data?.peer {
-                    let strings = AstraStrings(self.presentationData.strings)
-                    push(PeerWalletScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, peer: peer, card: nil, astraVisual: PeerWalletScreen.AstraVisual(balance: balance, name: AstraOwnProfile.mark, text: strings.visualWalletExplanation(isOwn: true)), sendMoney: { _ in }))
+                    self.astraOpenOwnVisualWallet(balance: balance, peer: peer, sourceView: nil)
                     return
                 }
                 // `wallet_available` can be stale (the `updateConfig` that turns it on is not replayed to an app that
@@ -428,6 +427,27 @@ extension PeerInfoScreenNode {
             controller?.dismiss()
             if let peer = peer, let navigationController = navigationController {
                 context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer)))
+            }
+        }))
+    }
+}
+
+extension PeerInfoScreenNode {
+    /// AstraGram: the account's own visual balance, as Telegram shows a wallet's: the card with the person's gifts. Its
+    /// button opens the real wallet, or the Gram screen while Telegram has not given the account one.
+    func astraOpenOwnVisualWallet(balance: Int64, peer: EnginePeer, sourceView: UIView?) {
+        guard let controller = self.controller else {
+            return
+        }
+        let visual = PeerWalletScreen.AstraVisual(balance: balance, name: AstraOwnProfile.mark, text: AstraStrings(self.presentationData.strings).visualWalletNotice, gifts: self.headerNode.astraWalletGifts)
+        controller.push(PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: nil, astraVisual: visual, sourceView: sourceView, sendMoney: { [weak self] peerWalletScreen in
+            guard let self else {
+                return
+            }
+            if WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable {
+                peerWalletScreen.openScreen(self.context.sharedContext.makeWalletScreen(context: self.context))
+            } else if let tonContext = self.controller?.tonContext ?? self.context.tonContext {
+                peerWalletScreen.openScreen(self.context.sharedContext.makeStarsTransactionsScreen(context: self.context, starsContext: tonContext))
             }
         }))
     }

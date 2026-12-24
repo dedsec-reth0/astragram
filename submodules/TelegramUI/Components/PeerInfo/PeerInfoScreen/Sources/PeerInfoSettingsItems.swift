@@ -158,17 +158,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable {
             let balanceText: NSAttributedString
             if let balance = settings.walletBalance, balance > 10_000_000 {
-                var formattedLabel = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat)
-                if let decimalRange = formattedLabel.range(of: presentationData.dateTimeFormat.decimalSeparator) {
-                    let fractionalDigitsCount = formattedLabel[decimalRange.upperBound...].count
-                    formattedLabel += String(repeating: "0", count: max(0, 2 - fractionalDigitsCount))
-                } else {
-                    formattedLabel += presentationData.dateTimeFormat.decimalSeparator + "00"
-                }
-                let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize / 17.0 * 13.0))
-                let labelFont = Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
-                let labelColor = presentationData.theme.list.itemSecondaryTextColor
-                balanceText = tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator)
+                balanceText = astraMoneyRowBalance(balance, presentationData: presentationData)
             } else {
                 balanceText = NSAttributedString()
             }
@@ -179,8 +169,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         
         // AstraGram: an account Telegram has not given the wallet to shows the visual one, once the person has set it.
         if items[.wallet]!.isEmpty, let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet {
-            let balanceText = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) + " \(AstraOwnProfile.mark)"
-            items[.wallet]!.append(PeerInfoScreenDisclosureItem(id: 0, label: .text(balanceText), text: presentationData.strings.Settings_Money, icon: PresentationResourcesSettings.money, action: {
+            let balanceText = astraMoneyRowBalance(balance, presentationData: presentationData, mark: AstraOwnProfile.mark)
+            items[.wallet]!.append(PeerInfoScreenDisclosureItem(id: 0, label: .attributedText(balanceText), additionalBadgeLabel: presentationData.strings.Settings_New, text: presentationData.strings.Settings_Money, icon: PresentationResourcesSettings.money, action: {
                 interaction.openSettings(.wallet)
             }))
         }
@@ -600,5 +590,24 @@ private func astraMarked(_ text: NSAttributedString, isCustom: Bool, font: UIFon
     }
     let result = NSMutableAttributedString(attributedString: text)
     result.append(NSAttributedString(string: " " + AstraOwnProfile.mark, font: font, textColor: color))
+    return result
+}
+
+/// The amount on the Money row, with a smaller fraction of at least two digits. `mark`: AstraGram's sign of a visual balance.
+private func astraMoneyRowBalance(_ balance: Int64, presentationData: PresentationData, mark: String? = nil) -> NSAttributedString {
+    var formattedLabel = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat)
+    if let decimalRange = formattedLabel.range(of: presentationData.dateTimeFormat.decimalSeparator) {
+        let fractionalDigitsCount = formattedLabel[decimalRange.upperBound...].count
+        formattedLabel += String(repeating: "0", count: max(0, 2 - fractionalDigitsCount))
+    } else {
+        formattedLabel += presentationData.dateTimeFormat.decimalSeparator + "00"
+    }
+    let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize / 17.0 * 13.0))
+    let labelFont = Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
+    let labelColor = presentationData.theme.list.itemSecondaryTextColor
+    let result = NSMutableAttributedString(attributedString: tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator))
+    if let mark {
+        result.append(NSAttributedString(string: " \(mark)", font: smallLabelFont, textColor: labelColor))
+    }
     return result
 }
