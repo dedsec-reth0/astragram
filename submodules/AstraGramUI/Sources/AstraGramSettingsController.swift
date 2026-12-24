@@ -365,7 +365,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
     private static let displayOrder: [Int32: Int] = {
         let ids: [Int32] = [
             0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 187, 188, 189,
-            20, 21, 22, 23, 24, 25, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
+            20, 21, 22, 23, 24, 27, 25, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 179, 180, 181, 182, 183, 45, 46, 47, 208,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
@@ -701,6 +701,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.keepInChat(strings.keepDeletedInChat, settings.keepDeletedMessagesInChat))
     entries.append(.saveInChannels(strings.saveInChannels, settings.saveDeletedInChannels, enabled: settings.saveDeletedMessages || settings.keepDeletedMessagesInChat))
     entries.append(.saveEdits(strings.saveEdits, settings.saveEditHistory))
+    entries.append(.flag(id: 27, section: .antiDelete, title: strings.showPreviousText, value: settings.showPreviousText, enabled: true, keyPath: \.showPreviousText))
     entries.append(.keepSelfDestructing(strings.keepSelfDestructing, settings.keepSelfDestructingMedia))
     entries.append(.antiDeleteFooter(strings.antiDeleteFooter))
 

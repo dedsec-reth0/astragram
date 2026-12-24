@@ -380,6 +380,23 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('A', { rating: null, check: [] });
   check('rating taken off', r.body.ratings, {});
 
+  // 9k. The rest drawn on one's own profile: seen by others, beside a rating, junk dropped, taken off.
+  const drawn = { wallet: '9999999990000000000'.slice(0, 18), check: true, names: ['astra_test'] };
+  r = await gifts('A', { rating: 9, profile: drawn, check: [] });
+  check('own drawn profile comes back', r.body.profiles, { 100: drawn });
+  check('and the rating beside it', r.body.ratings, { 100: 9 });
+  r = await gifts('C', { check: [100, 101] });
+  check('others see the drawn profile', r.body.profiles, { 100: drawn });
+  r = await gifts('A', { profile: { wallet: 5, check: 'yes', names: ['x', '1abc', 'good_name', 'good_name', 'bad name'] }, check: [] });
+  check('junk in a drawn profile is dropped', r.body.profiles, { 100: { names: ['good_name'] } });
+  for (const bad of [{}, [], 'x', { wallet: '0' }, { wallet: '-5' }, { names: [] }]) {
+    r = await gifts('A', { profile: bad, check: [] });
+    check(`bad drawn profile ${JSON.stringify(bad)} is none`, r.body.profiles, {});
+  }
+  await gifts('A', { profile: drawn, check: [] });
+  r = await gifts('A', { rating: null, profile: null, check: [] });
+  check('drawn profile taken off', [r.body.profiles, r.body.ratings], [{}, {}]);
+
   // 9j. Gifts asked about with another linked account's token come back for that account too.
   r = await gifts('A', { check: [100] });
   check('the token owner is not dropped from check', Array.isArray(r.body.users[100]), true);
@@ -502,6 +519,13 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('over the budget: badge refused', await badge('B', { show: true, check: [1] }), 429);
   check('over the budget: gifts refused', (await gifts('A', { check: [1] })).status, 429);
   check('no check, no budget needed', (await gifts('A', { check: [] })).status, 200);
+  // A gift that asks about its recipient only still goes through; anything more is refused before the gift is given.
+  q('DELETE FROM visual_gift_sends');
+  const overBudget = await gifts('A', { send: { to: 909, gift: '1' }, check: [909] });
+  check('over the budget: a gift is still given', [overBudget.status, overBudget.body.received[909].length], [200, 1]);
+  check('over the budget: a gift with more IDs refused', [(await gifts('A', { send: { to: 909, gift: '1' }, check: [909, 1] })).status,
+    (await gifts('A', { send: { to: 909, gift: '1' }, check: [1] })).status], [429, 429]);
+  check('a refused gift was not given', q('SELECT COUNT(*) AS c FROM visual_gift_received WHERE to_id = 909')[0].c, 1);
   q('DELETE FROM check_budget');
   check('within the budget', await badge('B', { show: true, check: [1] }), 200);
 
@@ -904,10 +928,11 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (200, 0, 0)');
   q("INSERT OR REPLACE INTO premium_look (tg_id, look, updated_at) VALUES (200, '{}', 1)");
   q('INSERT OR REPLACE INTO custom_rating (tg_id, level, updated_at) VALUES (200, 5, 1)');
+  q("INSERT OR REPLACE INTO custom_profile (tg_id, data, updated_at) VALUES (200, '{}', 1)");
   q("INSERT INTO feedback (kind, text, tg_id, verified, ip, app, created_at) VALUES ('bug', 'x', 200, 1, '1.1.1.1', '', 1)");
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
   check('delete: ok', [r.status, r.body.ok], [200, true]);
-  for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id'], ['custom_rating', 'tg_id']]) {
+  for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id'], ['custom_rating', 'tg_id'], ['custom_profile', 'tg_id']]) {
     check(`delete: ${table} cleared`, q(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = 200`)[0].c, 0);
   }
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });

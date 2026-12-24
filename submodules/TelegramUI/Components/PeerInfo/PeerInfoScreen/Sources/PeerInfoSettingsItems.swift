@@ -177,6 +177,14 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
         
+        // AstraGram: an account Telegram has not given the wallet to shows the visual one, once the person has set it.
+        if items[.wallet]!.isEmpty, let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet {
+            let balanceText = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) + " \(AstraOwnProfile.mark)"
+            items[.wallet]!.append(PeerInfoScreenDisclosureItem(id: 0, label: .text(balanceText), text: presentationData.strings.Settings_Money, icon: PresentationResourcesSettings.money, action: {
+                interaction.openSettings(.wallet)
+            }))
+        }
+        
         if !settings.proxySettings.servers.isEmpty {
             let proxyType: String
             if settings.proxySettings.enabled, let activeServer = settings.proxySettings.activeServer {

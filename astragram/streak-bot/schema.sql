@@ -192,6 +192,14 @@ CREATE TABLE IF NOT EXISTS custom_rating (
   updated_at INTEGER NOT NULL
 );
 
+-- What else an AstraGram user drew on their own profile (JSON: wallet, check, names): other AstraGram apps show it as
+-- visual, never as Telegram's.
+CREATE TABLE IF NOT EXISTS custom_profile (
+  tg_id INTEGER PRIMARY KEY,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 -- Every visual gift an account gave or passed on, for the daily limit (GIFTS_PER_DAY). Apart from
 -- visual_gift_received, so a recipient hiding gifts (or a trim) does not give the sender new ones. Kept a day.
 CREATE TABLE IF NOT EXISTS visual_gift_sends (

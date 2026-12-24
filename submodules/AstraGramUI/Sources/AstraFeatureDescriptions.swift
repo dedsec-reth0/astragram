@@ -22,6 +22,7 @@ extension AstraStrings {
         case 22: return ru ? "Удалённые сообщения остаются прямо в чате с пометкой, а не только в списке «Удалённые»." : "Deleted messages stay in the chat with a mark, not only in the Deleted list."
         case 23: return ru ? "Сохранять удалённые посты и в каналах. Занимает больше места." : "Also keep posts deleted in channels. Uses more space."
         case 24: return ru ? "Хранит прежние версии отредактированных сообщений — открыть через меню сообщения «История правок»." : "Keeps earlier versions of edited messages; open them from the message menu, Edit History."
+        case 27: return ru ? "Если собеседник изменит сообщение, прежний текст виден прямо в чате над новым. Все версии — в меню сообщения «История правок»." : "When someone edits a message, its old text shows in the chat above the new one. All versions are in the message menu, Edit History."
         case 25: return ru ? "Одноразовые фото и видео не сгорают после просмотра — можно открыть снова." : "View-once photos and videos are not destroyed after viewing; you can open them again."
         case 30: return ru ? "Все сохранённые удалённые сообщения и правки, с поиском." : "All saved deleted messages and edits, searchable."
         case 41: return ru ? "Значок у удалённого сообщения в чате: готовый, например ❌ или 🗑️, любой свой или никакого." : "The mark beside a deleted message in a chat: a ready one such as ❌ or 🗑️, any of your own, or none."

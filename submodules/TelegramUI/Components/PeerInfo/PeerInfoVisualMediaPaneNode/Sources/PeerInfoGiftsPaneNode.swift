@@ -37,6 +37,7 @@ import PromptUI
 import CollectionTabItemComponent
 import EdgeEffect
 import AlertComponent
+import AstraGramUI
 
 public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerInfoIslandPane, UIScrollViewDelegate {
     public enum GiftCollection: Equatable {
@@ -105,6 +106,8 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     private var panelEdgeEffectView: EdgeEffectView?
     private var panelContentContainer: UIView?
     private var panelButton: ComponentView<Empty>?
+    /// AstraGram: a free visual gift, under Telegram's button.
+    private var astraPanelButton: ComponentView<Empty>?
     private var panelCheck: ComponentView<Empty>?
         
     private var currentParams: (size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData)?
@@ -852,7 +855,14 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             var scrollOffset: CGFloat = max(0.0, size.height - params.visibleHeight)
             
             let effectiveBottomInset = max(buttonInsets.bottom, bottomInset)
-            let bottomPanelHeight = effectiveBottomInset + panelButtonSize.height + 8.0
+            // AstraGram: people only: the server keeps no visual gifts of channels.
+            var astraHasButton = false
+            if self.peerId.namespace == Namespaces.Peer.CloudUser && !self.canManage, case .all = self.currentCollection {
+                astraHasButton = true
+            }
+            let astraButtonHeight: CGFloat = 44.0
+            let astraButtonSpacing: CGFloat = 8.0
+            let bottomPanelHeight = effectiveBottomInset + panelButtonSize.height + 8.0 + (astraHasButton ? astraButtonHeight + astraButtonSpacing : 0.0)
             if params.visibleHeight < 110.0 {
                 scrollOffset -= bottomPanelHeight
             }
@@ -862,6 +872,52 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
                     panelContentContainer.addSubview(panelButtonView)
                 }
                 panelButtonView.frame = CGRect(origin: CGPoint(x: buttonInsets.left, y: 8.0), size: panelButtonSize)
+            }
+            
+            if astraHasButton {
+                let astraButton: ComponentView<Empty>
+                if let current = self.astraPanelButton {
+                    astraButton = current
+                } else {
+                    astraButton = ComponentView<Empty>()
+                    self.astraPanelButton = astraButton
+                }
+                let astraTitle = astraVisualGiftButtonTitle(context: self.context, isOwn: self.peerId == self.context.account.peerId)
+                let accentColor = presentationData.theme.list.itemAccentColor
+                // Solid: the gifts scroll under the button, and a profile with a color makes the theme's own fills see-through.
+                let astraFillColor = presentationData.theme.overallDarkAppearance ? UIColor(rgb: 0x1c1c1e) : UIColor.white
+                let astraButtonSize = astraButton.update(
+                    transition: transition,
+                    component: AnyComponent(
+                        ButtonComponent(
+                            background: ButtonComponent.Background(
+                                style: .glass,
+                                color: astraFillColor.mixedWith(accentColor, alpha: 0.15),
+                                foreground: accentColor,
+                                pressedColor: astraFillColor.mixedWith(accentColor, alpha: 0.3)
+                            ),
+                            content: AnyComponentWithIdentity(
+                                id: AnyHashable(astraTitle),
+                                component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: astraTitle, font: Font.semibold(16.0), textColor: accentColor, paragraphAlignment: .center))))
+                            ),
+                            isEnabled: true,
+                            action: { [weak self] in
+                                self?.astraVisualGiftPressed()
+                            }
+                        )
+                    ),
+                    environment: {},
+                    containerSize: CGSize(width: size.width - buttonInsets.left * 2.0, height: astraButtonHeight)
+                )
+                if let astraButtonView = astraButton.view {
+                    if astraButtonView.superview == nil {
+                        panelContentContainer.addSubview(astraButtonView)
+                    }
+                    astraButtonView.frame = CGRect(origin: CGPoint(x: buttonInsets.left, y: 8.0 + panelButtonSize.height + astraButtonSpacing), size: astraButtonSize)
+                }
+            } else if let astraButton = self.astraPanelButton {
+                self.astraPanelButton = nil
+                astraButton.view?.removeFromSuperview()
             }
             
             panelTransition.setFrame(view: panelContentContainer, frame: CGRect(origin: CGPoint(x: 0.0, y: size.height - bottomPanelHeight), size: CGSize(width: size.width, height: bottomPanelHeight)))
@@ -967,6 +1023,21 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }
     }
         
+    /// AstraGram: the gift shop, for this person or for the own profile.
+    private func astraVisualGiftPressed() {
+        let context = self.context
+        if self.peerId == context.account.peerId {
+            astraOpenGiftShop(context: context)
+            return
+        }
+        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.peerId))
+        |> deliverOnMainQueue).start(next: { peer in
+            if let peer {
+                astraOpenGiftShop(context: context, giftTo: peer)
+            }
+        })
+    }
+    
     @objc private func buttonPressed() {
         if self.peerId == self.context.account.peerId || self.canManage {
             if case let .collection(id) = self.currentCollection {

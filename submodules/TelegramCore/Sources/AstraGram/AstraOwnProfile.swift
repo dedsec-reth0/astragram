@@ -8,10 +8,18 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     public var stars: Int64?
     /// The Gram balance shown in Settings, in nanograms.
     public var nanograms: Int64?
-    /// The rating level shown on the profile; the only value other AstraGram users see.
+    /// The rating level shown on the profile; other AstraGram users see it too.
     public var rating: Int32?
     /// The number shown on the own profile, as typed.
     public var phone: String?
+    /// The Gram Wallet balance shown under the name, in nanograms.
+    public var wallet: Int64?
+    /// A check mark beside the name (nil: none).
+    public var isChecked: Bool?
+    /// Usernames shown beside the real one, without "@".
+    public var usernames: [String]?
+    /// Those of `usernames` that Telegram said nobody has: only these are shown to others.
+    public var freeUsernames: [String]?
 
     public init(stars: Int64? = nil, nanograms: Int64? = nil, rating: Int32? = nil, phone: String? = nil) {
         self.stars = stars
@@ -21,14 +29,38 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     }
 
     public var isEmpty: Bool {
-        return self.stars == nil && self.nanograms == nil && self.rating == nil && self.phone == nil
+        return self == AstraOwnProfileValues()
+    }
+
+    /// The part other AstraGram users get, besides the rating.
+    public var shared: AstraSharedProfile {
+        let names = (self.usernames ?? []).filter { self.freeUsernames?.contains($0) == true }
+        return AstraSharedProfile(wallet: self.wallet, isChecked: self.isChecked == true, usernames: names)
     }
 }
 
-/// AstraGram: balances, a rating and a number the user made up for their own profile. Only drawn: nothing that spends,
-/// buys or signs in reads them. The balances and the number never leave this device (a made-up balance or somebody
-/// else's number could deceive people); the rating goes to the streak bot's server, for other AstraGram users. Wherever
-/// one of these is drawn it carries `mark`.
+/// What a person drew on their own profile, as other AstraGram users get it from the server. Always shown as visual.
+public struct AstraSharedProfile: Codable, Equatable {
+    public var wallet: Int64?
+    public var isChecked: Bool
+    public var usernames: [String]
+
+    public init(wallet: Int64? = nil, isChecked: Bool = false, usernames: [String] = []) {
+        self.wallet = wallet
+        self.isChecked = isChecked
+        self.usernames = usernames
+    }
+
+    public var isEmpty: Bool {
+        return self.wallet == nil && !self.isChecked && self.usernames.isEmpty
+    }
+}
+
+/// AstraGram: balances, a rating, a number, a check mark and usernames the user made up for their own profile. Only drawn:
+/// nothing that spends, buys or signs in reads them. The Stars and Gram balances and the number never leave this device (a
+/// made-up balance or somebody else's number could deceive people). The rating, the wallet, the check mark and the
+/// usernames nobody has go to the streak bot's server, for other AstraGram users, whose apps call them visual in words and
+/// draw the check mark in a colour Telegram does not use. Wherever one of these is drawn it carries `mark`.
 public enum AstraOwnProfile {
     /// Follows every made-up value on screen (a text character, not an emoji).
     public static let mark = "\u{270E}"
@@ -37,6 +69,7 @@ public enum AstraOwnProfile {
     public static let maxGrams: Int64 = 999_999_999
     public static let maxRating: Int32 = 999
     public static let maxPhoneLength = 32
+    public static let maxUsernames = 5
 
     private static let nanogramsPerGram: Int64 = 1_000_000_000
 
@@ -58,6 +91,11 @@ public enum AstraOwnProfile {
     /// Set while the server may hold a rating of this account that came from this device.
     private static func ratingSentKey(_ accountPeerId: PeerId) -> String {
         return "astragram.ownProfile.ratingSent.\(accountPeerId.toInt64())"
+    }
+
+    /// The same for the rest others see (`AstraSharedProfile`).
+    private static func profileSentKey(_ accountPeerId: PeerId) -> String {
+        return "astragram.ownProfile.profileSent.\(accountPeerId.toInt64())"
     }
 
     public static func values(accountPeerId: PeerId) -> AstraOwnProfileValues {
@@ -90,6 +128,9 @@ public enum AstraOwnProfile {
         }
         if values.rating != nil {
             UserDefaults.standard.set(true, forKey: AstraOwnProfile.ratingSentKey(accountPeerId))
+        }
+        if !values.shared.isEmpty {
+            UserDefaults.standard.set(true, forKey: AstraOwnProfile.profileSentKey(accountPeerId))
         }
         let _ = AstraOwnProfile.cached.modify { current in
             var current = current
@@ -129,6 +170,102 @@ public enum AstraOwnProfile {
         if rating == nil && AstraOwnProfile.values(accountPeerId: accountPeerId).rating == nil {
             UserDefaults.standard.removeObject(forKey: AstraOwnProfile.ratingSentKey(accountPeerId))
         }
+    }
+
+    // MARK: The rest others see
+
+    /// What the server should be told; nil: nothing (this device never drew anything others see); an empty one: it was
+    /// taken off.
+    public static func profileToSend(accountPeerId: PeerId) -> AstraSharedProfile? {
+        let profile = AstraOwnProfile.values(accountPeerId: accountPeerId).shared
+        if !profile.isEmpty || UserDefaults.standard.bool(forKey: AstraOwnProfile.profileSentKey(accountPeerId)) {
+            return profile
+        }
+        return nil
+    }
+
+    /// The server took `profile`: one taken off is not sent again.
+    public static func noteProfileSent(_ profile: AstraSharedProfile, accountPeerId: PeerId) {
+        if profile.isEmpty && AstraOwnProfile.values(accountPeerId: accountPeerId).shared.isEmpty {
+            UserDefaults.standard.removeObject(forKey: AstraOwnProfile.profileSentKey(accountPeerId))
+        }
+    }
+
+    private static let othersProfilesKey = "astragram.customProfiles"
+
+    /// By account, then by the other person's Telegram ID, as `others`.
+    private static let othersProfiles = Atomic<[String: [String: AstraSharedProfile]]>(value: AstraOwnProfile.loadOthersProfiles())
+
+    private static func loadOthersProfiles() -> [String: [String: AstraSharedProfile]] {
+        guard let data = UserDefaults.standard.data(forKey: AstraOwnProfile.othersProfilesKey), let stored = try? JSONDecoder().decode([String: [String: AstraSharedProfile]].self, from: data) else {
+            return [:]
+        }
+        return stored
+    }
+
+    private static func updateOthersProfiles(accountPeerId: PeerId, _ f: ([String: AstraSharedProfile]) -> [String: AstraSharedProfile]) {
+        let key = "\(accountPeerId.toInt64())"
+        var changed = false
+        let updated = AstraOwnProfile.othersProfiles.modify { current in
+            let previous = current[key] ?? [:]
+            let profiles = f(previous)
+            changed = profiles != previous
+            var current = current
+            current[key] = profiles.isEmpty ? nil : profiles
+            return current
+        }
+        if !changed {
+            return
+        }
+        if let data = try? JSONEncoder().encode(updated) {
+            UserDefaults.standard.set(data, forKey: AstraOwnProfile.othersProfilesKey)
+        }
+        AstraOwnProfile.changesPipe.putNext(Void())
+    }
+
+    /// A server's answer, down to what this app would have let its owner set; nil when nothing is left.
+    private static func valid(_ profile: AstraSharedProfile?) -> AstraSharedProfile? {
+        guard var profile else {
+            return nil
+        }
+        if let wallet = profile.wallet, wallet <= 0 || wallet / AstraOwnProfile.nanogramsPerGram > AstraOwnProfile.maxGrams {
+            profile.wallet = nil
+        }
+        profile.usernames = Array(profile.usernames.filter { AstraOwnProfile.isUsername($0) }.prefix(AstraOwnProfile.maxUsernames))
+        return profile.isEmpty ? nil : profile
+    }
+
+    /// Everybody `accountPeerId` asked the server about: who is not in `profiles` drew nothing.
+    public static func setOthersProfiles(_ profiles: [Int64: AstraSharedProfile], accountPeerId: PeerId) {
+        AstraOwnProfile.updateOthersProfiles(accountPeerId: accountPeerId, { _ in
+            var result: [String: AstraSharedProfile] = [:]
+            for (user, profile) in profiles {
+                result["\(user)"] = AstraOwnProfile.valid(profile)
+            }
+            return result
+        })
+    }
+
+    /// The answer about one person only.
+    public static func setOthersProfile(_ profile: AstraSharedProfile?, userId: Int64, accountPeerId: PeerId) {
+        AstraOwnProfile.updateOthersProfiles(accountPeerId: accountPeerId, { current in
+            var current = current
+            current["\(userId)"] = AstraOwnProfile.valid(profile)
+            return current
+        })
+    }
+
+    /// What `peerId` drew on their profile, as `accountPeerId` sees it: all of one's own, and of somebody else's what the
+    /// server gave.
+    public static func drawn(peerId: PeerId, accountPeerId: PeerId) -> AstraSharedProfile {
+        if peerId == accountPeerId {
+            let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+            return AstraSharedProfile(wallet: values.wallet, isChecked: values.isChecked == true, usernames: values.usernames ?? [])
+        }
+        guard peerId.namespace == Namespaces.Peer.CloudUser else {
+            return AstraSharedProfile()
+        }
+        return AstraOwnProfile.othersProfiles.with { $0["\(accountPeerId.toInt64())"]?["\(peerId.id._internalGetInt64Value())"] } ?? AstraSharedProfile()
     }
 
     // MARK: Other people's ratings
@@ -245,6 +382,30 @@ public enum AstraOwnProfile {
             fraction.removeLast()
         }
         return fraction.isEmpty ? "\(whole)" : "\(whole)\(decimalSeparator)\(fraction)"
+    }
+
+    /// Telegram's rule for a username, collectible ones (from 4 characters) included.
+    static func isUsername(_ name: String) -> Bool {
+        guard name.count >= 4, name.count <= 32, let first = name.first, first.isASCII, first.isLetter else {
+            return false
+        }
+        return name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+    }
+
+    /// Usernames separated by spaces or commas, with or without "@"; nil when one is not a username or there are more than
+    /// `maxUsernames`.
+    public static func parseUsernames(_ text: String) -> [String]? {
+        var result: [String] = []
+        for part in text.components(separatedBy: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;"))) where !part.isEmpty {
+            let name = part.hasPrefix("@") ? String(part.dropFirst()) : part
+            guard AstraOwnProfile.isUsername(name) else {
+                return nil
+            }
+            if !result.contains(where: { $0.lowercased() == name.lowercased() }) {
+                result.append(name)
+            }
+        }
+        return result.isEmpty || result.count > AstraOwnProfile.maxUsernames ? nil : result
     }
 
     public static func parseRating(_ text: String) -> Int32? {

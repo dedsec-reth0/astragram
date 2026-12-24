@@ -728,6 +728,20 @@ function premiumLook(value) {
 // The rating level an account set for itself: 1 to MAX_CUSTOM_RATING, or null.
 const MAX_CUSTOM_RATING = 999;
 const customRating = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_CUSTOM_RATING) ? v : null;
+// The rest an account drew on its own profile: a wallet balance in nanograms (a decimal string: it passes 2^53), a check
+// mark, usernames. Apps show it to others only as visual (AstraOwnProfile.swift). Null: nothing valid is left.
+const MAX_CUSTOM_NAMES = 5;
+const customProfile = (v) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  if (typeof v.wallet === 'string' && /^[1-9][0-9]{0,17}$/.test(v.wallet)) out.wallet = v.wallet;
+  if (v.check === true) out.check = true;
+  if (Array.isArray(v.names)) {
+    const names = [...new Set(v.names.slice(0, MAX_CUSTOM_NAMES).filter((n) => typeof n === 'string' && /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(n)))];
+    if (names.length) out.names = names;
+  }
+  return Object.keys(out).length ? out : null;
+};
 
 async function handleGifts(request, env) {
   const owner = await ownerFromRequest(request, env);
@@ -745,7 +759,11 @@ async function handleGifts(request, env) {
     ? [...new Set(body.check.slice(0, MAX_GIFT_CHECK).map((id) => int(id, 1, Number.MAX_SAFE_INTEGER, 0)).filter((id) => id > 0))]
     : [];
   // Refused before anything changes, so a refused request did nothing (the app takes it for a failure).
-  if (!(await takeCheckBudget(env, owner.tg_id, check.length, t))) return json({ error: 'too often' }, 429);
+  // A gift asks about its recipient only, and that costs nothing: the answer comes with a gift that was taken, so
+  // GIFTS_PER_DAY limits it, and an app that spent the budget on its launches can still give.
+  const givesTo = body.send && typeof body.send === 'object' ? int(body.send.to, 1, Number.MAX_SAFE_INTEGER, 0) : 0;
+  const isGiftOnly = givesTo > 0 && check.length === 1 && check[0] === givesTo;
+  if (!isGiftOnly && !(await takeCheckBudget(env, owner.tg_id, check.length, t))) return json({ error: 'too often' }, 429);
   if (Array.isArray(body.gifts)) {
     // Gift IDs are 64-bit; they travel as decimal strings. A number past 2^53 has already been rounded by JSON.parse, so it
     // is dropped rather than stored as some other gift.
@@ -906,6 +924,15 @@ async function handleGifts(request, env) {
       await env.DB.prepare('INSERT INTO custom_rating (tg_id, level, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at').bind(owner.tg_id, level, t).run();
     }
   }
+  // What else the account drew on its own profile ({wallet, check, names}); null takes it all off.
+  if (body.profile !== undefined) {
+    const profile = customProfile(body.profile);
+    if (profile === null) {
+      await env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(owner.tg_id).run();
+    } else {
+      await env.DB.prepare('INSERT INTO custom_profile (tg_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(owner.tg_id, JSON.stringify(profile), t).run();
+    }
+  }
   // The account and the checked people, once each.
   const wornIds = [...new Set([owner.tg_id, ...check])];
   // Everything the answer needs, read in one batch: every separate query is a trip to the database, which may be on
@@ -920,7 +947,12 @@ async function handleGifts(request, env) {
     mine: [env.DB.prepare('SELECT gifts FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id)],
     worn: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, ref FROM visual_gift_worn WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     looks: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, look FROM premium_look WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
-    ratings: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, level FROM custom_rating WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
+    // Ratings and drawn profiles in one statement, for the free plan's query limit (MAX_GIFT_CHECK). The IDs are numbered
+    // parameters, used twice: a D1 statement takes 100 at most.
+    ratings: chunksOf(wornIds).map((c) => {
+      const ids = c.map((_, i) => `?${i + 1}`).join(',');
+      return env.DB.prepare(`SELECT tg_id, level, NULL AS data FROM custom_rating WHERE tg_id IN (${ids}) UNION ALL SELECT tg_id, NULL AS level, data FROM custom_profile WHERE tg_id IN (${ids})`).bind(...c);
+    }),
     ownBadge: badgeStatements(env, [owner.tg_id], t),
     badges: badgeStatements(env, check, t),
   };
@@ -1018,8 +1050,18 @@ async function handleGifts(request, env) {
     } catch {}
   }
   const ratings = {};
-  for (const r of rowsOf.ratings) ratings[r.tg_id] = r.level;
-  const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings };
+  const profiles = {};
+  for (const r of rowsOf.ratings) {
+    if (r.level !== null) {
+      ratings[r.tg_id] = r.level;
+      continue;
+    }
+    try {
+      const profile = customProfile(JSON.parse(r.data));
+      if (profile) profiles[r.tg_id] = profile;
+    } catch {}
+  }
+  const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings, profiles };
   // Which of the checked people show the AstraGram badge, so an opened profile gets it with its gifts. Only for an
   // account that shows its own, as with /api/badge.
   if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
@@ -1188,6 +1230,7 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
   ]);
   return json({ ok: true });
@@ -1230,6 +1273,7 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
     env.DB.prepare('DELETE FROM visual_gift_sends WHERE from_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM check_budget WHERE tg_id = ?').bind(tgId),
@@ -1439,8 +1483,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление и поставленный себе рейтинг AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look and a rating you set for yourself, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка и юзернеймы AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark and usernames you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -3166,6 +3210,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM visual_gifts WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     // The app sends the rating with every refresh, so one this old belongs to an account that left.
     env.DB.prepare('DELETE FROM custom_rating WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
+    env.DB.prepare('DELETE FROM custom_profile WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare('DELETE FROM support WHERE created_at < ?').bind(t - 30 * 86400),
     env.DB.prepare('DELETE FROM broadcast_queue WHERE created_at < ?').bind(t - 2 * 86400),
     env.DB.prepare('DELETE FROM broadcasts WHERE done = 1 AND created_at < ?').bind(t - 2 * 86400),

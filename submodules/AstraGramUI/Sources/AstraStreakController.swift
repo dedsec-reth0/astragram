@@ -514,6 +514,8 @@ public enum AstraStreakBot {
         var premiumLooks: [Int64: AstraPremiumLooks.Look]?
         /// The rating levels the people asked about set for themselves (nil from a server before them).
         var ratings: [Int64: Int32]?
+        /// What the account and the people asked about drew on their profiles (nil from a server before it).
+        var profiles: [Int64: AstraSharedProfile]?
         /// This account's own connection asked, so what goes only with it (the look, the rating) was taken.
         var isOwn = false
         /// Which of the people asked about show the AstraGram badge (nil: this account does not show its own, or an
@@ -551,16 +553,19 @@ public enum AstraStreakBot {
         var premiumLook: [String: Any]??
         /// The rating the account set for itself (`.some(nil)` takes it off); sent only with the account's own connection.
         var rating: Int32??
+        /// What the account drew on its profile for others (an empty one takes it off); sent as the rating is.
+        var profile: AstraSharedProfile?
 
         var changesOwnData: Bool {
             return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.transfer != nil || self.wear != nil
         }
     }
 
-    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, rating: Int32?? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
+    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, rating: Int32?? = nil, profile: AstraSharedProfile? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
         var change = VisualGiftsChange()
         change.premiumLook = premiumLook
         change.rating = rating
+        change.profile = profile
         change.set = set
         change.send = send.map { (to: $0.to, gift: $0.gift, text: "", anonymous: false) }
         change.hide = hide
@@ -664,6 +669,19 @@ public enum AstraStreakBot {
             if isOwn, let rating = change.rating {
                 body["rating"] = rating.map { NSNumber(value: $0) as Any } ?? NSNull()
             }
+            if isOwn, let profile = change.profile {
+                var value: [String: Any] = [:]
+                if let wallet = profile.wallet {
+                    value["wallet"] = "\(wallet)"
+                }
+                if profile.isChecked {
+                    value["check"] = true
+                }
+                if !profile.usernames.isEmpty {
+                    value["names"] = profile.usernames
+                }
+                body["profile"] = value.isEmpty ? NSNull() as Any : value as Any
+            }
             AstraStreakBot.request(path: "/api/gifts", token: token, body: body, statusCompletion: { object, status in
                 guard let object = object else {
                     // A token the server does not know: the next one on this device.
@@ -730,6 +748,16 @@ public enum AstraStreakBot {
                     }
                     ratings = levels
                 }
+                var profiles: [Int64: AstraSharedProfile]?
+                if let value = object["profiles"] as? [String: Any] {
+                    var drawn: [Int64: AstraSharedProfile] = [:]
+                    for (user, item) in value {
+                        if let user = Int64(user), let item = item as? [String: Any] {
+                            drawn[user] = AstraSharedProfile(wallet: int64(item["wallet"]), isChecked: (item["check"] as? Bool) == true, usernames: item["names"] as? [String] ?? [])
+                        }
+                    }
+                    profiles = drawn
+                }
                 var result = VisualGiftsResult(
                     users: users,
                     usersDate: usersDate,
@@ -743,6 +771,7 @@ public enum AstraStreakBot {
                 )
                 result.premiumLooks = premiumLooks
                 result.ratings = ratings
+                result.profiles = profiles
                 result.isOwn = isOwn
                 result.badges = (object["badges"] as? [Any]).map { Set($0.compactMap(int64)) }
                 result.upgraded = look((object["upgraded"] as? [String: Any])?["u"])

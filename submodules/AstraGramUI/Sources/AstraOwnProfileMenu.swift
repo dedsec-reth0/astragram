@@ -74,6 +74,43 @@ public func astraOwnProfileMenu(context: AccountContext, present: @escaping (Vie
                 AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.phone = nil })
             })
         }),
+        button(title(strings.ownProfileWallet, values.wallet.map { AstraOwnProfile.gramsText($0, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator) }), {
+            astraOwnProfilePrompt(context: context, title: strings.ownProfileWallet, message: strings.ownProfileWalletHint, value: values.wallet.map { AstraOwnProfile.gramsText($0, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator) }, keyboardType: .decimalPad, apply: { text in
+                guard let nanograms = AstraOwnProfile.parseGrams(text), nanograms > 0 else {
+                    return false
+                }
+                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = nanograms })
+                AstraVisualGifts.sendProfile(context: context)
+                return true
+            }, clear: {
+                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = nil })
+                AstraVisualGifts.sendProfile(context: context)
+            })
+        }),
+        button(title(strings.ownProfileUsernames, values.usernames.map { names in names.count == 1 ? "@\(names[0])" : "\(names.count)" }), {
+            astraOwnProfilePrompt(context: context, title: strings.ownProfileUsernames, message: strings.ownProfileUsernamesHint, value: values.usernames.map { $0.map { "@\($0)" }.joined(separator: " ") }, keyboardType: .asciiCapable, apply: { text in
+                guard let names = AstraOwnProfile.parseUsernames(text) else {
+                    return false
+                }
+                astraSetVisualUsernames(context: context, names: names)
+                return true
+            }, clear: {
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.usernames = nil
+                    $0.freeUsernames = nil
+                })
+                AstraVisualGifts.sendProfile(context: context)
+            })
+        }),
+        button(values.isChecked == true ? strings.ownProfileCheckOff : strings.ownProfileCheckOn, {
+            let isChecked = values.isChecked != true
+            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.isChecked = isChecked ? true : nil })
+            AstraVisualGifts.sendProfile(context: context)
+            AstraHaptics.success()
+            if isChecked {
+                astraToast(context: context, strings.ownProfileCheckAdded)
+            }
+        }),
         button(strings.plugins, {
             push(astraPluginsController(context: context))
         })
@@ -85,6 +122,7 @@ public func astraOwnProfileMenu(context: AccountContext, present: @escaping (Vie
             if hadRating {
                 AstraVisualGifts.sendRating(context: context)
             }
+            AstraVisualGifts.sendProfile(context: context)
             AstraHaptics.success()
         }))
     }
@@ -95,6 +133,40 @@ public func astraOwnProfileMenu(context: AccountContext, present: @escaping (Vie
     ])])
     AstraHaptics.toggle()
     present(sheet)
+}
+
+/// Shows `names` on the own profile at once, then asks Telegram about each: only a name nobody has goes to other people, so
+/// nobody can pass for somebody else with it.
+private func astraSetVisualUsernames(context: AccountContext, names: [String]) {
+    let accountPeerId = context.account.peerId
+    AstraOwnProfile.update(accountPeerId: accountPeerId, {
+        $0.usernames = names
+        $0.freeUsernames = nil
+    })
+    let checks = names.map { name in
+        return context.engine.peers.addressNameAvailability(domain: .account, name: name)
+        |> take(1)
+        |> map { result -> String? in
+            return result == .available ? name : nil
+        }
+        |> timeout(15.0, queue: Queue.mainQueue(), alternate: .single(nil))
+    }
+    let _ = (combineLatest(checks)
+    |> take(1)
+    |> deliverOnMainQueue).start(next: { result in
+        // Changed again meanwhile: the later check answers.
+        guard AstraOwnProfile.values(accountPeerId: accountPeerId).usernames == names else {
+            return
+        }
+        let free = result.compactMap { $0 }
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.freeUsernames = free.isEmpty ? nil : free })
+        AstraVisualGifts.sendProfile(context: context)
+        let taken = names.filter { !free.contains($0) }
+        if !taken.isEmpty {
+            let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+            astraToast(context: context, strings.ownProfileUsernamesTaken(taken.map { "@\($0)" }.joined(separator: ", ")))
+        }
+    })
 }
 
 /// Asks for one value; an empty field brings Telegram's own back (`clear`). `apply` returns false for a text it cannot

@@ -54,6 +54,7 @@ public struct AstraStrings {
     public var saveDeleted: String { t("Сохранять удалённые сообщения", "Save Deleted Messages") }
     public var keepDeletedInChat: String { t("Показывать удалённые в чате", "Keep Deleted in Chat") }
     public var saveInChannels: String { t("Сохранять и в каналах", "Also in Channels") }
+    public var showPreviousText: String { t("Старый текст над изменённым", "Old Text Above Edited") }
     public var saveEdits: String { t("Сохранять историю правок", "Save Edit History") }
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
@@ -480,12 +481,37 @@ public struct AstraStrings {
     }
 
     // The menu a triple tap on the own name opens.
-    public var ownProfileMenuText: String { t("Свои значения в профиле. Это только вид: настоящие баланс, рейтинг и номер не меняются.", "Values of your own on your profile. Only the look: the real balance, rating and number stay as they are.") }
+    public var ownProfileMenuText: String { t("Свои значения в профиле. Это только вид: в Telegram ничего не меняется.", "Values of your own on your profile. Only the look: nothing changes on Telegram.") }
     public var ownProfileStars: String { t("Баланс звёзд", "Stars Balance") }
     public var ownProfileGrams: String { t("Баланс Gram", "Gram Balance") }
     public var ownProfileRating: String { t("Рейтинг", "Rating") }
     public var ownProfilePhone: String { t("Номер", "Number") }
     public var ownProfileAddPhone: String { t("Добавить номер", "Add a Number") }
+    public var ownProfileWallet: String { t("Кошелёк Gram", "Gram Wallet") }
+    public var ownProfileWalletHint: String { t("Баланс под именем в профиле. Другие пользователи AstraGram увидят его со словом «Визуал», если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "The balance under the name on your profile. Other AstraGram users see it with the word \"Visual\" while the AstraGram server connection is on. An empty field brings the real one back.") }
+    public var ownProfileUsernames: String { t("Юзернеймы", "Usernames") }
+    public var ownProfileUsernamesHint: String { t("До 5 через пробел, от 4 символов: латиница, цифры и _. Свободные увидят и другие пользователи AstraGram, с пометкой. Занятые кем-то видны только вам. Пустое поле уберёт их.", "Up to 5 separated by spaces, from 4 characters: Latin letters, digits and _. Other AstraGram users see the free ones too, marked. The ones somebody has are visible only to you. An empty field takes them off.") }
+    public func ownProfileUsernamesTaken(_ names: String) -> String { t("Видно только вам, потому что имя занято или его не удалось проверить: \(names)", "Visible only to you, as the name is taken or could not be checked: \(names)") }
+    public var ownProfileCheckOn: String { t("Поставить галочку", "Add a Check Mark") }
+    public var ownProfileCheckOff: String { t("Убрать галочку", "Take the Check Mark Off") }
+    public var ownProfileCheckAdded: String { t("Галочка в профиле. У себя вы видите синюю, другие пользователи AstraGram видят фиолетовую с пометкой ✎", "The check mark is on your profile. You see a blue one, other AstraGram users a purple one marked ✎") }
+    public func visualCheckExplanation(isOwn: Bool) -> String {
+        return isOwn
+            ? t("Эту галочку вы поставили сами в AstraGram. Telegram аккаунт не подтверждал.", "You added this check mark yourself in AstraGram. Telegram has not verified the account.")
+            : t("Визуальная галочка AstraGram: человек поставил её себе сам. Telegram аккаунт не подтверждал.", "A visual AstraGram check mark the person added themselves. Telegram has not verified the account.")
+    }
+    public var visualWord: String { t("Визуал", "Visual") }
+    public func visualWalletExplanation(isOwn: Bool) -> String {
+        return isOwn
+            ? t("Визуальный баланс: вы поставили его сами, этих денег в кошельке нет.", "A visual balance: you set it yourself, this money is not in the wallet.")
+            : t("Визуальный баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "A visual AstraGram balance the person set themselves: this money is not in the wallet.")
+    }
+    public var visualUsername: String { t("визуальный юзернейм", "visual username") }
+    public func visualUsernameExplanation(isOwn: Bool) -> String {
+        return isOwn
+            ? t("Этот юзернейм вы добавили сами в AstraGram. В Telegram он вам не принадлежит, и найти вас по нему нельзя.", "You added this username yourself in AstraGram. It is not yours on Telegram, and nobody can find you by it.")
+            : t("Визуальный юзернейм AstraGram: человек добавил его себе сам. В Telegram он ему не принадлежит.", "A visual AstraGram username the person added themselves. It is not theirs on Telegram.")
+    }
     public var ownProfileReset: String { t("Вернуть настоящие", "Bring Back the Real Ones") }
     public var ownProfileLocalHint: String { t("Видно только вам. Пустое поле вернёт настоящее значение.", "Only you see it. An empty field brings the real value back.") }
     public var ownProfileRatingHint: String { t("Уровень от 1 до 999. Его увидят и другие пользователи AstraGram, с пометкой ✎, если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "A level from 1 to 999. Other AstraGram users see it too, marked ✎, while the AstraGram server connection is on. An empty field brings the real one back.") }

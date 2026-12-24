@@ -61,4 +61,43 @@ final class AstraOwnProfileTests: XCTestCase {
         AstraOwnProfile.setOthersRating(nil, userId: 5, accountPeerId: account)
         XCTAssertNil(AstraOwnProfile.rating(peerId: self.peer(5), accountPeerId: account))
     }
+
+    func testUsernames() {
+        XCTAssertEqual(AstraOwnProfile.parseUsernames("@monk, Astra_1  monk"), ["monk", "Astra_1"])
+        for text in ["", "abc", "1abcd", "имя_имя", "a b", "aaaa bbbb cccc dddd eeee ffff"] {
+            XCTAssertNil(AstraOwnProfile.parseUsernames(text), text)
+        }
+    }
+
+    /// A name somebody has, or one not checked yet, stays on this device.
+    func testOnlyFreeUsernamesAreShared() {
+        let account = self.peer(987654325)
+        defer {
+            AstraOwnProfile.update(accountPeerId: account, { $0 = AstraOwnProfileValues() })
+            AstraOwnProfile.noteProfileSent(AstraSharedProfile(), accountPeerId: account)
+        }
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
+        AstraOwnProfile.update(accountPeerId: account, { $0.usernames = ["monk", "free_name"] })
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
+        AstraOwnProfile.update(accountPeerId: account, { $0.freeUsernames = ["free_name"] })
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account), AstraSharedProfile(usernames: ["free_name"]))
+        XCTAssertEqual(AstraOwnProfile.drawn(peerId: account, accountPeerId: account).usernames, ["monk", "free_name"])
+        AstraOwnProfile.update(accountPeerId: account, { $0 = AstraOwnProfileValues() })
+        // Taken off: the server is told once.
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account), AstraSharedProfile())
+        AstraOwnProfile.noteProfileSent(AstraSharedProfile(), accountPeerId: account)
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
+    }
+
+    func testOthersProfiles() {
+        let account = self.peer(987654326)
+        AstraOwnProfile.setOthersProfiles([5: AstraSharedProfile(wallet: 1_000_000_000, isChecked: true, usernames: ["free_name", "x"]), 6: AstraSharedProfile(wallet: -1)], accountPeerId: account)
+        defer {
+            AstraOwnProfile.setOthersProfiles([:], accountPeerId: account)
+        }
+        XCTAssertEqual(AstraOwnProfile.drawn(peerId: self.peer(5), accountPeerId: account), AstraSharedProfile(wallet: 1_000_000_000, isChecked: true, usernames: ["free_name"]))
+        XCTAssertTrue(AstraOwnProfile.drawn(peerId: self.peer(6), accountPeerId: account).isEmpty)
+        AstraOwnProfile.setOthersProfile(nil, userId: 5, accountPeerId: account)
+        XCTAssertTrue(AstraOwnProfile.drawn(peerId: self.peer(5), accountPeerId: account).isEmpty)
+    }
 }

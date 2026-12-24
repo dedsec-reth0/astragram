@@ -35,17 +35,19 @@ private final class PeerWalletOverlayComponent: Component {
     let context: AccountContext
     let peer: EnginePeer
     let card: WalletCard?
+    let astraVisual: PeerWalletScreen.AstraVisual?
     let sendMoney: (PeerWalletScreen) -> Void
 
-    init(context: AccountContext, peer: EnginePeer, card: WalletCard?, sendMoney: @escaping (PeerWalletScreen) -> Void) {
+    init(context: AccountContext, peer: EnginePeer, card: WalletCard?, astraVisual: PeerWalletScreen.AstraVisual?, sendMoney: @escaping (PeerWalletScreen) -> Void) {
         self.context = context
         self.peer = peer
         self.card = card
+        self.astraVisual = astraVisual
         self.sendMoney = sendMoney
     }
 
     static func ==(lhs: PeerWalletOverlayComponent, rhs: PeerWalletOverlayComponent) -> Bool {
-        return lhs.context === rhs.context && lhs.peer == rhs.peer && lhs.card == rhs.card
+        return lhs.context === rhs.context && lhs.peer == rhs.peer && lhs.card == rhs.card && lhs.astraVisual == rhs.astraVisual
     }
 
     final class State: ComponentState {
@@ -60,7 +62,9 @@ private final class PeerWalletOverlayComponent: Component {
         var hasOwnWallet: Bool
         private let disposables = DisposableSet()
 
-        init(context: AccountContext, peer: EnginePeer, card: WalletCard?) {
+        init(context: AccountContext, peer: EnginePeer, card: WalletCard?, astraVisual: PeerWalletScreen.AstraVisual?) {
+            // AstraGram: a visual card has no address and no stickers, and the real one never takes its place.
+            let card = astraVisual.map { WalletCard(address: "", balance: $0.balance, stickers: []) } ?? card
             self.peer = peer
             self.card = nil
             self.hasOwnWallet = context.walletContext?.stateValue.walletAddress != nil
@@ -76,7 +80,7 @@ private final class PeerWalletOverlayComponent: Component {
                 if let peer {
                     self.peer = peer
                 }
-                if let cachedData = cachedData as? CachedUserData {
+                if astraVisual == nil, let cachedData = cachedData as? CachedUserData {
                     self.updateCard(cachedData.walletCard, context: context)
                 }
                 self.updated(transition: .immediate)
@@ -125,7 +129,7 @@ private final class PeerWalletOverlayComponent: Component {
     }
 
     func makeState() -> State {
-        return State(context: self.context, peer: self.peer, card: self.card)
+        return State(context: self.context, peer: self.peer, card: self.card, astraVisual: self.astraVisual)
     }
 
     final class View: UIView, UIGestureRecognizerDelegate {
@@ -550,7 +554,9 @@ private final class PeerWalletOverlayComponent: Component {
             var cardTopLimit = max(environment.safeInsets.top, environment.statusBarHeight) + 16.0
             self.noticeContainer.frame = CGRect(origin: .zero, size: availableSize)
             let noticeString: String?
-            if component.peer.id == component.context.account.peerId {
+            if let astraVisual = component.astraVisual {
+                noticeString = astraVisual.text
+            } else if component.peer.id == component.context.account.peerId {
                 noticeString = environment.strings.Wallet_PublicBalanceNotice
             } else if let balance = state.balance {
                 let amount = formatTonAmountText(balance, dateTimeFormat: environment.dateTimeFormat, formatString: environment.strings.Currency_Grams)
@@ -574,7 +580,9 @@ private final class PeerWalletOverlayComponent: Component {
                     ))
                 }
                 let noticeContainerSize = CGSize(width: max(1.0, contentWidth - 64.0), height: availableSize.height)
-                let noticeSize = self.notice.update(transition: .immediate, component: noticeText(blurIsLight ? UIColor(white: 0.63, alpha: 0.6) : UIColor(white: 0.5, alpha: 0.4)), environment: {}, containerSize: noticeContainerSize)
+                // AstraGram: that the money is not real has to be easy to read.
+                let noticeColor = component.astraVisual != nil ? UIColor(white: blurIsLight ? 0.25 : 0.8, alpha: 1.0) : (blurIsLight ? UIColor(white: 0.63, alpha: 0.6) : UIColor(white: 0.5, alpha: 0.4))
+                let noticeSize = self.notice.update(transition: .immediate, component: noticeText(noticeColor), environment: {}, containerSize: noticeContainerSize)
                 let noticeFrame = CGRect(origin: CGPoint(x: floor(centerX - noticeSize.width * 0.5), y: cardTopLimit + 24.0), size: noticeSize)
                 if let noticeView = self.notice.view {
                     if noticeView.superview == nil {
@@ -598,7 +606,7 @@ private final class PeerWalletOverlayComponent: Component {
                     fiatCurrency: state.fiatCurrency,
                     fiatRate: state.fiatRate,
                     dateTimeFormat: environment.dateTimeFormat,
-                    name: state.peer.debugDisplayTitle.uppercased(),
+                    name: (component.astraVisual.map { "\($0.name) " } ?? "") + state.peer.debugDisplayTitle.uppercased(),
                     address: state.address ?? "",
                     isVisible: environment.isVisible,
                     cardPressed: openQr,
@@ -661,6 +669,8 @@ private final class PeerWalletOverlayComponent: Component {
 
             let isOwnWallet = component.peer.id == component.context.account.peerId
             let showsWalletInfo = !isOwnWallet && !state.hasOwnWallet
+            // AstraGram: nobody can send money to a visual card. One's own still opens the real wallet, where there is one.
+            let astraVisualOnly = component.astraVisual != nil && !(isOwnWallet && state.hasOwnWallet)
             let buttonSize = self.sendButton.update(
                 transition: transition,
                 component: AnyComponent(ButtonComponent(
@@ -672,14 +682,16 @@ private final class PeerWalletOverlayComponent: Component {
                         cornerRadius: 26.0
                     ),
                     content: AnyComponentWithIdentity(id: "send", component: AnyComponent(Text(
-                        text: isOwnWallet ? environment.strings.Wallet_Transaction_OpenWallet : (showsWalletInfo ? environment.strings.Wallet_HowDoesItWork : environment.strings.Wallet_SendMoney),
+                        text: astraVisualOnly ? environment.strings.Common_OK : isOwnWallet ? environment.strings.Wallet_Transaction_OpenWallet : (showsWalletInfo ? environment.strings.Wallet_HowDoesItWork : environment.strings.Wallet_SendMoney),
                         font: Font.semibold(17.0),
                         color: buttonForegroundColor
                     ))),
-                    isEnabled: isOwnWallet || showsWalletInfo || (component.context.walletContext != nil && state.card != nil),
+                    isEnabled: astraVisualOnly || isOwnWallet || showsWalletInfo || (component.context.walletContext != nil && state.card != nil),
                     action: {
                         guard let controller = controller() as? PeerWalletScreen else { return }
-                        if showsWalletInfo {
+                        if astraVisualOnly {
+                            controller.finish(animated: true)
+                        } else if showsWalletInfo {
                             controller.push(component.context.sharedContext.makeWalletInfoScreen(context: component.context, mode: .wallet, completion: nil))
                         } else {
                             component.sendMoney(controller)
@@ -714,15 +726,30 @@ private final class PeerWalletOverlayComponent: Component {
 }
 
 public final class PeerWalletScreen: ViewControllerComponentContainer {
+    /// AstraGram: a balance the person drew on their own profile, in place of a wallet.
+    public struct AstraVisual: Equatable {
+        public let balance: Int64
+        /// Stands before the person's name on the card, so a long name is cut and never this.
+        public let name: String
+        /// Says what the balance is, in place of Telegram's line.
+        public let text: String
+
+        public init(balance: Int64, name: String, text: String) {
+            self.balance = balance
+            self.name = name
+            self.text = text
+        }
+    }
+
     private var isFinishing = false
     private var didAnimateIn = false
     private var transitionSource: PeerWalletTransitionSource?
 
-    public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peer: EnginePeer, card: WalletCard?, sourceView: UIView? = nil, sendMoney: @escaping (PeerWalletScreen) -> Void) {
+    public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peer: EnginePeer, card: WalletCard?, astraVisual: AstraVisual? = nil, sourceView: UIView? = nil, sendMoney: @escaping (PeerWalletScreen) -> Void) {
         self.transitionSource = PeerWalletTransitionSource(view: sourceView)
         super.init(
             context: context,
-            component: PeerWalletOverlayComponent(context: context, peer: peer, card: card, sendMoney: sendMoney),
+            component: PeerWalletOverlayComponent(context: context, peer: peer, card: card, astraVisual: astraVisual, sendMoney: sendMoney),
             navigationBarAppearance: .none,
             statusBarStyle: .ignore,
             theme: .default,

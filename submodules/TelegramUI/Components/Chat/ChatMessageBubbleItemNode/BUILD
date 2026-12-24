@@ -69,6 +69,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/ChatMessageEventLogPreviousDescriptionContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageEventLogPreviousLinkContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageEventLogPreviousMessageContentNode",
+        "//submodules/TelegramUI/Components/Chat/AstraPreviousTextBubbleContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageGameBubbleContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageInvoiceBubbleContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageMapBubbleContentNode",

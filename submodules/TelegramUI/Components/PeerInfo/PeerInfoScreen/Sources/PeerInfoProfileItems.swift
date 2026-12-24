@@ -210,11 +210,21 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
+        // AstraGram: usernames the person added to their own profile. One's own stand among the real ones, with the mark;
+        // somebody else's have a row of their own, which says what they are.
+        let astraIsOwn = user.id == context.account.peerId
+        let astraNames = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId).usernames.filter { name in
+            return !user.usernames.contains(where: { $0.username.lowercased() == name.lowercased() }) && user.addressName?.lowercased() != name.lowercased()
+        }
+        let astraExplainName = {
+            astraToast(context: context, AstraStrings(presentationData.strings).visualUsernameExplanation(isOwn: astraIsOwn))
+        }
         if let mainUsername = user.addressName {
             var additionalUsernames: String?
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
-            if !usernames.isEmpty {
-                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(String(usernames.map { "@\($0.username)" }.joined(separator: ", "))).string
+            let shownNames = usernames.map { "@\($0.username)" } + (astraIsOwn ? astraNames.map { "@\($0) \(AstraOwnProfile.mark)" } : [])
+            if !shownNames.isEmpty {
+                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(shownNames.joined(separator: ", ")).string
             }
             
             items[currentPeerInfoSection]!.append(
@@ -230,6 +240,11 @@ func infoItems(
                     }, linkItemAction: { type, item, _, _, progress in
                         if case .tap = type {
                             if case let .mention(username) = item {
+                                if astraIsOwn && astraNames.contains(String(username.dropFirst())) {
+                                    // Not the user's: whoever has it on Telegram must not open here.
+                                    astraExplainName()
+                                    return
+                                }
                                 interaction.openUsername(String(username[username.index(username.startIndex, offsetBy: 1)...]), false, progress)
                             }
                         }
@@ -242,6 +257,14 @@ func infoItems(
                     }
                 )
             )
+        }
+        
+        if !astraNames.isEmpty && (!astraIsOwn || user.addressName == nil) && !user.isScam && !user.isFake {
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: "\(AstraStrings(presentationData.strings).visualUsername) \(AstraOwnProfile.mark)", text: astraNames.map { "@\($0)" }.joined(separator: ", "), textColor: .primary, action: { _, _ in
+                astraExplainName()
+            }, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
         }
         
         if let cachedData = data.cachedData as? CachedUserData {
@@ -1006,13 +1029,6 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
-        // AstraGram: a free visual gift for this person, from AstraGram's gift shop.
-        let giftPeer = EnginePeer(user)
-        items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.gift", label: isRussian ? "Подарок AstraGram" : "AstraGram Gift", text: isRussian ? "Подарить бесплатно" : "Give for Free", textColor: .accent, action: { _, _ in
-            astraOpenGiftShop(context: context, giftTo: giftPeer)
-        }, requestLayout: { animated in
-            interaction.requestLayout(animated)
-        }))
     }
 
     // AstraGram: the numeric ID (in the Bot API form), tap to copy.

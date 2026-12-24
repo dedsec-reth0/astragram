@@ -793,6 +793,7 @@ func historyFillStore(transaction: Transaction, postbox: Postbox, source: FetchM
         case .threadFromChannel:
             location = .Random
         }
+        AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: postbox.mediaBox, messages: answerToStore)
         let _ = transaction.addMessages(answerToStore, location: location)
 
         // A candidate the server answered as gone but written again while the confirmation was in
