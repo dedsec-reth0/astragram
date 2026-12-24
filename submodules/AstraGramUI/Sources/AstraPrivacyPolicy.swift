@@ -155,7 +155,12 @@ public func astraPrivacyPolicyController(context: AccountContext) -> ViewControl
         if value {
             AstraGramSettings.update { $0.serverConnection = true }
             AstraBotGate.clearDeclined(accountPeerId: context.account.peerId)
-            AstraStreakBot.register(context: context)
+            // The switch is for the whole device: the other accounts that agreed connect now too.
+            let _ = (context.sharedContext.activeAccountContexts |> take(1) |> deliverOnMainQueue).start(next: { contexts in
+                for (_, account, _) in contexts.accounts {
+                    AstraStreakBot.register(context: account)
+                }
+            })
             return
         }
         // The switch shows off at once; Cancel turns it back on (a real change, so the list redraws the switch).

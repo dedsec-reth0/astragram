@@ -136,7 +136,7 @@ public enum AstraStreakBot {
     private static var registerLastTry: [EnginePeer.Id: CFAbsoluteTime] = [:]
 
     /// Makes every logged-in account known to the server, whether or not it uses streaks, the badge or gifts: an account
-    /// without a link is linked silently (tried again at most once a day), a linked one says hello (at most once an
+    /// without a link is linked silently (once it worked, again at most once a day), a linked one says hello (at most once an
     /// hour), which is when the admin list last saw it. Nothing at all while the user has the connection off
     /// (`isAvailable`). Main queue only.
     public static func register(context: AccountContext) {
@@ -150,14 +150,34 @@ public enum AstraStreakBot {
             return
         }
         AstraStreakBot.registerLastTry[peerId] = t
+        weak let weakContext = context
         let relink = {
-            let key = "astragram.register.relink.\(peerId.toInt64())"
+            // Noted only once it worked: a try that failed (the network of an account not on screen is still coming up
+            // on a return to the app) kept the account off the server for a day.
+            let key = "astragram.register.relinked.\(peerId.toInt64())"
             let lastRelink = UserDefaults.standard.double(forKey: key)
             if lastRelink > 0.0, t - lastRelink < 86400.0, t >= lastRelink {
                 return
             }
-            UserDefaults.standard.set(t, forKey: key)
-            AstraStreakBot.linkSilently(context: context, completion: { _ in })
+            AstraStreakBot.linkSilently(context: context, completion: { linked in
+                Queue.mainQueue().async {
+                    if linked {
+                        UserDefaults.standard.set(t, forKey: key)
+                        // What waited for the connection (the rating, the gifts) goes now, not at the next refresh.
+                        if let context = weakContext {
+                            AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+                        }
+                    } else {
+                        // Again in a minute (or on a return to the app after that).
+                        AstraStreakBot.registerLastTry[peerId] = t - 3600.0 + 60.0
+                        Queue.mainQueue().after(65.0, {
+                            if let context = weakContext {
+                                AstraStreakBot.register(context: context)
+                            }
+                        })
+                    }
+                }
+            })
         }
         guard let token = AstraStreakBot.token(accountPeerId: peerId) else {
             relink()
