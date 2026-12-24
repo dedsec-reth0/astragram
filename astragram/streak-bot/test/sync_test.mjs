@@ -519,6 +519,13 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('over the budget: badge refused', await badge('B', { show: true, check: [1] }), 429);
   check('over the budget: gifts refused', (await gifts('A', { check: [1] })).status, 429);
   check('no check, no budget needed', (await gifts('A', { check: [] })).status, 200);
+  // A gift that asks about its recipient only still goes through; anything more is refused before the gift is given.
+  q('DELETE FROM visual_gift_sends');
+  const overBudget = await gifts('A', { send: { to: 909, gift: '1' }, check: [909] });
+  check('over the budget: a gift is still given', [overBudget.status, overBudget.body.received[909].length], [200, 1]);
+  check('over the budget: a gift with more IDs refused', [(await gifts('A', { send: { to: 909, gift: '1' }, check: [909, 1] })).status,
+    (await gifts('A', { send: { to: 909, gift: '1' }, check: [1] })).status], [429, 429]);
+  check('a refused gift was not given', q('SELECT COUNT(*) AS c FROM visual_gift_received WHERE to_id = 909')[0].c, 1);
   q('DELETE FROM check_budget');
   check('within the budget', await badge('B', { show: true, check: [1] }), 200);
 
