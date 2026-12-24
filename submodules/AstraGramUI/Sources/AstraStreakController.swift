@@ -134,6 +134,8 @@ public enum AstraStreakBot {
     }
 
     private static var registerLastTry: [EnginePeer.Id: CFAbsoluteTime] = [:]
+    /// Failed links in a row, for the wait before the next try.
+    private static var registerFailures: [EnginePeer.Id: Int] = [:]
 
     /// Makes every logged-in account known to the server, whether or not it uses streaks, the badge or gifts: an account
     /// without a link is linked silently (once it worked, again at most once a day), a linked one says hello (at most once an
@@ -162,15 +164,20 @@ public enum AstraStreakBot {
             AstraStreakBot.linkSilently(context: context, completion: { linked in
                 Queue.mainQueue().async {
                     if linked {
+                        AstraStreakBot.registerFailures[peerId] = nil
                         UserDefaults.standard.set(t, forKey: key)
                         // What waited for the connection (the rating, the gifts) goes now, not at the next refresh.
                         if let context = weakContext {
                             AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
                         }
                     } else {
-                        // Again in a minute (or on a return to the app after that).
-                        AstraStreakBot.registerLastTry[peerId] = t - 3600.0 + 60.0
-                        Queue.mainQueue().after(65.0, {
+                        // Again in 1, 4, 16 and 64 minutes, then every 4 hours (or on a return to the app after that): a
+                        // network that never lets the server through must not mean a request a minute for good.
+                        let failures = AstraStreakBot.registerFailures[peerId] ?? 0
+                        AstraStreakBot.registerFailures[peerId] = failures + 1
+                        let delay = min(60.0 * pow(4.0, Double(min(failures, 5))), 4.0 * 3600.0)
+                        AstraStreakBot.registerLastTry[peerId] = CFAbsoluteTimeGetCurrent() - 3600.0 + delay
+                        Queue.mainQueue().after(delay + 5.0, {
                             if let context = weakContext {
                                 AstraStreakBot.register(context: context)
                             }
@@ -395,6 +402,12 @@ public enum AstraStreakBot {
             AstraStreakBot.request(path: "/api/unlink", token: token, body: [:], completion: { _ in })
         }
         AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+        // Turned on again, the account connects at once, not a day after its last link.
+        UserDefaults.standard.removeObject(forKey: "astragram.register.relinked.\(accountPeerId.toInt64())")
+        Queue.mainQueue().async {
+            AstraStreakBot.registerLastTry[accountPeerId] = nil
+            AstraStreakBot.registerFailures[accountPeerId] = nil
+        }
     }
 
     private static func request(path: String, token: String, body: [String: Any], completion: @escaping ([String: Any]?) -> Void) {
