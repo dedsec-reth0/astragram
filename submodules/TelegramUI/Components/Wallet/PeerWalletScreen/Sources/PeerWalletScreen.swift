@@ -64,7 +64,7 @@ private final class PeerWalletOverlayComponent: Component {
 
         init(context: AccountContext, peer: EnginePeer, card: WalletCard?, astraVisual: PeerWalletScreen.AstraVisual?) {
             // AstraGram: a visual card has no address, and the real one never takes its place.
-            let card = astraVisual.map { PeerWalletScreen.astraVisualCard(balance: $0.balance, gifts: []) } ?? card
+            let card = astraVisual.map { PeerWalletScreen.astraVisualCard(balance: $0.balance, name: "", gifts: []) } ?? card
             self.peer = peer
             self.card = nil
             self.hasOwnWallet = context.walletContext?.stateValue.walletAddress != nil
@@ -89,7 +89,7 @@ private final class PeerWalletOverlayComponent: Component {
                 self.disposables.add((gifts
                 |> deliverOnMainQueue).startStrict(next: { [weak self] gifts in
                     guard let self else { return }
-                    self.updateCard(PeerWalletScreen.astraVisualCard(balance: astraVisual.balance, gifts: gifts), context: context)
+                    self.updateCard(PeerWalletScreen.astraVisualCard(balance: astraVisual.balance, name: "\(astraVisual.name) \(peer.debugDisplayTitle)", gifts: gifts), context: context)
                     self.updated(transition: .immediate)
                 }))
             }
@@ -757,9 +757,14 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
     }
 
     /// AstraGram: the card of a visual balance, with up to three of the person's upgraded gifts as its stickers.
-    fileprivate static func astraVisualCard(balance: Int64, gifts: [StarGift.UniqueGift]) -> WalletCard {
-        // In percent of the card, clear of its amount and QR code.
-        let places: [(x: Double, y: Double, rotation: Double)] = [(55.0, 17.5, -8.0), (35.0, 77.0, 6.0), (62.0, 74.0, 10.0)]
+    fileprivate static func astraVisualCard(balance: Int64, name: String, gifts: [StarGift.UniqueGift]) -> WalletCard {
+        // In percent of the card, clear of its amount and QR code, and of a name too long to end before the lower gifts.
+        let places: [(x: Double, y: Double, rotation: Double)]
+        if name.count > 7 {
+            places = [(58.0, 17.5, -8.0), (30.0, 17.5, 6.0), (84.0, 77.0, 10.0)]
+        } else {
+            places = [(55.0, 17.5, -8.0), (35.0, 77.0, 6.0), (62.0, 74.0, 10.0)]
+        }
         let width = 20.0
         let items = zip(places, gifts).enumerated().map { index, item -> WalletCard.Sticker in
             let (place, gift) = item
