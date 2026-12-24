@@ -638,16 +638,23 @@ final class StarsTransactionsScreenComponent: Component {
                     guard let self, let component = self.component else {
                         return
                     }
-                    let currencyName = isTon ? "Gram" : "Stars"
-                    astraExplainCustomBalance(context: component.context, real: "\(formatBalance(self.starsState?.balance ?? StarsAmount.zero)) \(currencyName)")
+                    let realBalance = self.starsState?.balance ?? StarsAmount.zero
+                    let real = isTon ? "\(formatBalance(realBalance)) Gram" : environment.strings.Stars_Transfer_Info_Stars(Int32(clamping: realBalance.value))
+                    astraExplainCustomBalance(context: component.context, real: real)
                 }
             } else {
                 astraExplainBalance = nil
             }
             
             let formattedBalance = formatBalance(shownBalance) + (astraBalance == nil ? "" : " \(AstraOwnProfile.mark)")
-            let smallLabelFont = Font.regular(11.0)
-            let labelFont = Font.semibold(14.0)
+            // A made-up balance can be longer than any real one: it shrinks to stay clear of the page title.
+            var labelScale: CGFloat = 1.0
+            if astraBalance != nil {
+                let fullWidth = (formattedBalance as NSString).size(withAttributes: [.font: Font.semibold(14.0)]).width
+                labelScale = max(0.5, min(1.0, 80.0 / max(1.0, fullWidth)))
+            }
+            let smallLabelFont = Font.regular(11.0 * labelScale)
+            let labelFont = Font.semibold(14.0 * labelScale)
             let balanceText = tonAmountAttributedString(formattedBalance, integralFont: labelFont, fractionalFont: smallLabelFont, color: environment.theme.actionSheet.primaryTextColor, decimalSeparator: environment.dateTimeFormat.decimalSeparator)
             
             let topBalanceValueSize = self.topBalanceValueView.update(

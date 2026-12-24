@@ -1704,7 +1704,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
 
         // The rating is positioned with a 1 pt overlap at the text's leading edge.
-        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 } ?? 0.0
+        // AstraGram: the mark of a made-up rating sticks out of the badge, so the text starts a little further.
+        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 + (self.astraCustomRating == nil ? 0.0 : 4.0) } ?? 0.0
         let subtitleConstrainedSize: CGSize
         let expandedSubtitleConstrainedSize: CGSize
         if self.isSettings {

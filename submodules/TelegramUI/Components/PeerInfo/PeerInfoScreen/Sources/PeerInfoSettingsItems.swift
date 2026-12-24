@@ -318,8 +318,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             let balanceText: NSAttributedString
             if abs(tonBalance) > 0 || astraOwnValues.nanograms != nil {
                 let formattedLabel = formatTonAmountText(tonBalance, dateTimeFormat: presentationData.dateTimeFormat)
-                let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize / 17.0 * 13.0))
-                let labelFont = Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
+                // AstraGram: a made-up balance can be longer than any real one, and this row's title leaves it little room.
+                let labelScale: CGFloat = astraOwnValues.nanograms == nil ? 1.0 : min(1.0, 9.0 / CGFloat(max(1, formattedLabel.count)))
+                let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * labelScale / 17.0 * 13.0))
+                let labelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * labelScale))
                 let labelColor = presentationData.theme.list.itemSecondaryTextColor
                 balanceText = astraMarked(tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator), isCustom: astraOwnValues.nanograms != nil, font: labelFont, color: labelColor)
             } else {

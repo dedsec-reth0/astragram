@@ -200,14 +200,20 @@ final class StarsBalanceComponent: Component {
             case .stars:
                 formattedLabel = formatStarsAmountText(component.count, dateTimeFormat: component.dateTimeFormat)
             }
-            let labelFont: UIFont
-            if formattedLabel.contains(component.dateTimeFormat.decimalSeparator) {
-                labelFont = Font.with(size: 48.0, design: .round, weight: .semibold)
-            } else {
-                labelFont = Font.with(size: 48.0, design: .round, weight: .semibold)
+            let makeBalanceString: (CGFloat) -> NSAttributedString = { scale in
+                let labelFont = Font.with(size: 48.0 * scale, design: .round, weight: .semibold)
+                let smallLabelFont = Font.with(size: 32.0 * scale, design: .round, weight: .regular)
+                return tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: component.theme.list.itemPrimaryTextColor, decimalSeparator: component.dateTimeFormat.decimalSeparator)
             }
-            let smallLabelFont = Font.with(size: 32.0, design: .round, weight: .regular)
-            let balanceString = tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: component.theme.list.itemPrimaryTextColor, decimalSeparator: component.dateTimeFormat.decimalSeparator)
+            var balanceString = makeBalanceString(1.0)
+            if component.astraExplainBalance != nil {
+                // A made-up balance can be longer than any real one: it shrinks to stay on one line beside the icon.
+                let maxWidth = availableSize.width - sideInset * 2.0 - 56.0
+                let fullWidth = balanceString.size().width
+                if fullWidth > maxWidth {
+                    balanceString = makeBalanceString(maxWidth / fullWidth)
+                }
+            }
             let titleSize = self.title.update(
                 transition: .immediate,
                 component: AnyComponent(
