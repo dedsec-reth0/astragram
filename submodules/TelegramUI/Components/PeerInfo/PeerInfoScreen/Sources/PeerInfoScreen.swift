@@ -392,6 +392,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     let sourceMessageId: EngineMessage.Id?
     var canDeleteReaction = false
     var dataDisposable: Disposable?
+    /// AstraGram: redraws the profile when a made-up value on it changes.
+    private var astraOwnProfileDisposable: Disposable?
+    private var astraTripleTapDelegate: AstraTripleTapDelegate?
     
     let activeActionDisposable = MetaDisposable()
     let logoutConfirmationDisposable = MetaDisposable()
@@ -2262,10 +2265,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     return
                 }
                 var actions: [ContextMenuAction] = []
-                if copyPhone, let phone = user.phone, !phone.isEmpty {
+                let customPhone = AstraOwnProfile.values(accountPeerId: strongSelf.context.account.peerId).phone
+                if copyPhone, let phone = customPhone ?? user.phone, !phone.isEmpty {
                     actions.append(ContextMenuAction(content: .text(title: strongSelf.presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: strongSelf.presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
                         if let strongSelf = self {
-                            UIPasteboard.general.string = formatPhoneNumber(context: strongSelf.context, number: phone)
+                            UIPasteboard.general.string = customPhone ?? formatPhoneNumber(context: strongSelf.context, number: phone)
                             
                             let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                             strongSelf.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
@@ -2771,6 +2775,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     
     deinit {
         self.dataDisposable?.dispose()
+        self.astraOwnProfileDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
         self.activeActionDisposable.dispose()
@@ -2815,6 +2820,38 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 return false
             }
         }
+
+        self.astraOwnProfileDisposable = (AstraOwnProfile.changes
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.requestLayout(animated: false)
+        })
+        if self.isSettings || self.isMyProfile {
+            // AstraGram: three taps on the own name open the menu of made-up values. The taps still reach what is under
+            // them.
+            let delegate = AstraTripleTapDelegate(shouldReceive: { [weak self] touch in
+                guard let self else {
+                    return false
+                }
+                return self.headerNode.astraNameContains(touch.location(in: self.headerNode.view))
+            })
+            self.astraTripleTapDelegate = delegate
+            let recognizer = UITapGestureRecognizer(target: self, action: #selector(self.astraTripleTapped(_:)))
+            recognizer.numberOfTapsRequired = 3
+            recognizer.cancelsTouchesInView = false
+            recognizer.delegate = delegate
+            self.view.addGestureRecognizer(recognizer)
+        }
+    }
+
+    @objc private func astraTripleTapped(_ recognizer: UITapGestureRecognizer) {
+        guard case .ended = recognizer.state else {
+            return
+        }
+        astraOwnProfileMenu(context: self.context, present: { [weak self] controller in
+            self?.controller?.present(controller, in: .window(.root))
+        }, push: { [weak self] controller in
+            self?.controller?.push(controller)
+        })
     }
         
     var canAttachVideo: Bool?
@@ -7848,6 +7885,23 @@ struct ClearPeerHistory {
                 canClearForEveryone = .user
             }
         }
+    }
+}
+
+/// AstraGram: lets the triple tap on the own name work beside every other gesture, and only there.
+private final class AstraTripleTapDelegate: NSObject, UIGestureRecognizerDelegate {
+    private let shouldReceive: (UITouch) -> Bool
+
+    init(shouldReceive: @escaping (UITouch) -> Bool) {
+        self.shouldReceive = shouldReceive
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        return self.shouldReceive(touch)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
     }
 }
 

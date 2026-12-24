@@ -399,6 +399,9 @@ public enum AstraVisualGifts {
         if replaceLooks, let premiumLooks = result.premiumLooks {
             let _ = AstraPremiumLooks.update(premiumLooks, account: context.account).start()
         }
+        if replaceLooks, let ratings = result.ratings {
+            AstraOwnProfile.setOthersRatings(ratings, accountPeerId: accountPeerId)
+        }
     }
 
     enum ChangeResult {
@@ -855,8 +858,30 @@ public enum AstraVisualGifts {
         if let looks = result.premiumLooks {
             let _ = AstraPremiumLooks.update(userId: user, look: looks[user], account: context.account).start()
         }
+        if let ratings = result.ratings {
+            AstraOwnProfile.setOthersRating(ratings[user], userId: user, accountPeerId: accountPeerId)
+        }
         if let badges = result.badges, AstraGramSettings.current.astraBadge {
             AstraBadge.setUser(user, shows: badges.contains(user), accountPeerId: accountPeerId)
+        }
+    }
+
+    /// Tells the server the rating the account set for itself, right after a change; one that does not get there goes
+    /// with the next refresh.
+    static func sendRating(context: AccountContext) {
+        let accountPeerId = context.account.peerId
+        guard let rating = AstraOwnProfile.ratingToSend(accountPeerId: accountPeerId), AstraStreakBot.isAvailable, AstraStreakBot.isLinked(accountPeerId: accountPeerId) else {
+            return
+        }
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, rating: .some(rating), check: [], completion: { result in
+            AstraVisualGifts.noteRatingTaken(result, rating: rating, accountPeerId: accountPeerId)
+        })
+    }
+
+    /// A server that knows ratings answers with them: only then has it taken the one sent.
+    private static func noteRatingTaken(_ result: AstraStreakBot.VisualGiftsResult?, rating: Int32?, accountPeerId: EnginePeer.Id) {
+        if let result, result.status == 200, result.isOwn, result.ratings != nil {
+            AstraOwnProfile.noteRatingSent(rating, accountPeerId: accountPeerId)
         }
     }
 
@@ -865,7 +890,7 @@ public enum AstraVisualGifts {
     /// the first call only. Any batch failing fails the whole (a part would drop the others' gifts when stored).
     private static let checkBatch = 300
 
-    private static func visualGiftsInBatches(accountPeerId: EnginePeer.Id, set mine: [Int64]?, premiumLook: [String: Any]??, check: [Int64], completion: @escaping (AstraStreakBot.VisualGiftsResult?) -> Void) {
+    private static func visualGiftsInBatches(accountPeerId: EnginePeer.Id, set mine: [Int64]?, premiumLook: [String: Any]??, rating: Int32??, check: [Int64], completion: @escaping (AstraStreakBot.VisualGiftsResult?) -> Void) {
         var batches: [[Int64]] = stride(from: 0, to: check.count, by: AstraVisualGifts.checkBatch).map { Array(check[$0 ..< min($0 + AstraVisualGifts.checkBatch, check.count)]) }
         if batches.isEmpty {
             batches = [[]]
@@ -873,7 +898,7 @@ public enum AstraVisualGifts {
         var merged: AstraStreakBot.VisualGiftsResult?
         func step(_ index: Int) {
             let first = index == 0
-            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: first ? mine : nil, premiumLook: first ? premiumLook : nil, check: batches[index], completion: { result in
+            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: first ? mine : nil, premiumLook: first ? premiumLook : nil, rating: first ? rating : nil, check: batches[index], completion: { result in
                 Queue.mainQueue().async {
                     guard let result, result.status == 200 else {
                         completion(result?.status == 200 ? nil : result)
@@ -889,6 +914,9 @@ public enum AstraVisualGifts {
                         }
                         if let looks = result.premiumLooks {
                             current.premiumLooks = (current.premiumLooks ?? [:]).merging(looks, uniquingKeysWith: { _, new in new })
+                        }
+                        if let ratings = result.ratings {
+                            current.ratings = (current.ratings ?? [:]).merging(ratings, uniquingKeysWith: { _, new in new })
                         }
                         merged = current
                     } else {
@@ -1003,14 +1031,18 @@ public enum AstraVisualGifts {
             if case let .user(user)? = account {
                 premiumLook = .some(AstraLocalPremium.sharedLook(account: user))
             }
+            let rating = AstraOwnProfile.ratingToSend(accountPeerId: accountPeerId)
             // Opened profiles first, so they are always in the answer.
             let extra = AstraVisualGifts.extraLookups[accountPeerId] ?? []
             check = check.filter { extra.contains($0) } + check.filter { !extra.contains($0) }
-            AstraVisualGifts.visualGiftsInBatches(accountPeerId: accountPeerId, set: mine, premiumLook: premiumLook, check: check, completion: { result in
+            AstraVisualGifts.visualGiftsInBatches(accountPeerId: accountPeerId, set: mine, premiumLook: premiumLook, rating: rating, check: check, completion: { result in
                 Queue.mainQueue().async {
                     guard let result = result, result.status == 200 else {
                         completion(false)
                         return
+                    }
+                    if let rating {
+                        AstraVisualGifts.noteRatingTaken(result, rating: rating, accountPeerId: accountPeerId)
                     }
                     var stored: [String: [String]] = [:]
                     for (user, gifts) in result.users where !gifts.isEmpty {

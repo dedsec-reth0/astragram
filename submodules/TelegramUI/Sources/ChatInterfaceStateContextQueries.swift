@@ -283,8 +283,9 @@ private func updatedContextQueryResultStateForQuery(context: AccountContext, pee
                 var matching = commands.filter { $0.name.lowercased().hasPrefix(normalizedQuery) }.map { command -> ChatInputTextCommand in
                     return .astraPlugin(AstraChatPluginCommand(name: command.name, hint: command.hint(russian: russian), pluginTitle: command.plugin.title(russian: russian), category: command.plugin.category))
                 }
-                if commands.isEmpty && normalizedQuery.isEmpty {
-                    // Without a plugin that has commands the dot would show nothing at all.
+                if "plugins".hasPrefix(normalizedQuery) {
+                    // ".plugin" opens the store from any chat, and without a plugin that has commands the dot alone
+                    // would show nothing at all.
                     matching.append(.astraPluginStore)
                 }
                 return { _ in return .commands(ChatInputQueryCommandsResult(

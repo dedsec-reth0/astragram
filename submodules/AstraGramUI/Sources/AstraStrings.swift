@@ -479,6 +479,25 @@ public struct AstraStrings {
         return t("Плагин из магазина заменит установленный из файла \(old). Данные старого плагина будут удалены.", "The store's plugin replaces \(old), installed from a file. What the old plugin kept is deleted.")
     }
 
+    // The menu a triple tap on the own name opens.
+    public var ownProfileMenuText: String { t("Свои значения в профиле. Это только вид: настоящие баланс, рейтинг и номер не меняются.", "Values of your own on your profile. Only the look: the real balance, rating and number stay as they are.") }
+    public var ownProfileStars: String { t("Баланс звёзд", "Stars Balance") }
+    public var ownProfileGrams: String { t("Баланс Gram", "Gram Balance") }
+    public var ownProfileRating: String { t("Рейтинг", "Rating") }
+    public var ownProfilePhone: String { t("Номер", "Number") }
+    public var ownProfileAddPhone: String { t("Добавить номер", "Add a Number") }
+    public var ownProfileReset: String { t("Вернуть настоящие", "Bring Back the Real Ones") }
+    public var ownProfileLocalHint: String { t("Видно только вам. Пустое поле вернёт настоящее значение.", "Only you see it. An empty field brings the real value back.") }
+    public var ownProfileRatingHint: String { t("Уровень от 1 до 999. Его увидят и другие пользователи AstraGram, с пометкой ✎, если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "A level from 1 to 999. Other AstraGram users see it too, marked ✎, while the AstraGram server connection is on. An empty field brings the real one back.") }
+    public var ownProfileBadValue: String { t("Такое значение не подходит", "This value does not fit") }
+    public var ownProfileCustomPhone: String { t("свой номер, виден только вам", "made-up number, only you see it") }
+    public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {
+        let real = realLevel.map { t(" Уровень в Telegram: \($0).", " The level in Telegram: \($0).") } ?? ""
+        return (isOwn
+            ? t("Этот рейтинг вы поставили сами в AstraGram.", "You set this rating yourself in AstraGram.")
+            : t("Этот рейтинг человек поставил себе сам в AstraGram, он не от Telegram.", "This person set the rating themselves in AstraGram, it is not Telegram's.")) + real
+    }
+
     // Pin history
     public var pinHistory: String { t("История закрепов", "Pin History") }
     public var pinHistoryLost: String { t("ПРОПАВШИЕ ЗАКРЕПЫ", "LOST PINS") }

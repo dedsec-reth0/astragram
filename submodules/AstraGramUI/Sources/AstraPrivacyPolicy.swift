@@ -37,8 +37,8 @@ public enum AstraPrivacyPolicy {
                 "При первом входе приложение предлагает запустить @infoastragram_bot — можно согласиться или нажать «Не подключать». Если запустить, Telegram передаёт боту ваш ID, имя, username и язык, а бот присылает новости и обновления AstraGram. /stop выключает и напоминания, и рассылку.",
                 "On first login the app offers to start @infoastragram_bot — you can agree or tap Don't Connect. If you start it, Telegram gives the bot your ID, name, username and language, and the bot sends AstraGram news and updates. /stop turns off both reminders and announcements.")),
             Section(title: t("Подарки и оформление", "Gifts and profile look"), text: t(
-                "Чтобы показать подарки и оформление AstraGram у людей, приложение раз в 30 минут и при открытии профиля отправляет на сервер ID ваших чатов, контактов и открытых профилей (до 1000). Сервер отвечает только про тех, кто пользуется AstraGram, и сам список не сохраняет. Число проверок ограничено, чтобы никто не мог перебрать всех подряд.\n\nВаши подарки и оформление (эмодзи-статус, цвета) видят другие пользователи AstraGram. Для подаренного подарка сервер хранит, кому, какой и подпись; получатель видит отправителя, если подарок не анонимный.",
-                "To show people's AstraGram gifts and look, every 30 minutes and when you open a profile the app sends the server the IDs of your chats, contacts and opened profiles (up to 1000). The server answers only about people who use AstraGram and doesn't keep the list. Lookups are limited so nobody can sweep through everyone.\n\nOther AstraGram users see your gifts and look (emoji status, colours). For a gift you send, the server keeps who it's for, which gift and the caption; the recipient sees the sender unless the gift is anonymous.")),
+                "Чтобы показать подарки и оформление AstraGram у людей, приложение раз в 30 минут и при открытии профиля отправляет на сервер ID ваших чатов, контактов и открытых профилей (до 1000). Сервер отвечает только про тех, кто пользуется AstraGram, и сам список не сохраняет. Число проверок ограничено, чтобы никто не мог перебрать всех подряд.\n\nВаши подарки, оформление (эмодзи-статус, цвета) и рейтинг, который вы поставили себе сами, видят другие пользователи AstraGram. Для подаренного подарка сервер хранит, кому, какой и подпись; получатель видит отправителя, если подарок не анонимный.",
+                "To show people's AstraGram gifts and look, every 30 minutes and when you open a profile the app sends the server the IDs of your chats, contacts and opened profiles (up to 1000). The server answers only about people who use AstraGram and doesn't keep the list. Lookups are limited so nobody can sweep through everyone.\n\nOther AstraGram users see your gifts, your look (emoji status, colours) and a rating you set for yourself. For a gift you send, the server keeps who it's for, which gift and the caption; the recipient sees the sender unless the gift is anonymous.")),
             Section(title: t("Огоньки", "Streaks"), text: t(
                 "Только для огоньков, которые вы начали сами: ID собеседника, сколько сообщений за день написали вы и он, длина серии, восстановления и часовой пояс. Тексты сообщений не отправляются никогда. Собеседник, запустивший бота, видит ваше имя и ваш общий огонёк.",
                 "Only for streaks you started: the other person's ID, how many messages each of you wrote that day, the streak length, restores and your time zone. Message texts are never sent. The other person, if they started the bot, sees your name and your shared streak.")),
@@ -155,7 +155,12 @@ public func astraPrivacyPolicyController(context: AccountContext) -> ViewControl
         if value {
             AstraGramSettings.update { $0.serverConnection = true }
             AstraBotGate.clearDeclined(accountPeerId: context.account.peerId)
-            AstraStreakBot.register(context: context)
+            // The switch is for the whole device: the other accounts that agreed connect now too.
+            let _ = (context.sharedContext.activeAccountContexts |> take(1) |> deliverOnMainQueue).start(next: { contexts in
+                for (_, account, _) in contexts.accounts {
+                    AstraStreakBot.register(context: account)
+                }
+            })
             return
         }
         // The switch shows off at once; Cancel turns it back on (a real change, so the list redraws the switch).

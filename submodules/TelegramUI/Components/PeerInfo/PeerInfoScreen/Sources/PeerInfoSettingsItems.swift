@@ -293,15 +293,18 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             interaction.openSettings(.premium)
         }))
     }
-    if let starsState = data.starsState {
-        if !isPremiumDisabled || abs(starsState.balance.value) > 0 {
+    // AstraGram: the balances the user made up (the triple tap menu) stand in for the real ones here, with a mark. The
+    // screens these rows open, and everything that spends, keep the real balance.
+    let astraOwnValues = AstraOwnProfile.values(accountPeerId: context.account.peerId)
+    if let starsBalance = astraOwnValues.stars.map({ StarsAmount(value: $0, nanos: 0) }) ?? data.starsState?.balance {
+        if !isPremiumDisabled || abs(starsBalance.value) > 0 {
             let balanceText: NSAttributedString
-            if abs(starsState.balance.value) > 0 {
-                let formattedLabel = formatStarsAmountText(starsState.balance, dateTimeFormat: presentationData.dateTimeFormat)
+            if abs(starsBalance.value) > 0 || astraOwnValues.stars != nil {
+                let formattedLabel = formatStarsAmountText(starsBalance, dateTimeFormat: presentationData.dateTimeFormat)
                 let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize / 17.0 * 13.0))
                 let labelFont = Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
                 let labelColor = presentationData.theme.list.itemSecondaryTextColor
-                balanceText = tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator)
+                balanceText = astraMarked(tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator), isCustom: astraOwnValues.stars != nil, font: labelFont, color: labelColor)
             } else {
                 balanceText = NSAttributedString()
             }
@@ -310,15 +313,15 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
     }
-    if let tonState = data.tonState {
-        if abs(tonState.balance.value) > 0 {
+    if let tonBalance = astraOwnValues.nanograms ?? data.tonState?.balance.value {
+        if abs(tonBalance) > 0 || astraOwnValues.nanograms != nil {
             let balanceText: NSAttributedString
-            if abs(tonState.balance.value) > 0 {
-                let formattedLabel = formatTonAmountText(tonState.balance.value, dateTimeFormat: presentationData.dateTimeFormat)
+            if abs(tonBalance) > 0 || astraOwnValues.nanograms != nil {
+                let formattedLabel = formatTonAmountText(tonBalance, dateTimeFormat: presentationData.dateTimeFormat)
                 let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize / 17.0 * 13.0))
                 let labelFont = Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
                 let labelColor = presentationData.theme.list.itemSecondaryTextColor
-                balanceText = tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator)
+                balanceText = astraMarked(tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator), isCustom: astraOwnValues.nanograms != nil, font: labelFont, color: labelColor)
             } else {
                 balanceText = NSAttributedString()
             }
@@ -577,5 +580,15 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
             result.append((section, sectionItems))
         }
     }
+    return result
+}
+
+/// AstraGram: a balance with the mark of a made-up value after it.
+private func astraMarked(_ text: NSAttributedString, isCustom: Bool, font: UIFont, color: UIColor) -> NSAttributedString {
+    if !isCustom {
+        return text
+    }
+    let result = NSMutableAttributedString(attributedString: text)
+    result.append(NSAttributedString(string: " " + AstraOwnProfile.mark, font: font, textColor: color))
     return result
 }

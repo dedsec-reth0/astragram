@@ -134,9 +134,11 @@ public enum AstraStreakBot {
     }
 
     private static var registerLastTry: [EnginePeer.Id: CFAbsoluteTime] = [:]
+    /// Failed links in a row, for the wait before the next try.
+    private static var registerFailures: [EnginePeer.Id: Int] = [:]
 
     /// Makes every logged-in account known to the server, whether or not it uses streaks, the badge or gifts: an account
-    /// without a link is linked silently (tried again at most once a day), a linked one says hello (at most once an
+    /// without a link is linked silently (once it worked, again at most once a day), a linked one says hello (at most once an
     /// hour), which is when the admin list last saw it. Nothing at all while the user has the connection off
     /// (`isAvailable`). Main queue only.
     public static func register(context: AccountContext) {
@@ -150,14 +152,39 @@ public enum AstraStreakBot {
             return
         }
         AstraStreakBot.registerLastTry[peerId] = t
+        weak let weakContext = context
         let relink = {
-            let key = "astragram.register.relink.\(peerId.toInt64())"
+            // Noted only once it worked: a try that failed (the network of an account not on screen is still coming up
+            // on a return to the app) kept the account off the server for a day.
+            let key = "astragram.register.relinked.\(peerId.toInt64())"
             let lastRelink = UserDefaults.standard.double(forKey: key)
             if lastRelink > 0.0, t - lastRelink < 86400.0, t >= lastRelink {
                 return
             }
-            UserDefaults.standard.set(t, forKey: key)
-            AstraStreakBot.linkSilently(context: context, completion: { _ in })
+            AstraStreakBot.linkSilently(context: context, completion: { linked in
+                Queue.mainQueue().async {
+                    if linked {
+                        AstraStreakBot.registerFailures[peerId] = nil
+                        UserDefaults.standard.set(t, forKey: key)
+                        // What waited for the connection (the rating, the gifts) goes now, not at the next refresh.
+                        if let context = weakContext {
+                            AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+                        }
+                    } else {
+                        // Again in 1, 4, 16 and 64 minutes, then every 4 hours (or on a return to the app after that): a
+                        // network that never lets the server through must not mean a request a minute for good.
+                        let failures = AstraStreakBot.registerFailures[peerId] ?? 0
+                        AstraStreakBot.registerFailures[peerId] = failures + 1
+                        let delay = min(60.0 * pow(4.0, Double(min(failures, 5))), 4.0 * 3600.0)
+                        AstraStreakBot.registerLastTry[peerId] = CFAbsoluteTimeGetCurrent() - 3600.0 + delay
+                        Queue.mainQueue().after(delay + 5.0, {
+                            if let context = weakContext {
+                                AstraStreakBot.register(context: context)
+                            }
+                        })
+                    }
+                }
+            })
         }
         guard let token = AstraStreakBot.token(accountPeerId: peerId) else {
             relink()
@@ -187,9 +214,14 @@ public enum AstraStreakBot {
         // Called exactly once: with the bot found, or with false when it cannot be found (no network, the lookup
         // ending without a result, or no answer in 10 s), so the caller always goes on (the invite is still sent).
         var finished = false
+        var found = false
+        // Telegram keeps the connection of the account on screen only; another account's requests here would wait until
+        // it is opened. It counts as in use until the bot is connected.
+        let inUse = context.sharedContext.setAccountUserInterfaceInUse(account.id)
         let finish: (Bool) -> Void = { linked in
             if !finished {
                 finished = true
+                inUse.dispose()
                 completion(linked)
             }
         }
@@ -207,12 +239,20 @@ public enum AstraStreakBot {
                 finish(false)
                 return
             }
+            found = true
             let fallback = {
                 AstraStreakBot.setToken(token, accountPeerId: account.peerId)
                 // messages.startBot, not a sent message: the token must not pass through the plugins' outgoing hook
                 // (a plugin could read it or put its own token in its place). The bot still gets "/start l<token>".
-                let _ = engine.messages.requestStartBot(botPeerId: peer.id, payload: "l\(token)").startStandalone()
-                finish(true)
+                // Connected only once Telegram took the start: without that the server does not know the token.
+                let _ = (engine.messages.requestStartBot(botPeerId: peer.id, payload: "l\(token)")
+                |> map { _ -> Bool in true }
+                |> then(.single(true))
+                |> take(1)
+                |> timeout(10.0, queue: Queue.mainQueue(), alternate: .single(false))
+                |> deliverOnMainQueue).startStandalone(next: { started in
+                    finish(started)
+                })
             }
             var base = AstraStreakBot.serverURL
             while base.hasSuffix("/") {
@@ -242,7 +282,10 @@ public enum AstraStreakBot {
                 })
             })
         }, completed: {
-            finish(false)
+            // The lookup also completes right after it found the bot, long before the server answers the login.
+            if !found {
+                finish(false)
+            }
         })
     }
 
@@ -375,6 +418,12 @@ public enum AstraStreakBot {
             AstraStreakBot.request(path: "/api/unlink", token: token, body: [:], completion: { _ in })
         }
         AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+        // Turned on again, the account connects at once, not a day after its last link.
+        UserDefaults.standard.removeObject(forKey: "astragram.register.relinked.\(accountPeerId.toInt64())")
+        Queue.mainQueue().async {
+            AstraStreakBot.registerLastTry[accountPeerId] = nil
+            AstraStreakBot.registerFailures[accountPeerId] = nil
+        }
     }
 
     private static func request(path: String, token: String, body: [String: Any], completion: @escaping ([String: Any]?) -> Void) {
@@ -463,6 +512,10 @@ public enum AstraStreakBot {
         var worn: [Int64: AstraWornGift]?
         /// The Local Premium looks of the account and of the people asked about (nil from an older server).
         var premiumLooks: [Int64: AstraPremiumLooks.Look]?
+        /// The rating levels the people asked about set for themselves (nil from a server before them).
+        var ratings: [Int64: Int32]?
+        /// This account's own connection asked, so what goes only with it (the look, the rating) was taken.
+        var isOwn = false
         /// Which of the people asked about show the AstraGram badge (nil: this account does not show its own, or an
         /// older server).
         var badges: Set<Int64>?
@@ -496,15 +549,18 @@ public enum AstraStreakBot {
         var wear: String??
         /// The account's Local Premium look (`.some(nil)` takes it off); sent only with the account's own connection.
         var premiumLook: [String: Any]??
+        /// The rating the account set for itself (`.some(nil)` takes it off); sent only with the account's own connection.
+        var rating: Int32??
 
         var changesOwnData: Bool {
             return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.transfer != nil || self.wear != nil
         }
     }
 
-    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
+    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, rating: Int32?? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
         var change = VisualGiftsChange()
         change.premiumLook = premiumLook
+        change.rating = rating
         change.set = set
         change.send = send.map { (to: $0.to, gift: $0.gift, text: "", anonymous: false) }
         change.hide = hide
@@ -605,6 +661,9 @@ public enum AstraStreakBot {
             if isOwn, let premiumLook = change.premiumLook {
                 body["premiumLook"] = premiumLook.map { $0 as Any } ?? NSNull()
             }
+            if isOwn, let rating = change.rating {
+                body["rating"] = rating.map { NSNumber(value: $0) as Any } ?? NSNull()
+            }
             AstraStreakBot.request(path: "/api/gifts", token: token, body: body, statusCompletion: { object, status in
                 guard let object = object else {
                     // A token the server does not know: the next one on this device.
@@ -661,6 +720,16 @@ public enum AstraStreakBot {
                     }
                     premiumLooks = looks
                 }
+                var ratings: [Int64: Int32]?
+                if let value = object["ratings"] as? [String: Any] {
+                    var levels: [Int64: Int32] = [:]
+                    for (user, level) in value {
+                        if let user = Int64(user), let level = int64(level) {
+                            levels[user] = Int32(clamping: level)
+                        }
+                    }
+                    ratings = levels
+                }
                 var result = VisualGiftsResult(
                     users: users,
                     usersDate: usersDate,
@@ -673,6 +742,8 @@ public enum AstraStreakBot {
                     sent: int64(object["sent"])
                 )
                 result.premiumLooks = premiumLooks
+                result.ratings = ratings
+                result.isOwn = isOwn
                 result.badges = (object["badges"] as? [Any]).map { Set($0.compactMap(int64)) }
                 result.upgraded = look((object["upgraded"] as? [String: Any])?["u"])
                 result.transferred = int64(object["transferred"])

@@ -364,6 +364,22 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('A', { premiumLook: null, check: [] });
   check('turned off', r.body.premiumLooks[100], undefined);
 
+  // 9j. A rating set for oneself: seen by others, kept when the app says nothing, junk refused, taken off.
+  r = await gifts('A', { rating: 77, check: [] });
+  check('own rating comes back', r.body.ratings, { 100: 77 });
+  r = await gifts('A', { check: [] });
+  check('rating kept', r.body.ratings[100], 77);
+  r = await gifts('C', { check: [100, 101] });
+  check('others see the rating', r.body.ratings, { 100: 77 });
+  for (const bad of [0, -1, 1000, 1.5, '50', {}]) {
+    await gifts('A', { rating: 77, check: [] });
+    r = await gifts('A', { rating: bad, check: [] });
+    check(`bad rating ${JSON.stringify(bad)} is none`, r.body.ratings, {});
+  }
+  await gifts('A', { rating: 5, check: [] });
+  r = await gifts('A', { rating: null, check: [] });
+  check('rating taken off', r.body.ratings, {});
+
   // 9j. Gifts asked about with another linked account's token come back for that account too.
   r = await gifts('A', { check: [100] });
   check('the token owner is not dropped from check', Array.isArray(r.body.users[100]), true);
@@ -787,6 +803,21 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('site admin: listed among restrictions', (await panel('bans', { pass: boss.pass })).body.list.map((x) => [x.id, x.kind, x.reason]), [[610, 'mute', 'спам']]);
   r = await panel('lift', { pass: boss.pass, id: 610, kind: 'mute' });
   check('site admin: restriction lifted', [r.body.ok, q('SELECT COUNT(*) AS c FROM bot_bans')[0].c], [true, 0]);
+  // /rules answers everybody, a banned person too, who gets nothing else.
+  const said = async (text, id = 610) => {
+    sent.length = 0;
+    await tgUpdate({ message: { message_id: 1, from: { id, first_name: 'R', language_code: 'ru' }, chat: { id, type: 'private' }, text } }, secret);
+    return sent.filter((x) => x.chat_id === id && x.text).map((x) => x.text).join('\n');
+  };
+  check('rules: shown', /Что нельзя/.test(await said('/rules')), true);
+  check('rules: shown to the admin', /Что нельзя/.test(await said('/rules', ADMIN)), true);
+  sent.length = 0;
+  await panel('restrict', { pass: boss.pass, id: 610, kind: 'ban', reason: 'реклама' });
+  check('rules: named in the notice of a ban', sent.some((x) => x.chat_id === 610 && /реклама[\s\S]*\/rules/.test(x.text || '')), true);
+  check('rules: shown to a banned person', /Что нельзя/.test(await said('/rules')), true);
+  check('privacy: shown to a banned person', /Что хранит/.test(await said('/privacy')), true);
+  check('rules: nothing else for a banned person', await said('/menu'), '');
+  await panel('lift', { pass: boss.pass, id: 610, kind: 'ban' });
   check('site admin: cannot restrict themselves', (await panel('restrict', { pass: boss.pass, id: ADMIN, kind: 'ban' })).body.ok, false);
   // A broadcast goes only after the preview is confirmed, and only once.
   const queued = () => q('SELECT COUNT(*) AS c FROM broadcast_queue')[0].c;
@@ -872,10 +903,11 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q("INSERT OR REPLACE INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (200, 'C', '', 'c', 1)");
   q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (200, 0, 0)');
   q("INSERT OR REPLACE INTO premium_look (tg_id, look, updated_at) VALUES (200, '{}', 1)");
+  q('INSERT OR REPLACE INTO custom_rating (tg_id, level, updated_at) VALUES (200, 5, 1)');
   q("INSERT INTO feedback (kind, text, tg_id, verified, ip, app, created_at) VALUES ('bug', 'x', 200, 1, '1.1.1.1', '', 1)");
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
   check('delete: ok', [r.status, r.body.ok], [200, true]);
-  for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id']]) {
+  for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id'], ['custom_rating', 'tg_id']]) {
     check(`delete: ${table} cleared`, q(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = 200`)[0].c, 0);
   }
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });

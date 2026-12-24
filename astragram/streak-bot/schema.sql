@@ -185,6 +185,13 @@ CREATE TABLE IF NOT EXISTS premium_look (
   updated_at INTEGER NOT NULL
 );
 
+-- The rating level an AstraGram user set for themselves: other AstraGram apps show it on their profile, marked as such.
+CREATE TABLE IF NOT EXISTS custom_rating (
+  tg_id INTEGER PRIMARY KEY,
+  level INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 -- Every visual gift an account gave or passed on, for the daily limit (GIFTS_PER_DAY). Apart from
 -- visual_gift_received, so a recipient hiding gifts (or a trim) does not give the sender new ones. Kept a day.
 CREATE TABLE IF NOT EXISTS visual_gift_sends (

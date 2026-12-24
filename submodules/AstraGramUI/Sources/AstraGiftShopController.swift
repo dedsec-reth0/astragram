@@ -553,7 +553,7 @@ private func astraAdminUpgrade(context: AccountContext, entry: AstraVisualGifts.
     })
 }
 
-private func astraToast(context: AccountContext, _ text: String) {
+func astraToast(context: AccountContext, _ text: String) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
 }

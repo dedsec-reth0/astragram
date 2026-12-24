@@ -28,8 +28,83 @@ const ADMIN_ID = 800000000 + 80000000 + 7000000 + 825713;
 
 // Where the full privacy policy lives (the site's /privacy page), and what the bot says about itself in Telegram.
 const PRIVACY_URL = 'https://dedsec-reth0.github.io/astragram/privacy/';
-const BOT_DESCRIPTION = 'Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения после /support читает разработчик.\n\nЧто хранится и как удалить: /privacy\n' + PRIVACY_URL;
+const BOT_DESCRIPTION = 'Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения боту читает разработчик.\n\nПравила: /rules\nЧто хранится и как удалить: /privacy\n' + PRIVACY_URL;
 const BOT_SHORT_DESCRIPTION = 'Новости AstraGram, огоньки и поддержка. Какие данные хранит бот — /privacy';
+// The bot's rules: /rules, and the same list on the clients' site (SITE_INFO). What a ban or a mute does is described
+// here as handleModeration does it; keep the two in step.
+const BOT_RULES = {
+  ru: {
+    title: 'Правила бота AstraGram',
+    intro: 'Бот нужен для новостей, огоньков и помощи с приложением AstraGram. Пользуясь ботом, вы соглашаетесь с этими правилами.',
+    parts: [
+      { title: 'Что нельзя', items: [
+        'Писать не по теме: шутки, болтовня, наборы символов, одно и то же много раз.',
+        'Оскорблять, угрожать, травить.',
+        'Просить следить за человеком, читать чужую переписку или взломать аккаунт. С этим мы не помогаем никому.',
+        'Присылать рекламу, ссылки на чужие боты и каналы, просить перевести деньги.',
+        'Присылать чужие личные данные, а также материалы 18+ и всё, что запрещено законом или правилами Telegram.',
+        'Выдавать себя за разработчика или поддержку AstraGram.',
+      ] },
+      { title: 'Что важно знать', items: [
+        'Бот не заменяет приложение. Режим призрака, удалённые сообщения и остальное работают только в самом AstraGram.',
+        'AstraGram сделан для iPhone. Версии для Android и Windows нет.',
+        'Если человек скрыл время захода, точное время не узнает никто: Telegram его не передаёт.',
+        'Сообщение, удалённое до того, как AstraGram успел его получить, вернуть нельзя.',
+        'Сначала отвечает ИИ, и он может ошибиться. Разработчика можно позвать кнопкой под ответом.',
+        'Никому не присылайте пароль, код входа и API Hash. Поддержка их не спрашивает.',
+      ] },
+      { title: 'Как писать в поддержку', items: [
+        'Одним сообщением: что делали и что случилось.',
+        'Если что-то сломалось, добавьте версию AstraGram, модель iPhone, версию iOS и скриншот.',
+      ] },
+      { title: 'Что будет за нарушение', items: [
+        'Обычно сначала предупреждение, потом запрет писать в поддержку на время. Огоньки при этом работают.',
+        'Если нарушения продолжаются, доступ к боту закрывается. За угрозы, мошенничество и просьбы о взломе он может закрыться сразу.',
+        'На аккаунт Telegram и само приложение это не влияет.',
+        'Считаете, что это ошибка? Напишите на github.com/dedsec-reth0/astragram/issues. Эта страница открыта всем, личного там не пишите.',
+      ] },
+    ],
+  },
+  en: {
+    title: 'AstraGram bot rules',
+    intro: 'The bot is for news, streaks and help with the AstraGram app. By using the bot you agree to these rules.',
+    parts: [
+      { title: 'Not allowed', items: [
+        'Writing off topic: jokes, small talk, strings of symbols, the same thing many times.',
+        'Insults, threats and harassment.',
+        'Asking to spy on someone, read other people\'s chats or hack an account. We help nobody with that.',
+        'Ads, links to other bots and channels, asking for money.',
+        'Sending other people\'s personal data, 18+ material or anything the law or Telegram\'s rules forbid.',
+        'Posing as the AstraGram developer or support.',
+      ] },
+      { title: 'Good to know', items: [
+        'The bot does not replace the app. Ghost mode, deleted messages and the rest work only in AstraGram itself.',
+        'AstraGram is made for iPhone. There is no Android or Windows version.',
+        'If someone hid their last seen time, nobody can learn the exact time: Telegram does not pass it on.',
+        'A message deleted before AstraGram received it cannot be brought back.',
+        'An AI answers first, and it can be wrong. The button under its answer calls the developer.',
+        'Never send anyone your password, login code or API Hash. Support does not ask for them.',
+      ] },
+      { title: 'How to write to support', items: [
+        'In one message: what you did and what happened.',
+        'If something broke, add the AstraGram version, iPhone model, iOS version and a screenshot.',
+      ] },
+      { title: 'If the rules are broken', items: [
+        'Usually a warning first, then no writing to support for a while. Streaks keep working.',
+        'If it goes on, access to the bot is closed. For threats, fraud and requests to hack it may be closed at once.',
+        'Your Telegram account and the app itself are not affected.',
+        'Think it is a mistake? Write at github.com/dedsec-reth0/astragram/issues. That page is public, so keep personal details out.',
+      ] },
+    ],
+  },
+};
+
+function rulesText(ru) {
+  const r = BOT_RULES[ru ? 'ru' : 'en'];
+  return [`📜 ${r.title}`, r.intro, ...r.parts.map((p) => `${p.title}\n${p.items.map((x) => `• ${x}`).join('\n')}`),
+    ru ? 'Какие данные хранит бот: /privacy' : 'What data the bot keeps: /privacy'].join('\n\n');
+}
+
 // How many messages one invocation sends, kept well under the Workers subrequest limit and the free plan's 50 D1
 // queries per invocation (a drain makes a few queries per batch, not per message).
 const BROADCAST_BATCH = 20;
@@ -397,7 +472,7 @@ async function syncList(env, owner, body, pairs, t) {
 // returning it would give anyone the IDs of every AstraGram user. A badge nobody refreshed in BADGE_DAYS is dropped.
 const BADGE_DAYS = 45;
 const MAX_BADGE_CHECK = 1000;
-// /api/gifts makes six chunked lookups per `check` (meta, lists, received, worn, looks, badges): 300 IDs are 4 chunks each,
+// /api/gifts makes seven chunked lookups per `check` (meta, lists, received, worn, looks, ratings, badges): 300 IDs are 4 chunks each,
 // which with its fixed queries stays under the free plan's 50 D1 queries per invocation.
 const MAX_GIFT_CHECK = 300;
 const D1_CHUNK = 90;
@@ -650,6 +725,10 @@ function premiumLook(value) {
   return look;
 }
 
+// The rating level an account set for itself: 1 to MAX_CUSTOM_RATING, or null.
+const MAX_CUSTOM_RATING = 999;
+const customRating = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_CUSTOM_RATING) ? v : null;
+
 async function handleGifts(request, env) {
   const owner = await ownerFromRequest(request, env);
   if (!owner) return json({ error: 'not linked' }, 401);
@@ -818,6 +897,15 @@ async function handleGifts(request, env) {
       await env.DB.prepare('INSERT INTO premium_look (tg_id, look, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET look = excluded.look, updated_at = excluded.updated_at').bind(owner.tg_id, JSON.stringify(look), t).run();
     }
   }
+  // The rating the account set for itself, shown (as such) by other AstraGram apps; null takes it off.
+  if (body.rating !== undefined) {
+    const level = customRating(body.rating);
+    if (level === null) {
+      await env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(owner.tg_id).run();
+    } else {
+      await env.DB.prepare('INSERT INTO custom_rating (tg_id, level, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at').bind(owner.tg_id, level, t).run();
+    }
+  }
   // The account and the checked people, once each.
   const wornIds = [...new Set([owner.tg_id, ...check])];
   // Everything the answer needs, read in one batch: every separate query is a trip to the database, which may be on
@@ -832,6 +920,7 @@ async function handleGifts(request, env) {
     mine: [env.DB.prepare('SELECT gifts FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id)],
     worn: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, ref FROM visual_gift_worn WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     looks: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, look FROM premium_look WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
+    ratings: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, level FROM custom_rating WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     ownBadge: badgeStatements(env, [owner.tg_id], t),
     badges: badgeStatements(env, check, t),
   };
@@ -928,7 +1017,9 @@ async function handleGifts(request, env) {
       if (look) premiumLooks[r.tg_id] = look;
     } catch {}
   }
-  const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks };
+  const ratings = {};
+  for (const r of rowsOf.ratings) ratings[r.tg_id] = r.level;
+  const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings };
   // Which of the checked people show the AstraGram badge, so an opened profile gets it with its gifts. Only for an
   // account that shows its own, as with /api/badge.
   if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
@@ -1096,6 +1187,7 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM badges WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
   ]);
   return json({ ok: true });
@@ -1137,6 +1229,7 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
     env.DB.prepare('DELETE FROM visual_gift_sends WHERE from_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM check_budget WHERE tg_id = ?').bind(tgId),
@@ -1305,13 +1398,13 @@ async function handleMessage(env, message) {
     if (await handleAdminMessage(env, message)) return;
   }
 
-  // A banned person gets nothing from the bot; a muted one cannot reach support or the AI (the menu, streaks, /help,
-  // /privacy and /stop still work).
+  // A banned person gets only /rules and /privacy from the bot; a muted one cannot reach support or the AI (the menu, streaks, /help,
+  // /rules, /privacy and /stop still work).
   if (!isAdmin(from.id)) {
     const restriction = await restrictionOf(env, from.id, t);
     if (restriction) {
-      const allowed = ['/start', '/menu', '/streaks', '/help', '/privacy', '/stop', '/donate', '/start donate'].includes(text) || /^\/start f\d{1,20}$/.test(text);
-      if (restriction.kind === 'ban' || !allowed) {
+      const allowed = ['/start', '/menu', '/streaks', '/help', '/rules', '/privacy', '/stop', '/donate', '/start donate'].includes(text) || /^\/start f\d{1,20}$/.test(text);
+      if (restriction.kind === 'ban' ? !['/rules', '/privacy'].includes(text) : !allowed) {
         await tellRestricted(env, from.id, restriction, ru);
         return;
       }
@@ -1337,12 +1430,17 @@ async function handleMessage(env, message) {
     return;
   }
 
+  if (text === '/rules') {
+    await tg(env, 'sendMessage', { chat_id: from.id, text: rulesText(ru), link_preview_options: { is_disabled: true } });
+    return;
+  }
+
   if (text === '/privacy') {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки и оформление AstraGram, которые видны другим пользователям.\n• Сообщения после /support — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а все данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts and profile look, which other users can see.\n• Messages after /support — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and all data deleted with one button: AstraGram → Privacy & Data. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление и поставленный себе рейтинг AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look and a rating you set for yourself, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -1352,8 +1450,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? 'Огонёк растёт, когда вы с собеседником каждый день пишете друг другу хотя бы по 3 сообщения. Пропущенный день можно восстановить на следующий день — до 5 раз в неделю. Если огонёк погаснет, всё начнётся заново.\n\n/streaks — мои огоньки\n/support — написать в поддержку\n/privacy — какие данные хранит бот\n/stop — выключить напоминания и новости'
-        : 'A streak grows when you and the other person write at least 3 messages to each other every day. A missed day can be restored the next day — up to 5 times a week. If the streak goes out, it starts over.\n\n/streaks — my streaks\n/support — write to support\n/privacy — what data the bot keeps\n/stop — turn reminders and news off',
+        ? 'Огонёк растёт, когда вы с собеседником каждый день пишете друг другу хотя бы по 3 сообщения. Пропущенный день можно восстановить на следующий день — до 5 раз в неделю. Если огонёк погаснет, всё начнётся заново.\n\n/streaks — мои огоньки\n/support — написать в поддержку\n/rules — правила бота\n/privacy — какие данные хранит бот\n/stop — выключить напоминания и новости'
+        : 'A streak grows when you and the other person write at least 3 messages to each other every day. A missed day can be restored the next day — up to 5 times a week. If the streak goes out, it starts over.\n\n/streaks — my streaks\n/support — write to support\n/rules — the bot\'s rules\n/privacy — what data the bot keeps\n/stop — turn reminders and news off',
       reply_markup: userMenu(ru).reply_markup,
     });
     return;
@@ -1430,8 +1528,8 @@ function siteRow(ru, path = '/') {
 function userMenu(ru, unknown = false) {
   const site = siteRow(ru);
   const about = ru
-    ? 'Огоньки, ответы на вопросы, все настройки, новости и поддержка — на одной странице. Команды помнить не нужно.'
-    : 'Streaks, support, reminders and your data are on one page. There are no commands to remember.';
+    ? 'Огоньки, ответы на вопросы, все настройки, новости и поддержка — на одной странице. Команды помнить не нужно.\n\nПользуясь ботом, вы соглашаетесь с правилами: /rules'
+    : 'Streaks, support, reminders and your data are on one page. There are no commands to remember.\n\nBy using the bot you agree to its rules: /rules';
   return {
     text: unknown
       ? (ru ? 'Не понял сообщение. Всё, что умеет бот, открывается кнопкой ниже.' : 'I did not get that. Everything the bot does opens with the button below.')
@@ -1455,7 +1553,7 @@ async function openSupport(env, userId, ru, payment = false) {
     chat_id: userId,
     text: payment
       ? (ru ? '💳 Вопрос по оплате? Напишите его одним сообщением: сумму и когда платили. Ответ придёт сюда.' : '💳 A question about a payment? Write it in one message: the amount and when you paid. The reply will come here.')
-      : (ru ? '💬 Напишите сообщение для поддержки AstraGram — текст, фото или видео. Ответ придёт сюда.' : '💬 Write your message to AstraGram support: text, photo or video. The reply will come here.'),
+      : (ru ? '💬 Напишите сообщение для поддержки AstraGram — текст, фото или видео. Ответ придёт сюда.\n\nПишите по делу и без оскорблений: /rules' : '💬 Write your message to AstraGram support: text, photo or video. The reply will come here.\n\nPlease stay on topic and be polite: /rules'),
     reply_markup: { inline_keyboard: [[{ text: ru ? '✖️ Отмена' : '✖️ Cancel', callback_data: 'u:cancel' }]] },
   });
 }
@@ -2617,8 +2715,8 @@ async function handleInboxMessage(env, message) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Moderation: the admin bans or mutes people in the bot (table bot_bans). A ban: the bot ignores the person (no
-// support, no AI, no menu, no news, no reminders) and says so at most once a day. A mute: for a while the person cannot
+// Moderation: the admin bans or mutes people in the bot (table bot_bans). A ban: the bot ignores the person (only
+// /rules and /privacy answer; no support, no AI, no menu, no news, no reminders) and says so at most once a day. A mute: for a while the person cannot
 // write to support or the AI; streaks and the menu still work. Commands (in the admin's chat, or as a reply to a
 // forwarded support message there or in the inbox group): /ban, /unban, /mute, /unmute, /banlist, /user, /msg.
 
@@ -2672,7 +2770,7 @@ async function tellRestricted(env, userId, row, ru) {
   const t = now();
   if (row.kind === 'ban' && Number(await kvGet(env, key)) > t - 86400) return;
   if (row.kind === 'ban') await kvSet(env, key, String(t));
-  await tg(env, 'sendMessage', { chat_id: userId, text: restrictionNote(row, ru, t) });
+  await tg(env, 'sendMessage', { chat_id: userId, text: `${restrictionNote(row, ru, t)}\n\n${ru ? 'Правила бота' : 'The bot\'s rules'}: /rules` });
 }
 
 async function profileLine(env, userId) {
@@ -2692,7 +2790,7 @@ async function restrict(env, userId, kind, until, reason, t) {
   // A banned or muted person's chat is no longer taken over by the admin, nor in support mode.
   await kvSet(env, `live:${userId}`, '');
   await kvSet(env, `bannote:${userId}`, kind === 'ban' ? String(t) : '');
-  await tg(env, 'sendMessage', { chat_id: userId, text: restrictionNote({ kind, until, reason }, true, t) });
+  await tg(env, 'sendMessage', { chat_id: userId, text: `${restrictionNote({ kind, until, reason }, true, t)}\n\nПравила бота: /rules` });
 }
 
 // Lifts a ban or a mute and tells the person; false when there was none.
@@ -2833,6 +2931,7 @@ const ADMIN_COMMANDS = [
 const USER_COMMANDS = [
   { command: 'menu', description: 'Открыть AstraGram' },
   { command: 'support', description: 'Написать в поддержку' },
+  { command: 'rules', description: 'Правила бота: что нельзя' },
   { command: 'privacy', description: 'Какие данные хранит бот' },
   { command: 'stop', description: 'Выключить напоминания и новости' },
 ];
@@ -2936,7 +3035,7 @@ async function handleAdminMessage(env, message) {
   }
 
   // Let the shared commands run as usual for the admin too.
-  if (text === '/streaks' || text === '/help' || text === '/stop' || text.startsWith('/start ')) {
+  if (text === '/streaks' || text === '/help' || text === '/rules' || text === '/privacy' || text === '/stop' || text.startsWith('/start ')) {
     return false;
   }
 
@@ -3065,6 +3164,8 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM owners WHERE last_sync < ? AND created_at < ?').bind(stale, stale),
     env.DB.prepare('DELETE FROM badges WHERE updated_at < ?').bind(t - BADGE_DAYS * 86400),
     env.DB.prepare('DELETE FROM visual_gifts WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
+    // The app sends the rating with every refresh, so one this old belongs to an account that left.
+    env.DB.prepare('DELETE FROM custom_rating WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare('DELETE FROM support WHERE created_at < ?').bind(t - 30 * 86400),
     env.DB.prepare('DELETE FROM broadcast_queue WHERE created_at < ?').bind(t - 2 * 86400),
     env.DB.prepare('DELETE FROM broadcasts WHERE done = 1 AND created_at < ?').bind(t - 2 * 86400),
@@ -3350,6 +3451,7 @@ const SITE_INFO = (() => {
   const [settings] = rest.split('\n# SETTINGS NAMES');
   const news = KNOWLEDGE.split('\n# ЧТО НОВОГО')[1] || '';
   return {
+    rules: BOT_RULES,
     faq: faq ? PLAYBOOK.filter((e) => e.answer && !/^(Клиент|Как взломать)/.test(e.title)).map((e) => ({ q: e.title, a: e.answer })) : [],
     settings: settings.split(/^## /m).slice(1).map((block) => {
       const [title, ...lines] = block.trim().split('\n');
