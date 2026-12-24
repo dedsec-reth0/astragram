@@ -833,7 +833,7 @@ final class StarsTransactionsScreenComponent: Component {
                                     if !tonWithdrawAvailable, let astraBalance {
                                         // AstraGram: a made-up balance goes to the made-up wallet, after Telegram's question.
                                         let context = component.context
-                                        self.environment?.controller()?.present(tonRevenueWalletWithdrawalConfirmationController(context: context, amount: astraBalance.value, commit: {
+                                        environment.controller()?.present(tonRevenueWalletWithdrawalConfirmationController(context: context, amount: astraBalance.value, commit: {
                                             astraWithdrawVisualGrams(context: context)
                                         }), in: .window(.root))
                                     } else {
