@@ -356,6 +356,26 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('A', { upgrade: { ref: 'o5170145012310081615', model: 'Silver', pattern: 'Star', backdrop: 'Black' }, check: [] });
   check('a non-admin cannot change an upgraded gift', r.body.upgraded.u.m, 'Gold');
 
+  // 9h3. Crafting: the server rolls it, the gifts put in are used up, and only one's own upgraded gifts go in.
+  await gifts('C', { gifts: ['11', '12', '13', '14'], check: [] });
+  for (const id of ['11', '12', '13']) await gifts('C', { upgrade: { ref: `o${id}`, model: `M${id}`, pattern: 'P', backdrop: 'B' }, check: [] });
+  const craft = (refs) => gifts('C', { craft: { refs, model: 'Crafted', pattern: 'P2', backdrop: 'B2' }, check: [] });
+  check('a craft takes two gifts at least', (await craft(['o11'])).status, 400);
+  check('one gift does not count twice', (await craft(['o11', 'o11'])).status, 400);
+  check('five are too many', (await craft(['o11', 'o12', 'o13', 'o14', 'o15'])).status, 400);
+  check('only upgraded gifts are crafted', (await craft(['o11', 'o14'])).status, 400);
+  check('only own gifts are crafted', (await craft(['o11', 'o5170145012310081615'])).status, 400);
+  const realRandom = Math.random;
+  Math.random = () => 0;
+  r = await craft(['o11', 'o12']);
+  check('a lucky craft gives the look', [r.body.crafted.success, r.body.crafted.ref, r.body.crafted.u.m, r.body.crafted.u.b], [true, 'o11', 'Crafted', 'B2']);
+  check('the gift put in is used up', [r.body.mine, r.body.mineMeta['11'].u.m, r.body.mineMeta['12']], [['11', '13', '14'], 'Crafted', undefined]);
+  Math.random = () => 0.999;
+  r = await craft(['o11', 'o13']);
+  check('a failed craft uses up both', [r.body.crafted.success, r.body.crafted.u, r.body.mine, r.body.mineMeta['11']], [false, undefined, ['14'], undefined]);
+  Math.random = realRandom;
+  await gifts('C', { gifts: [], check: [] });
+
   // 9i. Local Premium looks: set, seen by others, junk dropped, turned off.
   r = await gifts('A', { premiumLook: { status: '5170145012310081615', nameColor: 3, profileColor: 7, bad: 'x', backgroundEmoji: 12.5 }, check: [] });
   check('own look comes back', r.body.premiumLooks[100], { status: '5170145012310081615', nameColor: 3, profileColor: 7 });

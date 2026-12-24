@@ -525,6 +525,8 @@ public enum AstraStreakBot {
         var sent: Int64?
         /// The look an upgrade gave (`upgrade`).
         var upgraded: AstraUniqueLook?
+        /// How a craft went (`craft`): the first gift's crafted look, or nil inside when it failed.
+        var crafted: AstraUniqueLook??
         /// The gift's new server ID after `transfer`.
         var transferred: Int64?
         /// The HTTP status of a refused call (429: the day's gifts are used up; 409: too many pinned).
@@ -545,6 +547,8 @@ public enum AstraStreakBot {
         var upgrade: (ref: String, model: String, pattern: String, backdrop: String)?
         /// The admin's own number for the upgrade.
         var upgradeNumber: Int32?
+        /// Crafts the first of these upgraded gifts into the look given, using up the others.
+        var craft: (refs: [String], model: String, pattern: String, backdrop: String)?
         /// Passes a gift on to someone else.
         var transfer: (ref: String, to: Int64, text: String, anonymous: Bool)?
         /// Wears a gift as the status (`.some(nil)` takes it off).
@@ -557,7 +561,7 @@ public enum AstraStreakBot {
         var profile: AstraSharedProfile?
 
         var changesOwnData: Bool {
-            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.transfer != nil || self.wear != nil
+            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.wear != nil
         }
     }
 
@@ -616,6 +620,9 @@ public enum AstraStreakBot {
                 value["number"] = NSNumber(value: number)
             }
             body["upgrade"] = value
+        }
+        if let craft = change.craft {
+            body["craft"] = ["refs": craft.refs, "model": craft.model, "pattern": craft.pattern, "backdrop": craft.backdrop] as [String: Any]
         }
         if let transfer = change.transfer {
             body["transfer"] = ["ref": transfer.ref, "to": NSNumber(value: transfer.to), "text": transfer.text, "anonymous": transfer.anonymous]
@@ -775,6 +782,9 @@ public enum AstraStreakBot {
                 result.isOwn = isOwn
                 result.badges = (object["badges"] as? [Any]).map { Set($0.compactMap(int64)) }
                 result.upgraded = look((object["upgraded"] as? [String: Any])?["u"])
+                if let crafted = object["crafted"] as? [String: Any], let success = crafted["success"] as? Bool {
+                    result.crafted = .some(success ? look(crafted["u"]) : nil)
+                }
                 result.transferred = int64(object["transferred"])
                 completion(result)
             })

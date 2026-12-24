@@ -654,6 +654,9 @@ const GIFTS_PER_SENDER = 10;
 const giftId = (id) => ((typeof id === 'string' || Number.isSafeInteger(id)) && /^[0-9]{1,20}$/.test(String(id)) ? String(id) : null);
 
 const MAX_PINNED_GIFTS = 6;
+// How many upgraded gifts a craft takes at most, and its chance in percent by their number (shown by the app too).
+const MAX_CRAFT_GIFTS = 4;
+const CRAFT_CHANCES = { 2: 40, 3: 65, 4: 90 };
 const GIFT_TEXT_MAX = 255;
 const giftRef = (ref) => (typeof ref === 'string' && /^[or][0-9]{1,20}$/.test(ref) ? ref : null);
 
@@ -862,6 +865,37 @@ async function handleGifts(request, env) {
     }
     upgraded = { ref, u: look };
   }
+  // Crafting, as Telegram's: two to four upgraded gifts go in and, with luck, the first comes back with a crafted model.
+  // The others are used up either way, and a failed craft uses up the first too. The chance is AstraGram's own (Telegram
+  // does not say its own) and is rolled here, so an app cannot choose it.
+  let crafted = null;
+  if (body.craft && typeof body.craft === 'object') {
+    const refs = Array.isArray(body.craft.refs) ? [...new Set(body.craft.refs.slice(0, MAX_CRAFT_GIFTS + 1).map(giftRef))] : [];
+    const m = clip(body.craft.model, 64), p = clip(body.craft.pattern, 64), b = clip(body.craft.backdrop, 64);
+    if (refs.length < 2 || refs.length > MAX_CRAFT_GIFTS || refs.includes(null) || !m || !p || !b) return json({ error: 'bad craft' }, 400);
+    const looks = [];
+    for (const ref of refs) {
+      const row = (await ownedGift(env, owner.tg_id, ref)) ? await env.DB.prepare('SELECT unique_look FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).first() : null;
+      const look = row ? uniqueLook(row.unique_look) : null;
+      if (!look) return json({ error: 'bad craft' }, 400);
+      looks.push(look);
+    }
+    const success = Math.random() * 100 < CRAFT_CHANCES[refs.length];
+    const used = success ? refs.slice(1) : refs;
+    const own = await ownGiftList(env, owner.tg_id);
+    const left = own.filter((id) => !used.includes(`o${id}`));
+    if (left.length !== own.length) await saveOwnGiftList(env, owner.tg_id, left, t);
+    for (const ref of used) {
+      if (ref[0] === 'r') await env.DB.prepare('DELETE FROM visual_gift_received WHERE id = ? AND to_id = ?').bind(int(ref.slice(1), 1, Number.MAX_SAFE_INTEGER, 0), owner.tg_id).run();
+      await env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).run();
+      await env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).run();
+    }
+    crafted = { success, ref: refs[0] };
+    if (success) {
+      crafted.u = { n: looks[0].n, m, p, b };
+      await setGiftMeta(env, owner.tg_id, refs[0], { unique_look: JSON.stringify(crafted.u) });
+    }
+  }
   // Passing a gift on to someone else: it leaves this profile (with its upgrade) and shows on theirs, from this account.
   let transferred = null;
   if (body.transfer && typeof body.transfer === 'object') {
@@ -1063,6 +1097,7 @@ async function handleGifts(request, env) {
   if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
   if (sent !== null) reply.sent = sent;
   if (upgraded) reply.upgraded = upgraded;
+  if (crafted) reply.crafted = crafted;
   if (transferred !== null) reply.transferred = transferred;
   return json(reply);
 }

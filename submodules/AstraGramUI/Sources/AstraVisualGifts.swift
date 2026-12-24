@@ -590,6 +590,111 @@ public enum AstraVisualGifts {
         })
     }
 
+    /// The most gifts one craft takes (as on Telegram).
+    static let maxCraftGifts = 4
+
+    /// The chance of a craft of `count` gifts, in percent. The server rolls it; these are the same numbers.
+    static func craftChance(count: Int) -> Int {
+        switch count {
+        case 2:
+            return 40
+        case 3:
+            return 65
+        case 4:
+            return 90
+        default:
+            return 0
+        }
+    }
+
+    /// The models only crafting gives, of Telegram's list for a gift.
+    static func craftedModels(_ attributes: [StarGift.UniqueGift.Attribute]) -> [(name: String, rarity: StarGift.UniqueGift.Attribute.Rarity)] {
+        return attributes.compactMap { attribute in
+            if case let .model(name, _, rarity, crafted) = attribute, crafted {
+                return (name, rarity)
+            }
+            return nil
+        }
+    }
+
+    enum CraftResult {
+        case crafted(AstraUniqueLook, rarity: StarGift.UniqueGift.Attribute.Rarity)
+        /// Every gift put in is used up.
+        case unlucky
+        /// Telegram has no crafted models of this gift.
+        case notCraftable
+        case failed
+    }
+
+    /// Crafts `entry` (an upgraded gift) with `others`: with luck it gets a model only crafting gives, and keeps the
+    /// pattern and the backdrop of one of the gifts put in. The others are used up, and on failure `entry` too.
+    static func craft(context: AccountContext, entry: Entry, others: [Entry], completion: @escaping (CraftResult) -> Void) {
+        let accountPeerId = context.account.peerId
+        guard let look = entry.meta.unique, !others.isEmpty, others.count < AstraVisualGifts.maxCraftGifts else {
+            completion(.failed)
+            return
+        }
+        let _ = (AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { attributes in
+            let models = AstraVisualGifts.craftedModels(attributes[entry.gift] ?? [])
+            // The rarer, the less often, in the proportions the names suggest.
+            func weight(_ rarity: StarGift.UniqueGift.Attribute.Rarity) -> Int {
+                switch rarity {
+                case let .permille(value):
+                    return max(1, Int(value))
+                case .uncommon:
+                    return 50
+                case .rare:
+                    return 20
+                case .epic:
+                    return 8
+                case .legendary:
+                    return 3
+                }
+            }
+            var roll = Int.random(in: 0 ..< max(1, models.reduce(0) { $0 + weight($1.rarity) }))
+            var picked = models.last
+            for model in models {
+                roll -= weight(model.rarity)
+                if roll < 0 {
+                    picked = model
+                    break
+                }
+            }
+            guard let picked else {
+                completion(.notCraftable)
+                return
+            }
+            // Patterns and backdrops belong to a gift: only gifts of the same kind can pass theirs on.
+            let looks = [look] + others.filter { $0.gift == entry.gift }.compactMap { $0.meta.unique }
+            var change = AstraStreakBot.VisualGiftsChange()
+            change.craft = (refs: [entry.ref] + others.map { $0.ref }, model: picked.name, pattern: (looks.randomElement() ?? look).pattern, backdrop: (looks.randomElement() ?? look).backdrop)
+            AstraVisualGifts.change(context: context, change, completion: { result, answer in
+                guard case .done = result, let crafted = answer?.crafted else {
+                    completion(.failed)
+                    return
+                }
+                let used = crafted == nil ? [entry] + others : others
+                let usedOwn = Set(used.filter { $0.received == nil }.map { $0.gift })
+                let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { !usedOwn.contains($0) }
+                UserDefaults.standard.set(ids.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
+                if let crafted {
+                    AstraVisualGifts.updateMetaLocally(accountPeerId: accountPeerId, entry: entry, { meta in
+                        meta.unique = crafted
+                    })
+                }
+                AstraVisualGifts.changed()
+                AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+                if let crafted {
+                    completion(.crafted(crafted, rarity: picked.rarity))
+                } else {
+                    completion(.unlucky)
+                }
+            })
+        })
+    }
+
     /// Passes a gift on to `to`: it leaves the account's profile, with its upgrade, and a message goes to the chat.
     static func transfer(context: AccountContext, entry: Entry, to: EnginePeer.Id, text: String, anonymous: Bool, completion: @escaping (ChangeResult) -> Void) {
         let accountPeerId = context.account.peerId
