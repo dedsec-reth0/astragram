@@ -606,7 +606,7 @@ private final class PeerWalletOverlayComponent: Component {
                     fiatCurrency: state.fiatCurrency,
                     fiatRate: state.fiatRate,
                     dateTimeFormat: environment.dateTimeFormat,
-                    name: state.peer.debugDisplayTitle.uppercased() + (component.astraVisual.map { " \($0.name)" } ?? ""),
+                    name: (component.astraVisual.map { "\($0.name) " } ?? "") + state.peer.debugDisplayTitle.uppercased(),
                     address: state.address ?? "",
                     isVisible: environment.isVisible,
                     cardPressed: openQr,
@@ -729,7 +729,7 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
     /// AstraGram: a balance the person drew on their own profile, in place of a wallet.
     public struct AstraVisual: Equatable {
         public let balance: Int64
-        /// Follows the person's name on the card.
+        /// Stands before the person's name on the card, so a long name is cut and never this.
         public let name: String
         /// Says what the balance is, in place of Telegram's line.
         public let text: String
