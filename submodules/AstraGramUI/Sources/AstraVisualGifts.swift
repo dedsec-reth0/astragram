@@ -1042,6 +1042,11 @@ public enum AstraVisualGifts {
         for (_, worn) in AstraVisualGifts.wornByAccount {
             all.merge(worn, uniquingKeysWith: { lhs, _ in lhs })
         }
+        // Each account of this device knows best what it wears itself: another one may still remember a gift taken off.
+        for (account, worn) in AstraVisualGifts.wornByAccount {
+            let own = account.id._internalGetInt64Value()
+            all[own] = worn[own]
+        }
         let uniqueIds = Set(all.values.filter { $0.unique != nil }.map { $0.gift })
         let catalog = AstraGiftCatalog.gifts(context: context)
         |> filter { $0 != nil }

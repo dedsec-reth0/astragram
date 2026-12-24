@@ -125,12 +125,7 @@ private final class GiftsTabItemComponent: Component {
                 var validIds = Set<AnyHashable>()
                 var index = 0
                 for icon in component.icons {
-                    let id: AnyHashable
-                    if let reference = icon.reference {
-                        id = reference
-                    } else {
-                        id = index
-                    }
+                    let id = icon.astraTabIconId(index: index)
                     validIds.insert(id)
                     
                     let iconSize = CGSize(width: 18.0, height: 18.0)
@@ -267,12 +262,7 @@ public final class PeerInfoPaneTabsContainerPaneNode: ASDisplayNode {
             var validIds = Set<AnyHashable>()
             var index = 0
             for icon in icons {
-                let id: AnyHashable
-                if let reference = icon.reference {
-                    id = reference
-                } else {
-                    id = index
-                }
+                let id = icon.astraTabIconId(index: index)
                 validIds.insert(id)
                 
                 let iconSize = CGSize(width: 18.0, height: 18.0)
@@ -380,12 +370,7 @@ public final class PeerInfoPaneTabsContainerPaneNode: ASDisplayNode {
         
         var index = 0
         for icon in self.icons {
-            let id: AnyHashable
-            if let reference = icon.reference {
-                id = reference
-            } else {
-                id = index
-            }
+            let id = icon.astraTabIconId(index: index)
             if let layer = self.iconLayers[id] {
                 var iconTransition = transition
                 if layer.frame.width.isZero {
@@ -1733,5 +1718,26 @@ private final class TabsReferenceContentSource: ContextReferenceContentSource {
             contentAreaInScreenSpace: mainWindowScreenBounds,
             actionsPosition: .bottom
         )
+    }
+}
+
+private extension ProfileGiftsContext.State.StarGift {
+    /// AstraGram: a visual gift has no reference. By its place alone, its icon kept the old look after an upgrade.
+    func astraTabIconId(index: Int) -> AnyHashable {
+        if let reference = self.reference {
+            return reference
+        }
+        var fileId: Int64 = 0
+        switch self.gift {
+        case let .generic(gift):
+            fileId = gift.file.fileId.id
+        case let .unique(gift):
+            for attribute in gift.attributes {
+                if case let .model(_, file, _, _) = attribute {
+                    fileId = file.fileId.id
+                }
+            }
+        }
+        return "\(index)-\(fileId)"
     }
 }
