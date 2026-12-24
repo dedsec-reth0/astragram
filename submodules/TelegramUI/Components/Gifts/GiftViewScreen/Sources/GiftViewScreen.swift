@@ -7549,9 +7549,11 @@ public class GiftViewScreen: ViewControllerComponentContainer {
                 } else if let numberValue = gift.number {
                     number = numberValue
                 }
-                let fromPeerId = gift.nameHidden ? nil : gift.fromPeer?.id
-                let fromPeerName = gift.nameHidden ? nil : gift.fromPeer?.debugDisplayTitle
-                let fromPeerCompactName = gift.nameHidden ? nil : gift.fromPeer?.compactDisplayTitle
+                // AstraGram's server names a hidden giver only to the recipient, so a visual gift shows the one it has.
+                let hidesGiver = gift.nameHidden && !gift.astraIsVisual
+                let fromPeerId = hidesGiver ? nil : gift.fromPeer?.id
+                let fromPeerName = hidesGiver ? nil : gift.fromPeer?.debugDisplayTitle
+                let fromPeerCompactName = hidesGiver ? nil : gift.fromPeer?.compactDisplayTitle
                 return (peerId, fromPeerId, fromPeerName, fromPeerCompactName, messageId, gift.reference, false, gift.gift, gift.date, gift.convertStars, gift.text, gift.entities, gift.nameHidden, gift.savedToProfile, gift.pinnedToTop, false, false, false, gift.canUpgrade, gift.upgradeStars, gift.transferStars, resellAmounts, gift.canExportDate, nil, gift.canTransferDate, gift.canResaleDate, gift.prepaidUpgradeHash, gift.upgradeSeparate, gift.dropOriginalDetailsStars, nil, number, gift.canCraftAt)
             case .soldOutGift:
                 return nil
