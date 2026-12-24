@@ -884,8 +884,8 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
                 }
                 let astraTitle = astraVisualGiftButtonTitle(context: self.context, isOwn: self.peerId == self.context.account.peerId)
                 let accentColor = presentationData.theme.list.itemAccentColor
-                // Solid: the gifts scroll under the button.
-                let astraFillColor = presentationData.theme.list.itemBlocksBackgroundColor
+                // Solid: the gifts scroll under the button, and a profile with a color makes the theme's own fills see-through.
+                let astraFillColor = presentationData.theme.overallDarkAppearance ? UIColor(rgb: 0x1c1c1e) : UIColor.white
                 let astraButtonSize = astraButton.update(
                     transition: transition,
                     component: AnyComponent(
