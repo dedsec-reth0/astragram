@@ -11,6 +11,16 @@ private let getMessages = "messages.getMessages"
 /// AstraGram's edit history: the version an edit replaces is kept, whichever way the edit arrives, and is what the chat
 /// shows above the edited text. Helpers are in HistoryFillReconciliationTests.swift.
 final class AstraEditHistoryTests: StateSyncTestCase {
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        // The store opens only with the account's key, which the fixture's Postbox does not pass on.
+        AstraMessageStore.setEncryptionParameters(ValueBoxEncryptionParameters(
+            forceEncryptionIfNoSet: false,
+            key: ValueBoxEncryptionParameters.Key(data: Data(count: 32))!,
+            salt: ValueBoxEncryptionParameters.Salt(data: Data(count: 16))!
+        ))
+    }
+
     private func previousText(_ peerId: PeerId, _ id: MessageId.Id) -> String? {
         guard let message = self.fixture.message(self.messageId(peerId, id)) else {
             XCTFail("message \(id) is not stored")
