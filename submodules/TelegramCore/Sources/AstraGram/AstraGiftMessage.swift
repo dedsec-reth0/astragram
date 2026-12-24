@@ -21,7 +21,9 @@ public enum AstraGiftMessage {
         return AstraGiftMessage.catalog.with { $0[id] }
     }
 
-    public static func text(giftId: Int64, title: String, isRussian: Bool) -> String {
+    /// `number`: the gift was given upgraded, with this number.
+    public static func text(giftId: Int64, title: String, number: Int32? = nil, isRussian: Bool) -> String {
+        let title = number.map { "\(title) #\($0)" } ?? title
         var scalars = String.UnicodeScalarView()
         scalars.append(contentsOf: AstraGiftMessage.mark)
         var value = UInt64(bitPattern: giftId)
@@ -67,6 +69,14 @@ public enum AstraGiftMessage {
         return nil
     }
 
+    /// The number of a gift given upgraded: "#12" after its title, before the hidden mark.
+    static func number(in text: String) -> Int32? {
+        guard let mark = text.range(of: String(String.UnicodeScalarView(AstraGiftMessage.mark))), let hash = text[..<mark.lowerBound].lastIndex(of: "#") else {
+            return nil
+        }
+        return Int32(text[text.index(after: hash) ..< mark.lowerBound].prefix(while: { $0.isASCII && $0.isNumber }))
+    }
+
     /// A visual gift message as a gift action (for drawing it as a gift card); nil for any other message.
     public static func displayed(_ message: Message) -> Message? {
         guard message.media.isEmpty, !message.text.isEmpty, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
@@ -75,7 +85,8 @@ public enum AstraGiftMessage {
         let isRussian = Locale.preferredLanguages.first.map { $0.hasPrefix("ru") || $0.hasPrefix("uk") || $0.hasPrefix("be") } ?? true
         // Shown on the card in place of Telegram's "add it to your profile, make it collectible": a visual gift is
         // already on the profile and has nothing to convert or upgrade.
-        let note = isRussian ? "Бесплатный подарок AstraGram: он уже в профиле, его видят пользователи AstraGram" : "A free AstraGram gift: it is on the profile already, and AstraGram users see it"
+        let number = AstraGiftMessage.number(in: message.text)
+        let note = number.map { isRussian ? "Улучшенный подарок (NFT) #\($0) из AstraGram: он уже в профиле, его видят пользователи AstraGram" : "An upgraded AstraGram gift (NFT) #\($0): it is on the profile already, and AstraGram users see it" } ?? (isRussian ? "Бесплатный подарок AstraGram: он уже в профиле, его видят пользователи AstraGram" : "A free AstraGram gift: it is on the profile already, and AstraGram users see it")
         // The giver's own words: the sending app puts them after the fixed second line, as "\n\n" + caption. The
         // second line has a single line break, so the first blank line after the hidden mark starts the caption.
         var caption = ""

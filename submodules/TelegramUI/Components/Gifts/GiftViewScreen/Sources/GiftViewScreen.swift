@@ -3674,6 +3674,7 @@ private final class GiftViewSheetContent: CombinedComponent {
         let hiddenText = Child(MultilineTextComponent.self)
         let table = Child(TableComponent.self)
         let additionalText = Child(MultilineTextComponent.self)
+        let astraNote = Child(MultilineTextComponent.self)
         
         let upgradeTitle = Child(MultilineTextComponent.self)
         let upgradeDescription = Child(GlassBarButtonComponent.self)
@@ -6179,6 +6180,26 @@ private final class GiftViewSheetContent: CombinedComponent {
                 originY += 16.0
             }
             
+            // AstraGram: a visual gift says so, an upgraded one too (it looks like Telegram's otherwise).
+            if let note = (controller() as? GiftViewScreen)?.customAction?.note, !showUpgradePreview, !showWearPreview {
+                let astraNote = astraNote.update(
+                    component: MultilineTextComponent(
+                        text: .plain(NSAttributedString(string: note, font: Font.regular(13.0), textColor: theme.list.itemSecondaryTextColor)),
+                        horizontalAlignment: .center,
+                        maximumNumberOfLines: 2
+                    ),
+                    availableSize: CGSize(width: context.availableSize.width - sideInset * 2.0 - 60.0, height: CGFloat.greatestFiniteMagnitude),
+                    transition: .immediate
+                )
+                context.add(astraNote
+                    .position(CGPoint(x: context.availableSize.width / 2.0, y: originY + astraNote.size.height / 2.0))
+                    .appear(.default(alpha: true))
+                    .disappear(.default(alpha: true))
+                )
+                originY += astraNote.size.height
+                originY += 16.0
+            }
+            
             let buttonBackground = ButtonComponent.Background(
                 style: .glass,
                 color: theme.list.itemCheckColors.fillColor,
@@ -7546,6 +7567,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         public let menu: [MenuItem]
         /// AstraGram: a free upgrade, shown with Telegram's own upgrade animation; nil from the signal when it failed.
         public let upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
+        /// AstraGram: a line above the button that says the gift is visual (nil: none).
+        public let note: String?
         
         public struct MenuItem {
             public let title: String
@@ -7561,12 +7584,13 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             }
         }
         
-        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil) {
+        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil) {
             self.title = title
             self.action = action
             self.wear = wear
             self.isWorn = isWorn
             self.setHidden = setHidden
+            self.note = note
             self.menu = menu
             self.upgrade = upgrade
         }

@@ -704,6 +704,12 @@ async function ownedGift(env, tgId, ref) {
   return row ? String(row.gift_id) : null;
 }
 
+// The next number of a gift's upgraded copies, from 1.
+async function nextGiftNumber(env, gift) {
+  const counter = await env.DB.prepare('INSERT INTO visual_gift_numbers (gift_id, next) VALUES (?, 2) ON CONFLICT (gift_id) DO UPDATE SET next = next + 1 RETURNING next').bind(gift).first();
+  return counter.next - 1;
+}
+
 async function setGiftMeta(env, tgId, ref, fields) {
   const keys = Object.keys(fields);
   await env.DB.prepare(`INSERT INTO visual_gift_meta (tg_id, ref, ${keys.join(', ')}) VALUES (?, ?, ${keys.map(() => '?').join(', ')})
@@ -812,14 +818,21 @@ async function handleGifts(request, env) {
     const to = int(body.send.to, 1, Number.MAX_SAFE_INTEGER, 0);
     const gift = giftId(body.send.gift);
     if (!to || to === owner.tg_id || !gift) return json({ error: 'bad gift' }, 400);
+    // Given upgraded already: the look the app picked, numbered here as an upgrade is.
+    let look = null;
+    if (body.send.look) {
+      look = { m: clip(body.send.look.model, 64), p: clip(body.send.look.pattern, 64), b: clip(body.send.look.backdrop, 64) };
+      if (!look.m || !look.p || !look.b) return json({ error: 'bad gift' }, 400);
+    }
     if (!(await hasRoom(to))) return json({ error: 'too many gifts there' }, 429);
     if (!(await takeGiftQuota())) return json({ error: 'too many gifts today' }, 429);
     const inserted = await env.DB.prepare('INSERT INTO visual_gift_received (to_id, from_id, gift_id, created_at) VALUES (?, ?, ?, ?)').bind(to, owner.tg_id, gift, t).run();
     sent = inserted.meta ? inserted.meta.last_row_id : null;
     const text = clip(body.send.text, GIFT_TEXT_MAX);
-    if (sent && (text || body.send.anonymous)) {
-      await setGiftMeta(env, to, `r${sent}`, { text, anonymous: body.send.anonymous ? 1 : 0 });
-    }
+    const fields = {};
+    if (text || body.send.anonymous) Object.assign(fields, { text, anonymous: body.send.anonymous ? 1 : 0 });
+    if (look) fields.unique_look = JSON.stringify({ n: await nextGiftNumber(env, gift), ...look });
+    if (sent && Object.keys(fields).length) await setGiftMeta(env, to, `r${sent}`, fields);
   }
   if (Array.isArray(body.hide)) {
     for (const id of body.hide.slice(0, MAX_RECEIVED)) {
@@ -868,13 +881,11 @@ async function handleGifts(request, env) {
       const number = int(body.upgrade.number, 1, 1000000, 0);
       look = { n: number || (look ? look.n : 0), m, p, b };
       if (!look.n) {
-        const counter = await env.DB.prepare('INSERT INTO visual_gift_numbers (gift_id, next) VALUES (?, 2) ON CONFLICT (gift_id) DO UPDATE SET next = next + 1 RETURNING next').bind(gift).first();
-        look.n = counter.next - 1;
+        look.n = await nextGiftNumber(env, gift);
       }
       await setGiftMeta(env, owner.tg_id, ref, { unique_look: JSON.stringify(look) });
     } else if (!look) {
-      const counter = await env.DB.prepare('INSERT INTO visual_gift_numbers (gift_id, next) VALUES (?, 2) ON CONFLICT (gift_id) DO UPDATE SET next = next + 1 RETURNING next').bind(gift).first();
-      look = { n: counter.next - 1, m, p, b };
+      look = { n: await nextGiftNumber(env, gift), m, p, b };
       await setGiftMeta(env, owner.tg_id, ref, { unique_look: JSON.stringify(look) });
     }
     upgraded = { ref, u: look };

@@ -293,7 +293,7 @@ final class StarsBalanceComponent: Component {
                 }
             }
             
-            if component.astraExplainBalance != nil {
+            if component.astraExplainBalance != nil, AstraOwnProfile.showsMark(isOwn: true) {
                 subtitleText = (subtitleText.map { "\($0) " } ?? "") + AstraOwnProfile.mark
             }
             

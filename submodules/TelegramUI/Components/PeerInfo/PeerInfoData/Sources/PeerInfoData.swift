@@ -620,6 +620,23 @@ public func hasAvailablePeerInfoMediaPanes(context: AccountContext, peerId: Engi
     }
 }
 
+/// AstraGram: false, then true once the profile has waited long enough for what decides its tabs. Right after the app's
+/// launch (above all on a second account) the shared media or the stories may stay unknown for good, and all or nothing
+/// left such a profile with no tabs at all until it was opened again. From then on the known ones are shown, and the
+/// rest join them as they load.
+private func astraPanesOverdue() -> Signal<Bool, NoError> {
+    return .single(false) |> then(.single(true) |> delay(2.0, queue: Queue.mainQueue()))
+}
+
+/// AstraGram: a story list unknown for too long (`astraPanesOverdue`) is taken for an empty one until it loads.
+private func astraStoriesInTime(_ hasStories: Signal<Bool?, NoError>) -> Signal<Bool?, NoError> {
+    return combineLatest(queue: .mainQueue(), hasStories, astraPanesOverdue())
+    |> map { hasStories, isOverdue -> Bool? in
+        return hasStories ?? (isOverdue ? false : nil)
+    }
+    |> distinctUntilChanged
+}
+
 private func peerInfoAvailableMediaPanes(context: AccountContext, peerId: EnginePeer.Id, chatLocation: ChatLocation, isMyProfile: Bool, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Signal<[PeerInfoPaneKey]?, NoError> {
     let (_, chatLocation, chatLocationContextHolder) = peerInfoSharedMediaChatLocation(peerId: peerId, chatLocation: chatLocation, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic)
     
@@ -645,7 +662,7 @@ private func peerInfoAvailableMediaPanes(context: AccountContext, peerId: Engine
         }
     }
     let loadedOnce = Atomic<Bool>(value: false)
-    return combineLatest(queue: .mainQueue(), tags.map { tagAndKey -> Signal<(PeerInfoPaneKey, PeerInfoPaneLoadState), NoError> in
+    return combineLatest(queue: .mainQueue(), combineLatest(queue: .mainQueue(), tags.map { tagAndKey -> Signal<(PeerInfoPaneKey, PeerInfoPaneLoadState), NoError> in
         let (tag, key) = tagAndKey
         let location = context.chatLocationInput(for: chatLocation, contextHolder: chatLocationContextHolder)
         return context.account.viewTracker.aroundMessageHistoryViewForLocation(location, index: .upperBound, anchorIndex: .upperBound, count: 20, clipHoles: false, fixedCombinedReadStates: nil, tag: .tag(tag))
@@ -660,10 +677,10 @@ private func peerInfoAvailableMediaPanes(context: AccountContext, peerId: Engine
                 return (key, .present)
             }
         }
-    })
-    |> map { keysAndStates -> [PeerInfoPaneKey]? in
+    }), astraPanesOverdue())
+    |> map { keysAndStates, isOverdue -> [PeerInfoPaneKey]? in
         // All or nothing (`peerInfoAvailablePanes`): no tabs until every kind is known, then all of them at once.
-        let result = peerInfoAvailablePanes(keysAndStates, loadedOnce: loadedOnce.with { $0 })
+        let result = peerInfoAvailablePanes(keysAndStates, loadedOnce: loadedOnce.with { $0 } || isOverdue)
         if result != nil {
             let _ = loadedOnce.swap(true)
         }
@@ -1588,7 +1605,7 @@ public func peerInfoScreenData(
                 context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
                 secretChatKeyFingerprint,
                 status,
-                hasStories,
+                astraStoriesInTime(hasStories),
                 hasStoryArchive,
                 recommendedBots,
                 accountIsPremium,
@@ -1931,7 +1948,7 @@ public func peerInfoScreenData(
                 invitationsStatePromise.get(),
                 requestsContextPromise.get(),
                 requestsStatePromise.get(),
-                hasStories,
+                astraStoriesInTime(hasStories),
                 accountIsPremium,
                 context.engine.peers.recommendedChannels(peerId: peerId),
                 hasSavedMessages,
@@ -2315,7 +2332,7 @@ public func peerInfoScreenData(
                 invitationsStatePromise.get(),
                 requestsContextPromise.get(),
                 requestsStatePromise.get(),
-                hasStories,
+                astraStoriesInTime(hasStories),
                 threadData,
                 context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.appConfiguration)),
                 accountIsPremium,

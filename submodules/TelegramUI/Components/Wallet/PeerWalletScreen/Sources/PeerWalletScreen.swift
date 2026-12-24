@@ -89,7 +89,7 @@ private final class PeerWalletOverlayComponent: Component {
                 self.disposables.add((gifts
                 |> deliverOnMainQueue).startStrict(next: { [weak self] gifts in
                     guard let self else { return }
-                    self.updateCard(PeerWalletScreen.astraVisualCard(balance: astraVisual.balance, name: "\(astraVisual.name) \(peer.debugDisplayTitle)", gifts: gifts), context: context)
+                    self.updateCard(PeerWalletScreen.astraVisualCard(balance: astraVisual.balance, name: astraVisual.namePrefix + peer.debugDisplayTitle, gifts: gifts), context: context)
                     self.updated(transition: .immediate)
                 }))
             }
@@ -563,7 +563,7 @@ private final class PeerWalletOverlayComponent: Component {
             self.noticeContainer.frame = CGRect(origin: .zero, size: availableSize)
             let noticeString: String?
             if let astraVisual = component.astraVisual {
-                noticeString = astraVisual.text
+                noticeString = astraVisual.text.isEmpty ? nil : astraVisual.text
             } else if component.peer.id == component.context.account.peerId {
                 noticeString = environment.strings.Wallet_PublicBalanceNotice
             } else if let balance = state.balance {
@@ -614,7 +614,7 @@ private final class PeerWalletOverlayComponent: Component {
                     fiatCurrency: state.fiatCurrency,
                     fiatRate: state.fiatRate,
                     dateTimeFormat: environment.dateTimeFormat,
-                    name: (component.astraVisual.map { "\($0.name) " } ?? "") + state.peer.debugDisplayTitle.uppercased(),
+                    name: (component.astraVisual?.namePrefix ?? "") + state.peer.debugDisplayTitle.uppercased(),
                     address: state.address ?? "",
                     isVisible: environment.isVisible,
                     cardPressed: openQr,
@@ -737,9 +737,12 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
     /// AstraGram: a balance the person drew on their own profile, in place of a wallet.
     public struct AstraVisual: Equatable {
         public let balance: Int64
-        /// Stands before the person's name on the card, so a long name is cut and never this.
+        /// Stands before the person's name on the card, so a long name is cut and never this. Empty: just the name.
         public let name: String
-        /// Says what the balance is, in place of Telegram's line.
+        fileprivate var namePrefix: String {
+            return self.name.isEmpty ? "" : "\(self.name) "
+        }
+        /// Says what the balance is, in place of Telegram's line (empty: no line).
         public let text: String
         /// The upgraded gifts on the card, the one that gives it its color first.
         public let gifts: Signal<[StarGift.UniqueGift], NoError>?

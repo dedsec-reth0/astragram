@@ -1611,7 +1611,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
             let astraVisual = self.headerNode.astraVisualWallet.map { balance -> PeerWalletScreen.AstraVisual in
                 let strings = AstraStrings(self.presentationData.strings)
-                return PeerWalletScreen.AstraVisual(balance: balance, name: "\(AstraOwnProfile.mark) \(strings.visualWord.uppercased())", text: strings.visualWalletExplanation(isOwn: false), gifts: self.headerNode.astraWalletGifts)
+                return PeerWalletScreen.AstraVisual(balance: balance, name: AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraOwnProfile.mark) \(strings.visualWord.uppercased())" : "", text: strings.visualWalletExplanation(isOwn: false), gifts: self.headerNode.astraWalletGifts)
             }
             let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, astraVisual: astraVisual, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
                 guard let self, let controller = self.controller else { return }

@@ -7,6 +7,27 @@ final class AstraOwnProfileTests: XCTestCase {
         return EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(id))
     }
 
+    /// One's own made-up values carry no mark unless asked for; other people's do unless turned off.
+    func testMarkDefaults() throws {
+        XCTAssertFalse(AstraGramSettingsValues.default.showOwnVisualMarks)
+        XCTAssertTrue(AstraGramSettingsValues.default.showOthersVisualMarks)
+        // Settings saved before the two existed.
+        var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(AstraGramSettingsValues.default)) as? [String: Any])
+        stored["showOwnVisualMarks"] = nil
+        stored["showOthersVisualMarks"] = nil
+        let decoded = try JSONDecoder().decode(AstraGramSettingsValues.self, from: JSONSerialization.data(withJSONObject: stored))
+        XCTAssertFalse(decoded.showOwnVisualMarks)
+        XCTAssertTrue(decoded.showOthersVisualMarks)
+    }
+
+    func testGiftMessageNumber() {
+        let id: Int64 = 5_170_145_012_310_081_615
+        let given = AstraGiftMessage.text(giftId: id, title: "Plush Pepe", number: 12, isRussian: true)
+        XCTAssertEqual(AstraGiftMessage.giftId(in: given), id)
+        XCTAssertEqual(AstraGiftMessage.number(in: given), 12)
+        XCTAssertNil(AstraGiftMessage.number(in: AstraGiftMessage.text(giftId: id, title: "Plush Pepe", isRussian: true) + "\n\n#7"))
+    }
+
     func testParsing() {
         XCTAssertEqual(AstraOwnProfile.parseStars("1 000 000"), 1_000_000)
         XCTAssertEqual(AstraOwnProfile.parseStars("0"), 0)

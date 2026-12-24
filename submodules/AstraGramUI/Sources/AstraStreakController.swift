@@ -539,6 +539,8 @@ public enum AstraStreakBot {
         var set: [Int64]?
         /// Gives a gift, with a caption and the giver's name hidden from everyone but the recipient.
         var send: (to: Int64, gift: Int64, text: String, anonymous: Bool)?
+        /// The gift is given (`send`) upgraded already, to this look; the server numbers it.
+        var sendLook: AstraVisualGifts.LookNames?
         /// Takes received gifts off for good.
         var hide: [Int64] = []
         /// Pins or hides gifts on the profile, by ref.
@@ -597,7 +599,11 @@ public enum AstraStreakBot {
             body["gifts"] = set.map { "\($0)" }
         }
         if let send = change.send {
-            body["send"] = ["to": NSNumber(value: send.to), "gift": "\(send.gift)", "text": send.text, "anonymous": send.anonymous]
+            var value: [String: Any] = ["to": NSNumber(value: send.to), "gift": "\(send.gift)", "text": send.text, "anonymous": send.anonymous]
+            if let look = change.sendLook {
+                value["look"] = ["model": look.model, "pattern": look.pattern, "backdrop": look.backdrop]
+            }
+            body["send"] = value
         }
         if !change.hide.isEmpty {
             body["hide"] = change.hide.map { NSNumber(value: $0) }

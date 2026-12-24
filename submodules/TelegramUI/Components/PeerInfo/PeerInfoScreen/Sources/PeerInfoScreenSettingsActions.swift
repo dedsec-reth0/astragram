@@ -439,7 +439,8 @@ extension PeerInfoScreenNode {
         guard let controller = self.controller else {
             return
         }
-        let visual = PeerWalletScreen.AstraVisual(balance: balance, name: AstraOwnProfile.mark, text: AstraStrings(self.presentationData.strings).visualWalletNotice, gifts: self.headerNode.astraWalletGifts)
+        let showsMark = AstraOwnProfile.showsMark(isOwn: true)
+        let visual = PeerWalletScreen.AstraVisual(balance: balance, name: showsMark ? AstraOwnProfile.mark : "", text: showsMark ? AstraStrings(self.presentationData.strings).visualWalletNotice : "", gifts: self.headerNode.astraWalletGifts)
         controller.push(PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: nil, astraVisual: visual, sourceView: sourceView, sendMoney: { [weak self] peerWalletScreen in
             guard let self else {
                 return

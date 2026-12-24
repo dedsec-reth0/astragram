@@ -329,6 +329,13 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('C', { send: { to: 100, gift: '777' }, check: [] });
   r = await gifts('A', { upgrade: { ref: `r${r.body.sent}`, model: 'M', pattern: 'P', backdrop: 'B' }, check: [] });
   check('the next one of the same gift is #2', r.body.upgraded.u.n, 2);
+  r = await gifts('C', { send: { to: 100, gift: '777', look: { model: 'M', pattern: 'P', backdrop: 'B' } }, check: [100] });
+  const nftId = r.body.sent;
+  check('given upgraded, numbered after the others', r.body.received[100].find((g) => g.id === nftId).u, { n: 3, m: 'M', p: 'P', b: 'B' });
+  const countBefore = q('SELECT COUNT(*) AS c FROM visual_gift_received')[0].c;
+  r = await gifts('C', { send: { to: 100, gift: '777', look: { model: 'M', pattern: '' } }, check: [] });
+  check('no gift with half a look', [r.status, q('SELECT COUNT(*) AS c FROM visual_gift_received')[0].c], [400, countBefore]);
+  await gifts('A', { hide: [nftId], check: [] });
   r = await gifts('C', { upgrade: { ref: `r${anonId}`, model: 'M', pattern: 'P', backdrop: 'B' }, check: [] });
   check('nobody upgrades a gift that is not theirs', r.status, 400);
   r = await gifts('A', { wear: { ref: `r${anonId}` }, check: [] });

@@ -188,7 +188,7 @@ func infoItems(
         // AstraGram: "hide my number in settings" leaves the number out of the own profile.
         if user.id == context.account.peerId, let customPhone = AstraOwnProfile.values(accountPeerId: user.id).phone {
             // AstraGram: the number the user made up (the triple tap menu) stands in for the real one, on this device only.
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: (customPhone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile) + " \(AstraOwnProfile.mark)", text: customPhone, textColor: .accent, action: { _, _ in
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: (customPhone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile) + AstraOwnProfile.markSuffix(isOwn: true), text: customPhone, textColor: .accent, action: { _, _ in
                 let strings = AstraStrings(presentationData.strings)
                 interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText)))
             }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
@@ -210,7 +210,7 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
-        // AstraGram: usernames the person added to their own profile. One's own stand among the real ones, with the mark;
+        // AstraGram: usernames the person added to their own profile. One's own stand among the real ones;
         // somebody else's have a row of their own, which says what they are.
         let astraIsOwn = user.id == context.account.peerId
         let astraNames = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId).usernames.filter { name in
@@ -224,7 +224,7 @@ func infoItems(
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
             let shownNames = usernames.map { "@\($0.username)" } + (astraIsOwn ? astraNames.map { "@\($0)" } : [])
             if !shownNames.isEmpty {
-                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(shownNames.joined(separator: ", ")).string + (astraIsOwn && !astraNames.isEmpty ? " \(AstraOwnProfile.mark)" : "")
+                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(shownNames.joined(separator: ", ")).string + (astraIsOwn && !astraNames.isEmpty ? AstraOwnProfile.markSuffix(isOwn: true) : "")
             }
             
             items[currentPeerInfoSection]!.append(
@@ -262,7 +262,7 @@ func infoItems(
         if astraIsOwn, user.addressName == nil, let firstName = astraNames.first {
             // One's own profile without a username on Telegram: laid out as Telegram lays out real ones.
             let otherNames = astraNames.dropFirst().map { "@\($0)" }.joined(separator: ", ")
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: "\(presentationData.strings.Profile_Username) \(AstraOwnProfile.mark)", text: "@\(firstName)", additionalText: otherNames.isEmpty ? nil : presentationData.strings.Profile_AdditionalUsernames(otherNames).string, textColor: .accent, action: { _, _ in
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: presentationData.strings.Profile_Username + AstraOwnProfile.markSuffix(isOwn: true), text: "@\(firstName)", additionalText: otherNames.isEmpty ? nil : presentationData.strings.Profile_AdditionalUsernames(otherNames).string, textColor: .accent, action: { _, _ in
                 astraExplainName()
             }, linkItemAction: { type, _, _, _, _ in
                 if case .tap = type {
@@ -272,7 +272,7 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         } else if !astraNames.isEmpty && !astraIsOwn && !user.isScam && !user.isFake {
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: "\(AstraStrings(presentationData.strings).visualUsername) \(AstraOwnProfile.mark)", text: astraNames.map { "@\($0)" }.joined(separator: ", "), textColor: .primary, action: { _, _ in
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraStrings(presentationData.strings).visualUsername) \(AstraOwnProfile.mark)" : presentationData.strings.Profile_Username, text: astraNames.map { "@\($0)" }.joined(separator: ", "), textColor: .primary, action: { _, _ in
                 astraExplainName()
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
@@ -1043,7 +1043,7 @@ func infoItems(
         }
     }
 
-    // AstraGram: the awards and the member tag the person drew on their profile, each labelled visual.
+    // AstraGram: the awards and the member tag the person drew on their profile, labelled visual where the settings ask for the mark.
     if case let .user(user)? = data.peer, user.botInfo == nil, !user.isScam, !user.isFake, isMyProfile || user.id != context.account.peerId {
         let strings = AstraStrings(presentationData.strings)
         let drawn = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId)
@@ -1058,7 +1058,7 @@ func infoItems(
             rows.append(("tag", strings.ownProfileTag, tag))
         }
         for row in rows {
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.award.\(row.id)", label: strings.visualAwardLabel(row.name), text: "\(row.text) \(AstraOwnProfile.mark)", textColor: .primary, action: { _, _ in
+            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.award.\(row.id)", label: AstraOwnProfile.showsMark(isOwn: isOwn) ? strings.visualAwardLabel(row.name) : row.name, text: "\(row.text)\(AstraOwnProfile.markSuffix(isOwn: isOwn))", textColor: .primary, action: { _, _ in
                 astraToast(context: context, strings.visualAwardExplanation(isOwn: isOwn))
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)

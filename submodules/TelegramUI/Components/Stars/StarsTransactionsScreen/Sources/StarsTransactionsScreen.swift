@@ -646,7 +646,7 @@ final class StarsTransactionsScreenComponent: Component {
                 astraExplainBalance = nil
             }
             
-            let formattedBalance = formatBalance(shownBalance) + (astraBalance == nil ? "" : " \(AstraOwnProfile.mark)")
+            let formattedBalance = formatBalance(shownBalance) + (astraBalance == nil ? "" : AstraOwnProfile.markSuffix(isOwn: true))
             // A made-up balance can be longer than any real one: it shrinks to stay clear of the page title.
             var labelScale: CGFloat = 1.0
             if astraBalance != nil {
@@ -766,7 +766,7 @@ final class StarsTransactionsScreenComponent: Component {
                         style: .glass,
                         header: AnyComponent(MultilineTextComponent(
                             text: .plain(NSAttributedString(
-                                string: environment.strings.Ton_ProceedsOverview.uppercased() + (astraBalance == nil ? "" : " \(AstraOwnProfile.mark)"),
+                                string: environment.strings.Ton_ProceedsOverview.uppercased() + (astraBalance == nil ? "" : AstraOwnProfile.markSuffix(isOwn: true)),
                                 font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
                                 textColor: environment.theme.list.freeTextColor
                             )),

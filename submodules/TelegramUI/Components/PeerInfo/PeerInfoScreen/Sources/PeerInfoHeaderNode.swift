@@ -1469,14 +1469,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 let astraHidePhone = AstraGramSettings.current.hideOwnPhone
                 var subtitle = astraHidePhone ? "" : formatPhoneNumber(context: self.context, number: user.phone ?? "")
                 if let customPhone = AstraOwnProfile.values(accountPeerId: self.context.account.peerId).phone {
-                    subtitle = "\(customPhone) \(AstraOwnProfile.mark)"
+                    subtitle = "\(customPhone)\(AstraOwnProfile.markSuffix(isOwn: true))"
                 }
                 
                 if let mainUsername = user.addressName, !mainUsername.isEmpty {
                     subtitle = subtitle.isEmpty ? "@\(mainUsername)" : "\(subtitle) • @\(mainUsername)"
                 } else if let visualUsername = astraDrawn.usernames.first {
-                    // AstraGram: with no username on Telegram, the first one the person added themselves, with the mark.
-                    subtitle = subtitle.isEmpty ? "@\(visualUsername) \(AstraOwnProfile.mark)" : "\(subtitle) • @\(visualUsername) \(AstraOwnProfile.mark)"
+                    // AstraGram: with no username on Telegram, the first one the person added themselves.
+                    subtitle = subtitle.isEmpty ? "@\(visualUsername)\(AstraOwnProfile.markSuffix(isOwn: true))" : "\(subtitle) • @\(visualUsername)\(AstraOwnProfile.markSuffix(isOwn: true))"
                 }
                 if subtitle.isEmpty {
                     // Without a username the line would be empty, the star level badge left on its own under the name.
@@ -1695,7 +1695,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         }
                         // AstraGram: a made-up rating opens the same card, which says where the rating came from.
                         let astraNote = self.astraCustomRating.map { custom in
-                            return "\(AstraOwnProfile.mark) " + AstraStrings(presentationData.strings).customRatingExplanation(isOwn: custom.isOwn, realLevel: custom.realLevel)
+                            return (AstraOwnProfile.showsMark(isOwn: custom.isOwn) ? "\(AstraOwnProfile.mark) " : "") + AstraStrings(presentationData.strings).customRatingExplanation(isOwn: custom.isOwn, realLevel: custom.realLevel)
                         }
                         self.controller?.push(ProfileLevelInfoScreen(
                             context: self.context,
@@ -1716,7 +1716,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 if subtitleRatingView.superview == nil {
                     self.subtitleNodeContainer.view.addSubview(subtitleRatingView)
                 }
-                if self.astraCustomRating != nil {
+                if let custom = self.astraCustomRating, AstraOwnProfile.showsMark(isOwn: custom.isOwn) {
                     let mark: UILabel
                     if let current = self.astraRatingMark {
                         mark = current
@@ -1751,7 +1751,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
         // The rating is positioned with a 1 pt overlap at the text's leading edge.
         // AstraGram: the mark of a made-up rating sticks out of the badge, so the text starts a little further.
-        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 + (self.astraCustomRating == nil ? 0.0 : 4.0) } ?? 0.0
+        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 + (self.astraCustomRating.map { AstraOwnProfile.showsMark(isOwn: $0.isOwn) } == true ? 4.0 : 0.0) } ?? 0.0
         let subtitleConstrainedSize: CGSize
         let expandedSubtitleConstrainedSize: CGSize
         if self.isSettings {
@@ -2860,7 +2860,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 return componentView
             }()
             let astraStrings = AstraStrings(presentationData.strings)
-            let formattedBalance = formatTonAmountText(currentWalletBalance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) + (self.astraVisualWallet != nil ? " \(AstraOwnProfile.mark)" : "")
+            let formattedBalance = formatTonAmountText(currentWalletBalance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) + (self.astraVisualWallet != nil ? AstraOwnProfile.markSuffix(isOwn: astraIsOwn) : "")
             let decimalSeparator = presentationData.dateTimeFormat.decimalSeparator
             let isOverlay = self.isAvatarExpanded || hasBackground
             let primaryColor = isOverlay ? UIColor.white : presentationData.theme.list.itemPrimaryTextColor
@@ -2874,7 +2874,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 iconColor = presentationData.theme.list.itemAccentColor
             }
             // AstraGram: somebody else's visual balance says so in place of "Balance".
-            let balanceTitle = self.astraVisualWallet != nil && !astraIsOwn ? astraStrings.visualWord : presentationData.strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let balanceTitle = self.astraVisualWallet != nil && !astraIsOwn && AstraOwnProfile.showsMark(isOwn: false) ? astraStrings.visualWord : presentationData.strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
             // Shrink unusually long amounts/localizations to fit the profile band.
             let maximumBalanceWidth = max(1.0, width - stripLeft - stripRight - 32.0)
             let titleWidth = (balanceTitle as NSString).size(withAttributes: [.font: Font.regular(12.0)]).width
@@ -3206,9 +3206,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.performButtonAction?(buttonNode.key, nil, gesture)
     }
     
-    /// AstraGram: the pencil every made-up value carries, on the check mark's corner.
+    /// AstraGram: the pencil made-up values carry (`AstraOwnProfile.showsMark`), on the check mark's corner.
     private func updateAstraCheckMarks() {
-        guard self.astraVisualCheckIsOwn != nil else {
+        guard let isOwn = self.astraVisualCheckIsOwn, AstraOwnProfile.showsMark(isOwn: isOwn) else {
             for mark in self.astraCheckMarks {
                 mark.removeFromSuperview()
             }

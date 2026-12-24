@@ -169,7 +169,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         
         // AstraGram: an account Telegram has not given the wallet to shows the visual one, once the person has set it.
         if items[.wallet]!.isEmpty, let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet {
-            let balanceText = astraMoneyRowBalance(balance, presentationData: presentationData, mark: AstraOwnProfile.mark)
+            let balanceText = astraMoneyRowBalance(balance, presentationData: presentationData, mark: AstraOwnProfile.showsMark(isOwn: true) ? AstraOwnProfile.mark : nil)
             items[.wallet]!.append(PeerInfoScreenDisclosureItem(id: 0, label: .attributedText(balanceText), additionalBadgeLabel: presentationData.strings.Settings_New, text: presentationData.strings.Settings_Money, icon: PresentationResourcesSettings.money, action: {
                 interaction.openSettings(.wallet)
             }))
@@ -585,11 +585,11 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
 
 /// AstraGram: a balance with the mark of a made-up value after it.
 private func astraMarked(_ text: NSAttributedString, isCustom: Bool, font: UIFont, color: UIColor) -> NSAttributedString {
-    if !isCustom {
+    if !isCustom || !AstraOwnProfile.showsMark(isOwn: true) {
         return text
     }
     let result = NSMutableAttributedString(attributedString: text)
-    result.append(NSAttributedString(string: " " + AstraOwnProfile.mark, font: font, textColor: color))
+    result.append(NSAttributedString(string: AstraOwnProfile.markSuffix(isOwn: true), font: font, textColor: color))
     return result
 }
 
