@@ -374,6 +374,11 @@ final class SelectGiftPageContent: Component {
                         }
                         existingIds.insert(uniqueGift.id)
                         
+                        // AstraGram: only a gift with crafted models can come out of a visual craft.
+                        if component.selectingMainGift, let local = component.craftContext.local, !local.canBeFirst(uniqueGift.giftId) {
+                            continue
+                        }
+                        
                         if component.selectingMainGift && uniqueGift.giftAddress != nil && !craftMintedFirstSource {
                             continue
                         }
@@ -434,6 +439,11 @@ final class SelectGiftPageContent: Component {
                         
             contentHeight = self.updateScrolling(interactive: false, transition: transition)
             let originalContentHeight = contentHeight
+            
+            // AstraGram: visual gifts are not bought, so Telegram's gifts for sale are not offered here.
+            if component.craftContext.local != nil {
+                return CGSize(width: availableSize.width, height: contentHeight + 90.0)
+            }
             
             let resaleCount = component.genericGift.availability?.resale ?? 0
             let saleTitle = environment.strings.Gift_Craft_Select_SaleGiftsCount(Int32(clamping: resaleCount)).uppercased()

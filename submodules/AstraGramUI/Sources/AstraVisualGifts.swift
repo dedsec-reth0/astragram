@@ -685,10 +685,42 @@ public enum AstraVisualGifts {
                 completion(.notCraftable)
                 return
             }
-            // Patterns and backdrops belong to a gift: only gifts of the same kind can pass theirs on.
+            // Patterns and backdrops belong to a gift: only gifts of the same kind can pass theirs on, as often as on
+            // Telegram (the crafting screen shows these chances). Otherwise one of the gift's own comes at random.
             let looks = [look] + others.filter { $0.gift == entry.gift }.compactMap { $0.meta.unique }
+            let permilles = AstraVisualGifts.craftAttributePermilles(context: context, count: others.count + 1)
+            func passedOn(_ names: [String], all: [String]) -> String? {
+                var counts: [(name: String, count: Int)] = []
+                for name in names {
+                    if let index = counts.firstIndex(where: { $0.name == name }) {
+                        counts[index].count += 1
+                    } else {
+                        counts.append((name, 1))
+                    }
+                }
+                var roll = Int32.random(in: 0 ..< 1000)
+                for item in counts {
+                    roll -= item.count <= permilles.count ? permilles[item.count - 1] : 1000
+                    if roll < 0 {
+                        return item.name
+                    }
+                }
+                return all.randomElement() ?? names.first
+            }
+            var allPatterns: [String] = []
+            var allBackdrops: [String] = []
+            for attribute in attributes[entry.gift] ?? [] {
+                switch attribute {
+                case let .pattern(name, _, _):
+                    allPatterns.append(name)
+                case let .backdrop(name, _, _, _, _, _, _):
+                    allBackdrops.append(name)
+                default:
+                    break
+                }
+            }
             var change = AstraStreakBot.VisualGiftsChange()
-            change.craft = (refs: [entry.ref] + others.map { $0.ref }, model: picked.name, pattern: (looks.randomElement() ?? look).pattern, backdrop: (looks.randomElement() ?? look).backdrop)
+            change.craft = (refs: [entry.ref] + others.map { $0.ref }, model: picked.name, pattern: passedOn(looks.map { $0.pattern }, all: allPatterns) ?? look.pattern, backdrop: passedOn(looks.map { $0.backdrop }, all: allBackdrops) ?? look.backdrop)
             AstraVisualGifts.change(context: context, change, completion: { result, answer in
                 guard case .done = result, let crafted = answer?.crafted else {
                     completion(.failed)
@@ -712,6 +744,101 @@ public enum AstraVisualGifts {
                 }
             })
         })
+    }
+
+    /// Telegram's chances, in thousandths, that a craft of `count` gifts keeps an attribute one of them has, two of them
+    /// have, and so on (`GiftCraftConfiguration`).
+    private static func craftAttributePermilles(context: AccountContext, count: Int) -> [Int32] {
+        var table: [[Int32]] = [[90], [80, 200], [70, 190, 460], [60, 180, 450, 1000]]
+        if let value = context.currentAppConfiguration.with({ $0 }).data?["stargifts_craft_attribute_permilles"] as? [[Double]] {
+            table = value.map { $0.map { Int32($0) } }
+        }
+        return count > 0 && count <= table.count ? table[count - 1] : []
+    }
+
+    /// How the crafting screen names a gift, in place of a Telegram slug.
+    static func craftSlug(_ entry: Entry) -> String {
+        return "astra-\(entry.ref)"
+    }
+
+    /// The account's visual gifts for Telegram's crafting screen.
+    static func localCraft(context: AccountContext) -> AstraLocalCraft {
+        let accountPeerId = context.account.peerId
+        let catalog = context.engine.payments.cachedStarGifts()
+        |> filter { $0 != nil }
+        |> take(1)
+        |> map { gifts -> [Int64: StarGift.Gift] in
+            var result: [Int64: StarGift.Gift] = [:]
+            for gift in gifts ?? [] {
+                if case let .generic(gift) = gift {
+                    result[gift.id] = gift
+                }
+            }
+            return result
+        }
+        let craftable = Atomic<Set<Int64>>(value: Set())
+        let gifts = AstraVisualGifts.entriesSignal(accountPeerId: accountPeerId, peerId: accountPeerId)
+        |> take(1)
+        |> mapToSignal { entries -> Signal<[ProfileGiftsContext.State.StarGift], NoError> in
+            let entries = entries.filter { $0.meta.unique != nil }
+            return combineLatest(AstraVisualGifts.attributes(context: context, giftIds: Set(entries.map { $0.gift })), catalog)
+            |> map { attributes, catalog -> [ProfileGiftsContext.State.StarGift] in
+                let _ = craftable.swap(Set(attributes.filter { !AstraVisualGifts.craftedModels($0.value).isEmpty }.map { $0.key }))
+                return entries.compactMap { entry -> ProfileGiftsContext.State.StarGift? in
+                    guard let gift = catalog[entry.gift], let look = entry.meta.unique, let unique = AstraVisualGifts.uniqueGift(gift: gift, look: look, attributes: attributes[entry.gift] ?? [], ownerPeerId: accountPeerId) else {
+                        return nil
+                    }
+                    let slug = AstraVisualGifts.craftSlug(entry)
+                    return AstraVisualGifts.item(gift: gift, entry: entry, fromPeer: nil, unique: unique.astraForCraft(slug: slug, chancePermille: nil), reference: .slug(slug: slug))
+                }
+            }
+        }
+        return AstraLocalCraft(
+            gifts: gifts,
+            craft: { references in
+                return Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> { subscriber in
+                    let entries = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId)
+                    let picked = references.compactMap { reference -> Entry? in
+                        guard case let .slug(slug) = reference else {
+                            return nil
+                        }
+                        return entries.first(where: { AstraVisualGifts.craftSlug($0) == slug })
+                    }
+                    guard let first = picked.first, picked.count == references.count, picked.count > 1 else {
+                        subscriber.putError(.generic)
+                        return EmptyDisposable
+                    }
+                    let disposable = MetaDisposable()
+                    AstraVisualGifts.craft(context: context, entry: first, others: Array(picked.dropFirst()), completion: { result in
+                        switch result {
+                        case let .crafted(look, _):
+                            disposable.set(combineLatest(AstraVisualGifts.attributes(context: context, giftIds: [first.gift]), catalog).start(next: { attributes, catalog in
+                                var updated = first
+                                updated.meta.unique = look
+                                guard let gift = catalog[first.gift], let unique = AstraVisualGifts.uniqueGift(gift: gift, look: look, attributes: attributes[first.gift] ?? [], ownerPeerId: accountPeerId) else {
+                                    subscriber.putError(.generic)
+                                    return
+                                }
+                                subscriber.putNext(AstraVisualGifts.item(gift: gift, entry: updated, fromPeer: nil, unique: unique))
+                                subscriber.putCompletion()
+                            }))
+                        case .unlucky:
+                            subscriber.putError(.craftFailed)
+                        case .notCraftable:
+                            subscriber.putError(.unavailable)
+                        case .failed:
+                            subscriber.putError(.generic)
+                        }
+                    })
+                    return disposable
+                }
+                |> runOn(Queue.mainQueue())
+            },
+            canBeFirst: { gift in
+                return craftable.with { $0 }.contains(gift)
+            },
+            chances: [0, 0] + (2 ... AstraVisualGifts.maxCraftGifts).map { Int32(AstraVisualGifts.craftChance(count: $0)) * 10 }
+        )
     }
 
     /// Passes a gift on to `to`: it leaves the account's profile, with its upgrade, and a message goes to the chat.
@@ -1269,10 +1396,10 @@ extension AstraVisualGifts {
     /// Kept in a synthetic item's collections, which no real gift has (Telegram's collection IDs are positive).
     static let marker: Int32 = Int32.min + 0x4153
 
-    static func item(gift: StarGift.Gift, entry: Entry, fromPeer: EnginePeer?, unique: StarGift.UniqueGift? = nil) -> ProfileGiftsContext.State.StarGift {
+    static func item(gift: StarGift.Gift, entry: Entry, fromPeer: EnginePeer?, unique: StarGift.UniqueGift? = nil, reference: StarGiftReference? = nil) -> ProfileGiftsContext.State.StarGift {
         return ProfileGiftsContext.State.StarGift(
             gift: unique.map { .unique($0) } ?? .generic(gift),
-            reference: nil,
+            reference: reference,
             fromPeer: entry.received?.anonymous == true && entry.received?.from == 0 ? nil : fromPeer,
             date: entry.date,
             text: entry.received?.text,

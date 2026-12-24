@@ -20,6 +20,7 @@ swift_library(
         "//submodules/TelegramStringFormatting",
         "//submodules/Markdown",
         "//submodules/AccountContext",
+        "//submodules/AstraGramUI",
         "//submodules/AppBundle",
         "//submodules/LocalMediaResources",
         "//submodules/ComponentFlow",

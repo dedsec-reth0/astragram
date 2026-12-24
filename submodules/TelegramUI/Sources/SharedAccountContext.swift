@@ -5152,6 +5152,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return GiftAuctionWearPreviewScreen(context: context, auctionContext: auctionContext, attributes: attributes, completion: completion)
     }
     
+    public func makeAstraCraftScreen(context: AccountContext, gift: StarGift.UniqueGift, local: AstraLocalCraft) -> ViewController {
+        return GiftCraftScreen(context: context, gift: gift, profileGiftsContext: nil, local: local)
+    }
+    
     public func makeGiftCraftScreen(context: AccountContext, gift: StarGift.UniqueGift, profileGiftsContext: ProfileGiftsContext?) -> ViewController {
         return GiftCraftScreen(context: context, gift: gift, profileGiftsContext: profileGiftsContext)
     }
