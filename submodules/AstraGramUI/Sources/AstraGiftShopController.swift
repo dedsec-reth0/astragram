@@ -467,6 +467,8 @@ public struct AstraVisualGiftAction {
     public let setHidden: ((Bool) -> Void)?
     /// The "…" menu of one's own gift: (title, icon, destructive, action).
     public var menu: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
+    /// The menu as it is once the gift's screen has upgraded it.
+    public var menuAfterUpgrade: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
     /// A free upgrade, revealed with Telegram's upgrade animation: the gift's item as a unique one, or nil.
     public var upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
     /// Says on the gift's screen that the gift is visual, where the settings ask for the mark.
@@ -532,8 +534,9 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             astraCraftVisualGift(context: context, entry: current, push: push)
         }))
         // Only an ordinary gift is given: whoever has it upgrades it.
+        let transferIcon = "Chat/Context Menu/Replace"
         if entry.meta.unique == nil {
-            menu.append((text("Передать", "Transfer"), "Chat/Context Menu/Replace", false, later {
+            menu.append((text("Передать", "Transfer"), transferIcon, false, later {
                 // The gift as it is now: the screen keeps this menu after an upgrade.
                 let current = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == entry.ref }) ?? entry
                 guard current.meta.unique == nil else {
@@ -551,6 +554,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             }
         }))
         action.menu = menu
+        action.menuAfterUpgrade = menu.filter { $0.icon != transferIcon }
         let fromPeer = item.fromPeer
         action.upgrade = {
             return Signal { subscriber in
@@ -568,7 +572,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                     AstraHaptics.success()
                     let _ = (combineLatest(
                         AstraGiftCatalog.gifts(context: context) |> filter { $0 != nil } |> take(1),
-                        AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
+                        AstraVisualGifts.attributes(context: context, giftIds: [entry.gift], waitsForModels: true)
                     )
                     |> take(1)
                     |> deliverOnMainQueue).start(next: { catalog, attributes in

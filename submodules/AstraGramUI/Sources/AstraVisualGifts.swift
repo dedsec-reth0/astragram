@@ -891,10 +891,10 @@ public enum AstraVisualGifts {
         let _ = enqueueMessages(account: context.account, peerId: to, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
     }
 
-    /// Telegram has no unique versions of some gifts (`AstraGiftCatalog.hasNoUniqueVersions`). AstraGram's keep the
-    /// gift's own model and take the patterns and backdrops of another gift, `donor`: the same one on every device, so
+    /// Telegram has no unique versions of some gifts (`AstraGiftCatalog.hasNoUniqueVersions`). AstraGram's have the
+    /// gift's own animation in other colours for models and take the patterns and backdrops of another gift, `donor`: the same one on every device, so
     /// that all of them draw one look.
-    private static func ordinaryAttributes(gift: StarGift.Gift, donor: [StarGift.UniqueGift.Attribute]) -> [StarGift.UniqueGift.Attribute] {
+    private static func ordinaryAttributes(models: [StarGift.UniqueGift.Attribute], donor: [StarGift.UniqueGift.Attribute]) -> [StarGift.UniqueGift.Attribute] {
         let looks = donor.filter { attribute in
             switch attribute {
             case .pattern, .backdrop:
@@ -903,7 +903,7 @@ public enum AstraVisualGifts {
                 return false
             }
         }
-        return looks.isEmpty ? [] : [.model(name: "Classic", file: gift.file, rarity: .permille(1000), crafted: false)] + looks
+        return looks.isEmpty ? [] : models + looks
     }
 
     /// The variants an upgrade spins through: Telegram's preview, or some of AstraGram's own ones for a gift
@@ -912,7 +912,7 @@ public enum AstraVisualGifts {
         guard gift.upgradeStars == nil else {
             return context.engine.payments.starGiftUpgradePreview(giftId: gift.id)
         }
-        return AstraVisualGifts.attributes(context: context, giftIds: [gift.id])
+        return AstraVisualGifts.attributes(context: context, giftIds: [gift.id], waitsForModels: true)
         |> take(1)
         |> map { attributes -> StarGiftUpgradePreview? in
             let all = attributes[gift.id] ?? []
@@ -929,8 +929,9 @@ public enum AstraVisualGifts {
         }
     }
 
-    /// Telegram's unique-gift attributes of each of `giftIds` (cached by Telegram's own code).
-    static func attributes(context: AccountContext, giftIds: Set<Int64>) -> Signal<[Int64: [StarGift.UniqueGift.Attribute]], NoError> {
+    /// Telegram's unique-gift attributes of each of `giftIds` (cached by Telegram's own code). The models
+    /// AstraGram makes itself (`AstraGiftModels`) come later in a second value, or in the first with `waitsForModels`.
+    static func attributes(context: AccountContext, giftIds: Set<Int64>, waitsForModels: Bool = false) -> Signal<[Int64: [StarGift.UniqueGift.Attribute]], NoError> {
         if giftIds.isEmpty {
             return .single([:])
         }
@@ -958,9 +959,12 @@ public enum AstraVisualGifts {
                     return telegrams
                     |> map { (id, $0) }
                 }
-                let own = context.engine.payments.getStarGiftUpgradeAttributes(giftId: donor)
+                let donorAttributes = context.engine.payments.getStarGiftUpgradeAttributes(giftId: donor)
                 |> take(1)
-                |> map { AstraVisualGifts.ordinaryAttributes(gift: gift, donor: $0 ?? []) }
+                let own = combineLatest(AstraGiftModels.models(context: context, gift: gift, waits: waitsForModels), donorAttributes)
+                |> map { models, donor in
+                    return AstraVisualGifts.ordinaryAttributes(models: models, donor: donor ?? [])
+                }
                 if AstraGiftCatalog.hasNoUniqueVersions(gift) {
                     return own
                     |> map { (id, $0) }
@@ -1063,7 +1067,8 @@ public enum AstraVisualGifts {
                     for attribute in unique.attributes {
                         switch attribute {
                         case let .model(_, file, _, _):
-                            modelFile = file.fileId.id
+                            // A name's status draws Telegram's files only: a model made here stays the gift's own there.
+                            modelFile = file.fileId.namespace == Namespaces.Media.LocalFile ? gift.file.fileId.id : file.fileId.id
                         case let .pattern(_, file, _):
                             patternFile = file.fileId.id
                         case let .backdrop(_, _, innerColor, outerColor, patternColor, textColor, _):

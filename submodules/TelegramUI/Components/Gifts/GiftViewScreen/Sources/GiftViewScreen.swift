@@ -2518,7 +2518,11 @@ private final class GiftViewSheetContent: CombinedComponent {
             
             // AstraGram: a visual gift's own menu.
             if let customAction = controller.customAction, !customAction.menu.isEmpty {
-                let items: [ContextMenuItem] = customAction.menu.map { item in
+                var menu = customAction.menu
+                if customAction.upgrade != nil, case .unique = arguments.gift {
+                    menu = customAction.menuAfterUpgrade
+                }
+                let items: [ContextMenuItem] = menu.map { item in
                     return .action(ContextMenuActionItem(text: item.title, textColor: item.isDestructive ? .destructive : .primary, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: item.icon), color: item.isDestructive ? theme.contextMenu.destructiveColor : theme.contextMenu.primaryColor)
                     }, action: { [weak self] c, _ in
@@ -7569,6 +7573,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         public let setHidden: ((Bool) -> Void)?
         /// AstraGram: the items of the gift's "…" menu.
         public let menu: [MenuItem]
+        /// AstraGram: the menu once `upgrade` has upgraded the gift.
+        public let menuAfterUpgrade: [MenuItem]
         /// AstraGram: a free upgrade, shown with Telegram's own upgrade animation; nil from the signal when it failed.
         public let upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
         /// AstraGram: a line above the button that says the gift is visual (nil: none).
@@ -7588,7 +7594,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             }
         }
         
-        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil) {
+        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil) {
             self.title = title
             self.action = action
             self.wear = wear
@@ -7596,6 +7602,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             self.setHidden = setHidden
             self.note = note
             self.menu = menu
+            self.menuAfterUpgrade = menuAfterUpgrade ?? menu
             self.upgrade = upgrade
         }
     }
