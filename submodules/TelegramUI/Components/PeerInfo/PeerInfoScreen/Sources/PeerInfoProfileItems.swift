@@ -17,6 +17,7 @@ import AvatarNode
 import PeerNameColorItem
 import BoostLevelIconComponent
 import AstraGramUI
+import CollectibleItemInfoScreen
 import PeerInfoData
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
@@ -187,9 +188,9 @@ func infoItems(
         // AstraGram: "hide my number in settings" leaves the number out of the own profile.
         if user.id == context.account.peerId, let customPhone = AstraOwnProfile.values(accountPeerId: user.id).phone {
             // AstraGram: the number the user made up (the triple tap menu) stands in for the real one, on this device only.
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: "\(AstraOwnProfile.mark) " + AstraStrings(presentationData.strings).ownProfileCustomPhone, text: customPhone, textColor: .accent, action: { _, _ in
-                UIPasteboard.general.string = customPhone
-                astraCopiedToast(context: context, presentationData.strings.Conversation_PhoneCopied)
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: (customPhone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile) + " \(AstraOwnProfile.mark)", text: customPhone, textColor: .accent, action: { _, _ in
+                let strings = AstraStrings(presentationData.strings)
+                interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText)))
             }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))

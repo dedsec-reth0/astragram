@@ -490,7 +490,9 @@ public struct AstraStrings {
     public var ownProfileLocalHint: String { t("Видно только вам. Пустое поле вернёт настоящее значение.", "Only you see it. An empty field brings the real value back.") }
     public var ownProfileRatingHint: String { t("Уровень от 1 до 999. Его увидят и другие пользователи AstraGram, с пометкой ✎, если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "A level from 1 to 999. Other AstraGram users see it too, marked ✎, while the AstraGram server connection is on. An empty field brings the real one back.") }
     public var ownProfileBadValue: String { t("Такое значение не подходит", "This value does not fit") }
-    public var ownProfileCustomPhone: String { t("свой номер, виден только вам", "made-up number, only you see it") }
+    public func ownProfilePhoneTitle(_ phone: String) -> String { t("\(phone) — свой номер в профиле", "\(phone) is a number of your own in the profile of") }
+    public var ownProfilePhoneText: String { t("Этот номер добавлен в AstraGram и виден только вам. К аккаунту Telegram он не привязан.", "This number was added in AstraGram and only you see it. It is not linked to the Telegram account.") }
+    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки и вывод идут с настоящего.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases and withdrawals use the real one.") }
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {
         let real = realLevel.map { t(" Уровень в Telegram: \($0).", " The level in Telegram: \($0).") } ?? ""
         return (isOwn

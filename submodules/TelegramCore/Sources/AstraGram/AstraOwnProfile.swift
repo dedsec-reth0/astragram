@@ -99,6 +99,17 @@ public enum AstraOwnProfile {
         AstraOwnProfile.changesPipe.putNext(Void())
     }
 
+    /// What Telegram's rating card needs around a made-up level: points inside that level. Telegram does not publish the
+    /// points each level takes, so these are only a picture.
+    public static func starRating(level: Int32) -> TelegramStarRating {
+        func points(_ level: Int64) -> Int64 {
+            return 500 * level * (level - 1)
+        }
+        let current = points(Int64(level))
+        let next = points(Int64(level) + 1)
+        return TelegramStarRating(level: level, currentLevelStars: current, stars: current + (next - current) * 2 / 5, nextLevelStars: next)
+    }
+
     // MARK: The rating on the server
 
     /// What the server should be told: nil: nothing (this device never set a rating, another one may have);

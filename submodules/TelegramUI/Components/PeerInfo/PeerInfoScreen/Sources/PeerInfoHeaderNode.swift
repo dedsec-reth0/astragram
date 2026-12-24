@@ -1601,7 +1601,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.astraCustomRating = nil
         if let peer, let level = AstraOwnProfile.rating(peerId: peer.id, accountPeerId: self.context.account.peerId) {
             self.astraCustomRating = (peer.id == self.context.account.peerId, self.currentStarRating?.level)
-            self.currentStarRating = TelegramStarRating(level: level, currentLevelStars: 0, stars: 0, nextLevelStars: nil)
+            self.currentStarRating = AstraOwnProfile.starRating(level: level)
             self.currentPendingStarRating = nil
         }
 
@@ -1647,16 +1647,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         guard let self, let peer = self.peer, let currentStarRating = self.currentStarRating else {
                             return
                         }
-                        if let custom = self.astraCustomRating {
-                            astraExplainCustomRating(context: self.context, isOwn: custom.isOwn, realLevel: custom.realLevel)
-                            return
+                        // AstraGram: a made-up rating opens the same card, which says where the rating came from.
+                        let astraNote = self.astraCustomRating.map { custom in
+                            return "\(AstraOwnProfile.mark) " + AstraStrings(presentationData.strings).customRatingExplanation(isOwn: custom.isOwn, realLevel: custom.realLevel)
                         }
                         self.controller?.push(ProfileLevelInfoScreen(
                             context: self.context,
                             peer: peer,
                             starRating: currentStarRating,
                             pendingStarRating: self.currentPendingStarRating,
-                            customTheme: self.presentationData?.theme
+                            customTheme: self.presentationData?.theme,
+                            astraNote: astraNote
                         ))
                     },
                     debugLevel: self.context.sharedContext.immediateExperimentalUISettings.debugRatingLayout,
@@ -1703,7 +1704,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
 
         // The rating is positioned with a 1 pt overlap at the text's leading edge.
-        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 } ?? 0.0
+        // AstraGram: the mark of a made-up rating sticks out of the badge, so the text starts a little further.
+        let subtitleRatingInset = subtitleRatingSize.map { $0.width - 1.0 + (self.astraCustomRating == nil ? 0.0 : 4.0) } ?? 0.0
         let subtitleConstrainedSize: CGSize
         let expandedSubtitleConstrainedSize: CGSize
         if self.isSettings {

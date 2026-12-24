@@ -293,8 +293,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             interaction.openSettings(.premium)
         }))
     }
-    // AstraGram: the balances the user made up (the triple tap menu) stand in for the real ones here, with a mark. The
-    // screens these rows open, and everything that spends, keep the real balance.
+    // AstraGram: the balances the user made up (the triple tap menu) stand in for the real ones here and on
+    // the screens these rows open, with a mark. Everything that spends keeps the real balance.
     let astraOwnValues = AstraOwnProfile.values(accountPeerId: context.account.peerId)
     if let starsBalance = astraOwnValues.stars.map({ StarsAmount(value: $0, nanos: 0) }) ?? data.starsState?.balance {
         if !isPremiumDisabled || abs(starsBalance.value) > 0 {
@@ -318,8 +318,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             let balanceText: NSAttributedString
             if abs(tonBalance) > 0 || astraOwnValues.nanograms != nil {
                 let formattedLabel = formatTonAmountText(tonBalance, dateTimeFormat: presentationData.dateTimeFormat)
-                let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize / 17.0 * 13.0))
-                let labelFont = Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
+                // AstraGram: a made-up balance can be longer than any real one, and this row's title leaves it little room.
+                let labelScale: CGFloat = astraOwnValues.nanograms == nil ? 1.0 : min(1.0, 9.0 / CGFloat(max(1, formattedLabel.count)))
+                let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * labelScale / 17.0 * 13.0))
+                let labelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * labelScale))
                 let labelColor = presentationData.theme.list.itemSecondaryTextColor
                 balanceText = astraMarked(tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator), isCustom: astraOwnValues.nanograms != nil, font: labelFont, color: labelColor)
             } else {

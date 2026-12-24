@@ -27,6 +27,7 @@ import PremiumDiamondComponent
 import StatisticsUI
 import PresentationDataUtils
 import EdgeEffect
+import AstraGramUI
 
 private let initialSubscriptionsDisplayedLimit: Int32 = 3
 
@@ -157,6 +158,7 @@ final class StarsTransactionsScreenComponent: Component {
         private var starsState: StarsContext.State?
         
         private var revenueStateDisposable: Disposable?
+        private var astraOwnProfileDisposable: Disposable?
         private var revenueState: StarsRevenueStats?
         
         private var previousBalance: StarsAmount?
@@ -223,6 +225,7 @@ final class StarsTransactionsScreenComponent: Component {
         deinit {
             self.stateDisposable?.dispose()
             self.revenueStateDisposable?.dispose()
+            self.astraOwnProfileDisposable?.dispose()
             self.subscriptionsStateDisposable?.dispose()
         }
         
@@ -417,6 +420,16 @@ final class StarsTransactionsScreenComponent: Component {
                     }
                 })
                 
+                self.astraOwnProfileDisposable = (AstraOwnProfile.changes
+                |> deliverOnMainQueue).start(next: { [weak self] _ in
+                    guard let self else {
+                        return
+                    }
+                    if !self.isUpdating {
+                        self.state?.updated()
+                    }
+                })
+                
                 if let subscriptionsContext = component.subscriptionsContext {
                     self.subscriptionsStateDisposable = (subscriptionsContext.state
                     |> deliverOnMainQueue).start(next: { [weak self] state in
@@ -606,14 +619,42 @@ final class StarsTransactionsScreenComponent: Component {
                 containerSize: CGSize(width: 120.0, height: 100.0)
             )
             
-            let formattedBalance: String
-            if component.starsContext.ton {
-                formattedBalance = formatTonAmountText(self.starsState?.balance.value ?? 0, dateTimeFormat: environment.dateTimeFormat)
-            } else {
-                formattedBalance = formatStarsAmountText(self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
+            // AstraGram: a balance the person made up stands in for the real one in what this screen shows. Everything it
+            // starts (buying, withdrawing, gifts) keeps reading the real state.
+            let isTon = component.starsContext.ton
+            let astraOwnValues = AstraOwnProfile.values(accountPeerId: component.context.account.peerId)
+            let astraBalance = (isTon ? astraOwnValues.nanograms : astraOwnValues.stars).map { StarsAmount(value: $0, nanos: 0) }
+            let shownBalance = astraBalance ?? self.starsState?.balance ?? StarsAmount.zero
+            let formatBalance: (StarsAmount) -> String = { amount in
+                if isTon {
+                    return formatTonAmountText(amount.value, dateTimeFormat: environment.dateTimeFormat)
+                } else {
+                    return formatStarsAmountText(amount, dateTimeFormat: environment.dateTimeFormat)
+                }
             }
-            let smallLabelFont = Font.regular(11.0)
-            let labelFont = Font.semibold(14.0)
+            let astraExplainBalance: (() -> Void)?
+            if astraBalance != nil {
+                astraExplainBalance = { [weak self] in
+                    guard let self, let component = self.component else {
+                        return
+                    }
+                    let realBalance = self.starsState?.balance ?? StarsAmount.zero
+                    let real = isTon ? "\(formatBalance(realBalance)) Gram" : environment.strings.Stars_Transfer_Info_Stars(Int32(clamping: realBalance.value))
+                    astraExplainCustomBalance(context: component.context, real: real)
+                }
+            } else {
+                astraExplainBalance = nil
+            }
+            
+            let formattedBalance = formatBalance(shownBalance) + (astraBalance == nil ? "" : " \(AstraOwnProfile.mark)")
+            // A made-up balance can be longer than any real one: it shrinks to stay clear of the page title.
+            var labelScale: CGFloat = 1.0
+            if astraBalance != nil {
+                let fullWidth = (formattedBalance as NSString).size(withAttributes: [.font: Font.semibold(14.0)]).width
+                labelScale = max(0.5, min(1.0, 80.0 / max(1.0, fullWidth)))
+            }
+            let smallLabelFont = Font.regular(11.0 * labelScale)
+            let labelFont = Font.semibold(14.0 * labelScale)
             let balanceText = tonAmountAttributedString(formattedBalance, integralFont: labelFont, fractionalFont: smallLabelFont, color: environment.theme.actionSheet.primaryTextColor, decimalSeparator: environment.dateTimeFormat.decimalSeparator)
             
             let topBalanceValueSize = self.topBalanceValueView.update(
@@ -725,7 +766,7 @@ final class StarsTransactionsScreenComponent: Component {
                         style: .glass,
                         header: AnyComponent(MultilineTextComponent(
                             text: .plain(NSAttributedString(
-                                string: environment.strings.Ton_ProceedsOverview.uppercased(),
+                                string: environment.strings.Ton_ProceedsOverview.uppercased() + (astraBalance == nil ? "" : " \(AstraOwnProfile.mark)"),
                                 font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
                                 textColor: environment.theme.list.freeTextColor
                             )),
@@ -737,14 +778,14 @@ final class StarsTransactionsScreenComponent: Component {
                                 theme: environment.theme,
                                 dateTimeFormat: environment.dateTimeFormat,
                                 title: environment.strings.Ton_AvailableBalance,
-                                value: self.revenueState?.balances.availableBalance ?? CurrencyAmount(amount: .zero, currency: .ton),
+                                value: astraBalance.map { CurrencyAmount(amount: $0, currency: .ton) } ?? self.revenueState?.balances.availableBalance ?? CurrencyAmount(amount: .zero, currency: .ton),
                                 rate: self.revenueState?.usdRate ?? 0.0
                             ))),
                             AnyComponentWithIdentity(id: 1, component: AnyComponent(StarsOverviewItemComponent(
                                 theme: environment.theme,
                                 dateTimeFormat: environment.dateTimeFormat,
                                 title: environment.strings.Ton_LifetimeProceeds,
-                                value: self.revenueState?.balances.overallRevenue ?? CurrencyAmount(amount: .zero, currency: .ton),
+                                value: astraBalance.map { CurrencyAmount(amount: max($0, self.revenueState?.balances.overallRevenue.amount ?? .zero), currency: .ton) } ?? self.revenueState?.balances.overallRevenue ?? CurrencyAmount(amount: .zero, currency: .ton),
                                 rate: self.revenueState?.usdRate ?? 0.0
                             )))
                         ],
@@ -777,11 +818,11 @@ final class StarsTransactionsScreenComponent: Component {
                             theme: environment.theme,
                             strings: environment.strings,
                             dateTimeFormat: environment.dateTimeFormat,
-                            count: self.starsState?.balance ?? StarsAmount.zero,
+                            count: shownBalance,
                             currency: component.starsContext.ton ? .ton : .stars,
                             rate: component.starsContext.ton ? self.revenueState?.usdRate : nil,
                             actionTitle: component.starsContext.ton ? environment.strings.Ton_Withdraw : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),
-                            actionAvailable: (!premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled) && (!component.starsContext.ton || tonWithdrawAvailable),
+                            actionAvailable: (!premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled) && (!component.starsContext.ton || tonWithdrawAvailable || astraBalance != nil),
                             actionIsEnabled: true,
                             actionIcon: component.starsContext.ton ? nil : PresentationResourcesItemList.itemListRoundTopupIcon(environment.theme),
                             action: { [weak self] in
@@ -789,7 +830,11 @@ final class StarsTransactionsScreenComponent: Component {
                                     return
                                 }
                                 if component.starsContext.ton {
-                                    component.withdraw()
+                                    if !tonWithdrawAvailable, let astraExplainBalance {
+                                        astraExplainBalance()
+                                    } else {
+                                        component.withdraw()
+                                    }
                                 } else {
                                     component.buy()
                                 }
@@ -821,7 +866,8 @@ final class StarsTransactionsScreenComponent: Component {
                                         component.gift()
                                     }
                                 )
-                            ) : nil
+                            ) : nil,
+                            astraExplainBalance: astraExplainBalance
                         )
                     ))]
                 )),
