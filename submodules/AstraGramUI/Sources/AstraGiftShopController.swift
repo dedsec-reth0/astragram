@@ -479,11 +479,15 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                 astraAdminUpgrade(context: context, entry: entry)
             }))
         }
-        if entry.meta.unique != nil {
-            menu.append((text("Скрафтить", "Craft"), "Premium/Collectible/Wear", false, later {
-                astraCraftVisualGift(context: context, entry: entry)
-            }))
-        }
+        menu.append((text("Скрафтить", "Craft"), "Premium/Collectible/Wear", false, later {
+            // The gift as it is now: the screen keeps this menu after an upgrade.
+            let current = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == entry.ref }) ?? entry
+            guard current.meta.unique != nil else {
+                astraToast(context: context, text("Сначала улучшите подарок: крафтить можно только улучшенные", "Upgrade the gift first: only upgraded gifts can be crafted"))
+                return
+            }
+            astraCraftVisualGift(context: context, entry: current)
+        }))
         menu.append((text("Передать", "Transfer"), "Chat/Context Menu/Replace", false, later {
             astraTransferVisualGift(context: context, entry: entry, push: push)
         }))
@@ -666,7 +670,7 @@ private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGif
     |> take(1)
     |> deliverOnMainQueue).start(next: { attributes in
         guard !AstraVisualGifts.craftedModels(attributes[entry.gift] ?? []).isEmpty else {
-            astraToast(context: context, text("У этого подарка в Telegram нет моделей для крафта. Попробуйте другой", "Telegram has no crafted models of this gift. Try another one"))
+            astraToast(context: context, text("У этого подарка в Telegram нет моделей для крафта. Подойдут, например, Desk Calendar и Jingle Bells", "Telegram has no crafted models of this gift. Try Desk Calendar or Jingle Bells, for example"))
             return
         }
         let sheet = ActionSheetController(presentationData: presentationData)
@@ -712,7 +716,7 @@ private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGif
                         switch result {
                         case let .crafted(look, rarity):
                             AstraHaptics.success()
-                            astraToast(context: context, text("Получилось! Новая модель: \(look.model) (\(astraRarityName(rarity, isRussian: true)))", "It worked! New model: \(look.model) (\(astraRarityName(rarity, isRussian: false)))"))
+                            astraToast(context: context, text("Получилось! Новая модель: \(look.model). Редкость: \(astraRarityName(rarity, isRussian: true))", "It worked! New model: \(look.model) (\(astraRarityName(rarity, isRussian: false)))"))
                         case .unlucky:
                             AstraHaptics.warning()
                             astraToast(context: context, text("Не повезло: подарки исчезли", "No luck: the gifts are gone"))
