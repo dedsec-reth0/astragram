@@ -580,7 +580,9 @@ private final class PeerWalletOverlayComponent: Component {
                     ))
                 }
                 let noticeContainerSize = CGSize(width: max(1.0, contentWidth - 64.0), height: availableSize.height)
-                let noticeSize = self.notice.update(transition: .immediate, component: noticeText(blurIsLight ? UIColor(white: 0.63, alpha: 0.6) : UIColor(white: 0.5, alpha: 0.4)), environment: {}, containerSize: noticeContainerSize)
+                // AstraGram: that the money is not real has to be easy to read.
+                let noticeColor = component.astraVisual != nil ? UIColor(white: blurIsLight ? 0.25 : 0.8, alpha: 1.0) : (blurIsLight ? UIColor(white: 0.63, alpha: 0.6) : UIColor(white: 0.5, alpha: 0.4))
+                let noticeSize = self.notice.update(transition: .immediate, component: noticeText(noticeColor), environment: {}, containerSize: noticeContainerSize)
                 let noticeFrame = CGRect(origin: CGPoint(x: floor(centerX - noticeSize.width * 0.5), y: cardTopLimit + 24.0), size: noticeSize)
                 if let noticeView = self.notice.view {
                     if noticeView.superview == nil {
