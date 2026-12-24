@@ -975,6 +975,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                         }
                                     }
                                     
+                                    AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: postbox.mediaBox, messages: [message])
                                     transaction.updateMessage(id, update: { currentMessage in
                                         if updatedTimestamp != timestamp {
                                             var updatedLocalTags = message.localTags
@@ -1216,6 +1217,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                                     }
                                 }
                                 
+                                AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: postbox.mediaBox, messages: [message])
                                 transaction.updateMessage(id, update: { currentMessage in
                                     if updatedTimestamp != timestamp {
                                         var updatedLocalTags = message.localTags
@@ -1428,7 +1430,7 @@ private func syncCoreHistoryValidationRequest(network: Network, inputPeer: Api.I
 
 /// The answer's posts written as `validateBatch` writes them (D2, the recent edits, an answer's pts on what it holds);
 /// returns the ids it holds.
-private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, storeMessages: [StoreMessage], channelPts: Int32?, previous: [MessageId: Message], sentAt: Double) -> Set<MessageId> {
+private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, mediaBox: MediaBox, storeMessages: [StoreMessage], channelPts: Int32?, previous: [MessageId: Message], sentAt: Double) -> Set<MessageId> {
     let answerNotDeleted = fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: storeMessages, logTag: "HistoryValidation", logPrefix: "core validation", keepingStored: true)
     let answerToStore = fetchedMessagesWithRecentEdits(transaction: transaction, messages: answerNotDeleted, since: sentAt, logTag: "HistoryValidation", logPrefix: "core validation")
     var validMessageIds = Set<MessageId>()
@@ -1459,6 +1461,7 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
                 break inner
             }
         }
+        AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: mediaBox, messages: [message])
         transaction.updateMessage(id, update: { currentMessage in
             if updatedTimestamp != timestamp {
                 var updatedLocalTags = message.localTags
@@ -1691,7 +1694,7 @@ extension AccountStateManager.Impl {
             let pts = (transaction.getPeerChatState(peerId) as? ChannelState)?.pts
             var stamped: [MessageId]
             if let storeMessages = box.storeMessages {
-                let _ = syncCoreHistoryValidationStoreAnswer(transaction: transaction, storeMessages: storeMessages, channelPts: box.channelPts, previous: box.previous, sentAt: box.sentAt)
+                let _ = syncCoreHistoryValidationStoreAnswer(transaction: transaction, mediaBox: postbox.mediaBox, storeMessages: storeMessages, channelPts: box.channelPts, previous: box.previous, sentAt: box.sentAt)
                 // The found posts the page left out, from the confirmation's copies (I-2: a post edited in the gap is
                 // written as the server has it before it is stamped).
                 let foundOutside = box.foundMessages.filter { message in
@@ -1700,7 +1703,7 @@ extension AccountStateManager.Impl {
                     }
                     return false
                 }
-                let _ = syncCoreHistoryValidationStoreAnswer(transaction: transaction, storeMessages: foundOutside, channelPts: nil, previous: box.previous, sentAt: box.sentAt)
+                let _ = syncCoreHistoryValidationStoreAnswer(transaction: transaction, mediaBox: postbox.mediaBox, storeMessages: foundOutside, channelPts: nil, previous: box.previous, sentAt: box.sentAt)
                 stamped = Array(box.found.subtracting(box.answerIds))
             } else {
                 stamped = Array(box.previous.keys)

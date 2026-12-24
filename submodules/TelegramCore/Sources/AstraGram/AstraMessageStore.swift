@@ -63,6 +63,12 @@ public struct AstraEditedMessageVersion: Equatable {
     }
 }
 
+/// The text a message had before an edit.
+public struct AstraPreviousMessageText: Equatable {
+    public let text: String
+    public let entities: [MessageTextEntity]
+}
+
 public struct AstraMessageStoreStatistics: Equatable {
     public let deletedCount: Int
     public let editedVersionCount: Int
@@ -216,6 +222,14 @@ public final class AstraMessageStore {
     let queue: Queue
     private var database: OpaquePointer?
     let changesPipe = ValuePipe<Void>()
+    /// What `previousText` found, nothing included. An edit changes the key, so an entry never goes stale by one, even
+    /// one the notification service extension saved.
+    private struct PreviousTextKey: Hashable {
+        let messageId: MessageId
+        let editDate: Int32
+    }
+    private let previousTexts = Atomic<[PreviousTextKey: AstraPreviousMessageText?]>(value: [:])
+    private static let maxPreviousTexts = 2000
 
     private init(path: String) {
         self.path = path
@@ -532,6 +546,10 @@ public final class AstraMessageStore {
 
     func saveEdit(previous: AstraMessageSnapshot, replacedAt: Int32) {
         self.queue.async {
+            defer {
+                // A chat that laid the message out before this version was saved found nothing.
+                let _ = self.previousTexts.modify { $0.filter { $0.key.messageId != previous.messageId } }
+            }
             guard let statement = self.prepare("""
                 INSERT INTO edit_history (peer_id, namespace, message_id, version_date, replaced_at, text, entities, media_kind, media)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -692,6 +710,46 @@ public final class AstraMessageStore {
         return (read() |> then(self.changesPipe.signal() |> mapToSignal { _ in read() }))
     }
 
+    /// The last saved text of an edited message that differs from its current one, for the chat's layout, which cannot
+    /// wait for a signal: found once per edit, then answered from memory. Nil for a message without an edit mark.
+    public func previousText(message: Message) -> AstraPreviousMessageText? {
+        guard message.id.namespace == Namespaces.Message.Cloud, let editDate = message.editedTime else {
+            return nil
+        }
+        let key = PreviousTextKey(messageId: message.id, editDate: editDate)
+        if let known = self.previousTexts.with({ $0[key] }) {
+            return known
+        }
+        let currentText = message.text
+        var result: AstraPreviousMessageText?
+        self.queue.sync {
+            // Not open (yet): nothing is remembered, so the next layout asks again.
+            guard let statement = self.prepare("SELECT text, entities FROM edit_history WHERE peer_id = ? AND namespace = ? AND message_id = ? AND text != '' AND text != ? ORDER BY row_id DESC LIMIT 1") else {
+                return
+            }
+            defer {
+                sqlite3_finalize(statement)
+            }
+            sqlite3_bind_int64(statement, 1, key.messageId.peerId.toInt64())
+            sqlite3_bind_int(statement, 2, key.messageId.namespace)
+            sqlite3_bind_int(statement, 3, key.messageId.id)
+            self.bind(statement, 4, currentText)
+            let status = sqlite3_step(statement)
+            if status == SQLITE_ROW {
+                result = AstraPreviousMessageText(text: self.columnString(statement, 0) ?? "", entities: decodeEntities(self.columnData(statement, 1)))
+            } else if status != SQLITE_DONE {
+                return
+            }
+            let found = result
+            let _ = self.previousTexts.modify { current in
+                var current = current.count >= AstraMessageStore.maxPreviousTexts ? [:] : current
+                current.updateValue(found, forKey: key)
+                return current
+            }
+        }
+        return result
+    }
+
     public func statistics() -> Signal<AstraMessageStoreStatistics, NoError> {
         let read: () -> Signal<AstraMessageStoreStatistics, NoError> = {
             return Signal { subscriber in
@@ -753,6 +811,7 @@ public final class AstraMessageStore {
         self.queue.async {
             self.execute("DELETE FROM deleted_messages")
             self.execute("DELETE FROM edit_history")
+            let _ = self.previousTexts.swap([:])
             self.execute("VACUUM")
             AstraDeletedMediaRescue.removeKept(postboxPath: self.postboxPath, peerId: nil)
             self.changesPipe.putNext(Void())

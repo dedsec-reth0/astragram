@@ -290,9 +290,11 @@ private func writeAccountReset(postbox: Postbox, network: Network, accountPeerId
                     confirmedTops.append(message)
                 }
             }
+            AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: postbox.mediaBox, messages: topMessages)
             let _ = transaction.addMessages(confirmedTops, location: .UpperHistoryBlock)
             let _ = transaction.addMessages(unconfirmedTops, location: .Random)
             let topicTopMessages = fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: fetchedChats.topicTopMessages, logTag: "State", logPrefix: "account reset, topic tops"), since: fetched.fetchStartedAt, logTag: "State", logPrefix: "account reset, topic tops")
+            AstraAntiDelete.recordEdits(transaction: transaction, mediaBox: postbox.mediaBox, messages: topicTopMessages)
             let _ = transaction.addMessages(topicTopMessages, location: .Random)
             refreshStoredForumTopics(transaction: transaction, topics: fetchedChats.forumTopics, messages: topMessages + topicTopMessages)
             let _ = transaction.addMessages(fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: additionalMessages, logTag: "State", logPrefix: "account reset, reply targets"), since: fetched.fetchStartedAt, logTag: "State", logPrefix: "account reset, reply targets"), location: .Random)

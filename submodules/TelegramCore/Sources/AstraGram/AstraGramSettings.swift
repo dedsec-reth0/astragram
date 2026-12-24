@@ -30,6 +30,8 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var keepDeletedMessagesInChat: Bool
     /// Save previous versions of edited messages into the local AstraGram database.
     public var saveEditHistory: Bool
+    /// Show the text an edited message of someone else had before its last edit, above its current text.
+    public var showPreviousText: Bool
     /// Also save deleted messages of channels (can be a lot of data).
     public var saveDeletedInChannels: Bool
     /// Self-destructing and view-once photos, videos and voice messages stay viewable after you open them: the local
@@ -305,6 +307,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         saveDeletedMessages: true,
         keepDeletedMessagesInChat: true,
         saveEditHistory: true,
+        showPreviousText: true,
         saveDeletedInChannels: true,
         keepSelfDestructingMedia: true,
         markReadAfterReaction: true,
@@ -381,6 +384,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         saveDeletedMessages: Bool,
         keepDeletedMessagesInChat: Bool,
         saveEditHistory: Bool,
+        showPreviousText: Bool,
         saveDeletedInChannels: Bool,
         keepSelfDestructingMedia: Bool,
         markReadAfterReaction: Bool,
@@ -455,6 +459,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.saveDeletedMessages = saveDeletedMessages
         self.keepDeletedMessagesInChat = keepDeletedMessagesInChat
         self.saveEditHistory = saveEditHistory
+        self.showPreviousText = showPreviousText
         self.saveDeletedInChannels = saveDeletedInChannels
         self.keepSelfDestructingMedia = keepSelfDestructingMedia
         self.markReadAfterReaction = markReadAfterReaction
@@ -534,6 +539,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.saveDeletedMessages = try container.decodeIfPresent(Bool.self, forKey: .saveDeletedMessages) ?? d.saveDeletedMessages
         self.keepDeletedMessagesInChat = try container.decodeIfPresent(Bool.self, forKey: .keepDeletedMessagesInChat) ?? d.keepDeletedMessagesInChat
         self.saveEditHistory = try container.decodeIfPresent(Bool.self, forKey: .saveEditHistory) ?? d.saveEditHistory
+        self.showPreviousText = try container.decodeIfPresent(Bool.self, forKey: .showPreviousText) ?? d.showPreviousText
         self.saveDeletedInChannels = try container.decodeIfPresent(Bool.self, forKey: .saveDeletedInChannels) ?? d.saveDeletedInChannels
         self.keepSelfDestructingMedia = try container.decodeIfPresent(Bool.self, forKey: .keepSelfDestructingMedia) ?? d.keepSelfDestructingMedia
         self.markReadAfterReaction = try container.decodeIfPresent(Bool.self, forKey: .markReadAfterReaction) ?? d.markReadAfterReaction

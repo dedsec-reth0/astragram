@@ -54,6 +54,7 @@ public struct AstraStrings {
     public var saveDeleted: String { t("Сохранять удалённые сообщения", "Save Deleted Messages") }
     public var keepDeletedInChat: String { t("Показывать удалённые в чате", "Keep Deleted in Chat") }
     public var saveInChannels: String { t("Сохранять и в каналах", "Also in Channels") }
+    public var showPreviousText: String { t("Старый текст над изменённым", "Old Text Above Edited") }
     public var saveEdits: String { t("Сохранять историю правок", "Save Edit History") }
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
