@@ -8,14 +8,17 @@ public final class AstraLocalCraft {
     public let gifts: Signal<[ProfileGiftsContext.State.StarGift], NoError>
     /// The first of the gifts gets a crafted model, with luck; the others are used up.
     public let craft: ([StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError>
+    /// The attributes of a gift, its models marked as crafted where a craft of it can give them.
+    public let attributes: (StarGift.UniqueGift) -> Signal<[StarGift.UniqueGift.Attribute], NoError>
     /// How many gifts a craft takes at least.
     public let minGifts: Int
     /// What each gift added to the first gives, in thousandths.
     private let addedPermille: Int32
 
-    public init(gifts: Signal<[ProfileGiftsContext.State.StarGift], NoError>, craft: @escaping ([StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError>, minGifts: Int, addedPermille: Int32) {
+    public init(gifts: Signal<[ProfileGiftsContext.State.StarGift], NoError>, craft: @escaping ([StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError>, attributes: @escaping (StarGift.UniqueGift) -> Signal<[StarGift.UniqueGift.Attribute], NoError>, minGifts: Int, addedPermille: Int32) {
         self.gifts = gifts
         self.craft = craft
+        self.attributes = attributes
         self.minGifts = minGifts
         self.addedPermille = addedPermille
     }

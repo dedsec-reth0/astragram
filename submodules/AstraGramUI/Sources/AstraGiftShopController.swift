@@ -58,7 +58,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         // The app's theme may differ from the system's: UIKit's title would be white on a light screen.
         self.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
         self.view.backgroundColor = theme.list.blocksBackgroundColor
-        self.title = self.giftTo == nil ? self.text("Магазин подарков", "Gift Shop") : self.text("Подарить", "Give a Gift")
+        self.title = self.giftTo == nil ? self.text("Магазин", "Gift Shop") : self.text("Подарить", "Give a Gift")
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: self.text("Закрыть", "Close"), style: .plain, target: self, action: #selector(self.closePressed))
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "", style: .done, target: self, action: #selector(self.balancePressed))
 

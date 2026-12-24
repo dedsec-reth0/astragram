@@ -863,6 +863,25 @@ public enum AstraVisualGifts {
                 }
                 |> runOn(Queue.mainQueue())
             },
+            attributes: { gift in
+                var current = ""
+                for attribute in gift.attributes {
+                    if case let .model(name, _, _, _) = attribute {
+                        current = name
+                    }
+                }
+                return AstraVisualGifts.attributes(context: context, giftIds: [gift.giftId])
+                |> map { attributes in
+                    let attributes = attributes[gift.giftId] ?? []
+                    let names = Set(AstraVisualGifts.craftedModels(attributes, current: current).map { $0.name })
+                    return attributes.map { attribute in
+                        if case let .model(name, file, rarity, crafted) = attribute {
+                            return .model(name: name, file: file, rarity: rarity, crafted: crafted || names.contains(name))
+                        }
+                        return attribute
+                    }
+                }
+            },
             minGifts: AstraVisualGifts.minCraftGifts,
             addedPermille: AstraVisualGifts.craftAddedPermille
         )

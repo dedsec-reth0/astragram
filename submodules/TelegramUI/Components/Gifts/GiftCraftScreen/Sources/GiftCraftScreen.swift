@@ -224,12 +224,21 @@ private final class CraftGiftPageContent: Component {
             controller.present(tooltipController, in: .current)
         }
         
+        /// AstraGram: a visual gift's models may be AstraGram's own, which Telegram's server does not know.
+        private func craftAttributes(component: CraftGiftPageContent, gift: StarGift.UniqueGift) -> Signal<[StarGift.UniqueGift.Attribute]?, NoError> {
+            if let local = component.craftContext.local {
+                return local.attributes(gift)
+                |> map(Optional.init)
+            }
+            return component.context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
+        }
+        
         func openUpgradeVariants() {
             guard let component = self.component, let controller = self.environment?.controller(), let gift = self.starGiftsMap[component.gift.giftId] else {
                 return
             }
             
-            let _ = (component.context.engine.payments.getStarGiftUpgradeAttributes(giftId: component.gift.giftId)
+            let _ = (self.craftAttributes(component: component, gift: component.gift)
             |> take(1)
             |> deliverOnMainQueue).start(next: { [weak controller] attributes in
                 guard let attributes else {
@@ -306,7 +315,7 @@ private final class CraftGiftPageContent: Component {
                     }
                 })
                 
-                self.upgradePreviewDisposable.add((component.context.engine.payments.getStarGiftUpgradeAttributes(giftId: initialGiftItem.gift.giftId)
+                self.upgradePreviewDisposable.add((self.craftAttributes(component: component, gift: initialGiftItem.gift)
                 |> deliverOnMainQueue).start(next: { [weak self] attributes in
                     guard let self, let attributes else {
                         return
