@@ -1528,8 +1528,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID); отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID); feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -2580,6 +2580,7 @@ async function adminDialog(env, userId) {
     if (r.handed_off === 4) { out.push(`${time} 👤 ${r.question}`, ''); continue; }
     if (r.handed_off === 5) { out.push(`${time} 🧑‍💻 Вы взяли чат на себя, ИИ выключен`, ''); continue; }
     if (r.handed_off === 6) { out.push(`${time} 🤖 ИИ снова отвечает`, ''); continue; }
+    if (r.handed_off === AGENT_REPLY) { out.push(`${time} 🤖 Claude: ${r.answer}`, ''); continue; }
     out.push(`${aiLogTime(r.created_at)} 👤 ${r.question}`);
     if (r.handed_off === 1) out.push(r.answer ? `🤖 ${r.answer}` : '🤖 (не ответил)', '   🙋 → передано вам', '');
     else out.push(`🤖 ${r.answer}`, '');
@@ -3310,6 +3311,7 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/delete') return handleDelete(request, env);
     if (request.method === 'POST' && url.pathname === '/api/login') return handleLogin(request, env);
     if (request.method === 'POST' && url.pathname === '/api/admin') return handleAdminApi(request, env, ctx);
+    if (request.method === 'POST' && url.pathname === '/api/agent') return handleAgentApi(request, env);
     if (request.method === 'POST' && url.pathname === '/api/site') return handleSiteApi(request, env, ctx);
     if (request.method === 'GET' && url.pathname === '/') return sitePage('client');
     if (request.method === 'GET' && url.pathname === '/admin') return sitePage('admin');
@@ -3677,6 +3679,7 @@ function siteChat(rows, admin) {
     else if (r.handed_off === 4) say('me', r.question);
     else if (r.handed_off === 5) say('note', admin ? 'Вы взяли чат на себя, ИИ молчит' : 'joined');
     else if (r.handed_off === 6) say('note', admin ? 'ИИ снова отвечает' : 'left');
+    else if (r.handed_off === AGENT_REPLY) say('ai', r.answer);
     else {
       say('me', r.question);
       say('ai', r.answer);
@@ -3868,6 +3871,58 @@ async function siteAdminAction(env, ctx, action, body, t) {
     default:
       return { ok: false, text: 'unknown action' };
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Claude, who answers the clients that asked for a human when the developer told it to. POST /api/agent with the key
+// SUPPORT_AGENT_KEY (without the secret the route does not exist). It can only list the clients still waiting, read
+// the conversation of one of them and answer one of them, so a leaked key reaches nobody else. Every answer says that
+// an AI wrote it and is shown in the admin's inbox; the bot's own AI goes on answering the client after it.
+const AGENT_REPLY = 7;   // ai_log.handed_off of such an answer
+const AGENT_WAIT = 7 * 86400;
+const AGENT_KEY_MIN = 32;
+
+// Clients passed to the developer (handed_off 1 or 2) whom nobody has answered since (3: the developer, 7: Claude),
+// longest wait first. Not those the developer is talking to, and not restricted ones.
+async function agentWaiting(env, t) {
+  const rows = (await env.DB.prepare(`SELECT user_id, MAX(CASE WHEN handed_off IN (0, 1, 2, 4) THEN name END) AS name,
+      MAX(CASE WHEN handed_off IN (1, 2) THEN id END) AS asked, MAX(CASE WHEN handed_off IN (1, 2) THEN created_at END) AS since
+    FROM ai_log GROUP BY user_id
+    HAVING since > ? AND asked > COALESCE(MAX(CASE WHEN handed_off IN (3, 7) THEN id END), 0)
+    ORDER BY since LIMIT 50`).bind(t - AGENT_WAIT).all()).results || [];
+  const out = [];
+  for (const r of rows) {
+    if (isAdmin(r.user_id) || await isLive(env, r.user_id) || await restrictionOf(env, r.user_id, t)) continue;
+    out.push({ id: r.user_id, name: r.name || '', since: r.since });
+  }
+  return out;
+}
+
+async function handleAgentApi(request, env) {
+  const key = env.SUPPORT_AGENT_KEY || '';
+  if (key.length < AGENT_KEY_MIN) return json({ error: 'not found' }, 404);
+  const match = (request.headers.get('authorization') || '').match(/^Bearer (.+)$/);
+  if (!match || !timingSafeEqual(match[1], key)) return json({ error: 'forbidden' }, 403);
+  const body = await request.json().catch(() => null);
+  if (!body) return json({ error: 'bad json' }, 400);
+  const t = now();
+  const waiting = await agentWaiting(env, t);
+  if (body.action === 'waiting') return json({ ok: true, at: t, list: waiting });
+  const client = waiting.find((c) => c.id === Number(body.id));
+  if (!client) return json({ ok: false, error: 'not waiting' }, 409);
+  if (body.action === 'dialog') return json({ ok: true, client, ...(await siteDialog(env, client.id, true)) });
+  if (body.action !== 'reply') return json({ ok: false, error: 'unknown action' }, 400);
+  const text = clip(body.text, 3500);
+  if (!text) return json({ ok: false, error: 'no text' }, 400);
+  const intro = body.lang === 'en'
+    ? '🤖 This is Claude, an AI assistant, answering for the AstraGram developer:'
+    : '🤖 Это Claude, ИИ-помощник. Отвечаю по поручению разработчика AstraGram:';
+  const sent = await tg(env, 'sendMessage', { chat_id: client.id, text: `${intro}\n\n${text}`, reply_markup: SUPPORT_REPLY_BUTTON });
+  if (!sent.ok) return json({ ok: false, error: 'not delivered' }, 502);
+  await aiLog(env, await knownUser(env, client.id), '', text, AGENT_REPLY);
+  const { key: note } = await sendInbox(env, 'support', { text: `🤖 Claude ответил клиенту ${client.name} (id ${client.id}):\n\n${text}\n\n— Ответьте на это сообщение, чтобы написать клиенту самому.`, reply_markup: takeoverKeyboard(client.id, false) });
+  if (note) await env.DB.prepare('INSERT OR REPLACE INTO support (admin_msg_id, user_id, created_at) VALUES (?, ?, ?)').bind(note, client.id, t).run();
+  return json({ ok: true });
 }
 
 async function siteAiStatus(env, t) {
