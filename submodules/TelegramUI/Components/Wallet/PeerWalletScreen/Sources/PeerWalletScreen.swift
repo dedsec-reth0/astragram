@@ -759,7 +759,7 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
     /// AstraGram: the card of a visual balance, with up to three of the person's upgraded gifts as its stickers.
     fileprivate static func astraVisualCard(balance: Int64, gifts: [StarGift.UniqueGift]) -> WalletCard {
         // In percent of the card, clear of its amount and QR code.
-        let places: [(x: Double, y: Double, rotation: Double)] = [(53.5, 28.0, -8.0), (32.0, 72.0, 6.0), (60.7, 68.0, 10.0)]
+        let places: [(x: Double, y: Double, rotation: Double)] = [(55.0, 17.5, -8.0), (35.0, 77.0, 6.0), (62.0, 74.0, 10.0)]
         let width = 20.0
         let items = zip(places, gifts).enumerated().map { index, item -> WalletCard.Sticker in
             let (place, gift) = item
