@@ -36,51 +36,39 @@ enum AstraVisualStars {
         AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = min(AstraOwnProfile.maxStars, ($0.stars ?? 0) + price) })
     }
 
-    /// "1 250 ⭐️"
-    static func text(_ stars: Int64) -> String {
+    /// "1 250"
+    static func number(_ stars: Int64) -> String {
         var digits = "\(stars)"
         var index = digits.count - 3
         while index > 0 {
             digits.insert("\u{00a0}", at: digits.index(digits.startIndex, offsetBy: index))
             index -= 3
         }
-        return "\(digits) ⭐️"
+        return digits
     }
 
-    /// Asks for a new balance.
-    static func edit(context: AccountContext) {
-        let accountPeerId = context.account.peerId
-        let isRussian = astraIsRussian(context)
-        let alert = UIAlertController(
-            title: isRussian ? "Визуальные звёзды" : "Visual Stars",
-            message: isRussian ? "Поставьте себе сколько хотите: на них покупаются визуальные подарки. Это не настоящие звёзды Telegram, баланс видите только вы." : "Set as many as you like: visual gifts are bought with them. These are not Telegram's real Stars, and only you see the balance.",
-            preferredStyle: .alert
-        )
-        alert.addTextField { field in
-            field.keyboardType = .numberPad
-            field.placeholder = "10000"
-            field.clearButtonMode = .whileEditing
-            if let stars = AstraOwnProfile.values(accountPeerId: accountPeerId).stars {
-                field.text = "\(stars)"
+    /// "1 250 звёзд", for the system's alerts, which draw no star; `cost` is what something costs ("стоит 21 звезду").
+    private static func text(_ stars: Int64, isRussian: Bool, cost: Bool = false) -> String {
+        guard isRussian else {
+            return "\(number(stars)) \(stars == 1 ? "star" : "stars")"
+        }
+        let word: String
+        if (11 ... 14).contains(stars % 100) {
+            word = "звёзд"
+        } else {
+            switch stars % 10 {
+            case 1:
+                word = cost ? "звезду" : "звезда"
+            case 2, 3, 4:
+                word = "звезды"
+            default:
+                word = "звёзд"
             }
         }
-        alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: isRussian ? "Готово" : "Done", style: .default, handler: { [weak alert] _ in
-            let text = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if text.isEmpty {
-                return
-            }
-            guard let stars = AstraOwnProfile.parseStars(text) else {
-                astraSay(context: context, isRussian ? "Введите целое число до 999 999 999 999" : "Enter a whole number up to 999,999,999,999")
-                return
-            }
-            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = stars })
-            AstraHaptics.success()
-        }))
-        astraTopViewController()?.present(alert, animated: true)
+        return "\(number(stars)) \(word)"
     }
 
-    /// Whether the balance covers `price`; when it does not, says so and offers to set more.
+    /// Whether the balance covers `price`; when it does not, says so.
     static func covers(_ price: Int64, context: AccountContext) -> Bool {
         let balance = AstraVisualStars.balance(accountPeerId: context.account.peerId)
         if balance >= price {
@@ -89,7 +77,7 @@ enum AstraVisualStars {
         let isRussian = astraIsRussian(context)
         let alert = UIAlertController(
             title: isRussian ? "Не хватает визуальных звёзд" : "Not Enough Visual Stars",
-            message: isRussian ? "Подарок стоит \(text(price)), у вас \(text(balance)). Настоящие звёзды не тратятся." : "The gift costs \(text(price)), you have \(text(balance)). Real Stars are not spent.",
+            message: isRussian ? "Подарок стоит \(text(price, isRussian: true, cost: true)), у вас \(text(balance, isRussian: true)). Настоящие звёзды не тратятся." : "The gift costs \(text(price, isRussian: false)), you have \(text(balance, isRussian: false)). Real Stars are not spent.",
             preferredStyle: .alert
         )
         // The balance is set in AstraGram's own settings only; nothing here opens a purchase or a top-up.
@@ -99,9 +87,9 @@ enum AstraVisualStars {
     }
 }
 
-/// A toast, or an alert over a sheet of UIKit's (the gift shop): a toast shows under it.
+/// A toast, or an alert over a sheet of UIKit's (the gift shop, the gift's sheet): a toast shows under it.
 func astraSay(context: AccountContext, _ text: String) {
-    guard let top = astraTopViewController() as? UINavigationController, top.viewControllers.first is AstraGiftShopController else {
+    guard let top = astraTopViewController() as? UINavigationController, top.viewControllers.first is AstraGiftShopController || top.viewControllers.first is AstraGiftSheetController else {
         astraToast(context: context, text)
         return
     }

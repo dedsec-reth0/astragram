@@ -503,13 +503,13 @@ private final class GiftSetupScreenComponent: Component {
             if let inputPanelView = self.inputPanel.view as? MessageInputPanelComponent.View, case let .text(value) = inputPanelView.getSendMessageInput() {
                 text = value.string
             }
-            // One press is one gift: until the answer, or long enough for a refused or cancelled one to be tried again.
+            // One press is one gift, until the answer.
             self.astraInProgress = true
-            Queue.mainQueue().after(3.0, { [weak self] in
+            astraGiveVisualGiftFromSetup(context: component.context, peerId: component.peerId, gift: gift, text: text, anonymous: self.hideName, completion: { [weak self] given in
                 self?.astraInProgress = false
-            })
-            astraGiveVisualGiftFromSetup(context: component.context, peerId: component.peerId, gift: gift, text: text, anonymous: self.hideName, completion: { [weak self] in
-                self?.environment?.controller()?.dismiss()
+                if given {
+                    self?.environment?.controller()?.dismiss()
+                }
             })
         }
         
@@ -2110,7 +2110,7 @@ private final class GiftSetupScreenComponent: Component {
                         ),
                         content: AnyComponentWithIdentity(
                             id: AnyHashable(astraTitle),
-                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: astraTitle, font: Font.semibold(16.0), textColor: accentColor, paragraphAlignment: .center))))
+                            component: AnyComponent(MultilineTextComponent(text: .plain(astraStarsText(astraTitle, font: Font.semibold(16.0), color: accentColor))))
                         ),
                         isEnabled: true,
                         action: { [weak self] in
