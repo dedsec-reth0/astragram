@@ -133,10 +133,10 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <ul>
   <li>ваши подарки AstraGram, надетый подарок и их оформление;</li>
   <li>ваше оформление «Local Premium»: эмодзи-статус, цвета имени и профиля, эмодзи фона;</li>
-  <li>рейтинг, визуальный кошелёк, галочка и свободные юзернеймы, если вы добавили их в профиль сами. Другие видят их с пометкой ✎. Свои баланс звёзд, Gram, номер и занятые юзернеймы остаются на устройстве;</li>
+  <li>рейтинг, визуальный кошелёк, галочка, свободные юзернеймы, уровень бустов, место в аукционе и метка участника, если вы добавили их в профиль сами. Другие видят их с пометкой ✎. Свои баланс звёзд, Gram, номер, занятые юзернеймы, выигрыши, подаренный Premium и доход остаются на устройстве;</li>
   <li>для подаренного подарка — кому, какой, подпись и дату. Получатель видит отправителя, если подарок не анонимный.</li>
  </ul>
- <p>Эти данные может получить пользователь AstraGram, который знает ваш Telegram ID, поэтому по ним видно, что вы пользуетесь AstraGram. Проверки ограничены (6 000 в час на аккаунт — столько нужно только самому приложению), чтобы никто не мог перебрать всех подряд. Выключите подключение — и подарки, оформление и поставленные себе рейтинг, кошелёк, галочка и юзернеймы удалятся с сервера.</p>
+ <p>Эти данные может получить пользователь AstraGram, который знает ваш Telegram ID, поэтому по ним видно, что вы пользуетесь AstraGram. Проверки ограничены (6 000 в час на аккаунт — столько нужно только самому приложению), чтобы никто не мог перебрать всех подряд. Выключите подключение — и подарки, оформление и поставленные себе рейтинг, кошелёк, галочка, юзернеймы и награды удалятся с сервера.</p>
  <p>Каждый аккаунт спрашивает сервер только от своего имени, поэтому сервер не знает, какие аккаунты стоят на одном устройстве.</p>
 </section>
 
@@ -165,7 +165,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Кто видит данные</h2>
  <ul>
   <li><strong>Разработчик AstraGram</strong> — в панели администратора: список пользователей (ID, имя, фамилия, username, дата подключения, последняя активность, значок), общая статистика, сообщения поддержки, отзывы, уведомления о донатах. Если имени нет, панель может запросить его у Telegram.</li>
-  <li><strong>Другие пользователи AstraGram</strong> — подарки, оформление и поставленные себе рейтинг, кошелёк, галочка и юзернеймы (см. выше), собеседники по огонькам — имя и огонёк.</li>
+  <li><strong>Другие пользователи AstraGram</strong> — подарки, оформление и поставленные себе рейтинг, кошелёк, галочка, юзернеймы и награды (см. выше), собеседники по огонькам — имя и огонёк.</li>
   <li><strong>Cloudflare</strong> — хостинг сервера и базы данных, ИИ-помощник поддержки в боте.</li>
   <li><strong>Groq</strong> — запасной ИИ-помощник поддержки: когда помощник Cloudflare недоступен, получает только текст вашего вопроса боту (и последних реплик этого разговора), без имени и ID.</li>
   <li><strong>Telegram</strong> — через него работает бот.</li>
@@ -189,7 +189,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Огоньки</td><td>30 дней без обновлений</td></tr>
   <tr><td>Подключение аккаунта</td><td>30 дней без активности</td></tr>
   <tr><td>Значок</td><td>45 дней</td></tr>
-  <tr><td>Подарки AstraGram и поставленные себе рейтинг, кошелёк, галочка и юзернеймы</td><td>90 дней</td></tr>
+  <tr><td>Подарки AstraGram и поставленные себе рейтинг, кошелёк, галочка, юзернеймы и награды</td><td>90 дней</td></tr>
   <tr><td>Сообщения боту и поддержке на сервере</td><td>30 дней</td></tr>
   <tr><td>Ограничение за нарушение правил</td><td>до конца срока или до снятия</td></tr>
   <tr><td>Отзывы</td><td>180 дней</td></tr>
@@ -203,8 +203,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="ru-control">
  <h2>Как управлять и удалить</h2>
  <ul>
-  <li><strong>«AstraGram → Конфиденциальность и данные → Подключение к серверу»</strong> — выключить. Сервер удалит огоньки, значок, подарки, оформление, рейтинг, кошелёк, галочку и юзернеймы, а приложение больше ничего не отправит. То же делает «Огоньки → Отключить бота».</li>
-  <li><strong>«Удалить мои данные с сервера»</strong> там же — сразу удаляет данные об аккаунте: имя и username, огоньки, подарки, оформление, рейтинг, визуальные кошелёк, галочку и юзернеймы, значок, отзывы и переписку поддержки. Подключение при этом выключается, чтобы аккаунт не подключился снова. Остаются только действующее ограничение за нарушение правил и копия ваших сообщений в чате разработчика с ботом.</li>
+  <li><strong>«AstraGram → Конфиденциальность и данные → Подключение к серверу»</strong> — выключить. Сервер удалит огоньки, значок, подарки, оформление, рейтинг, кошелёк, галочку, юзернеймы и награды, а приложение больше ничего не отправит. То же делает «Огоньки → Отключить бота».</li>
+  <li><strong>«Удалить мои данные с сервера»</strong> там же — сразу удаляет данные об аккаунте: имя и username, огоньки, подарки, оформление, рейтинг, визуальные кошелёк, галочку, юзернеймы и награды, значок, отзывы и переписку поддержки. Подключение при этом выключается, чтобы аккаунт не подключился снова. Остаются только действующее ограничение за нарушение правил и копия ваших сообщений в чате разработчика с ботом.</li>
   <li>Значок и проверку обновлений можно выключить отдельно.</li>
   <li><strong>/stop</strong> в боте — никаких напоминаний и новостей.</li>
   <li>Данные на устройстве удаляются вместе с приложением.</li>
@@ -296,10 +296,10 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <ul>
   <li>your AstraGram gifts, the gift you wear and their styling;</li>
   <li>your Local Premium look: emoji status, name and profile colours, background emoji;</li>
-  <li>a rating, a visual wallet, a check mark and free usernames, if you added them to your profile yourself. Others see them marked ✎. Made-up Stars and Gram balances, a made-up number and taken usernames stay on your device;</li>
+  <li>a rating, a visual wallet, a check mark, free usernames, a boost level, an auction place and a member tag, if you added them to your profile yourself. Others see them marked ✎. Made-up Stars and Gram balances, a made-up number, taken usernames, prizes, gifted Premium and income stay on your device;</li>
   <li>for a gift you send — who it's for, which gift, the caption and date. The recipient sees the sender unless the gift is anonymous.</li>
  </ul>
- <p>An AstraGram user who knows your Telegram ID can get this data, so it shows that you use AstraGram. Lookups are limited (6,000 an hour per account — only what the app itself needs) so nobody can sweep through everyone. Turn the connection off and your gifts, look and the rating, wallet, check mark and usernames you set are deleted from the server.</p>
+ <p>An AstraGram user who knows your Telegram ID can get this data, so it shows that you use AstraGram. Lookups are limited (6,000 an hour per account — only what the app itself needs) so nobody can sweep through everyone. Turn the connection off and your gifts, look and the rating, wallet, check mark, usernames and awards you set are deleted from the server.</p>
  <p>Each account asks the server only in its own name, so the server doesn't learn which accounts share a device.</p>
 </section>
 
@@ -328,7 +328,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Who sees the data</h2>
  <ul>
   <li><strong>The AstraGram developer</strong>, in the admin panel: the user list (ID, first and last name, username, when connected, last active, badge), overall statistics, support messages, feedback and donation notices. If a name is missing, the panel may ask Telegram for it.</li>
-  <li><strong>Other AstraGram users</strong> — gifts, look and a rating, wallet, check mark and usernames you set for yourself (see above); streak partners — your name and streak.</li>
+  <li><strong>Other AstraGram users</strong> — gifts, look and a rating, wallet, check mark, usernames and awards you set for yourself (see above); streak partners — your name and streak.</li>
   <li><strong>Cloudflare</strong> — hosts the server and database, and runs the support bot's AI helper.</li>
   <li><strong>Groq</strong> — the spare support AI: when Cloudflare's helper is unavailable, it gets only the text of your question to the bot (and the last replies of that conversation), without your name or ID.</li>
   <li><strong>Telegram</strong> — the bot runs on it.</li>
@@ -352,7 +352,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Streaks</td><td>30 days without updates</td></tr>
   <tr><td>Account connection</td><td>30 days without activity</td></tr>
   <tr><td>Badge</td><td>45 days</td></tr>
-  <tr><td>AstraGram gifts and a rating, wallet, check mark and usernames you set for yourself</td><td>90 days</td></tr>
+  <tr><td>AstraGram gifts and a rating, wallet, check mark, usernames and awards you set for yourself</td><td>90 days</td></tr>
   <tr><td>Messages to the bot and support, on the server</td><td>30 days</td></tr>
   <tr><td>A restriction for breaking the rules</td><td>until it ends or is lifted</td></tr>
   <tr><td>Feedback</td><td>180 days</td></tr>
@@ -366,8 +366,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="en-control">
  <h2>Your choices and deletion</h2>
  <ul>
-  <li><strong>AstraGram → Privacy & Data → Server Connection</strong> — turn it off. The server deletes your streaks, badge, gifts, look, rating, visual wallet, check mark and usernames, and the app sends it nothing more. Streaks → Disconnect bot does the same.</li>
-  <li><strong>Delete My Data from the Server</strong>, on the same screen, deletes the account's data at once: name and username, streaks, gifts, look, rating, visual wallet, check mark and usernames, badge, feedback and support chats. The connection turns off so the account doesn't connect again. Only a restriction in force for breaking the rules and the copy of your messages in the developer's chat with the bot remain.</li>
+  <li><strong>AstraGram → Privacy & Data → Server Connection</strong> — turn it off. The server deletes your streaks, badge, gifts, look, rating, visual wallet, check mark, usernames and awards, and the app sends it nothing more. Streaks → Disconnect bot does the same.</li>
+  <li><strong>Delete My Data from the Server</strong>, on the same screen, deletes the account's data at once: name and username, streaks, gifts, look, rating, visual wallet, check mark, usernames and awards, badge, feedback and support chats. The connection turns off so the account doesn't connect again. Only a restriction in force for breaking the rules and the copy of your messages in the developer's chat with the bot remain.</li>
   <li>The badge and update checks can be turned off separately.</li>
   <li><strong>/stop</strong> in the bot — no reminders and no news.</li>
   <li>Data on the device is removed with the app.</li>
