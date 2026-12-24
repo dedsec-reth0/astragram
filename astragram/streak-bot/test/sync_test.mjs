@@ -409,6 +409,8 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('others see the drawn profile', r.body.profiles, { 100: drawn });
   r = await gifts('A', { profile: { wallet: 5, check: 'yes', names: ['x', '1abc', 'good_name', 'good_name', 'bad name'] }, check: [] });
   check('junk in a drawn profile is dropped', r.body.profiles, { 100: { names: ['good_name'] } });
+  r = await gifts('A', { profile: { boost: 7, auction: 0, channel: 5000, premium: 12, tag: '  Очень   длинная метка участника ' }, check: [] });
+  check('a level and a tag are kept, income is dropped', r.body.profiles, { 100: { boost: 7, tag: 'Очень длинная ме' } });
   for (const bad of [{}, [], 'x', { wallet: '0' }, { wallet: '-5' }, { names: [] }]) {
     r = await gifts('A', { profile: bad, check: [] });
     check(`bad drawn profile ${JSON.stringify(bad)} is none`, r.body.profiles, {});

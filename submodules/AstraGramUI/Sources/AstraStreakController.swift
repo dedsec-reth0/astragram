@@ -687,6 +687,12 @@ public enum AstraStreakBot {
                 if !profile.usernames.isEmpty {
                     value["names"] = profile.usernames
                 }
+                for (award, number) in profile.awards ?? [:] {
+                    value[award] = NSNumber(value: number)
+                }
+                if let tag = profile.tag {
+                    value["tag"] = tag
+                }
                 body["profile"] = value.isEmpty ? NSNull() as Any : value as Any
             }
             AstraStreakBot.request(path: "/api/gifts", token: token, body: body, statusCompletion: { object, status in
@@ -760,7 +766,11 @@ public enum AstraStreakBot {
                     var drawn: [Int64: AstraSharedProfile] = [:]
                     for (user, item) in value {
                         if let user = Int64(user), let item = item as? [String: Any] {
-                            drawn[user] = AstraSharedProfile(wallet: int64(item["wallet"]), isChecked: (item["check"] as? Bool) == true, usernames: item["names"] as? [String] ?? [])
+                            var awards: [String: Int64] = [:]
+                            for award in AstraVisualAward.allCases where award.isShared {
+                                awards[award.rawValue] = int64(item[award.rawValue])
+                            }
+                            drawn[user] = AstraSharedProfile(wallet: int64(item["wallet"]), isChecked: (item["check"] as? Bool) == true, usernames: item["names"] as? [String] ?? [], awards: awards, tag: item["tag"] as? String)
                         }
                     }
                     profiles = drawn

@@ -111,6 +111,11 @@ public func astraOwnProfileMenu(context: AccountContext, present: @escaping (Vie
                 astraToast(context: context, strings.ownProfileCheckAdded)
             }
         }),
+        button(title(strings.ownProfileAwards, (values.awards?.count ?? 0) + (values.tag == nil ? 0 : 1) == 0 ? nil : "\((values.awards?.count ?? 0) + (values.tag == nil ? 0 : 1))"), {
+            Queue.mainQueue().after(0.35, {
+                astraVisualAwardsMenu(context: context, present: present)
+            })
+        }),
         button(strings.plugins, {
             push(astraPluginsController(context: context))
         })
@@ -132,6 +137,62 @@ public func astraOwnProfileMenu(context: AccountContext, present: @escaping (Vie
         })
     ])])
     AstraHaptics.toggle()
+    present(sheet)
+}
+
+/// The awards Telegram gives, each a number of the user's own (`AstraVisualAward`), and a member tag.
+private func astraVisualAwardsMenu(context: AccountContext, present: @escaping (ViewController) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    let accountPeerId = context.account.peerId
+    let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+    let sheet = ActionSheetController(presentationData: presentationData)
+    func set(_ award: AstraVisualAward, _ value: Int64?) {
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            var awards = values.awards ?? [:]
+            awards[award.rawValue] = value
+            values.awards = awards.isEmpty ? nil : awards
+        })
+        if award.isShared {
+            AstraVisualGifts.sendProfile(context: context)
+        }
+    }
+    var items: [ActionSheetItem] = [ActionSheetTextItem(title: strings.ownProfileAwardsText)]
+    for award in AstraVisualAward.allCases {
+        let value = values.awards?[award.rawValue]
+        let name = strings.awardName(award)
+        items.append(ActionSheetButtonItem(title: value.map { "\(name): \($0) \(AstraOwnProfile.mark)" } ?? name, color: .accent, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            astraOwnProfilePrompt(context: context, title: name, message: strings.ownProfileAwardHint(award), value: value.map { "\($0)" }, keyboardType: .numberPad, apply: { text in
+                guard let number = AstraOwnProfile.parseAward(text, award) else {
+                    return false
+                }
+                set(award, number)
+                return true
+            }, clear: {
+                set(award, nil)
+            })
+        }))
+    }
+    items.append(ActionSheetButtonItem(title: values.tag.map { "\(strings.ownProfileTag): \($0) \(AstraOwnProfile.mark)" } ?? strings.ownProfileTag, color: .accent, action: { [weak sheet] in
+        sheet?.dismissAnimated()
+        astraOwnProfilePrompt(context: context, title: strings.ownProfileTag, message: strings.ownProfileTagHint, value: values.tag, keyboardType: .default, apply: { text in
+            guard let tag = AstraOwnProfile.parseTag(text) else {
+                return false
+            }
+            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.tag = tag })
+            AstraVisualGifts.sendProfile(context: context)
+            return true
+        }, clear: {
+            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.tag = nil })
+            AstraVisualGifts.sendProfile(context: context)
+        })
+    }))
+    sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+        })
+    ])])
     present(sheet)
 }
 

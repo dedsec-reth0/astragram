@@ -512,6 +512,51 @@ public struct AstraStrings {
             ? t("Этот юзернейм вы добавили сами в AstraGram. В Telegram он вам не принадлежит, и найти вас по нему нельзя.", "You added this username yourself in AstraGram. It is not yours on Telegram, and nobody can find you by it.")
             : t("Визуальный юзернейм AstraGram: человек добавил его себе сам. В Telegram он ему не принадлежит.", "A visual AstraGram username the person added themselves. It is not theirs on Telegram.")
     }
+    public var ownProfileAwards: String { t("Награды", "Awards") }
+    public var ownProfileAwardsText: String { t("Награды в профиле. Уровень бустов, место в аукционе и метку увидят и другие пользователи AstraGram, с пометкой ✎. Призы и доход видны только вам.", "Awards on your profile. Other AstraGram users see the boost level, the auction place and the tag too, marked ✎. Prizes and income are visible only to you.") }
+    public func awardName(_ award: AstraVisualAward) -> String {
+        switch award {
+        case .boost:
+            return t("Уровень бустов канала", "Channel Boost Level")
+        case .auction:
+            return t("Место в аукционе подарков", "Gift Auction Place")
+        case .giveaway:
+            return t("Выигрыш в розыгрыше", "Giveaway Prize")
+        case .premium:
+            return t("Подаренный Premium", "Gifted Premium")
+        case .channel:
+            return t("Доход канала", "Channel Income")
+        case .partner:
+            return t("Партнёрская программа", "Affiliate Program")
+        }
+    }
+    public func awardValue(_ award: AstraVisualAward, _ value: Int64) -> String {
+        switch award {
+        case .boost:
+            return t("⚡️ Уровень \(value)", "⚡️ Level \(value)")
+        case .auction:
+            return t("🏆 \(value)-е место", "🏆 Place \(value)")
+        case .giveaway:
+            return "🎉 ⭐️ \(value)"
+        case .premium:
+            return t("🎁 \(value) мес.", "🎁 \(value) mo.")
+        case .channel, .partner:
+            return "⭐️ \(value)"
+        }
+    }
+    public func ownProfileAwardHint(_ award: AstraVisualAward) -> String {
+        let limit = t("От 1 до \(award.maxValue).", "From 1 to \(award.maxValue).")
+        let who = award.isShared ? t("Увидят и другие пользователи AstraGram, с пометкой.", "Other AstraGram users see it too, marked.") : t("Видно только вам.", "Only you see it.")
+        return "\(limit) \(who) " + t("Пустое поле уберёт награду.", "An empty field takes it off.")
+    }
+    public var ownProfileTag: String { t("Метка участника", "Member Tag") }
+    public var ownProfileTagHint: String { t("До 16 символов. Увидят и другие пользователи AstraGram, с пометкой. Пустое поле уберёт метку.", "Up to 16 characters. Other AstraGram users see it too, marked. An empty field takes it off.") }
+    public func visualAwardLabel(_ name: String) -> String { t("\(name) (визуал)", "\(name) (visual)") }
+    public func visualAwardExplanation(isOwn: Bool) -> String {
+        return isOwn
+            ? t("Эту награду вы поставили сами в AstraGram, в Telegram её нет.", "You set this award yourself in AstraGram; it is not on Telegram.")
+            : t("Визуальная награда AstraGram: человек поставил её себе сам, в Telegram её нет.", "A visual AstraGram award the person set themselves; it is not on Telegram.")
+    }
     public var ownProfileReset: String { t("Вернуть настоящие", "Bring Back the Real Ones") }
     public var ownProfileLocalHint: String { t("Видно только вам. Пустое поле вернёт настоящее значение.", "Only you see it. An empty field brings the real value back.") }
     public var ownProfileRatingHint: String { t("Уровень от 1 до 999. Его увидят и другие пользователи AstraGram, с пометкой ✎, если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "A level from 1 to 999. Other AstraGram users see it too, marked ✎, while the AstraGram server connection is on. An empty field brings the real one back.") }
