@@ -121,7 +121,7 @@ private final class GiftSetupScreenComponent: Component {
         private let inputPanelExternalState = MessageInputPanelComponent.ExternalState()
         
         private let actionButton = ComponentView<Empty>()
-        /// AstraGram: the same gift for free, as a visual one, under Telegram's button.
+        /// AstraGram: the same gift for visual stars, as a visual one, under Telegram's button.
         private let astraActionButton = ComponentView<Empty>()
         private var astraInProgress = false
         
@@ -2096,8 +2096,8 @@ private final class GiftSetupScreenComponent: Component {
             )
             // AstraGram: people only: the server keeps no visual gifts of channels.
             var astraButtonExtra: CGFloat = 0.0
-            if case .starGift = component.subject, component.peerId.namespace == Namespaces.Peer.CloudUser {
-                let astraTitle = astraVisualGiftButtonTitle(context: component.context, isOwn: isSelfGift)
+            if case let .starGift(astraGift, _) = component.subject, component.peerId.namespace == Namespaces.Peer.CloudUser {
+                let astraTitle = astraVisualGiftButtonTitle(context: component.context, isOwn: isSelfGift, price: astraGift.price)
                 let accentColor = theme.list.itemAccentColor
                 let astraButtonSize = self.astraActionButton.update(
                     transition: .immediate,

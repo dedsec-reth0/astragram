@@ -657,6 +657,8 @@ const MAX_PINNED_GIFTS = 6;
 // How many upgraded gifts a craft takes at most, and its chance in percent by their number (shown by the app too).
 const MAX_CRAFT_GIFTS = 4;
 const CRAFT_CHANCES = { 2: 40, 3: 65, 4: 90 };
+// Apps from 1.0.89 (`v: 2` in a craft): three gifts at least, and every gift added to the first gives 25%, as on Telegram.
+const CRAFT_CHANCES_2 = { 3: 50, 4: 75 };
 const GIFT_TEXT_MAX = 255;
 const giftRef = (ref) => (typeof ref === 'string' && /^[or][0-9]{1,20}$/.test(ref) ? ref : null);
 
@@ -803,17 +805,18 @@ async function handleGifts(request, env) {
   // Room on the recipient's profile: gifts are never pushed off it by new ones (someone with a few accounts could
   // otherwise wipe out every gift a person was given). One sender keeps at most GIFTS_PER_SENDER there, and a full
   // profile takes no more until its owner takes some off.
+  // One's own purchases (from 1.0.89: several gifts of one kind) fill only one's own profile.
   const hasRoom = async (to) => {
     const row = await env.DB.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN from_id = ? THEN 1 ELSE 0 END) AS mine FROM visual_gift_received WHERE to_id = ?').bind(owner.tg_id, to).first();
-    return !row || (row.total < MAX_RECEIVED && (row.mine || 0) < GIFTS_PER_SENDER);
+    return !row || (row.total < MAX_RECEIVED && (to === owner.tg_id || (row.mine || 0) < GIFTS_PER_SENDER));
   };
   let sent = null;
   if (body.send && typeof body.send === 'object') {
     const to = int(body.send.to, 1, Number.MAX_SAFE_INTEGER, 0);
     const gift = giftId(body.send.gift);
-    if (!to || to === owner.tg_id || !gift) return json({ error: 'bad gift' }, 400);
+    if (!to || !gift) return json({ error: 'bad gift' }, 400);
     if (!(await hasRoom(to))) return json({ error: 'too many gifts there' }, 429);
-    if (!(await takeGiftQuota())) return json({ error: 'too many gifts today' }, 429);
+    if (to !== owner.tg_id && !(await takeGiftQuota())) return json({ error: 'too many gifts today' }, 429);
     const inserted = await env.DB.prepare('INSERT INTO visual_gift_received (to_id, from_id, gift_id, created_at) VALUES (?, ?, ?, ?)').bind(to, owner.tg_id, gift, t).run();
     sent = inserted.meta ? inserted.meta.last_row_id : null;
     const text = clip(body.send.text, GIFT_TEXT_MAX);
@@ -886,7 +889,8 @@ async function handleGifts(request, env) {
   if (body.craft && typeof body.craft === 'object') {
     const refs = Array.isArray(body.craft.refs) ? [...new Set(body.craft.refs.slice(0, MAX_CRAFT_GIFTS + 1).map(giftRef))] : [];
     const m = clip(body.craft.model, 64), p = clip(body.craft.pattern, 64), b = clip(body.craft.backdrop, 64);
-    if (refs.length < 2 || refs.length > MAX_CRAFT_GIFTS || refs.includes(null) || !m || !p || !b) return json({ error: 'bad craft' }, 400);
+    const chances = body.craft.v === 2 ? CRAFT_CHANCES_2 : CRAFT_CHANCES;
+    if (!chances[refs.length] || refs.length > MAX_CRAFT_GIFTS || refs.includes(null) || !m || !p || !b) return json({ error: 'bad craft' }, 400);
     const looks = [];
     for (const ref of refs) {
       const row = (await ownedGift(env, owner.tg_id, ref)) ? await env.DB.prepare('SELECT unique_look FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).first() : null;
@@ -894,7 +898,7 @@ async function handleGifts(request, env) {
       if (!look) return json({ error: 'bad craft' }, 400);
       looks.push(look);
     }
-    const success = Math.random() * 100 < CRAFT_CHANCES[refs.length];
+    const success = Math.random() * 100 < chances[refs.length];
     const used = success ? refs.slice(1) : refs;
     const own = await ownGiftList(env, owner.tg_id);
     const left = own.filter((id) => !used.includes(`o${id}`));

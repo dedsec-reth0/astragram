@@ -622,7 +622,7 @@ public enum AstraStreakBot {
             body["upgrade"] = value
         }
         if let craft = change.craft {
-            body["craft"] = ["refs": craft.refs, "model": craft.model, "pattern": craft.pattern, "backdrop": craft.backdrop] as [String: Any]
+            body["craft"] = ["v": 2, "refs": craft.refs, "model": craft.model, "pattern": craft.pattern, "backdrop": craft.backdrop] as [String: Any]
         }
         if let transfer = change.transfer {
             body["transfer"] = ["ref": transfer.ref, "to": NSNumber(value: transfer.to), "text": transfer.text, "anonymous": transfer.anonymous]

@@ -107,8 +107,8 @@ CREATE TABLE IF NOT EXISTS broadcasts (
   created_at INTEGER NOT NULL
 );
 
--- Visual gifts: the Telegram gift IDs an AstraGram user put on their profile in AstraGram's gift shop (not bought,
--- only shown in AstraGram), as a JSON array. Other AstraGram apps get them only for the people in their own chats.
+-- Visual gifts: the Telegram gift IDs an AstraGram user put on their profile in AstraGram's gift shop (for
+-- made-up stars, only shown in AstraGram), as a JSON array. Other AstraGram apps get them only for the people in their own chats.
 CREATE TABLE IF NOT EXISTS visual_gifts (
   tg_id INTEGER PRIMARY KEY,
   gifts TEXT NOT NULL DEFAULT '[]',
@@ -116,7 +116,8 @@ CREATE TABLE IF NOT EXISTS visual_gifts (
   changed_at INTEGER NOT NULL DEFAULT 0
 );
 
--- Visual gifts one AstraGram user gave another for free: shown on the recipient's profile in AstraGram, with the sender.
+-- Visual gifts one AstraGram user gave another: shown on the recipient's profile in AstraGram, with the sender.
+-- From 1.0.89 also the second and further gifts of a kind bought for oneself (to_id = from_id).
 -- The recipient can take one off (deletes the row).
 CREATE TABLE IF NOT EXISTS visual_gift_received (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

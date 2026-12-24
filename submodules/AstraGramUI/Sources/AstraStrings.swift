@@ -570,7 +570,7 @@ public struct AstraStrings {
     public var ownProfileBadValue: String { t("Такое значение не подходит", "This value does not fit") }
     public func ownProfilePhoneTitle(_ phone: String) -> String { t("\(phone) — свой номер в профиле", "\(phone) is a number of your own in the profile of") }
     public var ownProfilePhoneText: String { t("Этот номер добавлен в AstraGram и виден только вам. К аккаунту Telegram он не привязан.", "This number was added in AstraGram and only you see it. It is not linked to the Telegram account.") }
-    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки идут с настоящего.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases use the real one.") }
+    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки в Telegram идут с настоящего, на визуальный берутся только визуальные подарки за звёзды.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases on Telegram use the real one; visual stars buy only visual gifts.") }
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {
         let real = realLevel.map { t(" Уровень в Telegram: \($0).", " The level in Telegram: \($0).") } ?? ""
         return (isOwn
