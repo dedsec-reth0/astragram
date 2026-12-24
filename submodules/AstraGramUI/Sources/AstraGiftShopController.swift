@@ -10,7 +10,7 @@ import GiftItemComponent
 import UndoUI
 
 /// AstraGram: the gift shop. Every gift Telegram sells (sold-out ones included) in a grid, for the made-up Stars the user
-/// sets for themselves (`AstraVisualStars`): the bought ones go on a profile as visual gifts (`AstraVisualGifts`), and
+/// sets for themselves (`AstraVisualStars`): the bought ones go on a profile as AstraGram gifts (`AstraVisualGifts`), and
 /// only AstraGram shows them. No real Star is spent.
 final class AstraGiftShopController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     private let context: AccountContext
@@ -158,13 +158,13 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         if let giftTo = self.giftTo {
             let name = giftTo.compactDisplayTitle
             self.headerLabel.text = self.text(
-                "Подарки покупаются за визуальные звёзды: их баланс справа вверху, нажмите, чтобы накрутить. Подарок появится в профиле \(name) неулучшенным, увидят его только пользователи AstraGram.",
+                "Подарки покупаются за звёзды AstraGram. Баланс справа вверху, поставить его можно в «Своих значениях». Подарок появится в профиле \(name) неулучшенным, увидят его только пользователи AstraGram.",
                 "Gifts are bought with visual stars: the balance is at the top right, tap it to set more. The gift shows on \(name)'s profile, not upgraded, and only AstraGram users see it."
             )
             return
         }
         self.headerLabel.text = self.text(
-            "Подарки покупаются за визуальные звёзды: их баланс справа вверху, нажмите, чтобы накрутить. Настоящие звёзды не тратятся, видят подарки только пользователи AstraGram.",
+            "Подарки покупаются за звёзды AstraGram. Баланс справа вверху, поставить его можно в «Своих значениях». Настоящие звёзды не тратятся, видят подарки только пользователи AstraGram.",
             "Gifts are bought with visual stars: the balance is at the top right, tap it to set more. Real Stars are not spent, and only AstraGram users see the gifts."
         )
     }
@@ -244,8 +244,8 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         astraAskCaption(
             title: self.text("Подарить «\(title)» за \(price)?", "Give \"\(title)\" for \(price)?"),
             message: linked
-                ? self.text("Звёзды визуальные, настоящие не тратятся. Подарок появится в профиле \(name) с пометкой «AstraGram», видят его только пользователи AstraGram. Анонимно — ваше имя увидит только \(name). В чат с \(name) уйдёт сообщение о подарке.", "The stars are visual, real ones are not spent. The gift shows on \(name)'s profile with an \"AstraGram\" ribbon, and only AstraGram users see it. Anonymously — only \(name) sees your name. A message about the gift goes to your chat with \(name).")
-                : self.text("Звёзды визуальные, настоящие не тратятся. Подарок появится в профиле \(name) с пометкой «AstraGram». Для этого AstraGram подключит бота огоньков @\(AstraStreakBot.username) (без сообщений в его чат): серверу уходят ваш Telegram ID, ID \(name), номер подарка и подпись. В чат с \(name) уйдёт сообщение о подарке.", "The stars are visual, real ones are not spent. The gift shows on \(name)'s profile with an \"AstraGram\" ribbon. For this AstraGram connects the streak bot @\(AstraStreakBot.username) (with no message in its chat): the server gets your Telegram ID, \(name)'s ID, the gift number and the caption."),
+                ? self.text("Звёзды AstraGram, настоящие не тратятся. Подарок появится в профиле \(name) с пометкой «AstraGram», видят его только пользователи AstraGram. Анонимно — ваше имя увидит только \(name). В чат с \(name) уйдёт сообщение о подарке.", "The stars are AstraGram stars, real ones are not spent. The gift shows on \(name)'s profile with an \"AstraGram\" ribbon, and only AstraGram users see it. Anonymously — only \(name) sees your name. A message about the gift goes to your chat with \(name).")
+                : self.text("Звёзды AstraGram, настоящие не тратятся. Подарок появится в профиле \(name) с пометкой «AstraGram». Для этого AstraGram подключит бота огоньков @\(AstraStreakBot.username) (без сообщений в его чат): серверу уходят ваш Telegram ID, ID \(name), номер подарка и подпись. В чат с \(name) уйдёт сообщение о подарке.", "The stars are AstraGram stars, real ones are not spent. The gift shows on \(name)'s profile with an \"AstraGram\" ribbon. For this AstraGram connects the streak bot @\(AstraStreakBot.username) (with no message in its chat): the server gets your Telegram ID, \(name)'s ID, the gift number and the caption."),
             isRussian: isRussian,
             done: { caption, anonymous in
                 if linked {
@@ -270,7 +270,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         let left = AstraVisualStars.balance(accountPeerId: self.context.account.peerId) - gift.price
         let alert = UIAlertController(
             title: self.text("Купить «\(title)» за \(AstraVisualStars.text(gift.price))?", "Buy \"\(title)\" for \(AstraVisualStars.text(gift.price))?"),
-            message: self.text("Подарок появится в вашем профиле, улучшить его можно там. Останется \(AstraVisualStars.text(left)). Звёзды визуальные, настоящие не тратятся.", "The gift goes on your profile, where you can upgrade it. \(AstraVisualStars.text(left)) will be left. The stars are visual, real ones are not spent."),
+            message: self.text("Подарок появится в вашем профиле, улучшить его можно там. Останется \(AstraVisualStars.text(left)). Звёзды AstraGram, настоящие не тратятся.", "The gift goes on your profile, where you can upgrade it. \(AstraVisualStars.text(left)) will be left. The stars are AstraGram stars, real ones are not spent."),
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: self.text("Отмена", "Cancel"), style: .cancel))
@@ -369,9 +369,9 @@ public func astraVisualGiftButtonTitle(context: AccountContext, isOwn: Bool, pri
     let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
     let suffix = price.map { " · \(AstraVisualStars.text($0))" } ?? ""
     if isOwn {
-        return (isRussian ? "Купить визуально" : "Buy as Visual") + suffix
+        return (isRussian ? "Купить" : "Buy") + suffix
     }
-    return (isRussian ? "Подарить визуально" : "Give as Visual") + suffix
+    return (isRussian ? "Подарить" : "Give") + suffix
 }
 
 /// The gifts in their order, the ordinary ones before those that become collectible.
@@ -726,7 +726,7 @@ private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGif
     }
     let accountPeerId = context.account.peerId
     guard AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter({ $0.meta.unique != nil }).count >= AstraVisualGifts.minCraftGifts else {
-        astraToast(context: context, text("Для крафта нужны хотя бы три улучшенных визуальных подарка", "Crafting takes at least three upgraded visual gifts"))
+        astraToast(context: context, text("Для крафта нужны хотя бы три улучшенных подарка", "Crafting takes at least three upgraded gifts"))
         return
     }
     let local = AstraVisualGifts.localCraft(context: context)

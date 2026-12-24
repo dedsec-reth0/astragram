@@ -9,7 +9,7 @@ private func astraIsRussian(_ context: AccountContext) -> Bool {
     return context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
 }
 
-/// The made-up Stars that visual gifts cost: the balance the user sets for themselves (`AstraOwnProfileValues.stars`).
+/// The made-up Stars that AstraGram gifts cost: the balance the user sets for themselves (`AstraOwnProfileValues.stars`).
 /// Telegram's Stars are never touched here, and Telegram's own purchases never look at these.
 enum AstraVisualStars {
     static func balance(accountPeerId: EnginePeer.Id) -> Int64 {
@@ -53,7 +53,7 @@ enum AstraVisualStars {
         let isRussian = astraIsRussian(context)
         let alert = UIAlertController(
             title: isRussian ? "Визуальные звёзды" : "Visual Stars",
-            message: isRussian ? "Поставьте себе сколько хотите: на них покупаются визуальные подарки. Это не настоящие звёзды Telegram, баланс видите только вы." : "Set as many as you like: visual gifts are bought with them. These are not Telegram's real Stars, and only you see the balance.",
+            message: isRussian ? "Поставьте себе сколько хотите: на них покупаются подарки AstraGram. Это не настоящие звёзды Telegram, баланс видите только вы." : "Set as many as you like: AstraGram gifts are bought with them. These are not Telegram's real Stars, and only you see the balance.",
             preferredStyle: .alert
         )
         alert.addTextField { field in
@@ -88,7 +88,7 @@ enum AstraVisualStars {
         }
         let isRussian = astraIsRussian(context)
         let alert = UIAlertController(
-            title: isRussian ? "Не хватает визуальных звёзд" : "Not Enough Visual Stars",
+            title: isRussian ? "Не хватает звёзд" : "Not Enough Stars",
             message: isRussian ? "Подарок стоит \(text(price)), у вас \(text(balance)). Настоящие звёзды не тратятся." : "The gift costs \(text(price)), you have \(text(balance)). Real Stars are not spent.",
             preferredStyle: .alert
         )
@@ -140,7 +140,7 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
             }
             AstraVisualStars.giveBack(gift.price, accountPeerId: accountPeerId)
             if case .limit = result {
-                astraSay(context: context, isRussian ? "В профиле нет места: можно до 100 купленных и подаренных визуальных подарков" : "No room on the profile: up to 100 bought and given visual gifts")
+                astraSay(context: context, isRussian ? "В профиле нет места: можно до 100 купленных и подаренных подарков AstraGram" : "No room on the profile: up to 100 bought and given AstraGram gifts")
             } else {
                 astraSay(context: context, isRussian ? "Не получилось купить, звёзды вернулись. Проверьте интернет и попробуйте ещё раз" : "Couldn't buy it, the stars are back. Check the connection and try again")
             }
@@ -153,7 +153,7 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         return
     }
     if !ids.contains(gift.id) && ids.count >= AstraVisualGifts.maxGifts {
-        astraSay(context: context, isRussian ? "В профиле уже \(AstraVisualGifts.maxGifts) визуальных подарков" : "Your profile has \(AstraVisualGifts.maxGifts) visual gifts already")
+        astraSay(context: context, isRussian ? "В профиле уже \(AstraVisualGifts.maxGifts) подарков AstraGram" : "Your profile has \(AstraVisualGifts.maxGifts) AstraGram gifts already")
         completion(false)
         return
     }
@@ -166,8 +166,8 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
     let alert = UIAlertController(
         title: isRussian ? "Показать подарки другим?" : "Show the gifts to others?",
         message: isRussian
-            ? "\(isAnother ? "Второй такой же подарок хранится на сервере. " : "")Чтобы другие пользователи AstraGram видели ваши подарки, AstraGram подключит бота огоньков @\(AstraStreakBot.username) (без сообщений в его чат). Серверу уходят ваш Telegram ID и номера ваших визуальных подарков. Он отдаёт их приложению AstraGram, которое спросит о вашем Telegram ID: так их видят те, у кого вы есть в чатах, но может узнать и тот, кто знает ваш ID. Подаренные вам подарки с подписью и дарителем (если он не скрыл себя) видны так же, как на профиле в Telegram."
-            : "\(isAnother ? "A second gift of a kind is kept on the server. " : "")For other AstraGram users to see your gifts, AstraGram connects the streak bot @\(AstraStreakBot.username) (with no message in its chat). The server gets your Telegram ID and the numbers of your visual gifts. It gives them to any AstraGram app that asks about your Telegram ID: that is how people who have you in their chats see them, but anyone who knows your ID can see them too. Gifts given to you show with their caption and giver (unless the giver stayed anonymous), as on a Telegram profile.",
+            ? "\(isAnother ? "Второй такой же подарок хранится на сервере. " : "")Чтобы другие пользователи AstraGram видели ваши подарки, AstraGram подключит бота огоньков @\(AstraStreakBot.username) (без сообщений в его чат). Серверу уходят ваш Telegram ID и номера ваших подарков AstraGram. Он отдаёт их приложению AstraGram, которое спросит о вашем Telegram ID: так их видят те, у кого вы есть в чатах, но может узнать и тот, кто знает ваш ID. Подаренные вам подарки с подписью и дарителем (если он не скрыл себя) видны так же, как на профиле в Telegram."
+            : "\(isAnother ? "A second gift of a kind is kept on the server. " : "")For other AstraGram users to see your gifts, AstraGram connects the streak bot @\(AstraStreakBot.username) (with no message in its chat). The server gets your Telegram ID and the numbers of your AstraGram gifts. It gives them to any AstraGram app that asks about your Telegram ID: that is how people who have you in their chats see them, but anyone who knows your ID can see them too. Gifts given to you show with their caption and giver (unless the giver stayed anonymous), as on a Telegram profile.",
         preferredStyle: .alert
     )
     alert.addAction(UIAlertAction(title: isAnother ? (isRussian ? "Отмена" : "Cancel") : (isRussian ? "Только у себя" : "Only Here"), style: .cancel, handler: { _ in
