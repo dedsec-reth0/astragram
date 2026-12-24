@@ -123,6 +123,16 @@ enum AstraAntiDelete {
         }
     }
 
+    /// Fetched messages about to be stored over the ones already here: an edit made while the app was away arrives this
+    /// way too, not only as an edit update.
+    static func recordEdits(transaction: Transaction, mediaBox: MediaBox, messages: [StoreMessage]) {
+        for message in messages {
+            if case let .Id(id) = message.id, message.attributes.contains(where: { $0 is EditedMessageAttribute }) {
+                AstraAntiDelete.recordEdit(transaction: transaction, mediaBox: mediaBox, id: id, updated: message)
+            }
+        }
+    }
+
     /// Saves the current version of a message the server is about to replace with an edit.
     static func recordEdit(transaction: Transaction, mediaBox: MediaBox, id: MessageId, updated: StoreMessage) {
         let settings = AstraGramSettings.current
@@ -144,7 +154,8 @@ enum AstraAntiDelete {
         // Edit updates also carry view counters, reply markup and reactions: only a new edit date with changed
         // text, formatting or media is an edit worth a version. Formatting counts, because an edit may change only a
         // link's target or a spoiler, and the history keeps the entities of each version.
-        guard let editDate = updatedEditDate, editDate != previousEditDate else {
+        // An older date is an older copy (an answer that was under way), not an edit.
+        guard let editDate = updatedEditDate, editDate > (previousEditDate ?? 0) else {
             return
         }
         let previousMediaIds = previous.media.compactMap { $0.id }
