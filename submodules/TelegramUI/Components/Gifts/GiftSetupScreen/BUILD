@@ -54,6 +54,7 @@ swift_library(
         "//submodules/TelegramUI/Components/MessageInputPanelComponent",
         "//submodules/TelegramUI/Components/Gifts/GiftRemainingCountComponent",
         "//submodules/UndoUI",
+        "//submodules/AstraGramUI",
     ],
     visibility = [
         "//visibility:public",

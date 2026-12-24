@@ -17,6 +17,7 @@ import PresentationDataUtils
 import PasswordSetupUI
 import InstantPageCache
 import WalletContext
+import PeerWalletScreen
 import UndoUI
 import AstraGramUI
 
@@ -310,6 +311,12 @@ extension PeerInfoScreenNode {
             }
         case .wallet:
             guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {
+                // AstraGram: the visual wallet's row opens its card.
+                if let balance = AstraOwnProfile.values(accountPeerId: self.context.account.peerId).wallet, let peer = self.data?.peer {
+                    let strings = AstraStrings(self.presentationData.strings)
+                    push(PeerWalletScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, peer: peer, card: nil, astraVisual: PeerWalletScreen.AstraVisual(balance: balance, name: AstraOwnProfile.mark, text: strings.visualWalletExplanation(isOwn: true)), sendMoney: { _ in }))
+                    return
+                }
                 // `wallet_available` can be stale (the `updateConfig` that turns it on is not replayed to an app that
                 // was offline, and the periodic refresh is hourly), so the server is asked once before saying so.
                 if self.isRefreshingWalletAvailability {

@@ -40,6 +40,7 @@ import GlassBarButtonComponent
 import MessageInputPanelComponent
 import GiftRemainingCountComponent
 import GlassBackgroundComponent
+import AstraGramUI
 
 private final class GiftSetupScreenComponent: Component {
     typealias EnvironmentType = ViewControllerComponentContainer.Environment
@@ -120,6 +121,9 @@ private final class GiftSetupScreenComponent: Component {
         private let inputPanelExternalState = MessageInputPanelComponent.ExternalState()
         
         private let actionButton = ComponentView<Empty>()
+        /// AstraGram: the same gift for free, as a visual one, under Telegram's button.
+        private let astraActionButton = ComponentView<Empty>()
+        private var astraInProgress = false
         
         private var ignoreScrolling: Bool = false
         
@@ -322,6 +326,7 @@ private final class GiftSetupScreenComponent: Component {
             if let actionButtonView = self.actionButton.view {
                 actionButtonView.layer.animatePosition(from: CGPoint(x: 0.0, y: animateOffset), to: CGPoint(), duration: 0.5, timingFunction: kCAMediaTimingFunctionSpring, additive: true)
             }
+            self.astraActionButton.view?.layer.animatePosition(from: CGPoint(x: 0.0, y: animateOffset), to: CGPoint(), duration: 0.5, timingFunction: kCAMediaTimingFunctionSpring, additive: true)
             self.bottomEdgeEffectView.layer.animatePosition(from: CGPoint(x: 0.0, y: animateOffset), to: CGPoint(), duration: 0.5, timingFunction: kCAMediaTimingFunctionSpring, additive: true)
         }
         
@@ -337,6 +342,7 @@ private final class GiftSetupScreenComponent: Component {
             if let actionButtonView = self.actionButton.view {
                 actionButtonView.layer.animatePosition(from: CGPoint(), to: CGPoint(x: 0.0, y: animateOffset), duration: 0.3, timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, removeOnCompletion: false, additive: true)
             }
+            self.astraActionButton.view?.layer.animatePosition(from: CGPoint(), to: CGPoint(x: 0.0, y: animateOffset), duration: 0.3, timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, removeOnCompletion: false, additive: true)
             self.bottomEdgeEffectView.layer.animatePosition(from: CGPoint(), to: CGPoint(x: 0.0, y: animateOffset), duration: 0.3, timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, removeOnCompletion: false, additive: true)
         }
         
@@ -486,6 +492,24 @@ private final class GiftSetupScreenComponent: Component {
                     self.inProgress = false
                     self.state?.updated(transition: .immediate)
                 }
+            })
+        }
+        
+        private func astraProceedWithVisualGift() {
+            guard !self.inProgress, !self.astraInProgress, let component = self.component, case let .starGift(gift, _) = component.subject else {
+                return
+            }
+            var text = ""
+            if let inputPanelView = self.inputPanel.view as? MessageInputPanelComponent.View, case let .text(value) = inputPanelView.getSendMessageInput() {
+                text = value.string
+            }
+            // One press is one gift: until the answer, or long enough for a refused or cancelled one to be tried again.
+            self.astraInProgress = true
+            Queue.mainQueue().after(3.0, { [weak self] in
+                self?.astraInProgress = false
+            })
+            astraGiveVisualGiftFromSetup(context: component.context, peerId: component.peerId, gift: gift, text: text, anonymous: self.hideName, completion: { [weak self] in
+                self?.environment?.controller()?.dismiss()
             })
         }
         
@@ -2065,7 +2089,41 @@ private final class GiftSetupScreenComponent: Component {
                 environment: {},
                 containerSize: CGSize(width: fillingSize - buttonInsets.left - buttonInsets.right, height: buttonHeight)
             )
-            var bottomPanelHeight = 13.0 + buttonInsets.bottom + actionButtonSize.height
+            // AstraGram: people only: the server keeps no visual gifts of channels.
+            var astraButtonExtra: CGFloat = 0.0
+            if case .starGift = component.subject, component.peerId.namespace == Namespaces.Peer.CloudUser {
+                let astraTitle = astraVisualGiftButtonTitle(context: component.context, isOwn: isSelfGift)
+                let accentColor = theme.list.itemAccentColor
+                let astraButtonSize = self.astraActionButton.update(
+                    transition: .immediate,
+                    component: AnyComponent(ButtonComponent(
+                        background: ButtonComponent.Background(
+                            style: .glass,
+                            color: accentColor.withMultipliedAlpha(0.1),
+                            foreground: accentColor,
+                            pressedColor: accentColor.withMultipliedAlpha(0.2)
+                        ),
+                        content: AnyComponentWithIdentity(
+                            id: AnyHashable(astraTitle),
+                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: astraTitle, font: Font.semibold(16.0), textColor: accentColor, paragraphAlignment: .center))))
+                        ),
+                        isEnabled: true,
+                        action: { [weak self] in
+                            self?.astraProceedWithVisualGift()
+                        }
+                    )),
+                    environment: {},
+                    containerSize: CGSize(width: fillingSize - buttonInsets.left - buttonInsets.right, height: 44.0)
+                )
+                astraButtonExtra = astraButtonSize.height + 8.0
+                if let astraButtonView = self.astraActionButton.view {
+                    if astraButtonView.superview == nil {
+                        self.containerView.addSubview(astraButtonView)
+                    }
+                    astraButtonView.frame = CGRect(origin: CGPoint(x: rawSideInset + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - astraButtonSize.height), size: astraButtonSize)
+                }
+            }
+            var bottomPanelHeight = 13.0 + buttonInsets.bottom + actionButtonSize.height + astraButtonExtra
             
             let bottomEdgeEffectHeight: CGFloat = bottomPanelHeight
             let bottomEdgeEffectFrame = CGRect(origin: CGPoint(x: rawSideInset, y: availableSize.height - bottomEdgeEffectHeight), size: CGSize(width: fillingSize, height: bottomEdgeEffectHeight))
@@ -2075,7 +2133,7 @@ private final class GiftSetupScreenComponent: Component {
                 self.containerView.addSubview(self.bottomEdgeEffectView)
             }
             
-            let actionButtonFrame = CGRect(origin: CGPoint(x: rawSideInset + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - actionButtonSize.height), size: actionButtonSize)
+            let actionButtonFrame = CGRect(origin: CGPoint(x: rawSideInset + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - astraButtonExtra - actionButtonSize.height), size: actionButtonSize)
             if let buttonView = self.actionButton.view {
                 if buttonView.superview == nil {
                     self.containerView.addSubview(buttonView)
@@ -2088,7 +2146,7 @@ private final class GiftSetupScreenComponent: Component {
             contentHeight += bottomPanelHeight
             initialContentHeight += bottomPanelHeight
             
-            clippingY = actionButtonFrame.maxY + 24.0
+            clippingY = actionButtonFrame.maxY + astraButtonExtra + 24.0
                         
             var topInset: CGFloat = max(0.0, availableSize.height - containerInset - initialContentHeight)
             if self.inputPanelExternalState.isEditing {

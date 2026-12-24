@@ -650,7 +650,13 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         case emojiStatus(PeerEmojiStatus)
         /// AstraGram: the user uses AstraGram.
         case astraGram
+        /// AstraGram: a check mark the person added themselves (AstraOwnProfile).
+        case astraVisualCheck(isOwn: Bool)
     }
+
+    /// AstraGram: the wallet balance shown is a visual one.
+    private(set) var astraVisualWallet: Int64?
+    private var astraCheckMarks: [UILabel] = []
 
     private var currentCredibilityIcon: CredibilityIcon?
     private var currentVerifiedIcon: CredibilityIcon?
@@ -783,9 +789,20 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         
         let currentSavedMusic = self.profileMusic(peer: peer, screenData: screenData)
+        // AstraGram: a wallet balance the person drew themselves (AstraOwnProfile). On one's own profile it stands in for the
+        // real one; on somebody else's the real one comes first.
+        let astraDrawn = peer.flatMap { AstraOwnProfile.drawn(peerId: $0.id, accountPeerId: self.context.account.peerId) } ?? AstraSharedProfile()
+        let astraIsOwn = peer?.id == self.context.account.peerId
+        self.astraVisualWallet = nil
         let currentWalletBalance: Int64?
-        if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
+        if !self.isSettings, astraIsOwn, self.isMyProfile, let balance = astraDrawn.wallet {
             currentWalletBalance = balance
+            self.astraVisualWallet = balance
+        } else if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
+            currentWalletBalance = balance
+        } else if !self.isSettings, !astraIsOwn, let balance = astraDrawn.wallet, let peer, !peer.isScam, !peer.isFake {
+            currentWalletBalance = balance
+            self.astraVisualWallet = balance
         } else {
             currentWalletBalance = nil
         }
@@ -801,6 +818,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         // room under them: its background ends lower, and over an expanded photo the name and the buttons stand higher.
         let astraRoundButtonsExtra: CGFloat = (AstraGramSettings.current.roundProfileButtons && !buttonKeys.isEmpty) ? 12.0 : 0.0
         let balanceInset: CGFloat = currentWalletBalance != nil ? 32.0 : 0.0
+        // AstraGram: with a wallet the capsule stands below its balance, and the header grows to hold both.
+        let astraMusicBelowBalanceExtra: CGFloat = astraMusicCapsule && currentWalletBalance != nil && !self.isSettings ? (astraRoundButtonsExtra > 0.0 ? 24.0 : 14.0) : 0.0
         
         let isLandscape = containerInset > 16.0
         
@@ -831,6 +850,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             if peer.isVerified {
                 credibilityIcon = .verified
+            } else if astraDrawn.isChecked && !peer.isScam && !peer.isFake && (!astraIsOwn || self.isSettings || self.isMyProfile) {
+                // AstraGram: a check mark the person added themselves, never over Telegram's own marks.
+                credibilityIcon = .astraVisualCheck(isOwn: astraIsOwn)
             }
             if let verificationIconFileId = peer.verificationIconFileId {
                 verifiedIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: verificationIconFileId), expirationDate: nil))
@@ -1126,6 +1148,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 emojiRegularStatusContent = .astraGram
                 emojiExpandedStatusContent = .astraGram
                 emojiStatusSize = CGSize(width: 26.0, height: 26.0)
+            case let .astraVisualCheck(isOwn):
+                // Somebody else's is purple, a colour Telegram's check mark never has; both carry the pencil below.
+                let purple = UIColor(rgb: 0x8e5cf7)
+                emojiRegularStatusContent = .verified(fillColor: isOwn ? presentationData.theme.list.itemCheckColors.fillColor : purple, foregroundColor: isOwn ? presentationData.theme.list.itemCheckColors.foregroundColor : .white, sizeType: .large)
+                emojiExpandedStatusContent = isOwn ? .verified(fillColor: navigationContentsAccentColor, foregroundColor: .clear, sizeType: .large) : .verified(fillColor: purple, foregroundColor: .white, sizeType: .large)
             case .verified:
                 emojiRegularStatusContent = .verified(fillColor: presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
                 emojiExpandedStatusContent = .verified(fillColor: navigationContentsAccentColor, foregroundColor: .clear, sizeType: .large)
@@ -1157,6 +1184,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         }
                         if case .premium = strongSelf.currentCredibilityIcon {
                             strongSelf.displayPremiumIntro?(strongSelf.titleCredibilityIconView, currentEmojiStatus, strongSelf.emojiStatusFileAndPackTitle.get(), false)
+                        } else {
+                            strongSelf.astraExplainVisualCheck()
                         }
                     }
                 )),
@@ -1179,6 +1208,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         }
                         if case .premium = strongSelf.currentCredibilityIcon {
                             strongSelf.displayPremiumIntro?(strongSelf.titleExpandedCredibilityIconView, currentEmojiStatus, strongSelf.emojiStatusFileAndPackTitle.get(), true)
+                        } else {
+                            strongSelf.astraExplainVisualCheck()
                         }
                     }
                 )),
@@ -1188,6 +1219,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             
             self.credibilityIconSize = iconSize
             self.titleExpandedCredibilityIconSize = expandedIconSize
+            self.updateAstraCheckMarks()
         }
         
         do {
@@ -1578,6 +1610,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             titleAccessibilityText += ", \(presentationData.strings.Message_ScamAccount)"
         case .astraGram:
             titleAccessibilityText += ", AstraGram"
+        case let .astraVisualCheck(isOwn):
+            titleAccessibilityText += ", \(AstraStrings(presentationData.strings).visualCheckExplanation(isOwn: isOwn))"
         case .none, .emojiStatus:
             break
         }
@@ -2272,7 +2306,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             let balanceBottom = max(subtitleFrame.maxY, usernameFrame.maxY) + 8.0 + 20.0
             let contentBelowBalance: CGFloat = self.isMyProfile ? 16.0 : 12.0 + 58.0 + 16.0
             let existingHeaderExtension: CGFloat = self.isMyProfile ? 20.0 : 99.0
-            panelWithAvatarHeight = balanceBottom + contentBelowBalance - navigationHeight - existingHeaderExtension
+            panelWithAvatarHeight = balanceBottom + contentBelowBalance + astraMusicBelowBalanceExtra - navigationHeight - existingHeaderExtension
         }
 
         let rawHeight: CGFloat
@@ -2813,7 +2847,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 self.walletBalance = componentView
                 return componentView
             }()
-            let formattedBalance = formatTonAmountText(currentWalletBalance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2)
+            let astraStrings = AstraStrings(presentationData.strings)
+            let formattedBalance = formatTonAmountText(currentWalletBalance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) + (self.astraVisualWallet != nil ? " \(AstraOwnProfile.mark)" : "")
             let decimalSeparator = presentationData.dateTimeFormat.decimalSeparator
             let isOverlay = self.isAvatarExpanded || hasBackground
             let primaryColor = isOverlay ? UIColor.white : presentationData.theme.list.itemPrimaryTextColor
@@ -2826,7 +2861,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             } else {
                 iconColor = presentationData.theme.list.itemAccentColor
             }
-            let balanceTitle = presentationData.strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
+            // AstraGram: somebody else's visual balance says so in place of "Balance".
+            let balanceTitle = self.astraVisualWallet != nil && !astraIsOwn ? astraStrings.visualWord : presentationData.strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
             // Shrink unusually long amounts/localizations to fit the profile band.
             let maximumBalanceWidth = max(1.0, width - stripLeft - stripRight - 32.0)
             let titleWidth = (balanceTitle as NSString).size(withAttributes: [.font: Font.regular(12.0)]).width
@@ -2888,7 +2924,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             if let balanceView = balance.view {
                 balanceView.isAccessibilityElement = true
-                balanceView.accessibilityLabel = presentationData.strings.Wallet_Send_Balance(formattedBalance).string
+                balanceView.accessibilityLabel = presentationData.strings.Wallet_Send_Balance(formattedBalance).string + (self.astraVisualWallet != nil ? ". \(astraStrings.visualWalletExplanation(isOwn: astraIsOwn))" : "")
                 balanceView.accessibilityTraits = .button
                 if balanceView.superview == nil {
                     // Newly loaded balance fades in at its final position.
@@ -3020,6 +3056,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     // begin a little above their frame, so the middle is higher with them.
                     let astraRoundButtonsOffset: CGFloat = AstraGramSettings.current.roundProfileButtons ? 11.0 : 9.0
                     musicFrame.origin.y = (apparentBackgroundHeight - backgroundHeight) + buttonRightOrigin.y - floor((bottomInset + 16.0 + musicSize.height) / 2.0) - astraRoundButtonsOffset
+                    if astraMusicBelowBalanceExtra > 0.0 {
+                        // The gap below the balance: 12 points, the music's own inset and what was added for both.
+                        let gapHeight = 12.0 + bottomInset + astraMusicBelowBalanceExtra
+                        let buttonsOverflow: CGFloat = astraRoundButtonsExtra > 0.0 ? 11.0 : 0.0
+                        musicFrame.origin.y = (apparentBackgroundHeight - backgroundHeight) + buttonRightOrigin.y - floor((gapHeight + buttonsOverflow + musicSize.height) / 2.0)
+                    }
                 }
                 if let musicView = music.view {
                     // The mood, beat and groove follow the profile's music whether it is drawn as the capsule or
@@ -3152,6 +3194,43 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.performButtonAction?(buttonNode.key, nil, gesture)
     }
     
+    /// AstraGram: the pencil every made-up value carries, on the check mark's corner.
+    private func updateAstraCheckMarks() {
+        guard case .astraVisualCheck = self.currentCredibilityIcon else {
+            for mark in self.astraCheckMarks {
+                mark.removeFromSuperview()
+            }
+            self.astraCheckMarks = []
+            return
+        }
+        if self.astraCheckMarks.isEmpty {
+            self.astraCheckMarks = (0 ..< 2).map { _ in
+                let mark = UILabel()
+                mark.text = AstraOwnProfile.mark
+                mark.font = Font.bold(11.0)
+                mark.textColor = .white
+                mark.layer.shadowColor = UIColor.black.cgColor
+                mark.layer.shadowOpacity = 0.6
+                mark.layer.shadowRadius = 1.0
+                mark.layer.shadowOffset = CGSize()
+                mark.sizeToFit()
+                return mark
+            }
+        }
+        for (mark, view, size) in [(self.astraCheckMarks[0], self.titleCredibilityIconView, self.credibilityIconSize), (self.astraCheckMarks[1], self.titleExpandedCredibilityIconView, self.titleExpandedCredibilityIconSize)] {
+            // Added again each time: the icon may have been put into the view after it.
+            view.addSubview(mark)
+            mark.center = CGPoint(x: (size?.width ?? 0.0) - 1.0, y: 3.0)
+        }
+    }
+
+    private func astraExplainVisualCheck() {
+        guard case let .astraVisualCheck(isOwn) = self.currentCredibilityIcon, let strings = self.presentationData?.strings else {
+            return
+        }
+        astraToast(context: self.context, AstraStrings(strings).visualCheckExplanation(isOwn: isOwn))
+    }
+
     private func walletBalanceCutoutIcon(color: UIColor) -> UIImage? {
         if let current = self.walletBalanceCutoutIcon, current.color == color {
             return current.image
@@ -3226,7 +3305,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         if !(self.state?.isEditing ?? false) {
             switch self.currentCredibilityIcon {
-            case .premium:
+            case .premium, .astraVisualCheck:
                 let iconFrame = self.titleCredibilityIconView.convert(self.titleCredibilityIconView.bounds, to: self.view)
                 let expandedIconFrame = self.titleExpandedCredibilityIconView.convert(self.titleExpandedCredibilityIconView.bounds, to: self.view)
                 if expandedIconFrame.contains(point) && self.isAvatarExpanded {
