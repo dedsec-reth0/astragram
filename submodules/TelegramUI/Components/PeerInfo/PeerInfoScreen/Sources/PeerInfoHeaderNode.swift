@@ -795,7 +795,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let astraIsOwn = peer?.id == self.context.account.peerId
         self.astraVisualWallet = nil
         let currentWalletBalance: Int64?
-        if !self.isSettings, astraIsOwn, self.isMyProfile, let balance = astraDrawn.wallet {
+        if astraIsOwn, self.isMyProfile || self.isSettings, let balance = astraDrawn.wallet {
             currentWalletBalance = balance
             self.astraVisualWallet = balance
         } else if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
@@ -819,7 +819,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let astraRoundButtonsExtra: CGFloat = (AstraGramSettings.current.roundProfileButtons && !buttonKeys.isEmpty) ? 12.0 : 0.0
         let balanceInset: CGFloat = currentWalletBalance != nil ? 32.0 : 0.0
         // AstraGram: with a wallet the capsule stands below its balance, and the header grows to hold both.
-        let astraMusicBelowBalanceExtra: CGFloat = astraMusicCapsule && currentWalletBalance != nil && !self.isSettings ? (astraRoundButtonsExtra > 0.0 ? 24.0 : 14.0) : 0.0
+        let astraMusicBelowBalanceExtra: CGFloat = astraMusicCapsule && currentWalletBalance != nil ? (astraRoundButtonsExtra > 0.0 ? 24.0 : 14.0) : 0.0
         
         let isLandscape = containerInset > 16.0
         
@@ -852,7 +852,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 credibilityIcon = .verified
             } else if astraDrawn.isChecked && !peer.isScam && !peer.isFake && (!astraIsOwn || self.isSettings || self.isMyProfile) {
                 // AstraGram: a check mark the person added themselves, never over Telegram's own marks.
-                credibilityIcon = .astraVisualCheck(isOwn: astraIsOwn)
+                // It stands before the name, where Telegram draws a verification badge, unless there is a real one there.
+                if peer.verificationIconFileId == nil {
+                    verifiedIcon = .astraVisualCheck(isOwn: astraIsOwn)
+                } else {
+                    credibilityIcon = .astraVisualCheck(isOwn: astraIsOwn)
+                }
             }
             if let verificationIconFileId = peer.verificationIconFileId {
                 verifiedIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: verificationIconFileId), expirationDate: nil))
@@ -1149,10 +1154,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 emojiExpandedStatusContent = .astraGram
                 emojiStatusSize = CGSize(width: 26.0, height: 26.0)
             case let .astraVisualCheck(isOwn):
-                // Somebody else's is purple, a colour Telegram's check mark never has; both carry the pencil below.
-                let purple = UIColor(rgb: 0x8e5cf7)
-                emojiRegularStatusContent = .verified(fillColor: isOwn ? presentationData.theme.list.itemCheckColors.fillColor : purple, foregroundColor: isOwn ? presentationData.theme.list.itemCheckColors.foregroundColor : .white, sizeType: .large)
-                emojiExpandedStatusContent = isOwn ? .verified(fillColor: navigationContentsAccentColor, foregroundColor: .clear, sizeType: .large) : .verified(fillColor: purple, foregroundColor: .white, sizeType: .large)
+                (emojiRegularStatusContent, emojiExpandedStatusContent) = self.astraVisualCheckContent(isOwn: isOwn, theme: presentationData.theme, accentColor: navigationContentsAccentColor)
             case .verified:
                 emojiRegularStatusContent = .verified(fillColor: presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
                 emojiExpandedStatusContent = .verified(fillColor: navigationContentsAccentColor, foregroundColor: .clear, sizeType: .large)
@@ -1219,7 +1221,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             
             self.credibilityIconSize = iconSize
             self.titleExpandedCredibilityIconSize = expandedIconSize
-            self.updateAstraCheckMarks()
         }
         
         do {
@@ -1331,7 +1332,13 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             
             let emojiRegularStatusContent: EmojiStatusComponent.Content
             let emojiExpandedStatusContent: EmojiStatusComponent.Content
+            var astraCheckAction: (() -> Void)?
             switch verifiedIcon {
+            case let .astraVisualCheck(isOwn):
+                (emojiRegularStatusContent, emojiExpandedStatusContent) = self.astraVisualCheckContent(isOwn: isOwn, theme: presentationData.theme, accentColor: navigationContentsAccentColor)
+                astraCheckAction = { [weak self] in
+                    self?.astraExplainVisualCheck()
+                }
             case .verified:
                 emojiRegularStatusContent = .verified(fillColor: presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
                 emojiExpandedStatusContent = .verified(fillColor: navigationContentsAccentColor, foregroundColor: .clear, sizeType: .large)
@@ -1352,7 +1359,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     content: emojiRegularStatusContent,
                     isVisibleForAnimations: true,
                     useSharedAnimation: true,
-                    action: nil,
+                    action: astraCheckAction,
                     emojiFileUpdated: nil
                 )),
                 environment: {},
@@ -1367,7 +1374,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     content: emojiExpandedStatusContent,
                     isVisibleForAnimations: true,
                     useSharedAnimation: true,
-                    action: {}
+                    action: astraCheckAction ?? {}
                 )),
                 environment: {},
                 containerSize: CGSize(width: 26.0, height: 26.0)
@@ -1375,6 +1382,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             
             self.verifiedIconSize = iconSize
             self.titleExpandedVerifiedIconSize = expandedIconSize
+            self.updateAstraCheckMarks()
         }
         
         self.expansionGlassTint = navigationContentsCanBeExpanded ? nil : headerButtonBackgroundColor
@@ -1466,6 +1474,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 
                 if let mainUsername = user.addressName, !mainUsername.isEmpty {
                     subtitle = subtitle.isEmpty ? "@\(mainUsername)" : "\(subtitle) • @\(mainUsername)"
+                } else if let visualUsername = astraDrawn.usernames.first {
+                    // AstraGram: with no username on Telegram, the first one the person added themselves, with the mark.
+                    subtitle = subtitle.isEmpty ? "@\(visualUsername) \(AstraOwnProfile.mark)" : "\(subtitle) • @\(visualUsername) \(AstraOwnProfile.mark)"
                 }
                 if subtitle.isEmpty {
                     // Without a username the line would be empty, the star level badge left on its own under the name.
@@ -1610,10 +1621,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             titleAccessibilityText += ", \(presentationData.strings.Message_ScamAccount)"
         case .astraGram:
             titleAccessibilityText += ", AstraGram"
-        case let .astraVisualCheck(isOwn):
-            titleAccessibilityText += ", \(AstraStrings(presentationData.strings).visualCheckExplanation(isOwn: isOwn))"
-        case .none, .emojiStatus:
+        case .none, .emojiStatus, .astraVisualCheck:
             break
+        }
+        if let isOwn = self.astraVisualCheckIsOwn {
+            titleAccessibilityText += ", \(AstraStrings(presentationData.strings).visualCheckExplanation(isOwn: isOwn))"
         }
         
         let titleNodeLayout = self.titleNode.updateLayout(attributedText: NSAttributedString(string: titleStringText), accessibilityText: titleAccessibilityText, states: [
@@ -2302,10 +2314,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.avatarListNode.avatarContainerNode.canAttachVideo = false
         }
         
-        if currentWalletBalance != nil && !self.isAvatarExpanded && !self.isSettings {
+        if currentWalletBalance != nil && !self.isAvatarExpanded {
             let balanceBottom = max(subtitleFrame.maxY, usernameFrame.maxY) + 8.0 + 20.0
-            let contentBelowBalance: CGFloat = self.isMyProfile ? 16.0 : 12.0 + 58.0 + 16.0
-            let existingHeaderExtension: CGFloat = self.isMyProfile ? 20.0 : 99.0
+            let contentBelowBalance: CGFloat = self.isMyProfile || self.isSettings ? 16.0 : 12.0 + 58.0 + 16.0
+            let existingHeaderExtension: CGFloat = self.isMyProfile || self.isSettings ? 20.0 : 99.0
             panelWithAvatarHeight = balanceBottom + contentBelowBalance + astraMusicBelowBalanceExtra - navigationHeight - existingHeaderExtension
         }
 
@@ -3196,7 +3208,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     /// AstraGram: the pencil every made-up value carries, on the check mark's corner.
     private func updateAstraCheckMarks() {
-        guard case .astraVisualCheck = self.currentCredibilityIcon else {
+        guard self.astraVisualCheckIsOwn != nil else {
             for mark in self.astraCheckMarks {
                 mark.removeFromSuperview()
             }
@@ -3217,15 +3229,40 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 return mark
             }
         }
-        for (mark, view, size) in [(self.astraCheckMarks[0], self.titleCredibilityIconView, self.credibilityIconSize), (self.astraCheckMarks[1], self.titleExpandedCredibilityIconView, self.titleExpandedCredibilityIconSize)] {
+        let icons: [(ComponentHostView<Empty>, CGSize?)]
+        if case .astraVisualCheck = self.currentVerifiedIcon {
+            icons = [(self.titleVerifiedIconView, self.verifiedIconSize), (self.titleExpandedVerifiedIconView, self.titleExpandedVerifiedIconSize)]
+        } else {
+            icons = [(self.titleCredibilityIconView, self.credibilityIconSize), (self.titleExpandedCredibilityIconView, self.titleExpandedCredibilityIconSize)]
+        }
+        for (mark, (view, size)) in zip(self.astraCheckMarks, icons) {
             // Added again each time: the icon may have been put into the view after it.
             view.addSubview(mark)
             mark.center = CGPoint(x: (size?.width ?? 0.0) - 1.0, y: 3.0)
         }
     }
 
+    /// Whether a visual check mark is drawn (before the name, or after it when Telegram's badge stands there), and whose.
+    private var astraVisualCheckIsOwn: Bool? {
+        for icon in [self.currentVerifiedIcon, self.currentCredibilityIcon] {
+            if case let .astraVisualCheck(isOwn) = icon {
+                return isOwn
+            }
+        }
+        return nil
+    }
+
+    /// Somebody else's is purple, a colour Telegram's check mark never has; both carry the pencil.
+    private func astraVisualCheckContent(isOwn: Bool, theme: PresentationTheme, accentColor: UIColor) -> (regular: EmojiStatusComponent.Content, expanded: EmojiStatusComponent.Content) {
+        if isOwn {
+            return (.verified(fillColor: theme.list.itemCheckColors.fillColor, foregroundColor: theme.list.itemCheckColors.foregroundColor, sizeType: .large), .verified(fillColor: accentColor, foregroundColor: .clear, sizeType: .large))
+        }
+        let purple = EmojiStatusComponent.Content.verified(fillColor: UIColor(rgb: 0x8e5cf7), foregroundColor: .white, sizeType: .large)
+        return (purple, purple)
+    }
+
     private func astraExplainVisualCheck() {
-        guard case let .astraVisualCheck(isOwn) = self.currentCredibilityIcon, let strings = self.presentationData?.strings else {
+        guard let isOwn = self.astraVisualCheckIsOwn, let strings = self.presentationData?.strings else {
             return
         }
         astraToast(context: self.context, AstraStrings(strings).visualCheckExplanation(isOwn: isOwn))
@@ -3316,6 +3353,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             default:
                 break
             }
+            if case .astraVisualCheck = self.currentVerifiedIcon {
+                let iconView = self.isAvatarExpanded ? self.titleExpandedVerifiedIconView : self.titleVerifiedIconView
+                if iconView.convert(iconView.bounds, to: self.view).contains(point) {
+                    return iconView.hitTest(self.view.convert(point, to: iconView), with: event)
+                }
+            }
             switch self.currentStatusIcon {
             case .emojiStatus:
                 let iconFrame = self.titleStatusIconView.convert(self.titleStatusIconView.bounds, to: self.view)
@@ -3341,6 +3384,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         
         if let subtitleRatingView = self.subtitleRating?.view, let result = subtitleRatingView.hitTest(self.view.convert(point, to: subtitleRatingView), with: event) {
+            return result
+        }
+        
+        // AstraGram: the Settings header carries the visual balance; it takes its touch before the line above it does.
+        if self.isSettings, let balanceView = self.walletBalance?.view, balanceView.alpha > 0.0, let result = balanceView.hitTest(self.view.convert(point, to: balanceView), with: event) {
             return result
         }
         
@@ -3403,6 +3451,50 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
 
 extension PeerInfoHeaderNode {
+    /// AstraGram: the upgraded gifts for a visual wallet's card: the one worn beside the name first, then as on the profile.
+    var astraWalletGifts: Signal<[StarGift.UniqueGift], NoError>? {
+        guard let (_, signal) = self.astraBubbleGifts else {
+            return nil
+        }
+        var worn: (model: Int64, pattern: Int64)?
+        if let status = self.astraCurrentPeer?.emojiStatus, case let .starGift(_, fileId, _, _, patternFileId, _, _, _, _) = status.content {
+            worn = (fileId, patternFileId)
+        }
+        return signal
+        |> map { gifts -> [StarGift.UniqueGift] in
+            let unique = gifts.compactMap { gift -> StarGift.UniqueGift? in
+                if case let .unique(gift) = gift.gift {
+                    return gift
+                }
+                return nil
+            }
+            func isWorn(_ gift: StarGift.UniqueGift) -> Bool {
+                guard let worn else {
+                    return false
+                }
+                var model: Int64?
+                var pattern: Int64?
+                for attribute in gift.attributes {
+                    switch attribute {
+                    case let .model(_, file, _, _):
+                        model = file.fileId.id
+                    case let .pattern(_, file, _):
+                        pattern = file.fileId.id
+                    default:
+                        break
+                    }
+                }
+                return model == worn.model && pattern == worn.pattern
+            }
+            guard let index = unique.firstIndex(where: isWorn) else {
+                return Array(unique.prefix(3))
+            }
+            var result = unique
+            result.insert(result.remove(at: index), at: 0)
+            return Array(result.prefix(3))
+        }
+    }
+
     /// AstraGram: the profile's pinned gifts, Telegram's and AstraGram's, for the bubbles (made once per profile).
     fileprivate func astraBubbleGiftsSignal(peerId: EnginePeer.Id, giftsContext: ProfileGiftsContext) -> Signal<[ProfileGiftsContext.State.StarGift], NoError> {
         if let (currentPeerId, signal) = self.astraBubbleGifts, currentPeerId == peerId {

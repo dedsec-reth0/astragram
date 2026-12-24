@@ -506,6 +506,7 @@ public struct AstraStrings {
             ? t("Визуальный баланс: вы поставили его сами, этих денег в кошельке нет.", "A visual balance: you set it yourself, this money is not in the wallet.")
             : t("Визуальный баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "A visual AstraGram balance the person set themselves: this money is not in the wallet.")
     }
+    public var visualWalletNotice: String { t("Визуальный баланс \(AstraOwnProfile.mark)", "Visual balance \(AstraOwnProfile.mark)") }
     public var visualUsername: String { t("визуальный юзернейм", "visual username") }
     public func visualUsernameExplanation(isOwn: Bool) -> String {
         return isOwn

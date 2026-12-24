@@ -222,9 +222,9 @@ func infoItems(
         if let mainUsername = user.addressName {
             var additionalUsernames: String?
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
-            let shownNames = usernames.map { "@\($0.username)" } + (astraIsOwn ? astraNames.map { "@\($0) \(AstraOwnProfile.mark)" } : [])
+            let shownNames = usernames.map { "@\($0.username)" } + (astraIsOwn ? astraNames.map { "@\($0)" } : [])
             if !shownNames.isEmpty {
-                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(shownNames.joined(separator: ", ")).string
+                additionalUsernames = presentationData.strings.Profile_AdditionalUsernames(shownNames.joined(separator: ", ")).string + (astraIsOwn && !astraNames.isEmpty ? " \(AstraOwnProfile.mark)" : "")
             }
             
             items[currentPeerInfoSection]!.append(
@@ -259,7 +259,19 @@ func infoItems(
             )
         }
         
-        if !astraNames.isEmpty && (!astraIsOwn || user.addressName == nil) && !user.isScam && !user.isFake {
+        if astraIsOwn, user.addressName == nil, let firstName = astraNames.first {
+            // One's own profile without a username on Telegram: laid out as Telegram lays out real ones.
+            let otherNames = astraNames.dropFirst().map { "@\($0)" }.joined(separator: ", ")
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: "\(presentationData.strings.Profile_Username) \(AstraOwnProfile.mark)", text: "@\(firstName)", additionalText: otherNames.isEmpty ? nil : presentationData.strings.Profile_AdditionalUsernames(otherNames).string, textColor: .accent, action: { _, _ in
+                astraExplainName()
+            }, linkItemAction: { type, _, _, _, _ in
+                if case .tap = type {
+                    astraExplainName()
+                }
+            }, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        } else if !astraNames.isEmpty && !astraIsOwn && !user.isScam && !user.isFake {
             items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: "\(AstraStrings(presentationData.strings).visualUsername) \(AstraOwnProfile.mark)", text: astraNames.map { "@\($0)" }.joined(separator: ", "), textColor: .primary, action: { _, _ in
                 astraExplainName()
             }, requestLayout: { animated in

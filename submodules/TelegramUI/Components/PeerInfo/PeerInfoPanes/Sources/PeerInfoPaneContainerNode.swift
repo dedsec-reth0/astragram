@@ -24,6 +24,7 @@ import HorizontalTabsComponent
 import GlassBackgroundComponent
 import EdgeEffect
 import PeerInfoData
+import AstraGramUI
 
 public final class PeerInfoPaneWrapper {
     public let key: PeerInfoPaneKey
@@ -1050,6 +1051,39 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
         return result
     }
 
+    private var astraTabGifts: [ProfileGiftsContext.State.StarGift]?
+    private var astraTabGiftsDisposable: Disposable?
+    private weak var astraTabGiftsContext: ProfileGiftsContext?
+
+    /// AstraGram: the first gifts of the profile, the visual ones among them, for the Gifts tab's title.
+    private func astraObserveTabGifts(_ giftsContext: ProfileGiftsContext?) {
+        guard let giftsContext, self.astraTabGiftsContext !== giftsContext else {
+            return
+        }
+        self.astraTabGiftsContext = giftsContext
+        self.astraTabGiftsDisposable?.dispose()
+        self.astraTabGiftsDisposable = (astraVisualGiftsState(context: self.context, peerId: self.peerId, state: giftsContext.state)
+        |> map { Array($0.gifts.prefix(3)) }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] gifts in
+            guard let self else {
+                return
+            }
+            self.astraTabGifts = gifts
+            // The first value can come while this layout pass is still running.
+            Queue.mainQueue().justDispatch { [weak self] in
+                guard let self, let (size, sideInset, topInset, bottomInset, deviceMetrics, visibleHeight, expansionFraction, presentationData, data, areTabsHidden, disableTabSwitching, navigationHeight) = self.currentParams else {
+                    return
+                }
+                self.update(size: size, sideInset: sideInset, topInset: topInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, expansionFraction: expansionFraction, presentationData: presentationData, data: data, areTabsHidden: areTabsHidden, disableTabSwitching: disableTabSwitching, navigationHeight: navigationHeight, transition: .immediate)
+            }
+        })
+    }
+
+    deinit {
+        self.astraTabGiftsDisposable?.dispose()
+    }
+
     private var astraPaneTheme: (base: PresentationTheme, theme: PresentationTheme)?
 
     private func astraPanePresentationData(_ presentationData: PresentationData) -> PresentationData {
@@ -1126,6 +1160,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
         }
         
         self.currentParams = (size, sideInset, topInset, bottomInset, deviceMetrics, visibleHeight, expansionFraction, presentationData, data, areTabsHidden, disableTabSwitching, navigationHeight)
+        self.astraObserveTabGifts(data?.profileGiftsContext)
         // AstraGram: on a colored profile the panes (the gifts' background and cards among them) take the surface's color.
         let presentationData = self.astraPanePresentationData(presentationData)
         
@@ -1511,8 +1546,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                         content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_SavedMessagesTabTitle, entities: [], enableAnimations: false))
                     case .gifts:
                         var icons: [ProfileGiftsContext.State.StarGift] = []
-                        if let gifts = data?.profileGiftsContext?.currentState?.gifts.prefix(3) {
-                            icons = Array(gifts)
+                        // AstraGram: the visual gifts too, in the order the tab shows them.
+                        if let gifts = self.astraTabGifts ?? data?.profileGiftsContext?.currentState.map({ Array($0.gifts.prefix(3)) }) {
+                            icons = gifts
                         }
                         content = .custom(AnyComponent(
                             GiftsTabItemComponent(context: self.context, icons: icons, title: presentationData.strings.PeerInfo_PaneGifts, theme: presentationData.theme, tintsTitle: self.tintsTabTitles)
