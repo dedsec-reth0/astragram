@@ -3893,7 +3893,8 @@ public final class PeerInfoStoryPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScr
     }
     
     private func updateFolderTab(size: CGSize, topInset: CGFloat, transition: ContainedViewLayoutTransition) {
-        let bandTheme = self.followsLayoutPresentationData ? (self.currentParams?.presentationData.theme ?? self.presentationData.theme) : self.presentationData.theme
+        // AstraGram: on a profile the albums' titles are in the theme the pane is laid out with (white texts on a colored one).
+        let bandTheme = self.followsLayoutPresentationData || self.isProfileEmbedded ? (self.currentParams?.presentationData.theme ?? self.presentationData.theme) : self.presentationData.theme
         var displayFolderTab = false
         if case .botPreview = self.scope, self.canManageStories {
             displayFolderTab = true
