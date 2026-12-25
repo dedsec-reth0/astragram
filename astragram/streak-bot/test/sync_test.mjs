@@ -336,13 +336,17 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('worn by its owner', r.body.worn[100].u.n, 1);
   r = await gifts('C', { check: [100] });
   check('others see what is worn', [r.body.worn[100].gift, r.body.worn[100].u.m], ['777', 'Blue Star']);
+  q('DELETE FROM visual_gift_sends');
+  r = await gifts('B', { transfer: { ref: `r${anonId}`, to: 200 }, check: [] });
+  check('an upgraded gift is not passed on', [r.status, r.body.error, q('SELECT COUNT(*) AS c FROM visual_gift_received WHERE id = ?', [anonId])[0].c, q('SELECT COUNT(*) AS c FROM visual_gift_sends')[0].c], [400, 'upgraded', 1, 0]);
+  q("UPDATE visual_gift_meta SET unique_look = '' WHERE tg_id = 100 AND ref = ?", [`r${anonId}`]);
   r = await gifts('B', { transfer: { ref: `r${anonId}`, to: 200 }, check: [] });
   check('passed on', typeof r.body.transferred, 'number');
   check('taken off when passed on', r.body.worn[100], undefined);
   r = await gifts('C', { check: [] });
   const movedId = q('SELECT MAX(id) AS id FROM visual_gift_received WHERE to_id = 200')[0].id;
   const moved = r.body.mineReceived.find((g) => g.id === movedId);
-  check('the new owner gets it with its upgrade, from the one who passed it', [moved.from, moved.u.n, moved.text, moved.anon], [100, 1, undefined, undefined]);
+  check('the new owner gets it from the one who passed it', [moved.from, moved.u, moved.text, moved.anon], [100, undefined, undefined, undefined]);
   r = await gifts('C', { gifts: ['9'], check: [] });
   r = await gifts('C', { transfer: { ref: 'o9', to: 100 }, check: [] });
   check('an own gift passed on leaves the list', r.body.mine, []);
@@ -978,6 +982,111 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await post('/api/delete', { initData: call({ op: 'webappdata', id: 300 }) });
   check('delete by signed data: ok', [r.status, r.body.ok], [200, true]);
   check('delete by signed data: profile cleared', q('SELECT COUNT(*) AS c FROM profiles WHERE tg_id = 300')[0].c, 0);
+
+  {
+  const seconds = () => Math.floor(Date.now() / 1000);
+  // 15. A deleted account's devices are told so (410) and not that their link expired (401); a new link works.
+  const as = (token) => ({ authorization: 'Bearer ' + token });
+  const link = (hash, id, tz = 0, lastSync = 0) => q('INSERT OR REPLACE INTO owners (token_hash, tg_id, name, created_at, last_sync, tz) VALUES (?, ?, ?, ?, ?, ?)', [hash, id, 'Имя', seconds(), lastSync, tz]);
+  const hashOf = (token) => call({ op: 'sha256', bytes: Array.from(new TextEncoder().encode(token)) });
+  const D1 = 'd'.repeat(48), D2 = 'e'.repeat(48);
+  for (const path of ['/api/hello', '/api/sync', '/api/badge', '/api/gifts']) {
+    check(`deleted account: ${path}`, (await post(path, {}, as(TOKENS.C))).status, 410);
+  }
+  check('unknown token', (await post('/api/hello', {}, as('f'.repeat(48)))).status, 401);
+  link(hashOf(D1), 400); link(hashOf(D2), 400);
+  q("INSERT INTO visual_gift_received (id, to_id, from_id, gift_id, created_at) VALUES (90001, 401, 400, '5', ?)", [seconds()]);
+  q("INSERT INTO visual_gift_meta (tg_id, ref, text) VALUES (401, 'r90001', 'подпись')");
+  q("INSERT INTO visual_gift_meta (tg_id, ref, text) VALUES (400, 'o5', 'x')");
+  q("INSERT INTO visual_gift_worn (tg_id, ref, updated_at) VALUES (400, 'o5', 1)");
+  await post('/api/unlink', {}, as(D1));
+  check('unlink: texts on sent gifts, own gift settings and the worn gift go', q("SELECT (SELECT COUNT(*) FROM visual_gift_meta WHERE tg_id IN (400, 401)) + (SELECT COUNT(*) FROM visual_gift_worn WHERE tg_id = 400) AS c")[0].c, 0);
+  check('unlink: another device may link again', (await post('/api/hello', {}, as(D2))).status, 401);
+  link(hashOf(D1), 400); link(hashOf(D2), 400);
+  q("INSERT INTO visual_gift_received (id, to_id, from_id, gift_id, created_at) VALUES (90002, 401, 400, '5', ?)", [seconds()]);
+  q("INSERT INTO visual_gift_meta (tg_id, ref, text) VALUES (401, 'r90002', 'подпись')");
+  await post('/api/delete', {}, as(D1));
+  check('delete: the text on a sent gift goes', q("SELECT COUNT(*) AS c FROM visual_gift_meta WHERE tg_id = 401")[0].c, 0);
+  check('delete: the other device hears it', (await post('/api/hello', {}, as(D2))).status, 410);
+  check('delete: nothing says whose the tokens were', Object.keys(q('SELECT * FROM revoked_tokens LIMIT 1')[0]), ['token_hash', 'created_at']);
+
+  // 16. Hello, the badge and the gifts at launch do not turn the streak sync away; two syncs in a row still are.
+  const syncBody = (friends) => ({ v: 2, pairs: friends.map((f) => pair(f, 20400)), tz: 10800 });
+  for (const [path, body] of [['/api/hello', {}], ['/api/badge', { show: true, check: [] }], ['/api/gifts', { check: [] }]]) {
+    link(hashOf(D1), 410);
+    await post(path, body, as(D1));
+    check(`sync right after ${path}`, (await post('/api/sync', syncBody([]), as(D1))).status, 200);
+  }
+  check('two syncs in a row', (await post('/api/sync', syncBody([]), as(D1))).status, 429);
+  const E1 = '2'.repeat(48);
+  await post('/api/login', { initData: call({ op: 'webappdata', id: 410 }) }, as(E1));
+  check('a new link takes the account\'s time zone', q('SELECT tz FROM owners WHERE token_hash = ?', [hashOf(E1)]).map((x) => x.tz), [10800]);
+
+  // 17. People the daily limit left out hear about their streak later, once, in their language.
+  for (let i = 0; i < 40; i++) q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (?, 0, 0)', [7000 + i]);
+  q("INSERT INTO friend_lang (tg_id, lang) SELECT tg_id, 'en' FROM friends WHERE tg_id BETWEEN 7000 AND 7039");
+  const many = Array.from({ length: 40 }, (_, i) => 7000 + i);
+  const told = () => sent.filter((m) => m.method === 'sendMessage' && m.chat_id >= 7000 && m.chat_id < 7040);
+  const syncAgain = async () => { sent.length = 0; q('UPDATE owners SET last_sync = 0'); return post('/api/sync', syncBody(many), as(D1)); };
+  await syncAgain();
+  const first = told();
+  check('the limit leaves some out', first.length > 0 && first.length < 40, true);
+  check('told in English', [/started a streak with you/.test(first[0].text), /I don't know/.test(JSON.stringify(first[0].reply_markup)), /[а-я]/i.test(first[0].text.replace('Имя', '').replace(/Имя/g, ''))], [true, true, false]);
+  await syncAgain();
+  check('nobody more the same day', told().length, 0);
+  const heard = new Set(first.map((m) => m.chat_id));
+  for (let day = 0; day < 40 && heard.size < 40; day++) {
+    q('UPDATE notify_log SET created_at = created_at - 90000');
+    await syncAgain();
+    for (const m of told()) { check('told once', heard.has(m.chat_id), false); heard.add(m.chat_id); }
+  }
+  check('in the end everyone is told', [heard.size, q('SELECT COUNT(*) AS c FROM notify_pending')[0].c], [40, 0]);
+
+  // The evening reminder is in their language too.
+  const tzNow = (19 * 3600) - (seconds() % 86400), today = Math.floor((seconds() + tzNow) / 86400);
+  q('UPDATE owners SET tz = ? WHERE tg_id = 410', [tzNow]);
+  q('DELETE FROM pairs WHERE owner_id = 410 AND friend_id != 7000');
+  q('UPDATE pairs SET count = 1, today_done = 0, theirs = 1, day = ?, updated_at = ?, reminded_day = -1 WHERE owner_id = 410', [today, seconds()]);
+  sent.length = 0;
+  let reminding;
+  await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 0, 15) }, env, { waitUntil: (p) => { reminding = p; } });
+  await reminding;
+  check('reminder in English', told().map((m) => m.text), ['🔥 1 day with Имя: write 2 more today to keep the streak alive.']);
+
+  // 18. "I don't know them" is taken back by opening the invite.
+  q('INSERT INTO muted (friend_id, owner_id) VALUES (810, 410)');
+  await say('/start f410', 200);
+  check('the invite takes the mute back', q('SELECT COUNT(*) AS c FROM muted WHERE friend_id = 810 AND owner_id = 410')[0].c, 0);
+
+  // 19. The cleanup keeps what is in use and removes what the policy says goes.
+  const old = seconds() - 100 * 86400;
+  q('DELETE FROM owners'); q('DELETE FROM visual_gift_received'); q('DELETE FROM visual_gift_meta'); q('DELETE FROM visual_gift_worn'); q('DELETE FROM premium_look'); q('DELETE FROM kv'); q('DELETE FROM bot_bans');
+  link(hashOf(D1), 500, 0, seconds());
+  q('INSERT INTO owners (token_hash, tg_id, name, created_at, last_sync) VALUES (?, 501, ?, ?, ?)', ['gone', 'X', old, old]);
+  q('INSERT INTO owners (token_hash, tg_id, name, created_at, last_sync) VALUES (?, 502, ?, ?, ?)', ['away', 'X', old, seconds() - 40 * 86400]);
+  const gift = (id, to, from) => { q("INSERT INTO visual_gift_received (id, to_id, from_id, gift_id, created_at) VALUES (?, ?, ?, '5', ?)", [id, to, from, old]); q("INSERT INTO visual_gift_meta (tg_id, ref, text) VALUES (?, ?, 't')", [to, 'r' + id]); };
+  gift(1, 500, 501); gift(2, 501, 500); gift(3, 502, 599); gift(4, 598, 500); gift(5, 598, 599);
+  for (const id of [500, 501, 502]) q("INSERT INTO premium_look (tg_id, look, updated_at) VALUES (?, '{}', ?)", [id, old]);
+  q("INSERT INTO visual_gift_worn (tg_id, ref, updated_at) VALUES (500, 'r1', ?), (501, 'r2', ?)", [old, old]);
+  for (const key of ['aih:1', 'sup:1', 'live:1', 'bannote:1', 'bannote:2', 'stats']) q("INSERT INTO kv (key, value, updated_at) VALUES (?, '1', ?)", [key, old]);
+  q("INSERT INTO kv (key, value, updated_at) VALUES ('aih:2', '1', ?)", [seconds()]);
+  q("INSERT INTO bot_bans (tg_id, kind, created_at) VALUES (2, 'ban', 1)");
+  q("INSERT INTO revoked_tokens (token_hash, created_at) VALUES ('oldest', 1)");
+  let cleaning;
+  const clean = async () => { await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 0, 8) }, env, { waitUntil: (p) => { cleaning = p; } }); await cleaning; };
+  await clean();
+  check('cleanup: gifts', q('SELECT id FROM visual_gift_received ORDER BY id').map((x) => x.id), [1, 3, 4]);
+  check('cleanup: their texts', q('SELECT ref FROM visual_gift_meta ORDER BY ref').map((x) => x.ref), ['r1', 'r3', 'r4']);
+  check('cleanup: worn', q('SELECT tg_id FROM visual_gift_worn').map((x) => x.tg_id), [500]);
+  check('cleanup: looks of accounts still connected', q('SELECT tg_id FROM premium_look').map((x) => x.tg_id), [500, 502]);
+  check('cleanup: an account away a month keeps its gifts', q('SELECT tg_id FROM account_left').map((x) => x.tg_id), [502]);
+  check('cleanup: kv', q("SELECT key FROM kv WHERE key LIKE '%:%' OR key = 'stats' ORDER BY key").map((x) => x.key), ['aih:2', 'bannote:2', 'stats']);
+  check('cleanup: old revoked tokens', q("SELECT COUNT(*) AS c FROM revoked_tokens WHERE token_hash = 'oldest'")[0].c, 0);
+  q('UPDATE account_left SET left_at = ?', [old]);
+  await clean();
+  check('cleanup: and loses them after 90 days', q('SELECT id FROM visual_gift_received ORDER BY id').map((x) => x.id), [1, 4]);
+  check('cleanup: and its look', q('SELECT tg_id FROM premium_look').map((x) => x.tg_id), [500]);
+  }
 
   print(failures ? `${failures} FAILED` : 'all passed');
 })().catch((e) => print('Exception ' + e + '\n' + e.stack));
