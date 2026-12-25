@@ -146,4 +146,114 @@ final class AstraStreakHistoryTests: StateSyncTestCase {
         // Later than a week after the missed day it stays lost.
         XCTAssertNil(AstraStreak.state(today: 20815, startDay: 20773, mine: mine, theirs: theirs, restored: []).lastBreak)
     }
+
+    // MARK: Kept days
+
+    /// A chat whose whole streak is stored, without gaps.
+    private func seedWholeStreak(_ id: Int64, without missedDay: Int32? = nil) -> PeerId {
+        let peerId = self.seedUserChat(id)
+        self.fixture.transaction { transaction -> Void in
+            for day in self.startDay ... AstraStreak.today() where day != missedDay {
+                let _ = transaction.addMessages(self.messages(peerId: peerId, day: day), location: .Random)
+            }
+            transaction.removeHole(peerId: peerId, threadId: nil, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... (Int32.max - 1))
+        }
+        return peerId
+    }
+
+    private func count(_ peerId: PeerId, key: String, saved: Atomic<[Int32: AstraStreakSavedDay]>, restores: Set<Int32> = []) -> AstraStreakState? {
+        return self.states(AstraStreak.compute(postbox: self.fixture.postbox, loadKey: key, peerId: peerId, startDay: self.startDay, localRestores: restores, loadGap: { _ in .single(false) }, savedDays: .single(saved.with { $0 }), saveDays: { days in
+            let _ = saved.modify { $0.merging(days, uniquingKeysWith: { current, _ in current }) }
+        })).last
+    }
+
+    private func remove(_ peerId: PeerId, days: ClosedRange<Int32>) {
+        self.fixture.transaction { transaction -> Void in
+            let ids = days.flatMap { day in self.messages(peerId: peerId, day: day).compactMap { $0.index?.id } }
+            transaction.deleteMessages(ids, forEachMedia: { _ in })
+        }
+    }
+
+    /// An install from before the kept days: the first count reads everything and keeps the finished days, and the
+    /// streak then outlives its messages.
+    func testFinishedDaysStayWhenTheirMessagesAreGone() {
+        let peerId = self.seedWholeStreak(706)
+        let today = AstraStreak.today()
+        let saved = Atomic<[Int32: AstraStreakSavedDay]>(value: [:])
+        XCTAssertEqual(self.count(peerId, key: "test:706", saved: saved)?.count, Int(self.days))
+        XCTAssertEqual(Set(saved.with { $0 }.keys), Set(self.startDay ..< today))
+        self.remove(peerId, days: self.startDay ... (today - 2))
+        XCTAssertEqual(self.count(peerId, key: "test:706", saved: saved)?.count, Int(self.days))
+        // Today is not over: without its messages it does not count.
+        self.remove(peerId, days: today ... today)
+        XCTAssertEqual(self.count(peerId, key: "test:706", saved: saved)?.count, Int(self.days) - 1)
+    }
+
+    func testADayDeletedBeforeItWasCountedIsNotKept() {
+        let peerId = self.seedWholeStreak(707)
+        let deletedDay = AstraStreak.today() - 3
+        self.remove(peerId, days: deletedDay ... deletedDay)
+        let saved = Atomic<[Int32: AstraStreakSavedDay]>(value: [:])
+        XCTAssertEqual(self.count(peerId, key: "test:707", saved: saved)?.count, 3)
+        XCTAssertNil(saved.with { $0 }[deletedDay])
+    }
+
+    func testAnOldMissedDayIsLookedAtAgainOnceItIsRestored() {
+        let missedDay = AstraStreak.today() - 20
+        let peerId = self.seedWholeStreak(708, without: missedDay)
+        let saved = Atomic<[Int32: AstraStreakSavedDay]>(value: [:])
+        XCTAssertEqual(self.count(peerId, key: "test:708", saved: saved)?.count, 20)
+        XCTAssertEqual(self.count(peerId, key: "test:708", saved: saved)?.count, 20)
+        XCTAssertEqual(self.count(peerId, key: "test:708", saved: saved, restores: [missedDay])?.count, Int(self.days))
+    }
+
+    func testOnlyRecentDaysAreReadOnceTheOlderOnesAreKept() {
+        let kept = AstraStreakSavedDay(isRestored: false, end: 0)
+        var saved: [Int32: AstraStreakSavedDay] = [:]
+        for day in Int32(20775) ... 20799 {
+            saved[day] = kept
+        }
+        XCTAssertFalse(AstraStreakDays.isSettled(today: 20809, firstDay: 20775, saved: [:], knownBreak: nil))
+        XCTAssertTrue(AstraStreakDays.isSettled(today: 20809, firstDay: 20775, saved: saved, knownBreak: nil))
+        XCTAssertFalse(AstraStreakDays.isSettled(today: 20809, firstDay: 20773, saved: saved, knownBreak: nil))
+        XCTAssertTrue(AstraStreakDays.isSettled(today: 20809, firstDay: 20773, saved: saved, knownBreak: 20774))
+        saved[20790] = nil
+        XCTAssertFalse(AstraStreakDays.isSettled(today: 20809, firstDay: 20775, saved: saved, knownBreak: nil))
+    }
+
+    func testOnlyFinishedDaysOfBothAreKept() {
+        let zone = TimeZone(secondsFromGMT: 3 * 3600)!
+        let kept = AstraStreakDays.newDays(today: 20809, firstDay: 20800, messagesPerDay: 3, mine: [20799: 9, 20805: 3, 20806: 3, 20809: 3], theirs: [20799: 9, 20805: 3, 20806: 2, 20809: 3], chatRestores: [20806], saved: [:], timeZone: zone)
+        let end: (Int32) -> Int32 = { ($0 + 1) * 86400 - 3 * 3600 }
+        XCTAssertEqual(kept, [20805: AstraStreakSavedDay(isRestored: false, end: end(20805)), 20806: AstraStreakSavedDay(isRestored: true, end: end(20806))])
+    }
+
+    /// 23:00 in Moscow is 05:00 of the next day in Tokyo: the evening stays in the day it finished, and does not make
+    /// the new day too. A trip west changes nothing.
+    func testAKeptDayStaysTheSameInAnotherTimeZone() {
+        let moscow = TimeZone(identifier: "Europe/Moscow")!
+        let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+        let day: Int32 = 20805
+        let evening = AstraStreakDays.end(ofDay: day, timeZone: moscow) - 3600
+        XCTAssertEqual(AstraStreakDays.dayNumber(evening, timeZone: moscow), day)
+        XCTAssertEqual(AstraStreakDays.countedDay(timestamp: evening, saved: [:], timeZone: tokyo), day + 1)
+        let saved = AstraStreakDays.newDays(today: day + 1, firstDay: day, messagesPerDay: 3, mine: [day: 3], theirs: [day: 3], chatRestores: [], saved: [:], timeZone: moscow)
+        XCTAssertEqual(AstraStreakDays.countedDay(timestamp: evening, saved: saved, timeZone: tokyo), day)
+        XCTAssertEqual(AstraStreakDays.countedDay(timestamp: evening + 3600, saved: saved, timeZone: tokyo), day + 1)
+        XCTAssertEqual(AstraStreakDays.countedDay(timestamp: evening, saved: saved, timeZone: TimeZone(identifier: "America/New_York")!), day)
+        // The messages by the new clock no longer make the day, and it still counts.
+        XCTAssertEqual(AstraStreak.state(today: day + 1, startDay: day, mine: [:], theirs: [:], restored: [], finished: Set(saved.keys)).count, 1)
+    }
+
+    func testNoRestoresLeftIsSaid() {
+        // 20801 is a Monday: the week's five restores are 20801 ... 20805, and 20806 was missed too.
+        var mine: [Int32: Int] = [:]
+        for day in Int32(20790) ... 20800 {
+            mine[day] = 3
+        }
+        let state = AstraStreak.state(today: 20807, startDay: 20785, mine: mine, theirs: mine, restored: Set(20801 ... 20805))
+        XCTAssertNil(state.restorableDay)
+        XCTAssertEqual(state.restoresLeft, 0)
+        XCTAssertTrue(state.isOutOfRestores)
+    }
 }

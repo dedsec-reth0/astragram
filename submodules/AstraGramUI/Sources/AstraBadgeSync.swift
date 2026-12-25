@@ -45,8 +45,6 @@ public enum AstraBadgeSync {
         AstraBadgeSync.startSeen(context: context)
         // Visual gifts are asked again on every switch to the account (at most once a minute).
         AstraVisualGifts.start(context: context)
-        // Notifications when chosen people come online (within their own privacy settings).
-        AstraOnlineAlerts.start(context: context)
         if let existing = AstraBadgeSync.disposables[peerId] {
             if AstraBadgeSync.accountIds[peerId] == ObjectIdentifier(context.account) {
                 return
@@ -212,6 +210,19 @@ public enum AstraBadgeSync {
         }
     }
 
+    /// Stops asking for an account that was logged out on this device.
+    static func stop(_ peerId: EnginePeer.Id) {
+        AstraBadgeSync.disposables[peerId]?.dispose()
+        AstraBadgeSync.disposables[peerId] = nil
+        AstraBadgeSync.timers[peerId]?.invalidate()
+        AstraBadgeSync.timers[peerId] = nil
+        AstraBadgeSync.activeDisposables[peerId]?.dispose()
+        AstraBadgeSync.activeDisposables[peerId] = nil
+        AstraBadgeSync.accountIds[peerId] = nil
+        AstraBadgeSync.lastRefresh[peerId] = nil
+        AstraBadgeSync.linkTried.remove(peerId)
+    }
+
     private static func refresh(context: AccountContext) {
         let peerId = context.account.peerId
         guard AstraGramSettings.current.astraBadge, AstraStreakBot.isAvailable else {
@@ -236,7 +247,8 @@ public enum AstraBadgeSync {
                 case .notLinked:
                     // Connected once per session; the server may take a moment to know the new token, so the
                     // list is asked again a little later.
-                    if AstraBadgeSync.linkTried.contains(peerId) {
+                    // Not an account that said no, or whose data was deleted (`AstraBotGate.isDeclined`).
+                    if AstraBadgeSync.linkTried.contains(peerId) || AstraBotGate.isDeclined(accountPeerId: peerId) {
                         return
                     }
                     AstraBadgeSync.linkTried.insert(peerId)
