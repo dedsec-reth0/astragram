@@ -268,6 +268,8 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
     public var flipCameraAction: (() -> Void)?
     public var videoAction: (() -> Void)?
     public var microhoneMuteAction: (() -> Void)?
+    /// AstraGram's soundpad button, set once before the first layout; without it the row has Telegram's four buttons.
+    public var astraSoundpad: (title: String, action: () -> Void)?
     public var endCallAction: (() -> Void)?
     public var backAction: (() -> Void)?
     public var closeAction: (() -> Void)?
@@ -973,6 +975,13 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
                 }
                 self.speakerAction?()
             }), at: 0)
+        }
+        
+        if let astraSoundpad = self.astraSoundpad {
+            // Before "End", the last one. Sounds go out only while the call is connected, as video does.
+            buttons.insert(ButtonGroupView.Button(content: .astraSoundpad(title: astraSoundpad.title), isEnabled: isVideoButtonEnabled && !isTerminated, action: { [weak self] in
+                self?.astraSoundpad?.action()
+            }), at: buttons.count - 1)
         }
         
         var notices: [ButtonGroupView.Notice] = []

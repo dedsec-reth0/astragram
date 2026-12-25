@@ -64,6 +64,7 @@ swift_library(
         "//submodules/SSignalKit/SSignalKit",
         "//submodules/Postbox:Postbox",
     	"//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/AstraGramUI:AstraGramUI",
         "//submodules/Display:Display",
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",

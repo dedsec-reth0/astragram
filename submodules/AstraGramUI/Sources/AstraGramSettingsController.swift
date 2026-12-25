@@ -803,6 +803,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.button(id: 209, section: .chats, title: strings.voiceEffect, label: strings.voiceEffectNames[voiceEffect], kind: .voiceEffect))
     entries.append(.flag(id: 210, section: .chats, title: strings.voiceEffectInCalls, value: settings.voiceEffectInCalls, enabled: voiceEffect != 0, keyPath: \.voiceEffectInCalls))
     entries.append(.flag(id: 211, section: .chats, title: strings.voiceEffectInRecordings, value: settings.voiceEffectInRecordings, enabled: voiceEffect != 0, keyPath: \.voiceEffectInRecordings))
+    entries.append(.flag(id: 215, section: .chats, title: strings.soundpadInCalls, value: settings.soundpadInCalls, enabled: true, keyPath: \.soundpadInCalls))
     entries.append(.flag(id: 179, section: .chats, title: strings.dimDeletedMessages, value: settings.dimDeletedMessages, enabled: true, keyPath: \.dimDeletedMessages))
     entries.append(.flag(id: 180, section: .chats, title: strings.revealSpoilers, value: settings.revealSpoilers, enabled: true, keyPath: \.revealSpoilers))
     entries.append(.flag(id: 181, section: .chats, title: strings.sendSilentlyByDefault, value: settings.sendSilentlyByDefault, enabled: true, keyPath: \.sendSilentlyByDefault))

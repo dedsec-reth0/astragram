@@ -19,6 +19,7 @@ import MetalEngine
 import DeviceAccess
 import LibYuvBinding
 import TelegramUIPreferences
+import AstraGramUI
 
 final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeProtocol, ASGestureRecognizerDelegate {
     private struct PanGestureState {
@@ -174,6 +175,24 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
             }
             
             self.call.toggleIsMuted()
+        }
+        if AstraGramSettings.current.soundpadInCalls {
+            self.callScreen.astraSoundpad = (AstraStrings(presentationData.strings).soundpad, { [weak self] in
+                guard let self else {
+                    return
+                }
+                let ended = self.call.state
+                |> map { state -> Bool in
+                    switch state.state {
+                    case .terminating, .terminated:
+                        return true
+                    default:
+                        return false
+                    }
+                }
+                let controller = AstraSoundpadController(strings: self.presentationData.strings, isMuted: self.call.isMuted, ended: ended)
+                astraPresentNative(controller.wrapped(), in: self.view.window)
+            })
         }
         self.callScreen.endCallAction = { [weak self] in
             guard let self else {

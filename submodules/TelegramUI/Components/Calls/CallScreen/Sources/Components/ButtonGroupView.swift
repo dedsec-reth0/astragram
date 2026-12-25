@@ -13,6 +13,7 @@ final class ButtonGroupView: OverlayMaskContainerView {
                 case flipCamera
                 case video
                 case microphone
+                case astraSoundpad
                 case end
             }
             
@@ -20,6 +21,7 @@ final class ButtonGroupView: OverlayMaskContainerView {
             case flipCamera
             case video(isActive: Bool)
             case microphone(isMuted: Bool)
+            case astraSoundpad(title: String)
             case end
             
             var key: Key {
@@ -32,6 +34,8 @@ final class ButtonGroupView: OverlayMaskContainerView {
                     return .video
                 case .microphone:
                     return .microphone
+                case .astraSoundpad:
+                    return .astraSoundpad
                 case .end:
                     return .end
                 }
@@ -78,6 +82,17 @@ final class ButtonGroupView: OverlayMaskContainerView {
     
     var closePressed: (() -> Void)?
     
+    /// White on clear, as the other buttons' images, which the button uses as a mask.
+    private static let astraSoundpadImage: UIImage? = {
+        guard let symbol = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 34.0, weight: .semibold))?.withTintColor(.white, renderingMode: .alwaysOriginal) else {
+            return nil
+        }
+        let size = CGSize(width: 60.0, height: 60.0)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            symbol.draw(at: CGPoint(x: (size.width - symbol.size.width) * 0.5, y: (size.height - symbol.size.height) * 0.5))
+        }
+    }()
+    
     func buttonView(key: Button.Content.Key) -> UIView? {
         return self.buttonViews[key]
     }
@@ -104,10 +119,11 @@ final class ButtonGroupView: OverlayMaskContainerView {
         self.buttons = buttons
         
         let buttonSize: CGFloat = 56.0
-        let buttonSpacing: CGFloat = 36.0
         // The band between the side insets when they differ (iPhone Duo's side strip); the whole width otherwise.
         let bandMinX: CGFloat = insets.left != insets.right ? insets.left : 0.0
         let bandWidth: CGFloat = insets.left != insets.right ? size.width - insets.left - insets.right : size.width
+        // Closer together when AstraGram's soundpad makes them five.
+        let buttonSpacing: CGFloat = buttons.count > 4 ? max(4.0, min(36.0, floor((bandWidth - 16.0 * 2.0 - buttonSize * CGFloat(buttons.count)) / CGFloat(buttons.count - 1)))) : 36.0
         // Centered in the band when it fits there; a wider row stays centered on the screen, crossing the strip
         // below its corner block.
         func centeredX(width: CGFloat) -> CGFloat {
@@ -320,6 +336,10 @@ final class ButtonGroupView: OverlayMaskContainerView {
                 title = strings.Call_Mute
                 image = UIImage(bundleImageName: "Call/Mute")
                 isActive = isActiveValue
+            case let .astraSoundpad(titleValue):
+                title = titleValue
+                image = ButtonGroupView.astraSoundpadImage
+                isActive = false
             case .end:
                 title = strings.Call_End
                 image = UIImage(bundleImageName: "Call/End")

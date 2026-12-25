@@ -383,6 +383,23 @@ public struct AstraStrings {
     }
     public var voiceEffectInCalls: String { t("Менять голос в звонках", "Change Voice in Calls") }
     public var voiceEffectInRecordings: String { t("Менять в голосовых и кружках", "Change Voice in Recordings") }
+    public var soundpad: String { t("Саундпад", "Soundpad") }
+    public var soundpadInCalls: String { t("Саундпад в звонках", "Soundpad in Calls") }
+    public var soundpadHint: String { t("Нажмите, и звук услышат все в звонке. Свой звук можно удержать, чтобы изменить.", "Tap, and everyone in the call hears it. Hold a sound of your own to change it.") }
+    public var soundpadHintOwn: String { t("Нажмите, и звук услышат все в звонке. Свой звук: удерживайте голосовое в чате → AstraGram → «В саундпад».", "Tap, and everyone in the call hears it. For a sound of your own, hold a voice message in a chat → AstraGram → Add to Soundpad.") }
+    public var soundpadMuted: String { t("Включите микрофон: без него звук никто не услышит.", "Turn your microphone on: nobody hears the sound without it.") }
+    public var soundpadVolume: String { t("Громкость звука", "Sound Volume") }
+    public var soundpadAdd: String { t("В саундпад", "Add to Soundpad") }
+    public var soundpadName: String { t("Название звука", "Sound Name") }
+    public var soundpadNameHint: String { t("Эмодзи в начале станет картинкой кнопки. Берутся первые 10 секунд.", "An emoji at the start becomes the button's picture. The first 10 seconds are used.") }
+    public var soundpadNamePlaceholder: String { t("😂 Название", "😂 Name") }
+    public var soundpadNameDefault: String { t("🎙 Голосовое", "🎙 Voice") }
+    public var soundpadSave: String { t("Сохранить", "Save") }
+    public var soundpadRename: String { t("Переименовать", "Rename") }
+    public var soundpadDelete: String { t("Удалить", "Delete") }
+    public var soundpadAdded: String { t("Добавлено. Звук ждёт на кнопке «Саундпад» во время звонка.", "Added. The sound is on the Soundpad button during a call.") }
+    public var soundpadFull: String { t("В саундпаде уже 24 своих звука. Удалите лишний во время звонка.", "The soundpad already has 24 sounds of yours. Delete one during a call.") }
+    public var soundpadFailed: String { t("Не удалось взять звук из этого сообщения", "The sound of this message could not be used") }
     public var dimDeletedMessages: String { t("Удалённые — полупрозрачные", "Dim Deleted Messages") }
     public var revealSpoilers: String { t("Показывать спойлеры сразу", "Reveal Spoilers") }
     public var sendSilentlyByDefault: String { t("Отправлять без звука", "Send Silently by Default") }
