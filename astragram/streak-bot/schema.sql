@@ -267,3 +267,35 @@ CREATE TABLE IF NOT EXISTS bot_bans (
   reason TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+
+-- The devices of accounts whose data was deleted: only the hash of the token, so that such a device does not link again
+-- by itself. Kept a year.
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+  token_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+
+-- When an account whose links have all expired was last active: its gifts go 90 days after that.
+CREATE TABLE IF NOT EXISTS account_left (
+  tg_id INTEGER PRIMARY KEY,
+  left_at INTEGER NOT NULL
+);
+
+-- 'ru' or 'en', by the person's Telegram, for what the bot sends by itself.
+CREATE TABLE IF NOT EXISTS friend_lang (
+  tg_id INTEGER PRIMARY KEY,
+  lang TEXT NOT NULL
+);
+
+-- Who was already told about a streak with them, and who the daily limit left for a later sync.
+CREATE TABLE IF NOT EXISTS notified (
+  owner_id INTEGER NOT NULL,
+  friend_id INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, friend_id)
+);
+CREATE TABLE IF NOT EXISTS notify_pending (
+  owner_id INTEGER NOT NULL,
+  friend_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, friend_id)
+);

@@ -21,6 +21,8 @@ const RESTORED_DAYS = 30;
 // New friends the bot tells about a streak, per owner per day (made-up IDs must not turn the bot into a spam sender).
 const NOTIFY_PER_DAY = 20;
 const STALE_DAYS = 30;
+// How long a deleted account's devices are kept from linking again by themselves.
+const REVOKED_DAYS = 365;
 
 // The bot's admin: their private chat is the control panel and the support inbox. The id is assembled from parts so
 // it is not a plain number in the source (a code search will not find it; it is still computable from here).
@@ -248,6 +250,15 @@ async function ownerFromRequest(request, env) {
   return env.DB.prepare('SELECT * FROM owners WHERE token_hash = ?').bind(hash).first();
 }
 
+// The answer to a token no account has. 401: the link expired, and the app may link again by itself. 410: the person
+// deleted their data, so no device may link again until they ask for it there (an app before 1.0.90 takes 410 for a
+// failure and does not link again either).
+async function notLinked(request, env) {
+  const match = (request.headers.get('authorization') || '').match(/^Bearer ([0-9a-f]{48})$/);
+  const revoked = match && await env.DB.prepare('SELECT 1 FROM revoked_tokens WHERE token_hash = ?').bind(await sha256Hex(match[1])).first();
+  return revoked ? json({ error: 'deleted' }, 410) : json({ error: 'not linked' }, 401);
+}
+
 function int(value, min, max, fallback = 0) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -285,7 +296,7 @@ const PAIR_UPSERT_SHARED =
 
 async function handleSync(request, env) {
   const owner = await ownerFromRequest(request, env);
-  if (!owner) return json({ error: 'not linked' }, 401);
+  if (!owner) return notLinked(request, env);
   // Taken in one statement: requests sent at once with the same token cannot all pass a check read before the write.
   const slot = await env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync <= ?').bind(now(), owner.token_hash, now() - SYNC_INTERVAL).run();
   if (!(slot.meta && slot.meta.changes)) return json({ error: 'too often' }, 429);
@@ -350,34 +361,45 @@ async function handleSync(request, env) {
 
   // Whoever started the bot before this streak reached it hears about it now, without pressing anything. Once per
   // pair ever: turning a streak off and on (or a client sending made-up IDs) must not make the bot message anyone again.
-  const fresh = friendIds.filter((id) => !known.has(id));
+  // Those the day's limit left out are kept in notify_pending and told by a later sync.
+  const pending = new Set(((await env.DB.prepare('SELECT friend_id FROM notify_pending WHERE owner_id = ?').bind(owner.tg_id).all()).results || []).map((r) => r.friend_id));
+  const fresh = friendIds.filter((id) => !known.has(id) || pending.has(id));
   if (fresh.length > 0) {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS notified (owner_id INTEGER NOT NULL, friend_id INTEGER NOT NULL, PRIMARY KEY (owner_id, friend_id))').run();
     const name = cleanName(owner.name);
     // The friend IDs come from the owner's app, so the bot tells at most NOTIFY_PER_DAY new people a day about one
     // owner; the rest hear about it on a later day (they are not marked notified until told).
+    const later = [];
     let budget = NOTIFY_PER_DAY - (await env.DB.prepare('SELECT COUNT(*) AS c FROM notify_log WHERE owner_id = ? AND created_at > ?').bind(owner.tg_id, t - 86400).first()).c;
-    for (let i = 0; i < fresh.length && budget > 0; i += D1_CHUNK) {
+    for (let i = 0; i < fresh.length; i += D1_CHUNK) {
       const chunk = fresh.slice(i, i + D1_CHUNK);
       const listening = (await env.DB.prepare(
-        `SELECT tg_id FROM friends WHERE stopped = 0 AND tg_id IN (${chunk.map(() => '?').join(',')})
+        `SELECT tg_id, (SELECT lang FROM friend_lang l WHERE l.tg_id = friends.tg_id) AS lang FROM friends WHERE stopped = 0 AND tg_id IN (${chunk.map(() => '?').join(',')})
            AND tg_id NOT IN (SELECT friend_id FROM notified WHERE owner_id = ?)
            AND tg_id NOT IN (SELECT friend_id FROM muted WHERE owner_id = ?)`
       ).bind(...chunk, owner.tg_id, owner.tg_id).all()).results || [];
       for (const row of listening) {
-        if (budget <= 0) break;
+        if (budget <= 0) {
+          if (!pending.has(row.tg_id)) later.push(row.tg_id);
+          continue;
+        }
         budget--;
         await env.DB.batch([
+          env.DB.prepare('DELETE FROM notify_pending WHERE owner_id = ? AND friend_id = ?').bind(owner.tg_id, row.tg_id),
           env.DB.prepare('INSERT OR IGNORE INTO notified (owner_id, friend_id) VALUES (?, ?)').bind(owner.tg_id, row.tg_id),
           env.DB.prepare('INSERT INTO notify_log (owner_id, created_at) VALUES (?, ?)').bind(owner.tg_id, t),
         ]);
-        const reply = await streaksMessage(env, row.tg_id, true);
-        reply.text = `🔥 ${name} начал(а) с тобой огонёк!\n\n${reply.text}`;
+        const ru = row.lang !== 'en';
+        const reply = await streaksMessage(env, row.tg_id, ru);
+        reply.text = (ru ? `🔥 ${name} начал(а) с тобой огонёк!` : `🔥 ${name} started a streak with you!`) + `\n\n${reply.text}`;
         // Whoever does not know this person can say so: the bot then never names them here again.
-        const mute = [{ text: `🔕 Я не знаю ${name}`, callback_data: `m:${owner.tg_id}` }];
+        const mute = [{ text: ru ? `🔕 Я не знаю ${name}` : `🔕 I don't know ${name}`, callback_data: `m:${owner.tg_id}` }];
         reply.reply_markup = { inline_keyboard: [...((reply.reply_markup && reply.reply_markup.inline_keyboard) || []), mute] };
         await tg(env, 'sendMessage', { chat_id: row.tg_id, ...reply });
       }
+    }
+    if (later.length > 0) {
+      await env.DB.batch(later.map((id) => env.DB.prepare('INSERT OR IGNORE INTO notify_pending (owner_id, friend_id, created_at) VALUES (?, ?, ?)').bind(owner.tg_id, id, t)));
     }
   }
 
@@ -386,7 +408,7 @@ async function handleSync(request, env) {
     // A version 2 app confirms the restores it applied in pair.restored (stored in streak_restores by the batch above):
     // only those go. The others are sent again until confirmed, or until the 3-day cleanup in remind(), so a lost
     // reply (a timeout, the app killed mid-request) does not lose a restore the bot already promised the friend. The
-    // app ignores one sent again (it restores only yesterday, and a restored day is a set).
+    // app ignores one sent again (a restored day is a set, and it takes only days the rules still let it restore).
     await env.DB.prepare(
       `DELETE FROM restore_requests WHERE owner_id = ? AND EXISTS (SELECT 1 FROM streak_restores s
          WHERE s.owner_id = restore_requests.owner_id AND s.friend_id = restore_requests.friend_id AND s.day = restore_requests.day)`
@@ -507,18 +529,19 @@ async function takeCheckBudget(env, tgId, n, t) {
 }
 
 // Every AstraGram account says hello at launch (at most once an hour), so the admin list shows when it was last seen
-// whether or not it uses streaks, the badge or gifts.
+// whether or not it uses streaks, the badge or gifts. Here and in the badge and gifts calls the time is set back by
+// SYNC_INTERVAL: they come at launch together with the streak sync, which would otherwise be refused as too often.
 async function handleHello(request, env) {
   const owner = await ownerFromRequest(request, env);
-  if (!owner) return json({ error: 'not linked' }, 401);
+  if (!owner) return notLinked(request, env);
   const t = now();
-  await env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 3600).run();
+  await env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t - SYNC_INTERVAL, owner.token_hash, t - 3600).run();
   return json({ ok: true });
 }
 
 async function handleBadge(request, env) {
   const owner = await ownerFromRequest(request, env);
-  if (!owner) return json({ error: 'not linked' }, 401);
+  if (!owner) return notLinked(request, env);
   let body;
   try {
     body = await request.json();
@@ -538,7 +561,7 @@ async function handleBadge(request, env) {
   // One batch: every separate query is a trip to the database, which may be on another continent (some 0.2 s each).
   const results = await env.DB.batch([
     // A badge-only owner never syncs streaks: this keeps it from being taken for stale.
-    env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 86400),
+    env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t - SYNC_INTERVAL, owner.token_hash, t - 86400),
     env.DB.prepare('INSERT INTO badges (tg_id, updated_at) VALUES (?, ?) ON CONFLICT (tg_id) DO UPDATE SET updated_at = excluded.updated_at').bind(owner.tg_id, t),
     ...badgeStatements(env, check, t),
   ]);
@@ -760,7 +783,7 @@ const customProfile = (v) => {
 
 async function handleGifts(request, env) {
   const owner = await ownerFromRequest(request, env);
-  if (!owner) return json({ error: 'not linked' }, 401);
+  if (!owner) return notLinked(request, env);
   let body;
   try {
     body = await request.json();
@@ -914,18 +937,20 @@ async function handleGifts(request, env) {
       await setGiftMeta(env, owner.tg_id, refs[0], { unique_look: JSON.stringify(crafted.u) });
     }
   }
-  // Passing a gift on to someone else: it leaves this profile (with its upgrade) and shows on theirs, from this account.
+  // Passing a gift on to someone else: it leaves this profile and shows on theirs, from this account.
   let transferred = null;
   if (body.transfer && typeof body.transfer === 'object') {
     const ref = giftRef(body.transfer.ref);
     const to = int(body.transfer.to, 1, Number.MAX_SAFE_INTEGER, 0);
     const gift = ref ? await ownedGift(env, owner.tg_id, ref) : null;
     if (!gift || !to || to === owner.tg_id) return json({ error: 'bad transfer' }, 400);
+    // An upgraded gift stays with whoever upgraded it.
+    const meta = await env.DB.prepare('SELECT unique_look FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).first();
+    if (meta && uniqueLook(meta.unique_look)) return json({ error: 'upgraded' }, 400);
     if (!(await hasRoom(to))) return json({ error: 'too many gifts there' }, 429);
     // A gift passed on reaches the other profile as one given does (an own gift can be put on from the shop at will):
     // it counts against the same daily limit.
     if (!(await takeGiftQuota())) return json({ error: 'too many gifts today' }, 429);
-    const meta = await env.DB.prepare('SELECT unique_look FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).first();
     if (ref[0] === 'o') {
       await saveOwnGiftList(env, owner.tg_id, (await ownGiftList(env, owner.tg_id)).filter((id) => id !== gift), t);
     }
@@ -938,9 +963,7 @@ async function handleGifts(request, env) {
     await env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).run();
     await env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).run();
     const text = clip(body.transfer.text, GIFT_TEXT_MAX);
-    const fields = { text, anonymous: body.transfer.anonymous ? 1 : 0 };
-    if (meta && meta.unique_look) fields.unique_look = meta.unique_look;
-    await setGiftMeta(env, to, `r${row}`, fields);
+    await setGiftMeta(env, to, `r${row}`, { text, anonymous: body.transfer.anonymous ? 1 : 0 });
     transferred = row;
   }
   // Wearing a gift as the status AstraGram shows beside the name: {ref} or null to take it off.
@@ -987,7 +1010,7 @@ async function handleGifts(request, env) {
   // another continent (some 0.2 s each), and an opened profile waits for the answer. The order here is the order the
   // rows are taken out in below.
   const groups = {
-    seen: [env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t, owner.token_hash, t - 86400)],
+    seen: [env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t - SYNC_INTERVAL, owner.token_hash, t - 86400)],
     meta: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT * FROM visual_gift_meta WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     lists: chunksOf(check).map((c) => env.DB.prepare(`SELECT tg_id, gifts, changed_at FROM visual_gifts WHERE updated_at >= ? AND tg_id IN (${placeholders(c)})`).bind(t - VISUAL_GIFT_DAYS * 86400, ...c)),
     received: chunksOf(check).map((c) => env.DB.prepare(`SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id IN (${placeholders(c)}) ORDER BY id DESC`).bind(...c)),
@@ -1266,6 +1289,10 @@ async function handleSuccessfulPayment(env, message) {
   await sendInbox(env, 'donate', { text: `💛 Донат ${payment.total_amount} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id})` });
 }
 
+// The texts one account wrote on the gifts it gave (kept with the recipient's gift).
+const SENT_GIFT_META_DELETE = `DELETE FROM visual_gift_meta WHERE EXISTS (SELECT 1 FROM visual_gift_received r
+  WHERE r.from_id = ? AND r.to_id = visual_gift_meta.tg_id AND visual_gift_meta.ref = 'r' || r.id)`;
+
 async function handleUnlink(request, env) {
   const owner = await ownerFromRequest(request, env);
   if (!owner) return json({ ok: true });
@@ -1277,6 +1304,10 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM streak_restores WHERE owner_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM badges WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id),
+    env.DB.prepare(SENT_GIFT_META_DELETE).bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ?').bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ?').bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM notify_pending WHERE owner_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM premium_look WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(owner.tg_id),
@@ -1311,7 +1342,15 @@ async function deleteEverything(env, tgId) {
   // Created on first use by the streak sync, so it may not exist yet; a missing table would fail the whole batch.
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notified (owner_id INTEGER NOT NULL, friend_id INTEGER NOT NULL, PRIMARY KEY (owner_id, friend_id))').run();
   await env.DB.batch([
+    // Every device's token, by its hash and without the account: a device that has not heard must not link again and
+    // send everything back.
+    env.DB.prepare('INSERT OR REPLACE INTO revoked_tokens (token_hash, created_at) SELECT token_hash, ? FROM owners WHERE tg_id = ?').bind(now(), tgId),
     env.DB.prepare('DELETE FROM owners WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM account_left WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM friend_lang WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM notify_pending WHERE owner_id = ? OR friend_id = ?').bind(tgId, tgId),
+    // Before the gifts themselves: what this account wrote on the gifts it gave to others.
+    env.DB.prepare(SENT_GIFT_META_DELETE).bind(tgId),
     env.DB.prepare('DELETE FROM pairs WHERE owner_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM streak_list WHERE owner_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM restore_requests WHERE owner_id = ? OR friend_id = ?').bind(tgId, tgId),
@@ -1338,6 +1377,8 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`aih:${tgId}`),
     env.DB.prepare('DELETE FROM ai_log WHERE user_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`live:${tgId}`),
+    // Kept with a restriction in force: it is what limits the "you are restricted" notes to one a day.
+    env.DB.prepare('DELETE FROM kv WHERE key = ? AND NOT EXISTS (SELECT 1 FROM bot_bans WHERE tg_id = ?)').bind(`bannote:${tgId}`, tgId),
   ]);
 }
 
@@ -1401,8 +1442,9 @@ async function linkOwner(env, hash, tgId, firstName, t) {
   const existing = await env.DB.prepare('SELECT tg_id FROM owners WHERE token_hash = ?').bind(hash).first();
   if (existing && existing.tg_id !== tgId) return false;
   await env.DB.batch([
+    // The new link takes the account's time zone until its own first sync: the reminders go by the newest device's.
     env.DB.prepare('DELETE FROM owners WHERE tg_id = ? AND token_hash NOT IN (SELECT token_hash FROM owners WHERE tg_id = ? ORDER BY created_at DESC LIMIT 4)').bind(tgId, tgId),
-    env.DB.prepare('INSERT OR REPLACE INTO owners (token_hash, tg_id, name, created_at) VALUES (?, ?, ?, ?)').bind(hash, tgId, cleanName(firstName), t),
+    env.DB.prepare('INSERT OR REPLACE INTO owners (token_hash, tg_id, name, created_at, tz) VALUES (?, ?, ?, ?, COALESCE((SELECT tz FROM owners WHERE tg_id = ? ORDER BY last_sync DESC, created_at DESC LIMIT 1), 0))').bind(hash, tgId, cleanName(firstName), t, tgId),
   ]);
   return true;
 }
@@ -1532,8 +1574,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию и username — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются только действующее ограничение и копия ваших сообщений в чате разработчика. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name and username — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. Only a restriction in force and the copy of your messages in the developer\'s chat remain. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -1589,6 +1631,8 @@ async function handleMessage(env, message) {
   const invite = text.match(/^\/start f(\d{1,20})$/);
   if (invite) {
     const ownerId = Number(invite[1]);
+    // Opening this person's invite takes back an earlier "I don't know them".
+    await env.DB.prepare('DELETE FROM muted WHERE friend_id = ? AND owner_id = ?').bind(from.id, ownerId).run();
     const pair = await env.DB.prepare('SELECT 1 FROM pairs WHERE owner_id = ? AND friend_id = ?').bind(ownerId, from.id).first();
     if (!pair) {
       // The owner is named only to someone in their list of streaks: the same reply for any other ID, so "/start f<id>"
@@ -1638,7 +1682,9 @@ function userMenu(ru, unknown = false) {
 // "Write to support": the user's next message (within SUPPORT_WINDOW) goes to support.
 const SUPPORT_WINDOW = 15 * 60;
 // Under support's answers, so the user can write back.
-const SUPPORT_REPLY_BUTTON = { inline_keyboard: [[{ text: '💬 Ответить', callback_data: 'u:support' }]] };
+async function supportReplyButton(env, userId) {
+  return { inline_keyboard: [[{ text: (await userIsRussian(env, userId)) ? '💬 Ответить' : '💬 Reply', callback_data: 'u:support' }]] };
+}
 
 async function openSupport(env, userId, ru, payment = false) {
   await kvSet(env, `sup:${userId}`, now());
@@ -1720,8 +1766,8 @@ async function handleCallback(env, callback) {
       text: !ok
         ? (ru ? 'Эта ссылка уже использована другим аккаунтом.' : 'This link was already used by another account.')
         : ru
-          ? '✅ AstraGram подключён к боту огоньков.\n\nТе, с кем у вас огонёк и у кого нет AstraGram, увидят здесь счёт, получат напоминание вечером и смогут восстановить пропущенный день. Пригласить человека можно с экрана огонька в AstraGram.\n\nБоту приходят только числа, тексты сообщений — никогда. Отключить: AstraGram → огонёк → «Отключить бота огоньков».'
-          : '✅ AstraGram is connected to the streak bot.\n\nPeople you have a streak with who do not use AstraGram see the count here, get a reminder in the evening and can restore a missed day. Invite someone from the streak screen in AstraGram.\n\nThe bot gets only numbers, never message texts. To disconnect: AstraGram → streak → Disconnect Streak Bot.',
+          ? '✅ AstraGram подключён к боту огоньков.\n\nТе, с кем у вас огонёк и у кого нет AstraGram, увидят здесь счёт, получат напоминание вечером и смогут восстановить пропущенный день. Пригласить человека можно с экрана огонька в AstraGram.\n\nБоту приходят только числа, тексты сообщений — никогда. Отключить: AstraGram → «Конфиденциальность и данные» → «Подключение к серверу».'
+          : '✅ AstraGram is connected to the streak bot.\n\nPeople you have a streak with who do not use AstraGram see the count here, get a reminder in the evening and can restore a missed day. Invite someone from the streak screen in AstraGram.\n\nThe bot gets only numbers, never message texts. To disconnect: AstraGram → Privacy & Data → Server Connection.',
     });
     return;
   }
@@ -2311,7 +2357,7 @@ async function aiSupportReply(env, message, ru, forwarded) {
     if (topics.length) {
       if (!forwarded) forwarded = await handleSupport(env, message);
       const rows = topics.map((i) => [{ text: topicTitle(PLAYBOOK[i]), callback_data: `u:t${i}:${PLAYBOOK[i].title.slice(0, 12)}` }]);
-      const sent = await tg(env, 'sendMessage', { chat_id: from.id, text: '✅ Передал ваш вопрос разработчику, он ответит здесь.\n\nА пока посмотрите, может, ответ уже есть:', reply_markup: { inline_keyboard: rows } });
+      const sent = await tg(env, 'sendMessage', { chat_id: from.id, text: ru ? '✅ Передал ваш вопрос разработчику, он ответит здесь.\n\nА пока посмотрите, может, ответ уже есть:' : '✅ Your question went to the developer, who will answer here.\n\nMeanwhile, the answer may already be here (in Russian):', reply_markup: { inline_keyboard: rows } });
       if (sent.ok) { await aiLog(env, from, question, '', 1); return true; }
     }
     if (reply && forwarded) await aiLog(env, from, question, '', 1);
@@ -2402,9 +2448,10 @@ async function startLive(env, userId) {
   return !was;
 }
 
-// The bot keeps no user's language (profiles has none), and AstraGram's users write in Russian almost always.
+// The language of the person's Telegram as the bot last saw it; Russian while it is not known.
 async function userIsRussian(env, userId) {
-  return true;
+  const row = await env.DB.prepare('SELECT lang FROM friend_lang WHERE tg_id = ?').bind(userId).first();
+  return !row || row.lang !== 'en';
 }
 
 // The person as the bot last saw them, in the shape of Telegram's `from`.
@@ -2800,7 +2847,7 @@ async function handleInboxMessage(env, message) {
   const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(INBOX_KEY + message.reply_to_message.message_id).first();
   if (!row) return;
   if (await handleModeration(env, text, row.user_id, { chat_id: chat, message_thread_id: message.message_thread_id, reply_parameters: { message_id: message.message_id } })) return;
-  const res = await tg(env, 'copyMessage', { chat_id: row.user_id, from_chat_id: chat, message_id: message.message_id, reply_markup: SUPPORT_REPLY_BUTTON });
+  const res = await tg(env, 'copyMessage', { chat_id: row.user_id, from_chat_id: chat, message_id: message.message_id, reply_markup: await supportReplyButton(env, row.user_id) });
   await tg(env, 'setMessageReaction', { chat_id: chat, message_id: message.message_id, reaction: [{ type: 'emoji', emoji: res.ok ? '👍' : '👎' }] });
   if (res.ok) await onAdminRelay(env, row.user_id, message);
   if (!res.ok) {
@@ -2884,7 +2931,8 @@ async function restrict(env, userId, kind, until, reason, t) {
   // A banned or muted person's chat is no longer taken over by the admin, nor in support mode.
   await kvSet(env, `live:${userId}`, '');
   await kvSet(env, `bannote:${userId}`, kind === 'ban' ? String(t) : '');
-  await tg(env, 'sendMessage', { chat_id: userId, text: `${restrictionNote({ kind, until, reason }, true, t)}\n\nПравила бота: /rules` });
+  const ru = await userIsRussian(env, userId);
+  await tg(env, 'sendMessage', { chat_id: userId, text: `${restrictionNote({ kind, until, reason }, ru, t)}\n\n${ru ? 'Правила бота' : 'The bot\'s rules'}: /rules` });
 }
 
 // Lifts a ban or a mute and tells the person; false when there was none.
@@ -2892,7 +2940,9 @@ async function liftRestriction(env, userId, kind) {
   const removed = await env.DB.prepare('DELETE FROM bot_bans WHERE tg_id = ? AND kind = ?').bind(userId, kind).run();
   if (!(removed.meta && removed.meta.changes)) return false;
   await kvSet(env, `bannote:${userId}`, '');
-  await tg(env, 'sendMessage', { chat_id: userId, text: kind === 'ban' ? '✅ Доступ к боту AstraGram снова открыт.' : '✅ Вы снова можете писать в поддержку.' });
+  await tg(env, 'sendMessage', { chat_id: userId, text: (await userIsRussian(env, userId))
+    ? (kind === 'ban' ? '✅ Доступ к боту AstraGram снова открыт.' : '✅ Вы снова можете писать в поддержку.')
+    : (kind === 'ban' ? '✅ You can use the AstraGram bot again.' : '✅ You can write to support again.') });
   return true;
 }
 
@@ -2971,7 +3021,7 @@ async function handleModeration(env, text, targetId, where) {
       await say('Напишите текст после ID: <code>/msg ID текст</code>.');
       return true;
     }
-    const sent = await tg(env, 'sendMessage', { chat_id: userId, text: args, reply_markup: SUPPORT_REPLY_BUTTON });
+    const sent = await tg(env, 'sendMessage', { chat_id: userId, text: args, reply_markup: await supportReplyButton(env, userId) });
     await say(sent.ok ? `✉️ Отправлено: ${who}` : `⚠️ Не доставлено ${who} — человек не запускал бота или остановил его.`);
     return true;
   }
@@ -3049,7 +3099,7 @@ async function handleAdminMessage(env, message) {
   if (message.reply_to_message && !/^\/(ban|unban|mute|unmute|banlist|bans|user|msg)\b/i.test(text)) {
     const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(message.reply_to_message.message_id).first();
     if (row) {
-      const res = await tg(env, 'copyMessage', { chat_id: row.user_id, from_chat_id: ADMIN_ID, message_id: message.message_id, reply_markup: SUPPORT_REPLY_BUTTON });
+      const res = await tg(env, 'copyMessage', { chat_id: row.user_id, from_chat_id: ADMIN_ID, message_id: message.message_id, reply_markup: await supportReplyButton(env, row.user_id) });
       await tg(env, 'setMessageReaction', { chat_id: ADMIN_ID, message_id: message.message_id, reaction: res.ok ? [{ type: 'emoji', emoji: '👍' }] : [] });
       if (res.ok) await onAdminRelay(env, row.user_id, message);
       if (!res.ok) {
@@ -3217,7 +3267,7 @@ const REMIND_BATCH = 40;
 async function remind(env) {
   const t = now();
   const rows = (await env.DB.prepare(
-    `SELECT p.*, o.name AS owner_name, o.tz AS tz FROM pairs p
+    `SELECT p.*, o.name AS owner_name, o.tz AS tz, (SELECT lang FROM friend_lang l WHERE l.tg_id = p.friend_id) AS lang FROM pairs p
      JOIN ${LATEST_OWNER} o ON o.tg_id = p.owner_id
      JOIN friends f ON f.tg_id = p.friend_id AND f.stopped = 0
      WHERE p.updated_at > ? AND p.today_done = 0 AND p.theirs < p.need AND p.reminded_day < p.day AND (p.count > 0 OR p.lost_count > 0)
@@ -3238,7 +3288,9 @@ async function remind(env) {
     const shown = row.restorable_day !== null ? Math.max(row.count, row.lost_count) : row.count;
     await tg(env, 'sendMessage', {
       chat_id: row.friend_id,
-      text: `🔥 ${plural(shown, true)} с ${row.owner_name}: напиши сегодня ещё ${left}, чтобы огонёк не погас.`,
+      text: row.lang === 'en'
+        ? `🔥 ${plural(shown, false)} with ${row.owner_name}: write ${left} more today to keep the streak alive.`
+        : `🔥 ${plural(shown, true)} с ${row.owner_name}: напиши сегодня ещё ${left}, чтобы огонёк не погас.`,
     });
   }
 }
@@ -3248,6 +3300,7 @@ async function cleanup(env) {
   const t = now();
   // Data nobody updated for a month goes away.
   const stale = t - STALE_DAYS * 86400;
+  const gone = t - VISUAL_GIFT_DAYS * 86400;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM pairs WHERE updated_at < ?').bind(stale),
     // Every sync touches the account's list, so a list untouched for a month belongs to nobody any more.
@@ -3255,12 +3308,31 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM restore_requests WHERE created_at < ?').bind(t - 3 * 86400),
     env.DB.prepare('DELETE FROM ai_log WHERE created_at < ?').bind(stale),
     env.DB.prepare('DELETE FROM bot_bans WHERE until > 0 AND until <= ?').bind(t),
+    // When an account's last link expires, the time it was last active stays: its gifts go VISUAL_GIFT_DAYS after it.
+    env.DB.prepare('INSERT OR REPLACE INTO account_left (tg_id, left_at) SELECT tg_id, MAX(MAX(last_sync, created_at)) FROM owners GROUP BY tg_id HAVING MAX(MAX(last_sync, created_at)) < ?').bind(stale),
     env.DB.prepare('DELETE FROM owners WHERE last_sync < ? AND created_at < ?').bind(stale, stale),
+    env.DB.prepare('DELETE FROM account_left WHERE tg_id IN (SELECT tg_id FROM owners)'),
+    env.DB.prepare('DELETE FROM revoked_tokens WHERE created_at < ?').bind(t - REVOKED_DAYS * 86400),
+    env.DB.prepare('DELETE FROM notify_pending WHERE created_at < ?').bind(t - 7 * 86400),
+    // The last support questions, support modes and taken-over chats.
+    env.DB.prepare("DELETE FROM kv WHERE (key LIKE 'aih:%' OR key LIKE 'sup:%' OR key LIKE 'live:%') AND updated_at < ?").bind(stale),
+    env.DB.prepare("DELETE FROM kv WHERE key LIKE 'bannote:%' AND updated_at < ? AND CAST(SUBSTR(key, 9) AS INTEGER) NOT IN (SELECT tg_id FROM bot_bans)").bind(stale),
     env.DB.prepare('DELETE FROM badges WHERE updated_at < ?').bind(t - BADGE_DAYS * 86400),
     env.DB.prepare('DELETE FROM visual_gifts WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     // The app sends the rating with every refresh, so one this old belongs to an account that left.
     env.DB.prepare('DELETE FROM custom_rating WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare('DELETE FROM custom_profile WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
+    env.DB.prepare('DELETE FROM premium_look WHERE updated_at < ? AND tg_id NOT IN (SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left WHERE left_at >= ?)').bind(gone, gone),
+    // Gifts on the profile of an account that left, and old ones between people neither of whom is connected. A gift to
+    // someone without AstraGram stays while its sender uses it.
+    env.DB.prepare(`DELETE FROM visual_gift_received WHERE to_id IN (SELECT tg_id FROM account_left WHERE left_at < ?)
+      OR (created_at < ? AND to_id NOT IN (SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left) AND from_id NOT IN (SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left))`).bind(gone, gone),
+    // What was set on gifts that are no longer there (captions, upgrades, the worn one).
+    ...['visual_gift_meta', 'visual_gift_worn'].map((table) => env.DB.prepare(
+      `DELETE FROM ${table} WHERE (ref LIKE 'r%' AND NOT EXISTS (SELECT 1 FROM visual_gift_received r WHERE r.id = CAST(SUBSTR(${table}.ref, 2) AS INTEGER) AND r.to_id = ${table}.tg_id))
+         OR (ref LIKE 'o%' AND NOT EXISTS (SELECT 1 FROM visual_gifts g WHERE g.tg_id = ${table}.tg_id))`)),
+    env.DB.prepare('DELETE FROM notified WHERE owner_id IN (SELECT tg_id FROM account_left WHERE left_at < ?)').bind(gone),
+    env.DB.prepare('DELETE FROM account_left WHERE left_at < ?').bind(gone),
     env.DB.prepare('DELETE FROM support WHERE created_at < ?').bind(t - 30 * 86400),
     env.DB.prepare('DELETE FROM broadcast_queue WHERE created_at < ?').bind(t - 2 * 86400),
     env.DB.prepare('DELETE FROM broadcasts WHERE done = 1 AND created_at < ?').bind(t - 2 * 86400),
@@ -3273,6 +3345,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM feedback WHERE created_at < ?').bind(t - FEEDBACK_KEEP_DAYS * 86400),
     env.DB.prepare("UPDATE feedback SET ip = '' WHERE ip != '' AND created_at < ?").bind(t - FEEDBACK_IP_DAYS * 86400),
     env.DB.prepare('DELETE FROM profiles WHERE updated_at < ? AND tg_id NOT IN (SELECT tg_id FROM owners) AND tg_id NOT IN (SELECT tg_id FROM friends WHERE stopped = 0)').bind(t - PROFILE_KEEP_DAYS * 86400),
+    env.DB.prepare('DELETE FROM friend_lang WHERE tg_id NOT IN (SELECT tg_id FROM profiles)'),
   ]);
 }
 
@@ -3327,7 +3400,8 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
-      // Every minute: move the broadcast queue along. Cleanup hourly at minute 5; reminders every ten minutes from
+      // Every minute: move the broadcast queue along. Cleanup hourly at minute 8, a run of its own, as it
+      // makes many queries; reminders every ten minutes from
       // minute 5 (each run sends at most REMIND_BATCH, the evening hour's later runs send the rest).
       const minute = new Date(event.scheduledTime).getUTCMinutes();
       try {
@@ -3335,7 +3409,7 @@ export default {
       } catch (error) {
         console.error('broadcast failed', error && error.message);
       }
-      if (minute === 5) {
+      if (minute === 8) {
         try {
           await cleanup(env);
         } catch (error) {
@@ -3374,6 +3448,11 @@ async function rememberProfile(env, user) {
   await env.DB.prepare(`INSERT INTO profiles (tg_id, first_name, last_name, username, updated_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (tg_id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, username = excluded.username, updated_at = excluded.updated_at`)
     .bind(user.id, clip(user.first_name, 64), clip(user.last_name, 64), clip(user.username, 32), now()).run();
+  // For the messages the bot sends by itself (reminders, news of a streak, support); written only when it changes.
+  if (user.language_code) {
+    await env.DB.prepare(`INSERT INTO friend_lang (tg_id, lang) VALUES (?, ?)
+      ON CONFLICT (tg_id) DO UPDATE SET lang = excluded.lang WHERE friend_lang.lang != excluded.lang`).bind(user.id, isRussian(user) ? 'ru' : 'en').run();
+  }
 }
 
 const GITHUB_REPO = 'dedsec-reth0/astragram';
@@ -3813,7 +3892,7 @@ async function siteAdminAction(env, ctx, action, body, t) {
       if (no) return no;
       const text = clip(body.text, 4000);
       if (!text) return { ok: false, text: 'Напишите сообщение' };
-      const sent = await tg(env, 'sendMessage', { chat_id: id, text, reply_markup: SUPPORT_REPLY_BUTTON });
+      const sent = await tg(env, 'sendMessage', { chat_id: id, text, reply_markup: await supportReplyButton(env, id) });
       if (!sent.ok) return { ok: false, text: 'Не доставлено: человек не запускал бота или остановил его.' };
       // As with a reply in the inbox, the chat is the admin's from here on.
       await startLive(env, id);
@@ -3921,7 +4000,7 @@ async function handleAgentApi(request, env) {
   const intro = body.lang === 'en'
     ? '🤖 This is Claude, an AI assistant, answering for the AstraGram developer:'
     : '🤖 Это Claude, ИИ-помощник. Отвечаю по поручению разработчика AstraGram:';
-  const sent = await tg(env, 'sendMessage', { chat_id: client.id, text: `${intro}\n\n${text}`, reply_markup: SUPPORT_REPLY_BUTTON });
+  const sent = await tg(env, 'sendMessage', { chat_id: client.id, text: `${intro}\n\n${text}`, reply_markup: await supportReplyButton(env, client.id) });
   if (!sent.ok) return json({ ok: false, error: 'not delivered' }, 502);
   await aiLog(env, await knownUser(env, client.id), '', text, AGENT_REPLY);
   const { key: note } = await sendInbox(env, 'support', { text: `🤖 Claude ответил клиенту ${client.name} (id ${client.id}):\n\n${text}\n\n— Ответьте на это сообщение, чтобы написать клиенту самому.`, reply_markup: takeoverKeyboard(client.id, false) });
