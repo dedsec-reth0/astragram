@@ -210,15 +210,17 @@ private func manageableSpotlightContacts(appBasePath: String, accounts: Signal<[
                 engine.data.subscribe(
                     TelegramEngine.EngineData.Item.Contacts.List(includePresences: false)
                 ),
-                recentApps
+                recentApps,
+                // AstraGram: a chat hidden with Face ID leaves the system search too.
+                AstraHiddenChats.changes(accountPeerId: account.peerId.toInt64())
             )
-            |> map { view, recentApps -> [EnginePeer.Id: SpotlightIndexStorageItem] in
+            |> map { view, recentApps, hiddenPeerIds -> [EnginePeer.Id: SpotlightIndexStorageItem] in
                 var result: [EnginePeer.Id: SpotlightIndexStorageItem] = [:]
                 var peers: [EnginePeer] = []
                 peers.append(contentsOf: view.peers)
                 peers.append(contentsOf: recentApps)
                 for peer in peers {
-                    if case let .user(user) = peer {
+                    if case let .user(user) = peer, !hiddenPeerIds.contains(user.id.toInt64()) {
                         let avatarSourcePath = smallestImageRepresentation(user.photo).flatMap { representation -> String? in
                             let resourcePath = TelegramEngine(account: account).resources.resourcePath(resource: EngineMediaResource(representation.resource))
                             if resourcePath.hasPrefix(appBasePath + "/") {

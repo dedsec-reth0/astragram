@@ -674,7 +674,7 @@ public final class SecretMediaPreviewController: ViewController {
         self.controllerNode.astraSaveIsBusy = true
         let context = self.context
         let presentationData = self.presentationData
-        let strings = AstraSaveOriginalStrings(isRussian: presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru"))
+        let strings = AstraSaveOriginalStrings(isRussian: presentationData.strings.baseLanguageCode.astraUsesRussianTexts)
         let _ = (astraSaveOriginal(context: context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: media))
         |> deliverOnMainQueue).startStandalone(next: { [weak self] result in
             guard let text = strings.text(for: result) else {

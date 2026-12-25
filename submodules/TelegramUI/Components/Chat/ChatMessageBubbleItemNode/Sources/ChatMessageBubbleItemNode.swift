@@ -8224,7 +8224,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     @objc private func credibilityButtonPressed() {
         if let item = self.item, let credibilityIconView = self.credibilityIconView, let iconContent = self.credibilityIconContent, let peer = item.message.author {
             if case let .starGift(_, _, _, slug, _, _, _, _, _) = peer.emojiStatus?.content {
-                item.controllerInteraction.openUniqueGift(slug)
+                if slug.isEmpty {
+                    // AstraGram: a worn AstraGram gift has no page of its own; the profile shows it.
+                    self.nameButtonPressed()
+                } else {
+                    item.controllerInteraction.openUniqueGift(slug)
+                }
             } else {
                 var emojiFileId: Int64?
                 switch iconContent {

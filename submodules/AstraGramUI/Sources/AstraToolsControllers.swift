@@ -415,7 +415,8 @@ public func astraBookmarksController(context: AccountContext) -> ViewController 
 public enum AstraBackup {
     public static func exportData() -> Data? {
         var object: [String: Any] = ["format": "ayugram-ios-backup", "version": 1]
-        if let settingsData = try? JSONEncoder().encode(AstraGramSettings.current), let settings = try? JSONSerialization.jsonObject(with: settingsData) {
+        // The user's own choices: a feature turned off remotely is not saved as turned off by the user.
+        if let settingsData = try? JSONEncoder().encode(AstraGramSettings.stored), let settings = try? JSONSerialization.jsonObject(with: settingsData) {
             // The AI key is a secret: it does not leave the device in a file that may be shared.
             if var settingsObject = settings as? [String: Any] {
                 settingsObject["aiApiKey"] = ""
@@ -444,26 +445,7 @@ public enum AstraBackup {
             // One step: the file's values are adjusted before anything sees them (an observer reacting to the file's
             // streak-bot address would send the account's token there before it was put back).
             AstraGramSettings.replace(withJSON: settingsData, adjusting: { previous, settings in
-                // The AI address and the host the user agreed to send text to stay this device's own: a backup from
-                // someone else would otherwise send the key and the messages to their server.
-                settings.aiEndpoint = previous.aiEndpoint
-                settings.aiConsentEndpoint = previous.aiConsentEndpoint
-                settings.aiApiKey = previous.aiApiKey
-                settings.streakBotUsername = previous.streakBotUsername
-                settings.streakBotURL = previous.streakBotURL
-                for peerId in previous.lockedChats where !settings.lockedChats.contains(peerId) {
-                    settings.lockedChats.append(peerId)
-                }
-                if previous.biometricForAstraGram {
-                    settings.biometricForAstraGram = true
-                }
-                // No protection is switched off by a file: each stays on if it was on.
-                settings.hideInAppSwitcher = settings.hideInAppSwitcher || previous.hideInAppSwitcher
-                settings.blockThirdPartyKeyboards = settings.blockThirdPartyKeyboards || previous.blockThirdPartyKeyboards
-                settings.warnSuspiciousLinks = settings.warnSuspiciousLinks || previous.warnSuspiciousLinks
-                settings.stripLinkTrackers = settings.stripLinkTrackers || previous.stripLinkTrackers
-                settings.clipboardExpire = settings.clipboardExpire || previous.clipboardExpire
-                settings.clipboardLocalOnly = settings.clipboardLocalOnly || previous.clipboardLocalOnly
+                settings.adjustForImport(replacing: previous)
             })
         }
         // Bookmarks are merged: the ones added since the backup was made stay.

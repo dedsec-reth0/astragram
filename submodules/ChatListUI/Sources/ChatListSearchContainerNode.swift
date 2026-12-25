@@ -1571,7 +1571,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
                 
                 var displayPeers: [EnginePeer] = []
                 for peer in peers {
-                    let _ = (enqueueMessages(account: strongSelf.context.account, peerId: peer.id, messages: result)
+                    let _ = (astraEnqueueMessagesViaSchedule(account: strongSelf.context.account, peerId: peer.id, messages: result)
                     |> deliverOnMainQueue).startStandalone(next: { messageIds in
                         if let strongSelf = self {
                             let signals: [Signal<Bool, NoError>] = messageIds.compactMap({ id -> Signal<Bool, NoError>? in

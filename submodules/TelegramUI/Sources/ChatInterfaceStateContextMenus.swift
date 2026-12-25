@@ -1482,7 +1482,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Read"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         f(.default)
-                        let _ = AstraMessageActions.readUntil(account: context.account, index: astraMessage.index).startStandalone()
+                        let _ = AstraMessageActions.readUntil(account: context.account, index: astraMessage.index, threadId: chatPresentationInterfaceState.chatLocation.threadId).startStandalone()
                         controllerInteraction.displayUndo(.info(title: nil, text: astraStrings.readUntilDone, timeout: 2.0, customUndoText: nil))
                     })))
                 }
@@ -1554,7 +1554,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                                 let _ = (astraDownloadResource(context: context, message: astraMessage, media: astraImage, resource: astraLargest.resource)
                                 |> deliverOnMainQueue).start(next: { path in
                                     guard let path = path, let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
-                                        completion(.failure(AstraTextError("—")))
+                                        completion(.failure(AstraTextError(astraStrings.isRussian ? "Не удалось загрузить файл" : "The file could not be downloaded")))
                                         return
                                     }
                                     AstraOCR.recognize(imageData: data, completion: completion)
@@ -1681,7 +1681,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                             let _ = (astraDownloadResource(context: context, message: astraMessage, media: astraVoice, resource: astraVoice.resource)
                             |> deliverOnMainQueue).start(next: { path in
                                 guard let path = path else {
-                                    completion(.failure(AstraTextError("—")))
+                                    completion(.failure(AstraTextError(astraStrings.isRussian ? "Не удалось загрузить файл" : "The file could not be downloaded")))
                                     return
                                 }
                                 let isVideo = astraVoice.isInstantVideo
@@ -2976,6 +2976,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
         var hadPersonalIncoming = false
         var hadBanPeerId = false
         var disableDelete = false
+        var hasAstraKeptMessage = false
         var isCopyProtected = false
         var isShareProtected = false
         var isExternalShareProtected = false
@@ -3271,7 +3272,13 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                 optionsMap[id]!.remove(.deleteGlobally)
                 optionsMap[id]!.remove(.report)
                 optionsMap[id]!.insert(.deleteLocally)
+                hasAstraKeptMessage = true
             }
+        }
+        // Nor is there a message to ban its author for: deleting it must not open the admins' delete-and-ban sheet.
+        if hasAstraKeptMessage {
+            banPeer = nil
+            banPeers = []
         }
                 
         if !optionsMap.isEmpty {

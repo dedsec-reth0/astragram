@@ -260,7 +260,7 @@ extension ChatControllerImpl: UIImagePickerControllerDelegate, UINavigationContr
     }
 
     private var astraVideoNoteRussian: Bool {
-        return self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        return self.presentationData.strings.baseLanguageCode.astraUsesRussianTexts
     }
 
     private func astraVideoNoteAlert(_ text: String) {

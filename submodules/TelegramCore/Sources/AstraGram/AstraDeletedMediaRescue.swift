@@ -18,11 +18,15 @@ public final class AstraDeletedMediaRescue {
     static let maxFileSize: Int64 = 150 * 1024 * 1024
     /// The most the kept folder may hold, from the settings; nil when the user turned the limit off.
     static var keptFolderLimit: Int64? {
-        let gigabytes = AstraGramSettings.current.keptMediaLimitGB
+        return AstraDeletedMediaRescue.folderLimit(gigabytes: AstraGramSettings.current.keptMediaLimitGB)
+    }
+
+    /// Capped: a huge number from an imported file must not overflow.
+    static func folderLimit(gigabytes: Int) -> Int64? {
         if gigabytes <= 0 {
             return nil
         }
-        return Int64(gigabytes) * 1024 * 1024 * 1024
+        return Int64(min(gigabytes, AstraGramSettingsValues.maxKeptMediaLimitGB)) * 1024 * 1024 * 1024
     }
 
     private static let pipe = ValuePipe<(String, [Message])>()
@@ -102,6 +106,18 @@ public final class AstraDeletedMediaRescue {
         if messages.isEmpty {
             return
         }
+        // Files already complete in the cache are linked right here: a deletion that also clears the cache follows, and
+        // the notification service extension has no instance of this class to do it later. A link costs one system call.
+        if !mediaBox.encryption.isConfigured {
+            let directory = AstraDeletedMediaRescue.keptDirectory(postboxPath: URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().path)
+            for message in messages {
+                for (_, resource, _) in AstraDeletedMediaRescue.resources(of: message) {
+                    if let path = mediaBox.completedResourceStoragePath(id: resource.id) {
+                        AstraDeletedMediaRescue.link(cachePath: path, directory: directory, fileName: AstraDeletedMediaRescue.keptFileName(peerId: message.id.peerId, resourceId: resource.id))
+                    }
+                }
+            }
+        }
         pipe.putNext((mediaBox.basePath, messages))
     }
 
@@ -116,17 +132,45 @@ public final class AstraDeletedMediaRescue {
         return postboxPath + "/astragram-kept-media"
     }
 
-    /// Deletes kept files: those of one chat, or all of them. Called when saved deleted messages are cleared.
-    static func removeKept(postboxPath: String, peerId: PeerId?) {
-        let directory = AstraDeletedMediaRescue.keptDirectory(postboxPath: postboxPath)
-        guard let peerId = peerId else {
-            let _ = try? FileManager.default.removeItem(atPath: directory)
-            return
+    /// The kept files that go when saved records are cleared: those of the cleared messages, except what a message still
+    /// in a chat shows. A file no cleared record knows of belongs to a kept message without a record, so it stays.
+    static func removableKeptFileNames(cleared: [(messageId: MessageId, resourceIds: [MediaResourceId])], isInChat: (MessageId) -> Bool) -> Set<String> {
+        var removable = Set<String>()
+        var needed = Set<String>()
+        for (messageId, resourceIds) in cleared where !resourceIds.isEmpty {
+            let names = resourceIds.map { AstraDeletedMediaRescue.keptFileName(peerId: messageId.peerId, resourceId: $0) }
+            if isInChat(messageId) {
+                needed.formUnion(names)
+            } else {
+                removable.formUnion(names)
+            }
         }
-        let prefix = "\(peerId.toInt64())_"
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [] where name.hasPrefix(prefix) {
+        return removable.subtracting(needed)
+    }
+
+    static func removeKept(postboxPath: String, fileNames: Set<String>) {
+        let directory = AstraDeletedMediaRescue.keptDirectory(postboxPath: postboxPath)
+        for name in fileNames {
             let _ = try? FileManager.default.removeItem(atPath: directory + "/" + name)
         }
+    }
+
+    /// Media of a saved deleted message whose file is complete on this device, in the media cache or only in the kept
+    /// folder; such a kept file goes back into the cache first, so the media can be read as usual.
+    static func availableMedia(mediaBox: MediaBox, peerId: PeerId, media: [Media]) -> [AnyMediaReference] {
+        let directory = AstraDeletedMediaRescue.keptDirectory(postboxPath: URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().path)
+        var result: [AnyMediaReference] = []
+        for (media, resource, _) in AstraDeletedMediaRescue.resources(media: media) {
+            if mediaBox.completedResourceStoragePath(id: resource.id) == nil {
+                let keptPath = directory + "/" + AstraDeletedMediaRescue.keptFileName(peerId: peerId, resourceId: resource.id)
+                guard FileManager.default.fileExists(atPath: keptPath) else {
+                    continue
+                }
+                mediaBox.copyResourceData(resource.id, fromTempPath: keptPath)
+            }
+            result.append(.standalone(media: media))
+        }
+        return result
     }
 
     /// A kept file is named `<peer id>_<resource id as hex>`: the peer lets one chat's files be cleared, the hex keeps
@@ -161,12 +205,28 @@ public final class AstraDeletedMediaRescue {
     }
 
     private let queue = Queue()
-    private let fetches = DisposableSet()
+    /// Media of deleted messages: urgent, since the file references stop working.
+    private let rescueFetches: AstraFetchQueue
+    /// Media of new messages, downloaded in case they are deleted.
+    private let prefetches: AstraFetchQueue
     private var pipeDisposable: Disposable?
     private var restoreDisposable: Disposable?
     private var prefetchDisposable: Disposable?
+    private var networkTypeDisposable: Disposable?
 
-    init(postbox: Postbox) {
+    init(postbox: Postbox, networkType: Signal<NetworkType, NoError>) {
+        self.rescueFetches = AstraFetchQueue(queue: self.queue, limit: 16, timeout: 30.0 * 60.0)
+        self.prefetches = AstraFetchQueue(queue: self.queue, limit: 4, timeout: 3.0 * 60.0)
+        let isCellular = Atomic<Bool>(value: false)
+        self.networkTypeDisposable = networkType.start(next: { value in
+            #if os(iOS)
+            if case .cellular = value {
+                let _ = isCellular.swap(true)
+                return
+            }
+            #endif
+            let _ = isCellular.swap(false)
+        })
         let mediaBox = postbox.mediaBox
         let basePath = mediaBox.basePath
         let keptDirectory = AstraDeletedMediaRescue.keptDirectory(postboxPath: URL(fileURLWithPath: basePath).deletingLastPathComponent().path)
@@ -181,16 +241,22 @@ public final class AstraDeletedMediaRescue {
                     let reference = AnyMediaReference.message(message: MessageReference(message), media: media).resourceReference(resource)
                     let fileName = AstraDeletedMediaRescue.keptFileName(peerId: message.id.peerId, resourceId: resource.id)
                     Logger.shared.log("AstraDeletedMediaRescue", "fetching \(resource.id.stringRepresentation) of deleted \(message.id)")
-                    self.fetches.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: contentType, reference: reference, continueInBackground: true).start(error: { error in
-                        Logger.shared.log("AstraDeletedMediaRescue", "fetch of \(message.id) failed: \(error)")
-                    }))
-                    // Once the file is complete in the cache, it is linked into the kept folder.
-                    self.fetches.add((mediaBox.resourceData(resource)
-                    |> filter { $0.complete }
-                    |> take(1)
-                    |> deliverOn(queue)).start(next: { data in
-                        AstraDeletedMediaRescue.keep(cachePath: data.path, directory: keptDirectory, fileName: fileName)
-                    }))
+                    self.rescueFetches.add { done in
+                        let disposables = DisposableSet()
+                        // Once the file is complete in the cache, it is linked into the kept folder.
+                        disposables.add((mediaBox.resourceData(resource)
+                        |> filter { $0.complete }
+                        |> take(1)
+                        |> deliverOn(queue)).start(next: { data in
+                            AstraDeletedMediaRescue.keep(cachePath: data.path, directory: keptDirectory, fileName: fileName)
+                            done()
+                        }))
+                        disposables.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: contentType, reference: reference, continueInBackground: true).start(error: { error in
+                            Logger.shared.log("AstraDeletedMediaRescue", "fetch of \(message.id) failed: \(error)")
+                            done()
+                        }))
+                        return disposables
+                    }
                 }
             }
         })
@@ -208,7 +274,18 @@ public final class AstraDeletedMediaRescue {
                 }
                 for (media, resource, contentType) in AstraDeletedMediaRescue.prefetchResources(of: message, isBroadcast: isBroadcast) {
                     let reference = AnyMediaReference.message(message: MessageReference(message), media: media).resourceReference(resource)
-                    self.fetches.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: contentType, reference: reference).start())
+                    self.prefetches.add { done in
+                        // A channel's photos are many and rarely deleted: they are not worth mobile data.
+                        if isBroadcast && isCellular.with({ $0 }) {
+                            done()
+                            return EmptyDisposable
+                        }
+                        return fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: contentType, reference: reference).start(error: { _ in
+                            done()
+                        }, completed: {
+                            done()
+                        })
+                    }
                 }
             }
         })
@@ -225,21 +302,31 @@ public final class AstraDeletedMediaRescue {
         self.pipeDisposable?.dispose()
         self.restoreDisposable?.dispose()
         self.prefetchDisposable?.dispose()
-        self.fetches.dispose()
+        self.networkTypeDisposable?.dispose()
+        self.rescueFetches.dispose()
+        self.prefetches.dispose()
     }
 
     private static func keep(cachePath: String, directory: String, fileName: String) {
+        if AstraDeletedMediaRescue.link(cachePath: cachePath, directory: directory, fileName: fileName) {
+            AstraDeletedMediaRescue.trim(directory: directory)
+        }
+    }
+
+    /// Returns whether a new file was put into the kept folder.
+    @discardableResult
+    private static func link(cachePath: String, directory: String, fileName: String) -> Bool {
         let fileManager = FileManager.default
         let _ = try? fileManager.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let target = directory + "/" + fileName
         if fileManager.fileExists(atPath: target) {
-            return
+            return false
         }
         // A hard link shares the cache file's data, so keeping costs no space until the cache deletes its name.
         if (try? fileManager.linkItem(atPath: cachePath, toPath: target)) == nil {
-            let _ = try? fileManager.copyItem(atPath: cachePath, toPath: target)
+            return (try? fileManager.copyItem(atPath: cachePath, toPath: target)) != nil
         }
-        AstraDeletedMediaRescue.trim(directory: directory)
+        return true
     }
 
     /// Removes the oldest kept files while the folder is over its limit. Without a limit nothing is removed.
@@ -299,6 +386,11 @@ public final class AstraDeletedMediaRescue {
         guard message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.isSelfExpiring, !message.isCopyProtectedAtSource else {
             return []
         }
+        return AstraDeletedMediaRescue.resources(media: message.media)
+    }
+
+    /// The files worth keeping of a message's media: the largest version of a photo, the file of anything else.
+    static func resources(media: [Media]) -> [(Media, MediaResource, MediaResourceUserContentType)] {
         var result: [(Media, MediaResource, MediaResourceUserContentType)] = []
         func add(_ media: Media) {
             if let image = media as? TelegramMediaImage {
@@ -322,7 +414,7 @@ public final class AstraDeletedMediaRescue {
                 result.append((file, file.resource, contentType))
             }
         }
-        for media in message.media {
+        for media in media {
             if let paid = media as? TelegramMediaPaidContent {
                 // Bought paid media is regular media inside; media not bought cannot be downloaded anyway.
                 for item in paid.extendedMedia {
@@ -335,5 +427,75 @@ public final class AstraDeletedMediaRescue {
             }
         }
         return result
+    }
+}
+
+/// Runs downloads a few at a time, in order, and lets go of each once it finished or took too long.
+/// Everything but `init` and `dispose` happens on `queue`.
+final class AstraFetchQueue {
+    /// Starts a download; the closure it gets must be called once the download ended, on any queue.
+    typealias Start = (@escaping () -> Void) -> Disposable
+
+    private let queue: Queue
+    private let limit: Int
+    private let timeout: Double
+    private var pending: [Start] = []
+    private var running: [Int: Disposable] = [:]
+    private var nextId = 0
+    private var isDisposed = false
+
+    init(queue: Queue, limit: Int, timeout: Double) {
+        self.queue = queue
+        self.limit = limit
+        self.timeout = timeout
+    }
+
+    func add(_ start: @escaping Start) {
+        if self.isDisposed {
+            return
+        }
+        self.pending.append(start)
+        self.startNext()
+    }
+
+    func dispose() {
+        // Strongly captured: the owner goes away right after this call.
+        self.queue.async {
+            self.isDisposed = true
+            self.pending.removeAll()
+            let running = self.running
+            self.running.removeAll()
+            for (_, disposable) in running {
+                disposable.dispose()
+            }
+        }
+    }
+
+    private func startNext() {
+        while !self.isDisposed && self.running.count < self.limit && !self.pending.isEmpty {
+            let start = self.pending.removeFirst()
+            let id = self.nextId
+            self.nextId += 1
+            // The slot is taken before the start, and given back in a later turn: a download may end at once.
+            let disposable = MetaDisposable()
+            self.running[id] = disposable
+            let queue = self.queue
+            disposable.set(start({ [weak self] in
+                queue.justDispatch {
+                    self?.finish(id)
+                }
+            }))
+            queue.after(self.timeout, { [weak self] in
+                self?.finish(id)
+            })
+        }
+    }
+
+    private func finish(_ id: Int) {
+        guard let disposable = self.running.removeValue(forKey: id) else {
+            return
+        }
+        disposable.dispose()
+        self.startNext()
     }
 }

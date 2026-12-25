@@ -70,18 +70,32 @@ public enum AstraActivityStats {
             return
         }
         AstraActivityStats.modify { days in
-            var from = start
-            let calendar = Calendar.current
-            while from < end {
-                let nextMidnight = calendar.startOfDay(for: from).addingTimeInterval(24 * 60 * 60)
-                let until = min(end, nextMidnight)
+            for (from, until) in AstraActivityStats.splitAtMidnight(from: start, to: end, calendar: Calendar.current) {
                 let key = AstraActivityStats.dayKey(from)
                 var day = days[key] ?? Day()
                 day.openSeconds += until.timeIntervalSince(from)
                 days[key] = day
-                from = until
             }
         }
+    }
+
+    /// The parts of `start ..< end` that lie in one day each. A day is not always 24 hours long: on the 25-hour day the
+    /// clocks go back, "midnight + 24 h" is 23:00 of the same day.
+    static func splitAtMidnight(from start: Date, to end: Date, calendar: Calendar) -> [(Date, Date)] {
+        var result: [(Date, Date)] = []
+        var from = start
+        while from < end {
+            var until = end
+            if let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: from)) {
+                let nextMidnight = calendar.startOfDay(for: nextDay)
+                if nextMidnight > from {
+                    until = min(end, nextMidnight)
+                }
+            }
+            result.append((from, until))
+            from = until
+        }
+        return result
     }
 
     public static func clear() {

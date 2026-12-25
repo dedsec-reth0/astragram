@@ -1037,7 +1037,7 @@ extension ChatControllerImpl {
             let astraToLang: String? = strongSelf.chatLocation.peerId.flatMap { AstraOutgoingTranslation.language(peerId: $0) }
             let astraNeedsTranslation = astraToLang != nil && messages.contains(where: { message in
                 if case let .message(text, _, _, _, _, _, _, _, _, _) = message {
-                    return !text.isEmpty && !strongSelf.astraPretranslatedTexts.contains(text) && !(astraToLang.map { AstraOutgoingTranslation.isAlready(text, in: $0) } ?? false)
+                    return !text.isEmpty && !strongSelf.astraPretranslatedTexts.contains(text) && astraToLang.flatMap({ AstraOutgoingTranslation.textToTranslate(text, to: $0) }) != nil
                 }
                 return false
             })
@@ -1062,18 +1062,19 @@ extension ChatControllerImpl {
                     return true
                 }
                 let signals: [Signal<EnqueueMessage, NoError>] = messages.map { message in
-                    guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty, !AstraOutgoingTranslation.isAlready(text, in: toLang) else {
+                    guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty, let sourceText = AstraOutgoingTranslation.textToTranslate(text, to: toLang) else {
                         return .single(message)
                     }
-                    let entities = attributes.compactMap({ $0 as? TextEntitiesMessageAttribute }).first?.entities ?? []
+                    // A template (";name") is translated as its text, which has no formatting of its own.
+                    let entities = sourceText == text ? (attributes.compactMap({ $0 as? TextEntitiesMessageAttribute }).first?.entities ?? []) : []
                     // A mention by name (TextMention) does not survive the translate request, which has no peers to
                     // resolve it with, so such a text is sent untranslated rather than with the mention lost.
                     if entities.contains(where: { if case .TextMention = $0.type { return true } else { return false } }) {
                         return .single(message)
                     }
-                    return strongSelf.context.engine.messages.astraTranslateChatText(text: text, toLang: toLang, entities: entities)
+                    return strongSelf.context.engine.messages.astraTranslateChatText(text: sourceText, toLang: toLang, entities: entities)
                     |> map { result -> EnqueueMessage in
-                        guard let (translated, translatedEntities) = result, !translated.isEmpty, !AstraOutgoingTranslation.isRefusal(original: text, translated: translated) else {
+                        guard let (translated, translatedEntities) = result, !translated.isEmpty, !AstraOutgoingTranslation.isRefusal(original: sourceText, translated: translated) else {
                             return message
                         }
                         // The texts were split to the limit before translating; a translation that grew past it

@@ -344,7 +344,7 @@ final class ProfileMessageActions: ProfileActionHandler {
 
             var displayPeers: [EnginePeer] = []
             for peer in peers {
-                let _ = (enqueueMessages(account: context.account, peerId: peer.id, messages: result)
+                let _ = (astraEnqueueMessagesViaSchedule(account: context.account, peerId: peer.id, messages: result)
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                     guard let self else {
                         return

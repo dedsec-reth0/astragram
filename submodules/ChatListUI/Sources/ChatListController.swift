@@ -1297,6 +1297,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                         }
                     }
                     
+                    // AstraGram: the topics of a forum behind Face ID open through the chat's own check.
+                    if AstraGramSettings.current.lockedChats.contains(peer.id.toInt64()) || AstraHiddenChats.isHidden(peer.id.toInt64()) {
+                        openAsInlineForum = false
+                    }
+                    
                     if openAsInlineForum, case let .channel(channel) = peer, channel.isForum, threadId == nil {
                         self.chatListDisplayNode.clearHighlightAnimated(true)
                         if self.chatListDisplayNode.inlineStackContainerNode?.location == .forum(peerId: channel.id) {
@@ -7303,7 +7308,7 @@ private final class ChatListLocationContext {
             return nil
         }
         let enabled = AstraGramSettings.current.isGhostModeFullyEnabled
-        let isRussian = self.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        let isRussian = self.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
         return NavigationBarComponent.Button(
             id: "astra-ghost",
             content: .image(enabled ? ChatListLocationContext.astraGhostImages.enabled : ChatListLocationContext.astraGhostImages.disabled),
@@ -7327,7 +7332,7 @@ private final class ChatListLocationContext {
             return
         }
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-        let isRussian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        let isRussian = presentationData.strings.baseLanguageCode.astraUsesRussianTexts
         let text: String
         if enabled {
             text = isRussian ? "Режим призрака включён" : "Ghost Mode is on"
@@ -7447,6 +7452,13 @@ private final class ChatListLocationContext {
         switch location {
         case .chatList:
             if !hideNetworkActivityStatus {
+                // AstraGram: the user's own title and the hidden compose button show as soon as they are changed;
+                // updateChatList reads them from the settings.
+                let astraHeaderSettings: Signal<[String], NoError> = AstraGramSettings.signal
+                |> map { settings -> [String] in
+                    return [settings.chatListTitle, settings.hideComposeButton ? "1" : "0"]
+                }
+                |> distinctUntilChanged
                 self.titleDisposable = combineLatest(queue: .mainQueue(),
                     networkState,
                     hasProxy,
@@ -7455,8 +7467,9 @@ private final class ChatListLocationContext {
                     isReorderingTabs,
                     peerStatus,
                     parentController.updatedPresentationData.1,
-                    storyPostingAvailable
-                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
+                    storyPostingAvailable,
+                    astraHeaderSettings
+                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable, _ in
                     guard let self else {
                         return
                     }

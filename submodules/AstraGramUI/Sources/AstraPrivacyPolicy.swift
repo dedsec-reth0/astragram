@@ -166,7 +166,7 @@ public func astraPrivacyPolicyController(context: AccountContext) -> ViewControl
         // The switch shows off at once; Cancel turns it back on (a real change, so the list redraws the switch).
         AstraGramSettings.update { $0.serverConnection = false }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        presentControllerImpl?(textAlertController(context: context, title: t("Выключить подключение?", "Turn the connection off?"), text: t("Огоньки, подарки AstraGram, значок и новости бота перестанут работать. Приложение больше ничего не будет отправлять на сервер, а огоньки, подарки и оформление этого устройства удалятся с сервера.", "Streaks, AstraGram gifts, the badge and the bot's news will stop working. The app will send the server nothing more, and the streaks, gifts and look from this device will be deleted from the server."), actions: [
+        presentControllerImpl?(textAlertController(context: context, title: t("Выключить подключение?", "Turn the connection off?"), text: t("Огоньки, подарки AstraGram, значок и новости бота перестанут работать. Приложение больше ничего не будет отправлять на сервер, а огоньки, подарки и оформление этого устройства удалятся с сервера. Подарки, которые вы дарили друзьям, пропадут и у них.", "Streaks, AstraGram gifts, the badge and the bot's news will stop working. The app will send the server nothing more, and the streaks, gifts and look from this device will be deleted from the server. The gifts you gave friends disappear from their profiles too."), actions: [
             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {
                 AstraGramSettings.update { $0.serverConnection = true }
             }),

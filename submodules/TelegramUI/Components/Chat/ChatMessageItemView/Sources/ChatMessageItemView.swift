@@ -969,7 +969,7 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
                     let bytes = Data(bytes: data.memory, count: data.length)
                     let text = String(data: bytes, encoding: .utf8) ?? bytes.map { String(format: "%02x", $0) }.joined()
                     UIPasteboard.general.string = text
-                    let isRussian = item.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+                    let isRussian = item.presentationData.strings.baseLanguageCode.astraUsesRussianTexts
                     let alert = textAlertController(context: item.context, title: isRussian ? "Данные кнопки" : "Button Data", text: text, actions: [TextAlertAction(type: .defaultAction, title: item.presentationData.strings.Common_OK, action: {})])
                     item.controllerInteraction.presentController(alert, nil)
                 default:

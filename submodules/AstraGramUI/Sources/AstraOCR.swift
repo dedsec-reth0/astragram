@@ -1,12 +1,13 @@
 import Foundation
 import UIKit
 import Vision
+import TelegramCore
 
 /// Text recognition on photos, on the device (Apple Vision): no AI key needed, nothing leaves the phone.
 public enum AstraOCR {
     public static func recognize(imageData: Data, completion: @escaping (Result<String, Error>) -> Void) {
         guard let image = UIImage(data: imageData), let cgImage = image.cgImage else {
-            completion(.failure(AstraTextError("Image could not be read")))
+            completion(.failure(AstraTextError(AstraInterfaceLanguage.isRussian ? "Не удалось прочитать изображение" : "The image could not be read")))
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {

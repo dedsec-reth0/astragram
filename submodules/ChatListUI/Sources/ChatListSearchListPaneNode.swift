@@ -550,6 +550,14 @@ public enum ChatListSearchEntry: Comparable, Identifiable {
         }
     }
 
+    /// A message of a chat behind Face ID: its text must not show in search (the chat itself may be found).
+    fileprivate func isMessage(ofChats ids: Set<Int64>) -> Bool {
+        if case let .messageId(id, _) = self.stableId {
+            return ids.contains(id.peerId.toInt64())
+        }
+        return false
+    }
+
     public var stableId: ChatListSearchEntryStableId {
         switch self {
         case let .topic(_, threadInfo, _, _, _, _):
@@ -3977,12 +3985,17 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
 
         // Apply to every source (including local results, downloads and public posts), and react to edits
         // while the search controller remains on the navigation stack.
-        self.searchDisposable.set((combineLatest(foundItems, AstraHiddenChats.changes) |> mapToSignal { found, hidden -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
+        let astraLockedChats: Signal<Set<Int64>, NoError> = AstraGramSettings.signal
+        |> map { settings -> Set<Int64> in
+            return Set(settings.lockedChats)
+        }
+        |> distinctUntilChanged
+        self.searchDisposable.set((combineLatest(foundItems, AstraHiddenChats.changes, astraLockedChats) |> mapToSignal { found, hidden, locked -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
             guard let (allItems, isSearching, query) = found else {
                 return .single(nil)
             }
             let hiddenIds = Set(hidden)
-            let items = hiddenIds.isEmpty ? allItems : allItems.filter { !$0.isHiddenChat(hiddenIds) }
+            let items = hiddenIds.isEmpty && locked.isEmpty ? allItems : allItems.filter { !$0.isHiddenChat(hiddenIds) && !$0.isMessage(ofChats: locked) }
             var storyStatsIds: [EnginePeer.Id] = []
             var requiresPremiumForMessagingPeerIds: [EnginePeer.Id] = []
             // With `.displaySearchPeerDetails`: the peers whose presence and member count the second line shows.

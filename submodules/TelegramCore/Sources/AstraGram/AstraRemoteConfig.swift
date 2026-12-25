@@ -129,7 +129,8 @@ public enum AstraRemoteConfig {
         return config
     }
 
-    /// Whether a feature without a settings flag (`switchableFeatures`) is turned off remotely.
+    /// Whether a feature (`switchableFeatures`, or the settings flag of that name in `switchableSettings`) is turned off
+    /// remotely.
     public static func isOff(_ feature: String) -> Bool {
         return AstraRemoteConfig.state.with { $0.off.contains(feature) }
     }

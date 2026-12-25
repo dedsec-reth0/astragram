@@ -174,7 +174,13 @@ private enum AstraHiddenChatsStore {
                 context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: EnginePeer.Id(id)))
             })
             |> map { peers -> [EnginePeer] in
-                return peers.compactMap { $0 }
+                return peers.compactMap { peer -> EnginePeer? in
+                    // A group that became a supergroup, which is in the list too: one row is enough.
+                    if case let .legacyGroup(group) = peer, let migrated = group.migrationReference, ids.contains(migrated.peerId.toInt64()) {
+                        return nil
+                    }
+                    return peer
+                }
             }
         }
     }

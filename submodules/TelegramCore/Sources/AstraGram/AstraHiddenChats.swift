@@ -144,14 +144,14 @@ public enum AstraHiddenChats {
         return decode(groupDefaults.object(forKey: AstraHiddenChats.key))[accountPeerId]?.contains(peerId) ?? false
     }
 
-    /// For Siri: whether a chat may be read out without asking for Face ID (neither hidden nor locked).
+    /// For Siri: whether a chat is hidden or locked, so that nothing of it may be read out without Face ID.
     public static func isProtectedInAppGroup(_ peerId: Int64, accountPeerId: Int64) -> Bool {
         return isHiddenInAppGroup(peerId, accountPeerId: accountPeerId) || AstraGramSettings.current.lockedChats.contains(peerId)
     }
 
-    /// A basic group that became a supergroup has a new peer id: the new chat takes the old one's place in this
-    /// account's list, so an upgrade does not bring a hidden chat back.
-    static func migrate(from oldPeerId: Int64, to newPeerId: Int64, accountPeerId: Int64) {
+    /// A basic group that became a supergroup has a new peer id: the new chat joins the old one in this account's list,
+    /// so an upgrade does not bring a hidden chat back. The old one stays, for its messages from before the upgrade.
+    public static func migrate(from oldPeerId: Int64, to newPeerId: Int64, accountPeerId: Int64) {
         var changed = false
         let updated = state.modify { current -> State in
             guard var list = current.lists[accountPeerId], list.contains(oldPeerId), !list.contains(newPeerId) else {

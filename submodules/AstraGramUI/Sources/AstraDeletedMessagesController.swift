@@ -9,6 +9,13 @@ import PresentationDataUtils
 import AccountContext
 import UndoUI
 import Pasteboard
+import SaveToCameraRoll
+
+/// The locked and hidden chats that were not opened with Face ID: their records are neither shown nor cleared.
+/// To be called on the main thread, like everything of `AstraChatLock`.
+func astraConcealedPeerIds() -> Set<EnginePeer.Id> {
+    return Set((AstraHiddenChats.all + AstraGramSettings.current.lockedChats).filter { !AstraChatLock.canShow($0) }.map { EnginePeer.Id($0) })
+}
 
 func astraFormatDate(_ timestamp: Int32, withSeconds: Bool = false) -> String {
     let formatter = DateFormatter()
@@ -235,7 +242,14 @@ private enum AstraDeletedMessagesEntry: ItemListNodeEntry {
 public func astraDeletedMessagesController(context: AccountContext, peerId: EnginePeer.Id?, title: String) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     var openChatImpl: ((AstraDeletedMessageRecord) -> Void)?
+    var topNativeControllerImpl: (() -> UIViewController?)?
     let store = AstraMessageStore.forAccount(context.account)
+
+    // The list grows by a page when its end comes near.
+    let pageSize = 200
+    let limitValue = Atomic<Int>(value: pageSize)
+    let limitPromise = ValuePromise<Int>(pageSize, ignoreRepeated: true)
+    let loadedCount = Atomic<Int>(value: 0)
 
     let arguments = AstraDeletedMessagesArguments(select: { record in
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -252,13 +266,37 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
                 presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: false, action: { _ in return false }))
             }))
         }
+        let savedMedia = AstraMessageStore.availableMedia(account: context.account, record: record)
+        if !savedMedia.isEmpty {
+            items.append(ActionSheetButtonItem(title: strings.saveMedia, color: .accent, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                let saveStrings = AstraSaveOriginalStrings(isRussian: strings.isRussian)
+                for mediaReference in savedMedia {
+                    let _ = (astraSaveOriginal(context: context, userLocation: .peer(record.peerId), mediaReference: mediaReference)
+                    |> deliverOnMainQueue).startStandalone(next: { result in
+                        if case let .file(url) = result {
+                            // Photos takes neither music nor documents: the share sheet saves them to Files.
+                            guard let controller = topNativeControllerImpl?() else {
+                                return
+                            }
+                            let activityController = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                            activityController.popoverPresentationController?.sourceView = controller.view
+                            activityController.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: controller.view.bounds.midX, y: controller.view.bounds.midY), size: CGSize(width: 1.0, height: 1.0))
+                            controller.present(activityController, animated: true)
+                        } else if let text = saveStrings.text(for: result) {
+                            presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
+                        }
+                    })
+                }
+            }))
+        }
         items.append(ActionSheetButtonItem(title: strings.openInChat, color: .accent, action: { [weak actionSheet] in
             actionSheet?.dismissAnimated()
             openChatImpl?(record)
         }))
         items.append(ActionSheetButtonItem(title: strings.removeFromHistory, color: .destructive, action: { [weak actionSheet] in
             actionSheet?.dismissAnimated()
-            store.removeDeletedMessage(rowId: record.rowId)
+            store.removeDeletedMessage(account: context.account, rowId: record.rowId)
         }))
         actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
             ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
@@ -270,9 +308,14 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
 
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
-        store.deletedMessages(peerId: peerId)
+        limitPromise.get()
+        |> deliverOnMainQueue
+        |> mapToSignal { limit -> Signal<[AstraDeletedMessageRecord], NoError> in
+            return store.deletedMessages(peerId: peerId, exceptPeerIds: astraConcealedPeerIds(), limit: limit)
+        }
     )
     |> map { presentationData, records -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let _ = loadedCount.swap(records.count)
         let records = records.filter { AstraChatLock.canShow($0.peerId.toInt64()) }
         let strings = AstraStrings(presentationData.strings)
         var entries: [AstraDeletedMessagesEntry] = []
@@ -301,7 +344,7 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
                     ActionSheetTextItem(title: strings.clearDeletedConfirm),
                     ActionSheetButtonItem(title: strings.clearChatHistory, color: .destructive, action: { [weak actionSheet] in
                         actionSheet?.dismissAnimated()
-                        store.clearDeletedMessages(peerId: peerId)
+                        store.clearDeletedMessages(account: context.account, peerId: peerId, exceptPeerIds: astraConcealedPeerIds())
                         AstraHaptics.success()
                     })
                 ]), ActionSheetItemGroup(items: [
@@ -318,8 +361,26 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
     }
 
     let controller = ItemListController(context: context, state: signal)
+    controller.visibleBottomContentOffsetChanged = { offset in
+        guard case let .known(value) = offset, value < 600.0 else {
+            return
+        }
+        // A page shorter than asked for was the last one; one under way is waited for.
+        let limit = limitValue.with { $0 }
+        if loadedCount.with({ $0 }) >= limit {
+            let _ = limitValue.swap(limit + pageSize)
+            limitPromise.set(limit + pageSize)
+        }
+    }
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
+    }
+    topNativeControllerImpl = { [weak controller] in
+        var top = controller?.view.window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
     }
     openChatImpl = { [weak controller] record in
         guard let navigationController = controller?.navigationController as? NavigationController else {

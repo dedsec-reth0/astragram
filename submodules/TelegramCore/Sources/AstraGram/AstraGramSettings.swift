@@ -695,6 +695,53 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.hideTyping = enabled
         self.hideMessageContentsRead = enabled
     }
+
+    /// The largest limit for the kept media the app works with (the settings offer less).
+    public static let maxKeptMediaLimitGB = 1000
+
+    /// These settings, read from a file (a backup, maybe somebody else's), made safe to replace `previous`: secrets and
+    /// server addresses stay this device's own, no protection or privacy choice is switched off, and numbers fit.
+    public mutating func adjustForImport(replacing previous: AstraGramSettingsValues) {
+        // The AI address and the host the user agreed to send text to stay this device's own: a backup from someone
+        // else would otherwise send the key and the messages to their server.
+        self.aiEndpoint = previous.aiEndpoint
+        self.aiConsentEndpoint = previous.aiConsentEndpoint
+        self.aiApiKey = previous.aiApiKey
+        self.streakBotUsername = previous.streakBotUsername
+        self.streakBotURL = previous.streakBotURL
+        for peerId in previous.lockedChats where !self.lockedChats.contains(peerId) {
+            self.lockedChats.append(peerId)
+        }
+        // No protection is switched off by a file: each stays on if it was on.
+        self.biometricForAstraGram = self.biometricForAstraGram || previous.biometricForAstraGram
+        self.hideInAppSwitcher = self.hideInAppSwitcher || previous.hideInAppSwitcher
+        self.blockThirdPartyKeyboards = self.blockThirdPartyKeyboards || previous.blockThirdPartyKeyboards
+        self.warnSuspiciousLinks = self.warnSuspiciousLinks || previous.warnSuspiciousLinks
+        self.stripLinkTrackers = self.stripLinkTrackers || previous.stripLinkTrackers
+        self.clipboardExpire = self.clipboardExpire || previous.clipboardExpire
+        self.clipboardLocalOnly = self.clipboardLocalOnly || previous.clipboardLocalOnly
+        self.hideOwnPhone = self.hideOwnPhone || previous.hideOwnPhone
+        self.showOthersVisualMarks = self.showOthersVisualMarks || previous.showOthersVisualMarks
+        // What the user turned off stays off: the connection to AstraGram's server and bots' code in messages.
+        self.serverConnection = self.serverConnection && previous.serverConnection
+        self.botWidgets = self.botWidgets && previous.botWidgets
+        // The badge changes the account's name: only this device's user turns it on.
+        self.astraBadge = previous.astraBadge
+        self.astraBadgeAsked = previous.astraBadgeAsked
+        self.keptMediaLimitGB = max(0, min(AstraGramSettingsValues.maxKeptMediaLimitGB, self.keptMediaLimitGB))
+        self.glassMaterial = max(0, min(2, self.glassMaterial))
+    }
+
+    /// Back to the defaults, except what protects the user or cannot be typed again easily: the AI key, the chats
+    /// locked with Face ID, Face ID for these settings and the choice about AstraGram's server.
+    mutating func reset() {
+        let previous = self
+        self = .default
+        self.aiApiKey = previous.aiApiKey
+        self.lockedChats = previous.lockedChats
+        self.biometricForAstraGram = previous.biometricForAstraGram
+        self.serverConnection = previous.serverConnection
+    }
 }
 
 /// AstraGram: the AI key lives in the Keychain (this device only, readable after the first unlock), not with the other
@@ -922,6 +969,12 @@ public final class AstraGramSettings {
         return AstraGramSettings.effectiveState.with { $0 }
     }
 
+    /// The user's own choices, without the features turned off remotely (`current` has those set to false): what a
+    /// backup saves.
+    public static var stored: AstraGramSettingsValues {
+        return AstraGramSettings.state.with { $0 }
+    }
+
     /// The current settings, followed by every change.
     public static var signal: Signal<AstraGramSettingsValues, NoError> {
         let _ = AstraGramSettings.remoteConfigDisposable
@@ -965,18 +1018,9 @@ public final class AstraGramSettings {
         return true
     }
 
-    /// Back to the defaults, except what protects the user or cannot be typed again easily: the AI key, the chats
-    /// locked with Face ID and Face ID for these settings.
+    /// Back to the defaults, except what `AstraGramSettingsValues.reset()` keeps.
     public static func reset() {
-        AstraGramSettings.update { value in
-            let aiApiKey = value.aiApiKey
-            let lockedChats = value.lockedChats
-            let biometricForAstraGram = value.biometricForAstraGram
-            value = .default
-            value.aiApiKey = aiApiKey
-            value.lockedChats = lockedChats
-            value.biometricForAstraGram = biometricForAstraGram
-        }
+        AstraGramSettings.update { $0.reset() }
     }
 }
 
@@ -1229,5 +1273,23 @@ public extension String {
     var astraUsesRussianTexts: Bool {
         let code = self.lowercased()
         return code.hasPrefix("ru") || code.hasPrefix("uk") || code.hasPrefix("be")
+    }
+}
+
+/// The app's interface language for AstraGram's texts shown without an account's strings at hand (alerts at launch, the
+/// lock screen). Telegram's language can differ from the device's; it is remembered for the next launch.
+public enum AstraInterfaceLanguage {
+    private static let key = "astragram.interfaceLanguage"
+
+    /// Called with the language code of the app's strings whenever they are applied.
+    public static func update(_ languageCode: String) {
+        if UserDefaults.standard.string(forKey: AstraInterfaceLanguage.key) != languageCode {
+            UserDefaults.standard.set(languageCode, forKey: AstraInterfaceLanguage.key)
+        }
+    }
+
+    /// Before the first launch got that far, the device's language decides.
+    public static var isRussian: Bool {
+        return (UserDefaults.standard.string(forKey: AstraInterfaceLanguage.key) ?? Locale.preferredLanguages.first ?? "").astraUsesRussianTexts
     }
 }

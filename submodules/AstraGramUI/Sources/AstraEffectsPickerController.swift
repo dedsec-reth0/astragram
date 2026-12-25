@@ -86,7 +86,9 @@ public final class AstraEffectsPickerController: UIViewController {
 
         // Title
         let title = UILabel()
-        title.text = ru ? "Эффекты" : "Effects"
+        title.text = ru ? "Эффекты и клавиатура" : "Effects and Keyboard"
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.6
         title.font = UIFont.systemFont(ofSize: 34.0, weight: .heavy)
         title.textColor = .white
         let subtitle = UILabel()
@@ -141,6 +143,29 @@ public final class AstraEffectsPickerController: UIViewController {
         self.sizeSlider.addTarget(self, action: #selector(self.sizeChanged), for: .valueChanged)
         self.sizeSlider.heightAnchor.constraint(equalToConstant: 40.0).isActive = true
         self.stack.addArrangedSubview(self.sizeSlider)
+
+        // The iOS keyboard's look.
+        let keyboardHeader = self.sectionHeader(ru ? "Клавиатура iOS" : "iOS Keyboard")
+        self.stack.setCustomSpacing(26.0, after: self.sizeSlider)
+        self.stack.addArrangedSubview(keyboardHeader)
+        let keyboardRow = UIStackView()
+        keyboardRow.axis = .horizontal
+        keyboardRow.spacing = 10.0
+        keyboardRow.distribution = .fillEqually
+        for style in AstraKeyboardStyle.allCases {
+            let card = AstraKeyboardCardView(style: style, isRussian: ru)
+            card.addTarget(self, action: #selector(self.keyboardCardPressed(_:)), for: .touchUpInside)
+            self.keyboardCards[style] = card
+            keyboardRow.addArrangedSubview(card)
+        }
+        keyboardRow.heightAnchor.constraint(equalToConstant: 124.0).isActive = true
+        self.stack.addArrangedSubview(keyboardRow)
+        let keyboardNote = UILabel()
+        keyboardNote.text = ru ? "Цвет обычной клавиатуры iOS. В уже открытом чате изменится, когда вы откроете его снова." : "The color of the regular iOS keyboard. A chat that is already open changes when you open it again."
+        keyboardNote.font = UIFont.systemFont(ofSize: 13.0)
+        keyboardNote.textColor = UIColor(white: 1.0, alpha: 0.55)
+        keyboardNote.numberOfLines = 0
+        self.stack.addArrangedSubview(keyboardNote)
 
         self.updateSelection(animated: false)
     }
@@ -324,6 +349,7 @@ final class AstraKeyboardCardView: UIControl {
     private let keyboard = UIView()
     private let titleLabel = UILabel()
     private let check = UIImageView()
+    private var darkHalf: CALayer?
 
     init(style: AstraKeyboardStyle, isRussian: Bool) {
         self.style = style
@@ -367,6 +393,8 @@ final class AstraKeyboardCardView: UIControl {
 
     private func drawKeys(in size: CGSize) {
         self.keyboard.subviews.forEach { $0.removeFromSuperview() }
+        self.darkHalf?.removeFromSuperlayer()
+        self.darkHalf = nil
         let dark: Bool
         switch self.style {
         case .dark: dark = true
@@ -409,6 +437,7 @@ final class AstraKeyboardCardView: UIControl {
             darkHalf.mask = mask
             self.keyboard.backgroundColor = UIColor(red: 0.82, green: 0.83, blue: 0.86, alpha: 1.0)
             self.keyboard.layer.insertSublayer(darkHalf, at: 0)
+            self.darkHalf = darkHalf
         }
     }
 

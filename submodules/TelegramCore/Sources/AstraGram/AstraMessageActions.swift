@@ -38,10 +38,16 @@ public enum AstraHiddenMessages {
 
 /// AstraGram's message menu actions that need TelegramCore internals.
 public enum AstraMessageActions {
-    /// "Read until here": marks the chat read up to `index`, and sends the read receipt even in ghost mode.
-    public static func readUntil(account: Account, index: MessageIndex) -> Signal<Void, NoError> {
+    /// "Read until here": marks the chat read up to `index`, and sends the read receipt even in ghost mode. With
+    /// `threadId` (the open topic or a post's comments) only that thread is read.
+    public static func readUntil(account: Account, index: MessageIndex, threadId: Int64?) -> Signal<Void, NoError> {
         guard let stateManager = account.stateManager else {
             return .complete()
+        }
+        if let threadId = threadId, index.id.namespace == Namespaces.Message.Cloud, index.id.peerId != account.peerId {
+            return account.postbox.transaction { transaction -> Void in
+                AstraGhostMode.readThread(transaction: transaction, stateManager: stateManager, index: index, threadId: threadId)
+            }
         }
         return _internal_applyMaxReadIndexInteractively(postbox: account.postbox, stateManager: stateManager, index: index)
         |> afterCompleted {

@@ -54,9 +54,7 @@ final class AstraBackgroundNotifier {
             let center = UNUserNotificationCenter.current()
             center.getDeliveredNotifications { notifications in
                 let identifiers = notifications.compactMap { notification -> String? in
-                    guard let peerId = notification.request.content.userInfo["peerId"] as? NSNumber,
-                          AstraHiddenChats.isHidden(peerId.int64Value) else { return nil }
-                    return notification.request.identifier
+                    return Self.isOfHiddenChat(notification.request.content) ? notification.request.identifier : nil
                 }
                 if !identifiers.isEmpty {
                     center.removeDeliveredNotifications(withIdentifiers: identifiers)
@@ -187,6 +185,7 @@ final class AstraBackgroundNotifier {
             content.threadIdentifier = "\(message.id.peerId.toInt64())"
             var userInfo: [AnyHashable: Any] = [
                 "accountId": context.account.id.int64,
+                "accountPeerId": context.account.peerId.toInt64(),
                 "peerId": message.id.peerId.toInt64(),
                 "messageId.namespace": message.id.namespace,
                 "messageId.id": message.id.id
@@ -216,13 +215,25 @@ final class AstraBackgroundNotifier {
         }
     }
 
+    /// Whether the notification's chat is hidden in the account it came to; a chat hidden in one account may be shown in
+    /// another. A notification without its account (an older build's) goes by the active one.
+    private static func isOfHiddenChat(_ content: UNNotificationContent) -> Bool {
+        guard let peerId = content.userInfo["peerId"] as? NSNumber else {
+            return false
+        }
+        if let accountPeerId = content.userInfo["accountPeerId"] as? NSNumber {
+            return AstraHiddenChats.isHidden(peerId.int64Value, accountPeerId: accountPeerId.int64Value)
+        }
+        return AstraHiddenChats.isHidden(peerId.int64Value)
+    }
+
     private static func post(identifier: String, content: UNMutableNotificationContent, tempFile: TempBoxFile? = nil) {
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             if let tempFile {
                 TempBox.shared.dispose(tempFile)
             }
-            if let peerId = content.userInfo["peerId"] as? NSNumber, AstraHiddenChats.isHidden(peerId.int64Value) {
+            if Self.isOfHiddenChat(content) {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
                 return
             }

@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import UserNotifications
+import TelegramCore
 
 /// AltStore and SideStore sign AstraGram with the user's Apple ID. With a free Apple ID the signature lasts 7 days, and
 /// once it runs out iOS simply refuses to open the app, with no word about why. AstraGram reads the expiry date from its
@@ -16,8 +17,7 @@ public enum AstraSignatureExpiry {
     private static let notificationIds = ["astragram.signature.expiry.24h", "astragram.signature.expiry.3h"]
 
     private static var isRussian: Bool {
-        let language = Locale.preferredLanguages.first?.lowercased() ?? ""
-        return language.hasPrefix("ru") || language.hasPrefix("uk") || language.hasPrefix("be")
+        return AstraInterfaceLanguage.isRussian
     }
 
     private static func t(_ ru: String, _ en: String) -> String {
@@ -138,7 +138,7 @@ public enum AstraSignatureExpiry {
                 let content = UNMutableNotificationContent()
                 content.title = AstraSignatureExpiry.t("Обновите AstraGram в AltStore", "Refresh AstraGram in AltStore")
                 content.body = AstraSignatureExpiry.t(
-                    "Подпись истекает \(AstraSignatureExpiry.formatted(expiry)). После этого приложение не откроется, пока вы не обновите его в AltStore или SideStore.",
+                    "Подпись действует до: \(AstraSignatureExpiry.formatted(expiry)). После этого приложение не откроется, пока вы не обновите его в AltStore или SideStore.",
                     "The signature expires \(AstraSignatureExpiry.formatted(expiry)). After that the app will not open until you refresh it in AltStore or SideStore."
                 )
                 content.sound = .default

@@ -117,6 +117,8 @@ public final class AstraPluginManager {
     private let lock = NSRecursiveLock()
     private var loaded: [LoadedPlugin] = []
     private var infos: [AstraPluginInfo] = []
+    /// The names of the enabled plugins' commands, without the dot. Under `lock`.
+    private var commandNames = Set<String>()
     private let infosPromise = ValuePromise<[AstraPluginInfo]>([], ignoreRepeated: true)
     private let commandsPromise = ValuePromise<[AstraPluginCommand]>([], ignoreRepeated: true)
     private var hideCache: [String: Bool] = [:]
@@ -184,6 +186,16 @@ public final class AstraPluginManager {
     /// The commands of the plugins that run now. Of two plugins with the same command the first gets it, as when it is sent.
     public var commands: Signal<[AstraPluginCommand], NoError> {
         return self.commandsPromise.get()
+    }
+
+    /// Whether the text is a command (".name arguments") of an enabled plugin.
+    public func isCommand(_ text: String) -> Bool {
+        guard text.hasPrefix("."), let name = text.dropFirst().split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false).first else {
+            return false
+        }
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.commandNames.contains(String(name))
     }
 
     public var enabledCount: Int {
@@ -337,6 +349,7 @@ public final class AstraPluginManager {
         self.lock.lock()
         self.loaded = loaded
         self.infos = infos
+        self.commandNames = Set(commands.map { $0.name })
         self.hideCache = [:]
         self.lock.unlock()
         self.infosPromise.set(infos)

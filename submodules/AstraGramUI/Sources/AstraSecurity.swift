@@ -80,6 +80,11 @@ public enum AstraChatLock {
         AstraChatLock.hiddenListUnlocked = AstraChatLock.hiddenListUnlocked || remembered.hiddenList
     }
 
+    /// Drops what waited for Face ID: the screens it belonged to are closed.
+    fileprivate static func forgetRemembered() {
+        AstraChatLock.beforeRelock = nil
+    }
+
     public static func relock() {
         AstraChatLock.unlocked.removeAll()
         AstraChatLock.settingsUnlocked = false
@@ -92,7 +97,7 @@ public enum AstraChatLock {
     }
 
     private static var isRussian: Bool {
-        return (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
+        return AstraInterfaceLanguage.isRussian
     }
 
     /// The one check every view of a locked chat goes through (opening it from any screen, a topic of it, a long-press
@@ -160,7 +165,12 @@ public enum AstraSecurityRuntime {
     /// button does; no button without an action). Set at launch by the app, which has the theme and the wallpaper.
     public static var makeCover: ((String, String, (() -> Void)?) -> UIView)?
 
+    /// Returns the app to its first screen, closing the chats opened over it. Set at launch by the app.
+    public static var closeOpenScreens: (() -> Void)?
+
     private static var isStarted = false
+    /// Copied while the app was away: not the app's own, so it is left as it is.
+    private static var ignorePasteboardUntilActive = false
     private static var lastHandledPasteboardChange: Int = -1
     private static let coverTag = 0x4153_5452
     /// A locked chat or the settings were open when the app left the screen: they stay covered until Face ID.
@@ -190,6 +200,7 @@ public enum AstraSecurityRuntime {
                 AstraSecurityRuntime.setLockCoverVisible(true)
             }
             AstraChatLock.relock()
+            AstraSecurityRuntime.ignorePasteboardUntilActive = true
         })
         // The app switcher shows a picture of the app taken when it stops being active: the cover is on it.
         for name in [UIApplication.willResignActiveNotification, UIScene.willDeactivateNotification] {
@@ -200,6 +211,14 @@ public enum AstraSecurityRuntime {
         for name in [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification] {
             let _ = center.addObserver(forName: name, object: nil, queue: .main, using: { _ in
                 AstraSecurityRuntime.setCoverVisible(false)
+                if AstraSecurityRuntime.ignorePasteboardUntilActive {
+                    // The system reports what other apps copied meanwhile on return; changing it would read it (with
+                    // the "Allow Paste" question) and clear another app's text.
+                    DispatchQueue.main.async {
+                        AstraSecurityRuntime.lastHandledPasteboardChange = UIPasteboard.general.changeCount
+                        AstraSecurityRuntime.ignorePasteboardUntilActive = false
+                    }
+                }
                 if AstraSecurityRuntime.pendingReauth && AstraSecurityRuntime.autoPrompt {
                     AstraSecurityRuntime.reauthenticate()
                 }
@@ -214,9 +233,19 @@ public enum AstraSecurityRuntime {
         guard AstraSecurityRuntime.pendingReauth, !AstraSecurityRuntime.isAuthenticating else {
             return
         }
+        if AstraSecurityRuntime.requiresDeviceOwner && !AstraBiometrics.isAvailable {
+            // The device passcode was removed while a hidden chat was open: nothing can unlock it now. The chat is
+            // closed instead of leaving the whole app under the cover for good.
+            AstraSecurityRuntime.closeOpenScreens?()
+            AstraChatLock.forgetRemembered()
+            AstraSecurityRuntime.requiresDeviceOwner = false
+            AstraSecurityRuntime.pendingReauth = false
+            AstraSecurityRuntime.setLockCoverVisible(false)
+            return
+        }
         AstraSecurityRuntime.isAuthenticating = true
         AstraSecurityRuntime.autoPrompt = false
-        let isRussian = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
+        let isRussian = AstraInterfaceLanguage.isRussian
         AstraBiometrics.authenticate(reason: isRussian ? "Разблокировать чат" : "Unlock the chat", requireDeviceOwner: requiresDeviceOwner, completion: { success in
             AstraSecurityRuntime.isAuthenticating = false
             if success {
@@ -263,7 +292,7 @@ public enum AstraSecurityRuntime {
     }
 
     private static func makeLockCover() -> UIView {
-        let isRussian = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru")
+        let isRussian = AstraInterfaceLanguage.isRussian
         let buttonTitle = isRussian ? "Разблокировать" : "Unlock"
         if let makeCover = AstraSecurityRuntime.makeCover {
             return makeCover(isRussian ? "AstraGram заблокирован" : "AstraGram Is Locked", buttonTitle, {
@@ -320,7 +349,7 @@ public enum AstraSecurityRuntime {
         guard settings.clipboardExpire || settings.clipboardLocalOnly else {
             return
         }
-        guard UIApplication.shared.applicationState == .active else {
+        guard UIApplication.shared.applicationState == .active, !AstraSecurityRuntime.ignorePasteboardUntilActive else {
             return
         }
         let pasteboard = UIPasteboard.general

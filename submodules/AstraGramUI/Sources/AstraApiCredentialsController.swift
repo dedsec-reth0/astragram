@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import BuildConfig
+import TelegramCore
 
 /// The screen where the user enters their own Telegram API ID and hash (from my.telegram.org). It is shown on the
 /// first launch, before anything else starts, and from AstraGram settings to change them.
@@ -21,8 +22,7 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
         self.baseAppBundleId = baseAppBundleId
         self.isInitialSetup = isInitialSetup
         self.completion = completion
-        let language = Locale.preferredLanguages.first?.lowercased() ?? ""
-        self.isRussian = language.hasPrefix("ru") || language.hasPrefix("uk") || language.hasPrefix("be")
+        self.isRussian = AstraInterfaceLanguage.isRussian
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -207,8 +207,7 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
 
 public extension AstraApiCredentialsController {
     private static var isRussianLocale: Bool {
-        let language = Locale.preferredLanguages.first?.lowercased() ?? ""
-        return language.hasPrefix("ru") || language.hasPrefix("uk") || language.hasPrefix("be")
+        return AstraInterfaceLanguage.isRussian
     }
 
     /// Whether a login error from Telegram means the API ID and Hash themselves were refused.

@@ -24,8 +24,7 @@ public enum AstraUpdateChecker {
     }
 
     private static var isRussian: Bool {
-        let language = Locale.preferredLanguages.first?.lowercased() ?? ""
-        return language.hasPrefix("ru") || language.hasPrefix("uk") || language.hasPrefix("be")
+        return AstraInterfaceLanguage.isRussian
     }
 
     private static func t(_ ru: String, _ en: String) -> String {
@@ -128,7 +127,9 @@ public enum AstraUpdateChecker {
     }
 
     private static func presentUpdate(_ release: Release, from controller: UIViewController, allowSkip: Bool) {
-        var message = AstraUpdateChecker.t("Версия \(release.version) (\(release.build)). Обновление устанавливает AltStore, данные и вход сохранятся.", "Version \(release.version) (\(release.build)). AltStore installs the update; your data and login are kept.")
+        // The version people see elsewhere: one step per build after 103783 (as in astragram/ci/publish_release.py).
+        let version = (release.build > 103783 ? "1.0.\(release.build - 103783)" : "1.0.0") + " (Telegram \(release.version))"
+        var message = AstraUpdateChecker.t("Версия \(version). Обновление устанавливает AltStore, данные и вход сохранятся.", "Version \(version). AltStore installs the update; your data and login are kept.")
         let notes = release.notes.components(separatedBy: "\n").first?.trimmingCharacters(in: .whitespaces) ?? ""
         if !notes.isEmpty {
             message += "\n\n" + notes

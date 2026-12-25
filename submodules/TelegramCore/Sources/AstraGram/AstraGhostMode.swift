@@ -146,6 +146,11 @@ public enum AstraGhostMode {
             guard let network = network else {
                 return false
             }
+            // `Account` stores this value itself at every start; it says nothing about the server, and answering it with
+            // "offline" would move "last seen" to now each time the app starts.
+            if until == Int32.max - 1 {
+                return false
+            }
             // "Was online at" is stored the same way, with a time that has passed.
             return until > Int32(network.globalTime) + 2
         }
@@ -222,7 +227,7 @@ public enum AstraGhostMode {
     /// Called when the user sends a message: with "mark read after send" on, the chat's read state is pushed once.
     /// Not for a message sent via schedule while the online status is hidden: reading a chat shows the account online,
     /// which is what sending via schedule avoids.
-    static func didSendMessage(account: Account, peerId: PeerId, scheduled: Bool) {
+    static func didSendMessage(account: Account, peerId: PeerId, message: EnqueueMessage?, scheduled: Bool) {
         let settings = AstraGramSettings.current
         guard settings.hideReadReceipts && settings.markReadAfterSend else {
             return
@@ -230,17 +235,132 @@ public enum AstraGhostMode {
         if scheduled && settings.hideOnlineStatus {
             return
         }
-        AstraGhostMode.pushReadStateOnce(account: account, peerId: peerId)
+        AstraGhostMode.pushThreadOrChatReadState(account: account, peerId: peerId, threadId: { transaction in
+            return message.flatMap { AstraGhostMode.threadId(transaction: transaction, peerId: peerId, message: $0) }
+        })
     }
 
     /// Called when the user reacts to a message or votes in a poll: with "mark read after reaction" on, the chat's
     /// read state is pushed once.
-    static func didInteract(account: Account, peerId: PeerId) {
+    static func didInteract(account: Account, messageId: MessageId) {
         let settings = AstraGramSettings.current
         guard settings.hideReadReceipts && settings.markReadAfterReaction else {
             return
         }
-        AstraGhostMode.pushReadStateOnce(account: account, peerId: peerId)
+        AstraGhostMode.pushThreadOrChatReadState(account: account, peerId: messageId.peerId, threadId: { transaction in
+            return transaction.getMessage(messageId)?.threadId
+        })
+    }
+
+    /// The thread an outgoing message goes to, as `enqueueMessages` finds it; nil when it names none.
+    private static func threadId(transaction: Transaction, peerId: PeerId, message: EnqueueMessage) -> Int64? {
+        switch message {
+        case let .message(_, _, _, _, threadId, replyToMessageId, _, _, _, _):
+            if let threadId = threadId {
+                return threadId
+            }
+            guard let replyId = replyToMessageId?.messageId, replyId.peerId == peerId else {
+                return nil
+            }
+            if transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: Int64(replyId.id)) != nil {
+                // A topic's messages reply to its first one, which is usually not stored.
+                return Int64(replyId.id)
+            }
+            return transaction.getMessage(replyId)?.threadId
+        case let .forward(_, threadId, _, attributes, _):
+            if let threadId = threadId {
+                return threadId
+            }
+            for attribute in attributes {
+                if let attribute = attribute as? ReplyMessageAttribute, let threadMessageId = attribute.threadMessageId {
+                    return Int64(threadMessageId.id)
+                }
+            }
+            return nil
+        }
+    }
+
+    /// How far the thread is read on this device: a topic's own record, or for a post's comments the mark kept with the
+    /// post.
+    static func localThreadReadMark(transaction: Transaction, peerId: PeerId, threadId: Int64) -> Int32? {
+        if let data = transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: threadId)?.data.get(MessageHistoryThreadData.self) {
+            return data.maxIncomingReadId > 0 ? data.maxIncomingReadId : nil
+        }
+        guard peerId.namespace == Namespaces.Peer.CloudChannel, let root = transaction.getMessage(MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: Int32(clamping: threadId))) else {
+            return nil
+        }
+        for case let source as SourceReferenceMessageAttribute in root.attributes {
+            guard let post = transaction.getMessage(source.messageId) else {
+                continue
+            }
+            for case let thread as ReplyThreadMessageAttribute in post.attributes {
+                return thread.maxReadMessageId
+            }
+        }
+        return nil
+    }
+
+    /// Sends the read state of the thread the user has just written or reacted in. A topic is read on the server by its
+    /// own request, not by the chat's, so in a forum only the topic's is sent (both when the forum is shown as one
+    /// chat). Elsewhere the chat's is sent as always, and with it that of a post's comments read on this device.
+    private static func pushThreadOrChatReadState(account: Account, peerId: PeerId, threadId resolveThreadId: @escaping (Transaction) -> Int64?) {
+        let _ = (account.postbox.transaction { transaction -> Bool in
+            guard let peer = transaction.getPeer(peerId), peerId.namespace != Namespaces.Peer.SecretChat else {
+                return true
+            }
+            var threadId = resolveThreadId(transaction)
+            if threadId == Message.newTopicThreadId {
+                threadId = nil
+            }
+            if threadId == nil, peer is TelegramChannel, peer.isForum {
+                // The General topic.
+                threadId = 1
+            }
+            guard let threadId = threadId else {
+                return true
+            }
+            let pushesChat: Bool
+            if !peer.isForumOrMonoForum || peer.displayForumAsTabs {
+                pushesChat = true
+            } else {
+                pushesChat = (transaction.getPeerCachedData(peerId: peerId) as? CachedChannelData)?.viewForumAsMessages.knownValue ?? false
+            }
+            // Outside of forums every channel message is of thread 1, which is the chat itself.
+            if peer.isForumOrMonoForum || threadId != 1, let mark = AstraGhostMode.localThreadReadMark(transaction: transaction, peerId: peerId, threadId: threadId) {
+                addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: mark)
+            }
+            return pushesChat
+        }).start(next: { pushesChat in
+            if pushesChat {
+                AstraGhostMode.pushReadStateOnce(account: account, peerId: peerId)
+            }
+        })
+    }
+
+    /// "Read until here" in a topic or a post's comments: reads that thread up to `index`, here and on the server (also
+    /// in ghost mode), and leaves the other topics alone.
+    static func readThread(transaction: Transaction, stateManager: AccountStateManager, index: MessageIndex, threadId: Int64) {
+        let peerId = index.id.peerId
+        if var data = transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: threadId)?.data.get(MessageHistoryThreadData.self), index.id.id > data.maxIncomingReadId {
+            if let count = transaction.getThreadMessageCount(peerId: peerId, threadId: threadId, namespace: Namespaces.Message.Cloud, fromIdExclusive: data.maxIncomingReadId, toIndex: index) {
+                data.incomingUnreadCount = max(0, data.incomingUnreadCount - Int32(count))
+                data.maxIncomingReadId = index.id.id
+                data.maxKnownMessageId = max(data.maxKnownMessageId, index.id.id)
+                if let entry = StoredMessageHistoryThreadInfo(data) {
+                    transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: threadId, info: entry)
+                }
+            }
+            // As when a topic is read by scrolling: with no topic unread the forum itself is read.
+            if data.incomingUnreadCount == 0, let peer = transaction.getPeer(peerId), peer.isForumOrMonoForum {
+                let hasUnreadTopics = transaction.getMessageHistoryThreadIndex(peerId: peerId, limit: 100).contains(where: { item in
+                    return (transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: item.threadId)?.data.get(MessageHistoryThreadData.self)?.incomingUnreadCount ?? 0) != 0
+                })
+                if !hasUnreadTopics {
+                    _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index)
+                }
+            }
+        }
+        addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: index.id.id)
     }
 
     static func pushReadStateOnce(account: Account, peerId: PeerId) {

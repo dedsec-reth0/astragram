@@ -2913,6 +2913,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             if case let .chat(lockedItemPeer) = contentPeer, AstraGramSettings.current.lockedChats.contains(lockedItemPeer.peerId.toInt64()) {
                 astraChatLocked = true
             }
+            // AstraGram: a message the chat does not show (filters, blocked users, hidden by hand) is not previewed either.
+            var astraMessageHidden = false
+            if !astraChatLocked, case .chat = contentPeer {
+                astraMessageHidden = messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage()) })
+            }
 
             var hideAuthor = false
             switch contentPeer {
@@ -2954,7 +2959,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     
                     if astraChatLocked {
                         initialHideAuthor = true
-                        messageText = item.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Чат заблокирован" : "Chat is locked"
+                        messageText = item.presentationData.strings.baseLanguageCode.astraUsesRussianTexts ? "Чат заблокирован" : "Chat is locked"
+                        messageEntities = []
+                        spoilers = nil
+                        customEmojiRanges = nil
+                        richTextPreview = nil
+                    } else if astraMessageHidden {
+                        initialHideAuthor = true
+                        messageText = item.presentationData.strings.baseLanguageCode.astraUsesRussianTexts ? "Сообщение скрыто" : "Message hidden"
                         messageEntities = []
                         spoilers = nil
                         customEmojiRanges = nil
@@ -3404,7 +3416,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             attributedText = mutableAttributedText
                         }
                         
-                        if !ignoreForwardedIcon {
+                        if !ignoreForwardedIcon && !astraChatLocked && !astraMessageHidden {
                             if case .savedMessagesChats = item.chatListLocation {
                             } else if let forwardInfo = message.forwardInfo, !forwardInfo.flags.contains(.isImported) && !message.id.peerId.isVerificationCodes {
                                 messageTypeIcon = .forward
@@ -3461,7 +3473,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             }
                             
                             for message in messages {
-                                if contentImageSpecs.count >= 3 || astraChatLocked {
+                                if contentImageSpecs.count >= 3 || astraChatLocked || astraMessageHidden {
                                     break
                                 }
                                 
