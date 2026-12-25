@@ -92,7 +92,7 @@ public final class SharedWakeupManager {
     private var keepIdleDisposable: Disposable?
     private var silenceAudioRenderer: MediaPlayerAudioRenderer?
     // AstraGram: stays connected in the background (there are no push notifications for a sideloaded app).
-    private let astraKeepAlive = AstraBackgroundKeepAlive()
+    private let astraKeepAlive: AstraBackgroundKeepAlive
     
     private var accountsAndTasks: [(Account, Bool, AccountTasks)] = []
     
@@ -118,6 +118,7 @@ public final class SharedWakeupManager {
         
         self.beginBackgroundTask = beginBackgroundTask
         self.endBackgroundTask = endBackgroundTask
+        self.astraKeepAlive = AstraBackgroundKeepAlive(beginBackgroundTask: beginBackgroundTask, endBackgroundTask: endBackgroundTask)
         self.backgroundTimeRemaining = backgroundTimeRemaining
         self.acquireIdleExtension = acquireIdleExtension
         self.presentationData = presentationData
@@ -147,7 +148,7 @@ public final class SharedWakeupManager {
         })
         #endif
         
-        // AstraGram: the keep-alive audio was interrupted or resumed.
+        // AstraGram: the keep-alive audio started, failed to start, or was interrupted.
         self.astraKeepAlive.activeUpdated = { [weak self] in
             self?.checkTasks()
         }
