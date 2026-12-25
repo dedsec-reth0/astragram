@@ -687,6 +687,8 @@ class DefaultIntentHandler: INExtension, INSendMessageIntentHandling, INSearchFo
             |> castError(IntentHandlingError.self)
             |> take(1)
             |> mapToSignal { _ -> Signal<[INMessage], IntentHandlingError> in
+                // AstraGram: the locked chats may have changed since this process started.
+                AstraGramSettings.reload()
                 let scope = messageSearchScope(for: intent)
                 Logger.shared.log("SiriIntents", "INSearchForMessagesIntent notificationIdentifiers: \(intent.notificationIdentifiers ?? []), operator: \(intent.notificationIdentifiersOperator.rawValue), identifiers: \(intent.identifiers ?? []), scope: \(scope)")
 
@@ -960,7 +962,7 @@ class DefaultIntentHandler: INExtension, INSendMessageIntentHandling, INSearchFo
                     if let searchTerm = searchTerm {
                         if !searchTerm.isEmpty {
                             for renderedPeer in transaction.searchPeers(query: searchTerm, predicate: nil) {
-                                if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted {
+                                if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted, !AstraHiddenChats.isHiddenInAppGroup(peer.id.toInt64(), accountPeerId: accountPeerId.toInt64()) {
                                     peers.append(peer)
                                 }
                             }
@@ -971,7 +973,7 @@ class DefaultIntentHandler: INExtension, INSendMessageIntentHandling, INSearchFo
                         }
                     } else {
                         for renderedPeer in transaction.getTopChatListEntries(groupId: .root, count: 50) {
-                            if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted {
+                            if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted, !AstraHiddenChats.isHiddenInAppGroup(peer.id.toInt64(), accountPeerId: accountPeerId.toInt64()) {
                                 peers.append(peer)
                             }
                         }
@@ -1118,7 +1120,7 @@ private final class WidgetIntentHandler {
                     if let searchTerm = searchTerm {
                         if !searchTerm.isEmpty {
                             for renderedPeer in transaction.searchPeers(query: searchTerm, predicate: nil) {
-                                if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted {
+                                if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted, !AstraHiddenChats.isHiddenInAppGroup(peer.id.toInt64(), accountPeerId: accountPeerId.toInt64()) {
                                     peers.append(peer)
                                 }
                             }
@@ -1129,7 +1131,7 @@ private final class WidgetIntentHandler {
                         }
                     } else {
                         for renderedPeer in transaction.getTopChatListEntries(groupId: .root, count: 50) {
-                            if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted {
+                            if let peer = renderedPeer.peer, !(peer is TelegramSecretChat), !peer.isDeleted, !AstraHiddenChats.isHiddenInAppGroup(peer.id.toInt64(), accountPeerId: accountPeerId.toInt64()) {
                                 peers.append(peer)
                             }
                         }
@@ -1190,7 +1192,7 @@ private final class WidgetIntentHandler {
                     var peers: [Peer] = []
                     
                     for id in _internal_getRecentPeers(transaction: transaction) {
-                        if let peer = transaction.getPeer(id), !(peer is TelegramSecretChat), !peer.isDeleted {
+                        if let peer = transaction.getPeer(id), !(peer is TelegramSecretChat), !peer.isDeleted, !AstraHiddenChats.isHiddenInAppGroup(peer.id.toInt64(), accountPeerId: accountPeerId.toInt64()) {
                             peers.append(peer)
                         }
                         if peers.count >= 8 {

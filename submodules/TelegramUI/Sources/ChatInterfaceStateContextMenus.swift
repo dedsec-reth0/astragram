@@ -1445,9 +1445,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Fave"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         f(.default)
-                        let _ = enqueueMessages(account: context.account, peerId: context.account.peerId, messages: [
-                            .forward(source: astraMessage.id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
-                        ]).startStandalone()
+                        let _ = enqueueMessages(account: context.account, peerId: context.account.peerId, messages: messages.map { message in
+                            return .forward(source: message.id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+                        }).startStandalone()
                         controllerInteraction.displayUndo(.info(title: nil, text: astraStrings.savedToSavedMessages, timeout: 2.0, customUndoText: nil))
                     })))
                 }
@@ -1586,7 +1586,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/EyeLocked"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     f(.default)
-                    let _ = AstraMessageActions.hideLocally(account: context.account, id: astraMessage.id).startStandalone()
+                    // An album is hidden whole.
+                    let _ = AstraMessageActions.hideLocally(account: context.account, ids: messages.map { $0.id }).startStandalone()
                     controllerInteraction.displayUndo(.info(title: nil, text: astraStrings.hiddenDone, timeout: 2.0, customUndoText: nil))
                 })))
 
@@ -3262,6 +3263,14 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
             
             if !isShareProtected && !isExternalShareProtected {
                 optionsMap[id]!.insert(.externalShare)
+            }
+
+            // AstraGram: a message kept as deleted exists on this device only: anyone may remove it here, and nobody
+            // can delete or report it on the server.
+            if let message = getMessage(id), message.astraDeletedAt != nil {
+                optionsMap[id]!.remove(.deleteGlobally)
+                optionsMap[id]!.remove(.report)
+                optionsMap[id]!.insert(.deleteLocally)
             }
         }
                 

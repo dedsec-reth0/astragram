@@ -52,15 +52,19 @@ public enum AstraMessageActions {
         }
     }
 
-    /// "Hide message": hides the message on this device only.
-    public static func hideLocally(account: Account, id: MessageId) -> Signal<Void, NoError> {
-        AstraHiddenMessages.add(id)
-        // Rewriting the message unchanged makes open chats rebuild their history, which now leaves it out.
+    /// "Hide message": hides the messages (one, or an album) on this device only.
+    public static func hideLocally(account: Account, ids: [MessageId]) -> Signal<Void, NoError> {
+        for id in ids {
+            AstraHiddenMessages.add(id)
+        }
+        // Rewriting the messages unchanged makes open chats rebuild their history, which now leaves them out.
         return account.postbox.transaction { transaction -> Void in
-            transaction.updateMessage(id, update: { currentMessage in
-                let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
-                return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: currentMessage.attributes, media: currentMessage.media))
-            })
+            for id in ids {
+                transaction.updateMessage(id, update: { currentMessage in
+                    let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
+                    return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: currentMessage.attributes, media: currentMessage.media))
+                })
+            }
         }
     }
 
