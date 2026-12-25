@@ -177,7 +177,8 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
             self.call.toggleIsMuted()
         }
         if AstraGramSettings.current.soundpadInCalls {
-            self.callScreen.astraSoundpad = (AstraStrings(presentationData.strings).soundpad, { [weak self] in
+            // Lowercase, as the labels of the other buttons.
+            self.callScreen.astraSoundpad = (AstraStrings(presentationData.strings).soundpad.lowercased(), { [weak self] in
                 guard let self else {
                     return
                 }
