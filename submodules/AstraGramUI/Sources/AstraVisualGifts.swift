@@ -324,7 +324,7 @@ public enum AstraVisualGifts {
         case failed
     }
 
-    /// Gives `gift` to `to` for free: it shows on their profile in AstraGram, from this account.
+    /// Gives `gift` to `to`: it shows on their profile in AstraGram, from this account.
     static func give(context: AccountContext, to: EnginePeer.Id, gift: Int64, text caption: String = "", anonymous: Bool = false, completion: @escaping (GiveResult) -> Void) {
         let accountPeerId = context.account.peerId
         var change = AstraStreakBot.VisualGiftsChange()
@@ -352,6 +352,19 @@ public enum AstraVisualGifts {
                 }
                 AstraVisualGifts.storeReceived(received, accountPeerId: accountPeerId)
                 completion(.given)
+            }
+        })
+    }
+
+    /// Puts one more gift of a kind the account has on its profile: such a gift is kept as one given by the account itself.
+    static func addAnother(context: AccountContext, gift: Int64, completion: @escaping (ChangeResult) -> Void) {
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.send = (to: context.account.peerId.id._internalGetInt64Value(), gift: gift, text: "", anonymous: false)
+        AstraVisualGifts.change(context: context, change, completion: { result, answer in
+            if case .done = result, answer?.sent == nil {
+                completion(.failed)
+            } else {
+                completion(result)
             }
         })
     }
@@ -612,35 +625,53 @@ public enum AstraVisualGifts {
     /// The most gifts one craft takes (as on Telegram).
     static let maxCraftGifts = 4
 
-    /// The chance of a craft of `count` gifts, in percent. The server rolls it; these are the same numbers.
-    static func craftChance(count: Int) -> Int {
-        switch count {
-        case 2:
-            return 40
-        case 3:
-            return 65
-        case 4:
-            return 90
-        default:
-            return 0
-        }
-    }
+    /// The least: AstraGram's own rule.
+    static let minCraftGifts = 3
 
-    /// The models only crafting gives, of Telegram's list for a gift.
-    static func craftedModels(_ attributes: [StarGift.UniqueGift.Attribute]) -> [(name: String, rarity: StarGift.UniqueGift.Attribute.Rarity)] {
-        return attributes.compactMap { attribute in
-            if case let .model(name, _, rarity, crafted) = attribute, crafted {
-                return (name, rarity)
+    /// What each gift added to the first gives, in thousandths (as on Telegram). The server rolls the same chance.
+    static let craftAddedPermille: Int32 = 250
+
+    /// The models a craft of a gift that looks as `current` can give: those only crafting gives, or, when Telegram has
+    /// none of this gift, the rarest quarter of its usual ones.
+    static func craftedModels(_ attributes: [StarGift.UniqueGift.Attribute], current: String) -> [(name: String, rarity: StarGift.UniqueGift.Attribute.Rarity)] {
+        var crafted: [(name: String, rarity: StarGift.UniqueGift.Attribute.Rarity)] = []
+        var usual: [(name: String, rarity: StarGift.UniqueGift.Attribute.Rarity)] = []
+        for attribute in attributes {
+            if case let .model(name, _, rarity, isCrafted) = attribute {
+                if isCrafted {
+                    crafted.append((name, rarity))
+                } else {
+                    usual.append((name, rarity))
+                }
             }
-            return nil
         }
+        if crafted.isEmpty {
+            func order(_ rarity: StarGift.UniqueGift.Attribute.Rarity) -> Int32 {
+                switch rarity {
+                case let .permille(value):
+                    return value
+                case .uncommon:
+                    return 50
+                case .rare:
+                    return 20
+                case .epic:
+                    return 8
+                case .legendary:
+                    return 3
+                }
+            }
+            crafted = Array(usual.sorted(by: { order($0.rarity) < order($1.rarity) }).prefix(max(3, usual.count / 4)))
+        }
+        // A lucky craft always changes the model, where there is another.
+        let others = crafted.filter { $0.name != current }
+        return others.isEmpty ? crafted : others
     }
 
     enum CraftResult {
         case crafted(AstraUniqueLook, rarity: StarGift.UniqueGift.Attribute.Rarity)
         /// Every gift put in is used up.
         case unlucky
-        /// Telegram has no crafted models of this gift.
+        /// Telegram's list of the gift's models did not come.
         case notCraftable
         case failed
     }
@@ -649,14 +680,14 @@ public enum AstraVisualGifts {
     /// pattern and the backdrop of one of the gifts put in. The others are used up, and on failure `entry` too.
     static func craft(context: AccountContext, entry: Entry, others: [Entry], completion: @escaping (CraftResult) -> Void) {
         let accountPeerId = context.account.peerId
-        guard let look = entry.meta.unique, !others.isEmpty, others.count < AstraVisualGifts.maxCraftGifts else {
+        guard let look = entry.meta.unique, others.count + 1 >= AstraVisualGifts.minCraftGifts, others.count < AstraVisualGifts.maxCraftGifts else {
             completion(.failed)
             return
         }
         let _ = (AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
         |> take(1)
         |> deliverOnMainQueue).start(next: { attributes in
-            let models = AstraVisualGifts.craftedModels(attributes[entry.gift] ?? [])
+            let models = AstraVisualGifts.craftedModels(attributes[entry.gift] ?? [], current: look.model)
             // The rarer, the less often, in the proportions the names suggest.
             func weight(_ rarity: StarGift.UniqueGift.Attribute.Rarity) -> Int {
                 switch rarity {
@@ -776,20 +807,18 @@ public enum AstraVisualGifts {
             }
             return result
         }
-        let craftable = Atomic<Set<Int64>>(value: Set())
         let gifts = AstraVisualGifts.entriesSignal(accountPeerId: accountPeerId, peerId: accountPeerId)
         |> take(1)
         |> mapToSignal { entries -> Signal<[ProfileGiftsContext.State.StarGift], NoError> in
             let entries = entries.filter { $0.meta.unique != nil }
             return combineLatest(AstraVisualGifts.attributes(context: context, giftIds: Set(entries.map { $0.gift })), catalog)
             |> map { attributes, catalog -> [ProfileGiftsContext.State.StarGift] in
-                let _ = craftable.swap(Set(attributes.filter { !AstraVisualGifts.craftedModels($0.value).isEmpty }.map { $0.key }))
                 return entries.compactMap { entry -> ProfileGiftsContext.State.StarGift? in
                     guard let gift = catalog[entry.gift], let look = entry.meta.unique, let unique = AstraVisualGifts.uniqueGift(gift: gift, look: look, attributes: attributes[entry.gift] ?? [], ownerPeerId: accountPeerId) else {
                         return nil
                     }
                     let slug = AstraVisualGifts.craftSlug(entry)
-                    return AstraVisualGifts.item(gift: gift, entry: entry, fromPeer: nil, unique: unique.astraForCraft(slug: slug, chancePermille: nil), reference: .slug(slug: slug))
+                    return AstraVisualGifts.item(gift: gift, entry: entry, fromPeer: nil, unique: unique.astraForCraft(slug: slug, chancePermille: AstraVisualGifts.craftAddedPermille), reference: .slug(slug: slug))
                 }
             }
         }
@@ -834,10 +863,27 @@ public enum AstraVisualGifts {
                 }
                 |> runOn(Queue.mainQueue())
             },
-            canBeFirst: { gift in
-                return craftable.with { $0 }.contains(gift)
+            attributes: { gift in
+                var current = ""
+                for attribute in gift.attributes {
+                    if case let .model(name, _, _, _) = attribute {
+                        current = name
+                    }
+                }
+                return AstraVisualGifts.attributes(context: context, giftIds: [gift.giftId])
+                |> map { attributes in
+                    let attributes = attributes[gift.giftId] ?? []
+                    let names = Set(AstraVisualGifts.craftedModels(attributes, current: current).map { $0.name })
+                    return attributes.map { attribute in
+                        if case let .model(name, file, rarity, crafted) = attribute {
+                            return .model(name: name, file: file, rarity: rarity, crafted: crafted || names.contains(name))
+                        }
+                        return attribute
+                    }
+                }
             },
-            chances: [0, 0] + (2 ... AstraVisualGifts.maxCraftGifts).map { Int32(AstraVisualGifts.craftChance(count: $0)) * 10 }
+            minGifts: AstraVisualGifts.minCraftGifts,
+            addedPermille: AstraVisualGifts.craftAddedPermille
         )
     }
 
@@ -891,10 +937,10 @@ public enum AstraVisualGifts {
         let _ = enqueueMessages(account: context.account, peerId: to, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
     }
 
-    /// Telegram has no unique versions of some gifts (`AstraGiftCatalog.hasNoUniqueVersions`). AstraGram's keep the
-    /// gift's own model and take the patterns and backdrops of another gift, `donor`: the same one on every device, so
+    /// Telegram has no unique versions of some gifts (`AstraGiftCatalog.hasNoUniqueVersions`). AstraGram's have the
+    /// gift's own animation in other colours for models and take the patterns and backdrops of another gift, `donor`: the same one on every device, so
     /// that all of them draw one look.
-    private static func ordinaryAttributes(gift: StarGift.Gift, donor: [StarGift.UniqueGift.Attribute]) -> [StarGift.UniqueGift.Attribute] {
+    private static func ordinaryAttributes(models: [StarGift.UniqueGift.Attribute], donor: [StarGift.UniqueGift.Attribute]) -> [StarGift.UniqueGift.Attribute] {
         let looks = donor.filter { attribute in
             switch attribute {
             case .pattern, .backdrop:
@@ -903,7 +949,7 @@ public enum AstraVisualGifts {
                 return false
             }
         }
-        return looks.isEmpty ? [] : [.model(name: "Classic", file: gift.file, rarity: .permille(1000), crafted: false)] + looks
+        return looks.isEmpty ? [] : models + looks
     }
 
     /// The variants an upgrade spins through: Telegram's preview, or some of AstraGram's own ones for a gift
@@ -912,7 +958,7 @@ public enum AstraVisualGifts {
         guard gift.upgradeStars == nil else {
             return context.engine.payments.starGiftUpgradePreview(giftId: gift.id)
         }
-        return AstraVisualGifts.attributes(context: context, giftIds: [gift.id])
+        return AstraVisualGifts.attributes(context: context, giftIds: [gift.id], waitsForModels: true)
         |> take(1)
         |> map { attributes -> StarGiftUpgradePreview? in
             let all = attributes[gift.id] ?? []
@@ -929,8 +975,9 @@ public enum AstraVisualGifts {
         }
     }
 
-    /// Telegram's unique-gift attributes of each of `giftIds` (cached by Telegram's own code).
-    static func attributes(context: AccountContext, giftIds: Set<Int64>) -> Signal<[Int64: [StarGift.UniqueGift.Attribute]], NoError> {
+    /// Telegram's unique-gift attributes of each of `giftIds` (cached by Telegram's own code). The models
+    /// AstraGram makes itself (`AstraGiftModels`) come later in a second value, or in the first with `waitsForModels`.
+    static func attributes(context: AccountContext, giftIds: Set<Int64>, waitsForModels: Bool = false) -> Signal<[Int64: [StarGift.UniqueGift.Attribute]], NoError> {
         if giftIds.isEmpty {
             return .single([:])
         }
@@ -958,9 +1005,12 @@ public enum AstraVisualGifts {
                     return telegrams
                     |> map { (id, $0) }
                 }
-                let own = context.engine.payments.getStarGiftUpgradeAttributes(giftId: donor)
+                let donorAttributes = context.engine.payments.getStarGiftUpgradeAttributes(giftId: donor)
                 |> take(1)
-                |> map { AstraVisualGifts.ordinaryAttributes(gift: gift, donor: $0 ?? []) }
+                let own = combineLatest(AstraGiftModels.models(context: context, gift: gift, waits: waitsForModels), donorAttributes)
+                |> map { models, donor in
+                    return AstraVisualGifts.ordinaryAttributes(models: models, donor: donor ?? [])
+                }
                 if AstraGiftCatalog.hasNoUniqueVersions(gift) {
                     return own
                     |> map { (id, $0) }
@@ -1038,6 +1088,11 @@ public enum AstraVisualGifts {
         for (_, worn) in AstraVisualGifts.wornByAccount {
             all.merge(worn, uniquingKeysWith: { lhs, _ in lhs })
         }
+        // Each account of this device knows best what it wears itself: another one may still remember a gift taken off.
+        for (account, worn) in AstraVisualGifts.wornByAccount {
+            let own = account.id._internalGetInt64Value()
+            all[own] = worn[own]
+        }
         let uniqueIds = Set(all.values.filter { $0.unique != nil }.map { $0.gift })
         let catalog = AstraGiftCatalog.gifts(context: context)
         |> filter { $0 != nil }
@@ -1063,7 +1118,8 @@ public enum AstraVisualGifts {
                     for attribute in unique.attributes {
                         switch attribute {
                         case let .model(_, file, _, _):
-                            modelFile = file.fileId.id
+                            // A name's status draws Telegram's files only: a model made here stays the gift's own there.
+                            modelFile = file.fileId.namespace == Namespaces.Media.LocalFile ? gift.file.fileId.id : file.fileId.id
                         case let .pattern(_, file, _):
                             patternFile = file.fileId.id
                         case let .backdrop(_, _, innerColor, outerColor, patternColor, textColor, _):

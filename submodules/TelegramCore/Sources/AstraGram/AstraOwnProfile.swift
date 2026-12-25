@@ -101,7 +101,7 @@ public struct AstraSharedProfile: Codable, Equatable {
 }
 
 /// AstraGram: balances, a rating, a number, a check mark and usernames the user made up for their own profile. Only drawn:
-/// nothing that spends, buys or signs in reads them. The Stars and Gram balances and the number never leave this device (a
+/// nothing that spends, buys or signs in on Telegram reads them (AstraGram's visual gifts take their price from the Stars). The Stars and Gram balances and the number never leave this device (a
 /// made-up balance or somebody else's number could deceive people). The rating, the wallet, the check mark and the
 /// usernames nobody has go to the streak bot's server, for other AstraGram users, whose apps call them visual in words and
 /// draw the check mark in a colour Telegram does not use. Each is drawn with `mark` where the settings ask for it: by

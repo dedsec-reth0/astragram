@@ -194,8 +194,9 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('A', { send: { to: 200, gift: '5170145012310081615' }, check: [] });
   check('gift sent', typeof r.body.sent, 'number');
   const sentId = r.body.sent;
-  r = await gifts('A', { send: { to: 100, gift: '5170145012310081615' } });
-  check('no gift to oneself', r.status, 400);
+  r = await gifts('A', { send: { to: 100, gift: '5170145012310081615' }, check: [] });
+  check('a gift bought for oneself', typeof r.body.sent, 'number');
+  await gifts('A', { hide: [r.body.sent], check: [] });
   r = await gifts('A', { send: { to: 200, gift: 'x' } });
   check('no junk gift id', r.status, 400);
   r = await gifts('C', { check: [] });
@@ -365,6 +366,8 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('five are too many', (await craft(['o11', 'o12', 'o13', 'o14', 'o15'])).status, 400);
   check('only upgraded gifts are crafted', (await craft(['o11', 'o14'])).status, 400);
   check('only own gifts are crafted', (await craft(['o11', 'o5170145012310081615'])).status, 400);
+  const craft2 = (refs) => gifts('C', { craft: { v: 2, refs, model: 'Crafted', pattern: 'P2', backdrop: 'B2' }, check: [] });
+  check('from 1.0.89 a craft takes three gifts at least', (await craft2(['o11', 'o12'])).status, 400);
   const realRandom = Math.random;
   Math.random = () => 0;
   r = await craft(['o11', 'o12']);
@@ -373,6 +376,18 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   Math.random = () => 0.999;
   r = await craft(['o11', 'o13']);
   check('a failed craft uses up both', [r.body.crafted.success, r.body.crafted.u, r.body.mine, r.body.mineMeta['11']], [false, undefined, ['14'], undefined]);
+  // Several gifts of one kind, bought for oneself; three of them have a chance of 50%.
+  const bought = [];
+  for (let i = 0; i < 6; i++) bought.push(`r${(await gifts('C', { send: { to: 200, gift: '11' }, check: [] })).body.sent}`);
+  check('one buys several gifts of a kind', new Set(bought).size, 6);
+  for (const ref of bought) await gifts('C', { upgrade: { ref, model: 'M', pattern: 'P', backdrop: 'B' }, check: [] });
+  Math.random = () => 0.49;
+  r = await craft2(bought.slice(0, 3));
+  check('three gifts: under 50% is luck', r.body.crafted.success, true);
+  Math.random = () => 0.51;
+  r = await craft2(bought.slice(3));
+  check('three gifts: over 50% is not', r.body.crafted.success, false);
+  await gifts('C', { hide: [Number(bought[0].slice(1))], check: [] });
   Math.random = realRandom;
   await gifts('C', { gifts: [], check: [] });
 

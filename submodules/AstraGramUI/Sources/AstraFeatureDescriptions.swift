@@ -124,7 +124,7 @@ extension AstraStrings {
         case 202: return ru ? "Публикации из ваших каналов в одной ленте. Скрытые и заблокированные чаты исключены." : "Posts from your channels in one feed. Hidden and locked chats are excluded."
         case 119: return ru ? "Материал стеклянных панелей: как в Telegram, прозрачный или матовый." : "Glass panel material: Telegram's, clear or matte."
         case 120: return ru ? "Кнопки пружинят при нажатии." : "Buttons spring when pressed."
-        case 142: return ru ? "Надпись AstraGram на бесплатных подарках AstraGram." : "The AstraGram label on AstraGram's free gifts."
+        case 142: return ru ? "Надпись AstraGram на подарках AstraGram." : "The AstraGram label on AstraGram's gifts."
         case 122: return ru ? "Значок AstraGram у вашего имени — его видят другие пользователи AstraGram." : "An AstraGram badge by your name that other AstraGram users see."
         case 124: return ru ? "Огоньки: дни подряд, когда вы переписываетесь с человеком." : "Streaks: days in a row you and someone write to each other."
         default: return nil

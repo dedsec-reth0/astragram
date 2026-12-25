@@ -9,19 +9,23 @@ import ComponentFlow
 import GiftItemComponent
 import UndoUI
 
-/// AstraGram: the gift shop. Every gift Telegram sells (sold-out ones included) in a grid; the chosen ones go on the
-/// user's profile as visual gifts (`AstraVisualGifts`): nothing is bought, and only AstraGram shows them.
+/// AstraGram: the gift shop. Every gift Telegram sells (sold-out ones included) in a grid, for the made-up Stars the user
+/// sets for themselves (`AstraVisualStars`): the bought ones go on a profile as AstraGram gifts (`AstraVisualGifts`), and
+/// only AstraGram shows them. No real Star is spent.
 final class AstraGiftShopController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     private let context: AccountContext
     private let presentationData: PresentationData
     private let isRussian: Bool
     private var gifts: [StarGift.Gift] = []
-    private var selected: [Int64]
+    /// How many of each gift the account has.
+    private var owned: [Int64: Int] = [:]
     private var disposable: Disposable?
+    private var ownedDisposable: Disposable?
+    private var balanceDisposable: Disposable?
     private var collectionView: UICollectionView!
     private let headerLabel = UILabel()
     private let emptyLabel = UILabel()
-    /// Giving a gift to this person instead of choosing the account's own.
+    /// Buying a gift for this person instead of the account itself.
     private let giftTo: EnginePeer?
 
     init(context: AccountContext, giftTo: EnginePeer? = nil) {
@@ -29,7 +33,6 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         self.giftTo = giftTo
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         self.isRussian = self.presentationData.strings.baseLanguageCode.astraUsesRussianTexts
-        self.selected = AstraVisualGifts.mine(accountPeerId: context.account.peerId)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -39,6 +42,8 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 
     deinit {
         self.disposable?.dispose()
+        self.ownedDisposable?.dispose()
+        self.balanceDisposable?.dispose()
     }
 
     private func text(_ ru: String, _ en: String) -> String {
@@ -51,15 +56,11 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         // The app's theme may differ from the system's: UIKit's title would be white on a light screen.
         self.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
         self.view.backgroundColor = theme.list.blocksBackgroundColor
-        self.title = self.giftTo == nil ? self.text("Магазин подарков", "Gift Shop") : self.text("Подарить", "Give a Gift")
-        self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: self.text("Отмена", "Cancel"), style: .plain, target: self, action: #selector(self.cancelPressed))
-        if self.giftTo == nil {
-            self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.text("Готово", "Done"), style: .done, target: self, action: #selector(self.donePressed))
-        }
+        self.title = self.giftTo == nil ? self.text("Магазин", "Gift Shop") : self.text("Подарить", "Give a Gift")
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: self.text("Закрыть", "Close"), style: .plain, target: self, action: #selector(self.closePressed))
 
         // The theme's accent color, not UIKit's blue (gray with Monochrome).
         self.navigationItem.leftBarButtonItem?.tintColor = theme.list.itemAccentColor
-        self.navigationItem.rightBarButtonItem?.tintColor = theme.list.itemAccentColor
 
         self.headerLabel.numberOfLines = 0
         self.headerLabel.font = UIFont.systemFont(ofSize: 13.0)
@@ -99,6 +100,27 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
             self.emptyLabel.centerYAnchor.constraint(equalTo: self.view.centerYAnchor)
         ])
         self.updateHeader()
+        self.updateBalance()
+        self.balanceDisposable = (AstraOwnProfile.changes
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.updateBalance()
+        })
+        if self.giftTo == nil {
+            self.ownedDisposable = (AstraVisualGifts.entriesSignal(accountPeerId: self.context.account.peerId, peerId: self.context.account.peerId)
+            |> deliverOnMainQueue).start(next: { [weak self] entries in
+                guard let self else {
+                    return
+                }
+                var owned: [Int64: Int] = [:]
+                for entry in entries {
+                    owned[entry.gift, default: 0] += 1
+                }
+                if owned != self.owned {
+                    self.owned = owned
+                    self.collectionView.reloadData()
+                }
+            })
+        }
 
         // The catalog is kept on the device and refreshed by the app every hour; this asks for a fresh copy as well.
         let _ = self.context.engine.payments.keepStarGiftsUpdated().start()
@@ -108,7 +130,7 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
                 return
             }
             var result: [StarGift.Gift] = []
-            for gift in gifts {
+            for gift in astraOrdinaryGiftsFirst(gifts) {
                 if case let .generic(gift) = gift {
                     result.append(gift)
                 }
@@ -122,18 +144,14 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         })
     }
 
+    private func updateBalance() {
+        self.navigationItem.rightBarButtonItem = astraVisualStarsBarItem(context: self.context, theme: self.presentationData.theme)
+    }
+
     private func updateHeader() {
-        if let giftTo = self.giftTo {
-            let name = giftTo.compactDisplayTitle
-            self.headerLabel.text = self.text(
-                "Выберите подарок для \(name). Это бесплатно: подарок появится в профиле \(name) с пометкой «AstraGram» и вашим именем, и увидят его только пользователи AstraGram. \(name) может его убрать.",
-                "Choose a gift for \(name). It's free: the gift shows on \(name)'s profile with an \"AstraGram\" ribbon and your name, and only AstraGram users see it. \(name) can take it off."
-            )
-            return
-        }
         self.headerLabel.text = self.text(
-            "Выбрано: \(self.selected.count) из \(AstraVisualGifts.maxGifts). Подарки не покупаются: они появятся в вашем профиле с пометкой «AstraGram», и увидят их только пользователи AstraGram.",
-            "Chosen: \(self.selected.count) of \(AstraVisualGifts.maxGifts). Gifts are not bought: they show on your profile with an \"AstraGram\" ribbon, and only AstraGram users see them."
+            "Настоящие звёзды не тратятся, подарки видят только в AstraGram",
+            "No real Stars are spent, and only AstraGram shows the gifts"
         )
     }
 
@@ -149,11 +167,11 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "gift", for: indexPath) as! AstraGiftShopCell
         let gift = self.gifts[indexPath.item]
-        let isSelected = self.selected.contains(gift.id)
+        let owned = self.owned[gift.id] ?? 0
         let isSoldOut = gift.soldOut != nil || gift.availability?.remains == 0
         var ribbon: GiftItemComponent.Ribbon?
-        if isSelected && self.giftTo == nil {
-            ribbon = GiftItemComponent.Ribbon(text: "AstraGram", color: .purple)
+        if owned > 0 {
+            ribbon = GiftItemComponent.Ribbon(text: self.text("у вас \(owned)", "you have \(owned)"), color: .purple)
         } else if isSoldOut {
             ribbon = GiftItemComponent.Ribbon(text: self.text("распродан", "sold out"), color: .red)
         } else if let availability = gift.availability {
@@ -172,17 +190,12 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
                 peer: nil,
                 subject: .starGift(gift: gift, price: "# \(gift.price)"),
                 ribbon: ribbon,
-                isSelected: self.giftTo == nil && isSelected,
-                mode: self.giftTo == nil ? .select : .generic,
+                mode: .generic,
                 action: { [weak self] in
                     guard let self else {
                         return
                     }
-                    if self.giftTo != nil {
-                        self.give(gift)
-                    } else {
-                        self.toggle(gift.id)
-                    }
+                    self.open(gift)
                 }
             ),
             size: size
@@ -190,107 +203,25 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         return cell
     }
 
-    private func give(_ gift: StarGift.Gift) {
-        guard let giftTo = self.giftTo else {
+    private func open(_ gift: StarGift.Gift) {
+        guard self.presentedViewController == nil else {
             return
         }
-        let context = self.context
-        let isRussian = self.isRussian
-        let name = giftTo.compactDisplayTitle
-        let title = gift.title ?? self.text("подарок", "gift")
-        let give = { [weak self] (caption: String, anonymous: Bool) in
-            astraGiveVisualGift(context: context, to: giftTo, gift: gift.id, text: caption, anonymous: anonymous, completion: { given in
-                if given {
-                    self?.dismiss(animated: true)
-                }
-            })
-        }
-        let linked = AstraStreakBot.isLinked(accountPeerId: context.account.peerId)
-        astraAskCaption(
-            title: self.text("Подарить «\(title)»?", "Give \"\(title)\"?"),
-            message: linked
-                ? self.text("Подарок бесплатный и визуальный: он появится в профиле \(name) с пометкой «AstraGram», видят его только пользователи AstraGram. Анонимно — ваше имя увидит только \(name). В чат с \(name) уйдёт сообщение о подарке.", "The gift is free and visual: it shows on \(name)'s profile with an \"AstraGram\" ribbon, and only AstraGram users see it. Anonymously — only \(name) sees your name. A message about the gift goes to your chat with \(name).")
-                : self.text("Подарок бесплатный и визуальный: он появится в профиле \(name) с пометкой «AstraGram». Для этого AstraGram подключит бота огоньков @\(AstraStreakBot.username) (без сообщений в его чат): серверу уходят ваш Telegram ID, ID \(name), номер подарка и подпись. В чат с \(name) уйдёт сообщение о подарке.", "The gift is free and visual: it shows on \(name)'s profile with an \"AstraGram\" ribbon. For this AstraGram connects the streak bot @\(AstraStreakBot.username) (with no message in its chat): the server gets your Telegram ID, \(name)'s ID, the gift number and the caption."),
-            isRussian: isRussian,
-            done: { caption, anonymous in
-                if linked {
-                    give(caption, anonymous)
-                } else {
-                    AstraStreakBot.linkSilently(context: context, completion: { _ in
-                        // The server may take a moment to know the new token: the gift goes a moment later.
-                        Queue.mainQueue().after(5.0, {
-                            give(caption, anonymous)
-                        })
-                    })
-                }
-            }
-        )
-    }
-
-    private func toggle(_ id: Int64) {
-        if let index = self.selected.firstIndex(of: id) {
-            self.selected.remove(at: index)
-        } else {
-            if self.selected.count >= AstraVisualGifts.maxGifts {
+        self.present(AstraGiftSheetController.sheet(context: self.context, gift: gift, giftTo: self.giftTo, completed: { [weak self] in
+            guard let self else {
                 return
             }
-            self.selected.append(id)
-        }
-        AstraHaptics.success()
-        self.updateHeader()
-        if let index = self.gifts.firstIndex(where: { $0.id == id }) {
-            self.collectionView.reloadItems(at: [IndexPath(item: index, section: 0)])
-        }
+            if self.giftTo != nil {
+                // The shop goes with the sheet over it.
+                (self.navigationController?.presentingViewController ?? self).dismiss(animated: true)
+            } else {
+                self.dismiss(animated: true)
+            }
+        }), animated: true)
     }
 
-    @objc private func cancelPressed() {
+    @objc private func closePressed() {
         self.dismiss(animated: true)
-    }
-
-    @objc private func donePressed() {
-        let context = self.context
-        let isRussian = self.isRussian
-        let ids = self.selected
-        let save = {
-            AstraVisualGifts.setMine(context: context, ids: ids, completion: { sent in
-                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                let text: String
-                if ids.isEmpty {
-                    text = isRussian ? "Подарки убраны из профиля" : "Gifts removed from your profile"
-                } else if sent {
-                    text = isRussian ? "Подарки в профиле: \(ids.count). Их видят пользователи AstraGram" : "Gifts on your profile: \(ids.count). AstraGram users see them"
-                } else {
-                    text = isRussian ? "Подарки сохранены на этом устройстве. Другие увидят их, когда подключится бот огоньков" : "Saved on this device. Others see them once the streak bot is connected"
-                }
-                context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
-            })
-            self.dismiss(animated: true)
-        }
-        if AstraStreakBot.isLinked(accountPeerId: context.account.peerId) || ids.isEmpty {
-            save()
-            return
-        }
-        // Others see the gifts through the streak bot's server: it is connected once, after saying what it gets.
-        let alert = UIAlertController(
-            title: self.text("Показать подарки другим?", "Show the gifts to others?"),
-            message: self.text(
-                "Чтобы другие пользователи AstraGram видели ваши подарки, AstraGram подключит бота огоньков @\(AstraStreakBot.username) (без сообщений в его чат). Серверу уходят ваш Telegram ID и номера выбранных подарков. Он отдаёт их приложению AstraGram, которое спросит о вашем Telegram ID: так их видят те, у кого вы есть в чатах, но может узнать и тот, кто знает ваш ID. Подаренные вам подарки с подписью и дарителем (если он не скрыл себя) видны так же, как на профиле в Telegram.",
-                "For other AstraGram users to see your gifts, AstraGram connects the streak bot @\(AstraStreakBot.username) (with no message in its chat). The server gets your Telegram ID and the chosen gift numbers. It gives them to any AstraGram app that asks about your Telegram ID: that is how people who have you in their chats see them, but anyone who knows your ID can see them too. Gifts given to you show with their caption and giver (unless the giver stayed anonymous), as on a Telegram profile."
-            ),
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: self.text("Только у себя", "Only Here"), style: .cancel, handler: { _ in
-            save()
-        }))
-        alert.addAction(UIAlertAction(title: self.text("Показывать", "Show"), style: .default, handler: { _ in
-            AstraStreakBot.linkSilently(context: context, completion: { _ in
-                // The server may take a moment to know the new token: the list goes a moment later.
-                Queue.mainQueue().after(5.0, {
-                    save()
-                })
-            })
-        }))
-        self.present(alert, animated: true)
     }
 }
 
@@ -327,11 +258,18 @@ private final class AstraGiftShopCell: UICollectionViewCell {
     }
 }
 
-/// Gives the gift through the server and says how it went; `completion` gets whether it was given.
-private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, gift: Int64, text caption: String, anonymous: Bool, completion: @escaping (Bool) -> Void) {
+/// Buys the gift for `peer` with the account's visual stars, gives it through the server and says how it went;
+/// `completion` gets whether it was given. The stars come back when it was not.
+private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, gift: StarGift.Gift, text caption: String, anonymous: Bool, completion: @escaping (Bool) -> Void) {
     let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
     let name = peer.compactDisplayTitle
-    AstraVisualGifts.give(context: context, to: peer.id, gift: gift, text: caption, anonymous: anonymous, completion: { result in
+    let accountPeerId = context.account.peerId
+    guard AstraVisualStars.take(gift.price, accountPeerId: accountPeerId) else {
+        let _ = AstraVisualStars.covers(gift.price, context: context)
+        completion(false)
+        return
+    }
+    AstraVisualGifts.give(context: context, to: peer.id, gift: gift.id, text: caption, anonymous: anonymous, completion: { result in
         let text: String
         switch result {
         case .given:
@@ -344,58 +282,66 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
         }
         if case .given = result {
             completion(true)
+            astraToast(context: context, text)
         } else {
+            AstraVisualStars.giveBack(gift.price, accountPeerId: accountPeerId)
             completion(false)
+            astraSay(context: context, text)
         }
-        astraToast(context: context, text)
     })
 }
 
-/// The title of the button under Telegram's own on the screens that send a gift.
-public func astraVisualGiftButtonTitle(context: AccountContext, isOwn: Bool) -> String {
+/// The title of the button under Telegram's own on the screens that send a gift. With `namesStars` it says which stars
+/// are spent: on the last screen it stands right under the button that spends Telegram's real ones, at the same price.
+public func astraVisualGiftButtonTitle(context: AccountContext, isOwn: Bool, namesStars: Bool = false) -> String {
     let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
     if isOwn {
-        return isRussian ? "Добавить визуально" : "Add as Visual"
+        return (isRussian ? "Купить" : "Buy") + (namesStars ? (isRussian ? " за звёзды AstraGram" : " with AstraGram Stars") : "")
     }
-    return isRussian ? "Подарить визуально" : "Give as Visual"
+    return (isRussian ? "Подарить" : "Give") + (namesStars ? (isRussian ? " звёздами AstraGram" : " with AstraGram Stars") : "")
 }
 
-/// Telegram's "send a gift" screen: gives the gift chosen there for free, as a visual one, with what was typed there. For
-/// the account itself the gift goes on its own profile. `completion` runs once it is given.
-public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift, text: String, anonymous: Bool, completion: @escaping () -> Void) {
+/// The gifts in their order, the ordinary ones before those that become collectible.
+public func astraOrdinaryGiftsFirst(_ gifts: [StarGift]) -> [StarGift] {
+    func isOrdinary(_ gift: StarGift) -> Bool {
+        guard case let .generic(gift) = gift else {
+            return false
+        }
+        return (gift.availability?.resale ?? 0) == 0 && AstraGiftCatalog.hasNoUniqueVersions(gift)
+    }
+    return gifts.filter { isOrdinary($0) } + gifts.filter { !isOrdinary($0) }
+}
+
+/// Telegram's "send a gift" screen: gives the gift chosen there for visual stars, as a visual one, with what was typed
+/// there. For the account itself the gift goes on its own profile. `completion` gets whether it was given.
+public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift, text: String, anonymous: Bool, completion: @escaping (Bool) -> Void) {
     let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
     if peerId == context.account.peerId {
-        var ids = AstraVisualGifts.mine(accountPeerId: peerId)
-        if ids.contains(gift.id) {
-            astraToast(context: context, isRussian ? "Этот визуальный подарок уже в вашем профиле" : "This visual gift is on your profile already")
-            return
-        }
-        if ids.count >= AstraVisualGifts.maxGifts {
-            astraToast(context: context, isRussian ? "В профиле уже \(AstraVisualGifts.maxGifts) визуальных подарков" : "Your profile has \(AstraVisualGifts.maxGifts) visual gifts already")
-            return
-        }
-        ids.append(gift.id)
-        AstraVisualGifts.setMine(context: context, ids: ids, completion: { _ in })
-        AstraHaptics.success()
-        completion()
-        if AstraStreakBot.isLinked(accountPeerId: peerId) {
-            astraToast(context: context, isRussian ? "Подарок в вашем профиле: его видят пользователи AstraGram" : "The gift is on your profile: AstraGram users see it")
-        } else {
-            astraToast(context: context, isRussian ? "Подарок в вашем профиле. Другие увидят его, когда вы включите подключение к серверу AstraGram" : "The gift is on your profile. Others see it once the AstraGram server connection is on")
-        }
+        astraBuyOwnVisualGift(context: context, gift: gift, completion: { bought in
+            completion(bought)
+            guard bought else {
+                return
+            }
+            if AstraStreakBot.isLinked(accountPeerId: peerId) {
+                astraToast(context: context, isRussian ? "Подарок в вашем профиле: его видят пользователи AstraGram" : "The gift is on your profile: AstraGram users see it")
+            } else {
+                astraToast(context: context, isRussian ? "Подарок в вашем профиле. Другие увидят его, когда вы включите подключение к серверу AstraGram" : "The gift is on your profile. Others see it once the AstraGram server connection is on")
+            }
+        })
+        return
+    }
+    guard AstraVisualStars.covers(gift.price, context: context) else {
+        completion(false)
         return
     }
     let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
     |> deliverOnMainQueue).start(next: { peer in
         guard let peer else {
+            completion(false)
             return
         }
         let give = {
-            astraGiveVisualGift(context: context, to: peer, gift: gift.id, text: text, anonymous: anonymous, completion: { given in
-                if given {
-                    completion()
-                }
-            })
+            astraGiveVisualGift(context: context, to: peer, gift: gift, text: text, anonymous: anonymous, completion: completion)
         }
         if AstraStreakBot.isLinked(accountPeerId: context.account.peerId) {
             give()
@@ -411,7 +357,9 @@ public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: Engine
                 : "For this AstraGram connects the streak bot @\(AstraStreakBot.username) (with no message in its chat): the server gets your Telegram ID, \(name)'s ID, the gift number and the caption. A message about the gift goes to your chat with \(name).",
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: { _ in
+            completion(false)
+        }))
         alert.addAction(UIAlertAction(title: isRussian ? "Подарить" : "Give", style: .default, handler: { _ in
             AstraStreakBot.linkSilently(context: context, completion: { _ in
                 // The server may take a moment to know the new token: the gift goes a moment later.
@@ -420,7 +368,11 @@ public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: Engine
                 })
             })
         }))
-        astraTopViewController()?.present(alert, animated: true)
+        guard let top = astraTopViewController() else {
+            completion(false)
+            return
+        }
+        top.present(alert, animated: true)
     })
 }
 
@@ -447,6 +399,8 @@ public struct AstraVisualGiftAction {
     public let setHidden: ((Bool) -> Void)?
     /// The "…" menu of one's own gift: (title, icon, destructive, action).
     public var menu: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
+    /// The menu as it is once the gift's screen has upgraded it.
+    public var menuAfterUpgrade: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
     /// A free upgrade, revealed with Telegram's upgrade animation: the gift's item as a unique one, or nil.
     public var upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
     /// Says on the gift's screen that the gift is visual, where the settings ask for the mark.
@@ -511,9 +465,19 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             }
             astraCraftVisualGift(context: context, entry: current, push: push)
         }))
-        menu.append((text("Передать", "Transfer"), "Chat/Context Menu/Replace", false, later {
-            astraTransferVisualGift(context: context, entry: entry, push: push)
-        }))
+        // Only an ordinary gift is given: whoever has it upgrades it.
+        let transferIcon = "Chat/Context Menu/Replace"
+        if entry.meta.unique == nil {
+            menu.append((text("Передать", "Transfer"), transferIcon, false, later {
+                // The gift as it is now: the screen keeps this menu after an upgrade.
+                let current = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == entry.ref }) ?? entry
+                guard current.meta.unique == nil else {
+                    astraToast(context: context, text("Улучшенный подарок передать нельзя: дарятся только обычные", "An upgraded gift can't be passed on: only ordinary gifts are given"))
+                    return
+                }
+                astraTransferVisualGift(context: context, entry: current, push: push)
+            }))
+        }
         menu.append((text("Убрать навсегда", "Remove for Good"), "Chat/Context Menu/Delete", true, later {
             if let received = entry.received {
                 AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { _ in })
@@ -522,6 +486,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             }
         }))
         action.menu = menu
+        action.menuAfterUpgrade = menu.filter { $0.icon != transferIcon }
         let fromPeer = item.fromPeer
         action.upgrade = {
             return Signal { subscriber in
@@ -539,7 +504,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                     AstraHaptics.success()
                     let _ = (combineLatest(
                         AstraGiftCatalog.gifts(context: context) |> filter { $0 != nil } |> take(1),
-                        AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
+                        AstraVisualGifts.attributes(context: context, giftIds: [entry.gift], waitsForModels: true)
                     )
                     |> take(1)
                     |> deliverOnMainQueue).start(next: { catalog, attributes in
@@ -564,7 +529,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
     guard peerId.namespace == Namespaces.Peer.CloudUser else {
         return nil
     }
-    var action = AstraVisualGiftAction(title: isRussian ? "Подарить бесплатно" : "Give a Free Gift", action: {
+    var action = AstraVisualGiftAction(title: isRussian ? "Подарить" : "Give a Gift", action: {
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
         |> deliverOnMainQueue).start(next: { peer in
             guard let peer else {
@@ -691,28 +656,20 @@ private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGif
         return isRussian ? ru : en
     }
     let accountPeerId = context.account.peerId
-    guard AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).contains(where: { $0.ref != entry.ref && $0.meta.unique != nil }) else {
-        astraToast(context: context, text("Для крафта нужны хотя бы два улучшенных визуальных подарка", "Crafting takes at least two upgraded visual gifts"))
+    guard AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter({ $0.meta.unique != nil }).count >= AstraVisualGifts.minCraftGifts else {
+        astraToast(context: context, text("Для крафта нужны хотя бы три улучшенных подарка", "Crafting takes at least three upgraded gifts"))
         return
     }
-    let _ = (AstraVisualGifts.attributes(context: context, giftIds: [entry.gift])
+    let local = AstraVisualGifts.localCraft(context: context)
+    let _ = (local.gifts
     |> take(1)
-    |> deliverOnMainQueue).start(next: { attributes in
-        guard !AstraVisualGifts.craftedModels(attributes[entry.gift] ?? []).isEmpty else {
-            astraToast(context: context, text("У этого подарка в Telegram нет моделей для крафта. Подойдут, например, Desk Calendar и Jingle Bells", "Telegram has no crafted models of this gift. Try Desk Calendar or Jingle Bells, for example"))
+    |> deliverOnMainQueue).start(next: { gifts in
+        let reference = StarGiftReference.slug(slug: AstraVisualGifts.craftSlug(entry))
+        guard let item = gifts.first(where: { $0.reference == reference }), case let .unique(gift) = item.gift else {
+            astraToast(context: context, text("Не получилось. Проверьте интернет и попробуйте ещё раз", "Couldn't do it. Check the connection and try again"))
             return
         }
-        let local = AstraVisualGifts.localCraft(context: context)
-        let _ = (local.gifts
-        |> take(1)
-        |> deliverOnMainQueue).start(next: { gifts in
-            let reference = StarGiftReference.slug(slug: AstraVisualGifts.craftSlug(entry))
-            guard let item = gifts.first(where: { $0.reference == reference }), case let .unique(gift) = item.gift else {
-                astraToast(context: context, text("Не получилось. Проверьте интернет и попробуйте ещё раз", "Couldn't do it. Check the connection and try again"))
-                return
-            }
-            push(context.sharedContext.makeAstraCraftScreen(context: context, gift: gift, local: local))
-        })
+        push(context.sharedContext.makeAstraCraftScreen(context: context, gift: gift, local: local))
     })
 }
 
@@ -806,7 +763,7 @@ private func astraTransferVisualGift(context: AccountContext, entry: AstraVisual
         Queue.mainQueue().after(0.4, {
             astraAskCaption(
                 title: isRussian ? "Передать подарок \(name)?" : "Transfer the gift to \(name)?",
-                message: isRussian ? "Подарок уйдёт из вашего профиля в профиль \(name) вместе с улучшением. В чат с \(name) уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s, with its upgrade. A message about it goes to your chat with \(name).",
+                message: isRussian ? "Подарок уйдёт из вашего профиля в профиль \(name). В чат с \(name) уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s. A message about it goes to your chat with \(name).",
                 isRussian: isRussian,
                 done: { text, anonymous in
                     AstraVisualGifts.transfer(context: context, entry: entry, to: peer.id, text: text, anonymous: anonymous, completion: { result in

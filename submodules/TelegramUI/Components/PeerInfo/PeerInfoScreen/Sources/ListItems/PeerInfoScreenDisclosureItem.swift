@@ -99,6 +99,7 @@ private final class PeerInfoScreenDisclosureItemNode: PeerInfoScreenItemNode {
     private let labelNode: ImmediateTextNodeWithEntities
     private var additionalLabelNode: ImmediateTextNode?
     private var additionalLabelBadgeNode: ASImageNode?
+    private var additionalLabelBadgeColor: UIColor?
     private let textNode: ImmediateTextNode
     private let arrowNode: ASImageNode
     private let bottomSeparatorNode: ASDisplayNode
@@ -313,8 +314,11 @@ private final class PeerInfoScreenDisclosureItemNode: PeerInfoScreenItemNode {
             self.labelBadgeNode.removeFromSupernode()
         }
         
+        // AstraGram: the pill follows the theme as its text does, or white text stays on the white pill of the last theme.
+        let additionalBadgeColor = presentationData.theme.list.itemCheckColors.fillColor
         if item.additionalBadgeLabel != nil {
-            if previousItem?.additionalBadgeLabel == nil {
+            if previousItem?.additionalBadgeLabel == nil || self.additionalLabelBadgeColor != additionalBadgeColor {
+                self.additionalLabelBadgeColor = additionalBadgeColor
                 let additionalLabelBadgeNode: ASImageNode
                 if let current = self.additionalLabelBadgeNode {
                     additionalLabelBadgeNode = current
@@ -324,7 +328,7 @@ private final class PeerInfoScreenDisclosureItemNode: PeerInfoScreenItemNode {
                     self.additionalLabelBadgeNode = additionalLabelBadgeNode
                     self.insertSubnode(additionalLabelBadgeNode, belowSubnode: self.labelNode)
                 }
-                additionalLabelBadgeNode.image = generateFilledRoundedRectImage(size: CGSize(width: 16.0, height: 16.0), cornerRadius: 5.0, color: presentationData.theme.list.itemCheckColors.fillColor)?.stretchableImage(withLeftCapWidth: 6, topCapHeight: 6)
+                additionalLabelBadgeNode.image = generateFilledRoundedRectImage(size: CGSize(width: 16.0, height: 16.0), cornerRadius: 5.0, color: additionalBadgeColor)?.stretchableImage(withLeftCapWidth: 6, topCapHeight: 6)
             }
         }
         
@@ -374,7 +378,12 @@ private final class PeerInfoScreenDisclosureItemNode: PeerInfoScreenItemNode {
                 self.addSubnode(additionalLabelNode)
             }
             
-            additionalLabelNode.attributedText = NSAttributedString(string: additionalBadgeLabel, font: Font.medium(11.0), textColor: presentationData.theme.list.itemCheckColors.foregroundColor)
+            // A theme file may give both the same color.
+            var additionalLabelColor = presentationData.theme.list.itemCheckColors.foregroundColor
+            if abs(additionalLabelColor.lightness - additionalBadgeColor.lightness) < 0.1 {
+                additionalLabelColor = additionalBadgeColor.lightness > 0.7 ? .black : .white
+            }
+            additionalLabelNode.attributedText = NSAttributedString(string: additionalBadgeLabel, font: Font.medium(11.0), textColor: additionalLabelColor)
             let additionalLabelSize = additionalLabelNode.updateLayout(CGSize(width: labelConstrainWidth, height: .greatestFiniteMagnitude))
             additionalLabelNode.frame = CGRect(origin: CGPoint(x: textFrame.maxX + 10.0, y: floor((height - additionalLabelSize.height) / 2.0) + 1.0), size: additionalLabelSize)
         } else if let additionalLabelNode = self.additionalLabelNode {

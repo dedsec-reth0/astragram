@@ -489,7 +489,7 @@ public struct AstraStrings {
     public var ownProfileBalancesHeader: String { t("БАЛАНСЫ", "BALANCES") }
     public var ownProfileProfileHeader: String { t("ПРОФИЛЬ", "PROFILE") }
     public var ownProfileCheck: String { t("Галочка", "Check Mark") }
-    public func ownProfileWithdrawn(_ amount: String) -> String { t("\(amount) Gram теперь в вашем визуальном кошельке", "\(amount) Gram is now in your visual wallet") }
+    public func ownProfileWithdrawn(_ amount: String) -> String { t("\(amount) Gram теперь в вашем кошельке", "\(amount) Gram is now in your wallet") }
     public var ownProfileStars: String { t("Баланс звёзд", "Stars Balance") }
     public var ownProfileGrams: String { t("Баланс Gram", "Gram Balance") }
     public var ownProfileRating: String { t("Рейтинг", "Rating") }
@@ -513,7 +513,7 @@ public struct AstraStrings {
     }
     /// On one's own card, where the mark is asked for (`AstraOwnProfile.showsMark`).
     public var visualWalletNotice: String { t("Визуальный баланс \(AstraOwnProfile.mark)", "Visual balance \(AstraOwnProfile.mark)") }
-    public var visualUsername: String { t("визуальный юзернейм", "visual username") }
+    public var visualUsername: String { t("юзернейм", "username") }
     public func visualUsernameExplanation(isOwn: Bool) -> String {
         return isOwn
             ? t("Этот юзернейм вы добавили сами в AstraGram. В Telegram он вам не принадлежит, и найти вас по нему нельзя.", "You added this username yourself in AstraGram. It is not yours on Telegram, and nobody can find you by it.")
@@ -558,7 +558,7 @@ public struct AstraStrings {
     }
     public var ownProfileTag: String { t("Метка участника", "Member Tag") }
     public var ownProfileTagHint: String { t("До 16 символов. Увидят и другие пользователи AstraGram, с пометкой. Пустое поле уберёт метку.", "Up to 16 characters. Other AstraGram users see it too, marked. An empty field takes it off.") }
-    public func visualAwardLabel(_ name: String) -> String { t("\(name) (визуал)", "\(name) (visual)") }
+    public func visualAwardLabel(_ name: String) -> String { t("\(name) (AstraGram)", "\(name) (AstraGram)") }
     public func visualAwardExplanation(isOwn: Bool) -> String {
         return isOwn
             ? t("Эту награду вы поставили сами в AstraGram, в Telegram её нет.", "You set this award yourself in AstraGram; it is not on Telegram.")
@@ -570,7 +570,7 @@ public struct AstraStrings {
     public var ownProfileBadValue: String { t("Такое значение не подходит", "This value does not fit") }
     public func ownProfilePhoneTitle(_ phone: String) -> String { t("\(phone) — свой номер в профиле", "\(phone) is a number of your own in the profile of") }
     public var ownProfilePhoneText: String { t("Этот номер добавлен в AstraGram и виден только вам. К аккаунту Telegram он не привязан.", "This number was added in AstraGram and only you see it. It is not linked to the Telegram account.") }
-    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки идут с настоящего.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases use the real one.") }
+    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки в Telegram идут с настоящего, на звёзды AstraGram покупаются только подарки AstraGram.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases on Telegram use the real one; visual stars buy only AstraGram gifts.") }
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {
         let real = realLevel.map { t(" Уровень в Telegram: \($0).", " The level in Telegram: \($0).") } ?? ""
         return (isOwn

@@ -224,12 +224,21 @@ private final class CraftGiftPageContent: Component {
             controller.present(tooltipController, in: .current)
         }
         
+        /// AstraGram: a visual gift's models may be AstraGram's own, which Telegram's server does not know.
+        private func craftAttributes(component: CraftGiftPageContent, gift: StarGift.UniqueGift) -> Signal<[StarGift.UniqueGift.Attribute]?, NoError> {
+            if let local = component.craftContext.local {
+                return local.attributes(gift)
+                |> map(Optional.init)
+            }
+            return component.context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
+        }
+        
         func openUpgradeVariants() {
             guard let component = self.component, let controller = self.environment?.controller(), let gift = self.starGiftsMap[component.gift.giftId] else {
                 return
             }
             
-            let _ = (component.context.engine.payments.getStarGiftUpgradeAttributes(giftId: component.gift.giftId)
+            let _ = (self.craftAttributes(component: component, gift: component.gift)
             |> take(1)
             |> deliverOnMainQueue).start(next: { [weak controller] attributes in
                 guard let attributes else {
@@ -306,7 +315,7 @@ private final class CraftGiftPageContent: Component {
                     }
                 })
                 
-                self.upgradePreviewDisposable.add((component.context.engine.payments.getStarGiftUpgradeAttributes(giftId: initialGiftItem.gift.giftId)
+                self.upgradePreviewDisposable.add((self.craftAttributes(component: component, gift: initialGiftItem.gift)
                 |> deliverOnMainQueue).start(next: { [weak self] attributes in
                     guard let self, let attributes else {
                         return
@@ -1702,7 +1711,12 @@ private final class SheetContainerComponent: CombinedComponent {
                 
                 let rawString = environment.strings.Gift_Craft_Crafting_SuccessChance("{p}").string
                 var startIndex = rawString.startIndex
-                while true {
+                // AstraGram: why the button is off, in place of the chance.
+                let astraMissingGifts = component.craftContext.local.flatMap { max(0, $0.minGifts - state.selectedGiftIds.count) } ?? 0
+                if astraMissingGifts > 0 {
+                    buttonAnimatedItems.append(AnimatedTextComponent.Item(id: AnyHashable("missing"), content: .text(astraCraftMissingGiftsText(context: component.context, count: astraMissingGifts))))
+                }
+                while astraMissingGifts == 0 {
                     if let range = rawString.range(of: "{", range: startIndex ..< rawString.endIndex) {
                         if range.lowerBound != startIndex {
                             buttonAnimatedItems.append(AnimatedTextComponent.Item(id: AnyHashable(buttonAnimatedItems.count), content: .text(String(rawString[startIndex ..< range.lowerBound]))))
@@ -1720,7 +1734,7 @@ private final class SheetContainerComponent: CombinedComponent {
                         break
                     }
                 }
-                if startIndex != rawString.endIndex {
+                if startIndex != rawString.endIndex, astraMissingGifts == 0 {
                     buttonAnimatedItems.append(AnimatedTextComponent.Item(id: AnyHashable(buttonAnimatedItems.count), content: .text(String(rawString[startIndex ..< rawString.endIndex]))))
                 }
 
@@ -1762,9 +1776,9 @@ private final class SheetContainerComponent: CombinedComponent {
             let hideButtons = displayState == .crafting
             
             var canCraft = state.selectedGiftIds.count > 0
-            if component.craftContext.local != nil, !state.displayFailure {
-                // AstraGram: a visual craft takes at least two gifts, and the first is the one that changes.
-                canCraft = state.selectedGiftIds.count > 1 && state.selectedGiftIds[0] != nil
+            if let local = component.craftContext.local, !state.displayFailure {
+                // AstraGram: a visual craft takes at least three gifts, and the first is the one that changes.
+                canCraft = state.selectedGiftIds.count >= local.minGifts && state.selectedGiftIds[0] != nil
             }
             
             let sheet = sheet.update(
@@ -2055,17 +2069,15 @@ public class GiftCraftScreen: ViewControllerComponentContainer {
 }
 
 
-/// AstraGram: visual gifts' chance goes by how many are put in, so each gift's part of it is set here. Telegram's own
-/// gifts carry theirs.
+/// AstraGram: each visual gift's part of the chance goes by its place, so it is set here. Telegram's own gifts carry
+/// theirs.
 func astraWithCraftChances(_ gifts: [Int32: GiftItem], local: AstraLocalCraft?) -> [Int32: GiftItem] {
     guard let local else {
         return gifts
     }
     var result: [Int32: GiftItem] = [:]
-    for (position, index) in gifts.keys.sorted().enumerated() {
-        if let item = gifts[index] {
-            result[index] = GiftItem(gift: item.gift.astraForCraft(chancePermille: local.chancePermille(position: position, count: gifts.count)), reference: item.reference)
-        }
+    for (index, item) in gifts {
+        result[index] = GiftItem(gift: item.gift.astraForCraft(chancePermille: local.chancePermille(slot: index)), reference: item.reference)
     }
     return result
 }

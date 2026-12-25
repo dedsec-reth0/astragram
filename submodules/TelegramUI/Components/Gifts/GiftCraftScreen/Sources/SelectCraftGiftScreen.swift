@@ -374,11 +374,6 @@ final class SelectGiftPageContent: Component {
                         }
                         existingIds.insert(uniqueGift.id)
                         
-                        // AstraGram: only a gift with crafted models can come out of a visual craft.
-                        if component.selectingMainGift, let local = component.craftContext.local, !local.canBeFirst(uniqueGift.giftId) {
-                            continue
-                        }
-                        
                         if component.selectingMainGift && uniqueGift.giftAddress != nil && !craftMintedFirstSource {
                             continue
                         }

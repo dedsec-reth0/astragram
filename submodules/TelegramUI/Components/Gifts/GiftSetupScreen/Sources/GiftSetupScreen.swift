@@ -121,7 +121,7 @@ private final class GiftSetupScreenComponent: Component {
         private let inputPanelExternalState = MessageInputPanelComponent.ExternalState()
         
         private let actionButton = ComponentView<Empty>()
-        /// AstraGram: the same gift for free, as a visual one, under Telegram's button.
+        /// AstraGram: the same gift for visual stars, as a visual one, under Telegram's button.
         private let astraActionButton = ComponentView<Empty>()
         private var astraInProgress = false
         
@@ -503,13 +503,13 @@ private final class GiftSetupScreenComponent: Component {
             if let inputPanelView = self.inputPanel.view as? MessageInputPanelComponent.View, case let .text(value) = inputPanelView.getSendMessageInput() {
                 text = value.string
             }
-            // One press is one gift: until the answer, or long enough for a refused or cancelled one to be tried again.
+            // One press is one gift, until the answer.
             self.astraInProgress = true
-            Queue.mainQueue().after(3.0, { [weak self] in
+            astraGiveVisualGiftFromSetup(context: component.context, peerId: component.peerId, gift: gift, text: text, anonymous: self.hideName, completion: { [weak self] given in
                 self?.astraInProgress = false
-            })
-            astraGiveVisualGiftFromSetup(context: component.context, peerId: component.peerId, gift: gift, text: text, anonymous: self.hideName, completion: { [weak self] in
-                self?.environment?.controller()?.dismiss()
+                if given {
+                    self?.environment?.controller()?.dismiss()
+                }
             })
         }
         
@@ -969,6 +969,11 @@ private final class GiftSetupScreenComponent: Component {
             let peerName = self.peerMap[component.peerId]?.compactDisplayTitle ?? ""
             let isSelfGift = component.peerId == component.context.account.peerId
             let isChannelGift = component.peerId.namespace == Namespaces.Peer.CloudChannel
+            // AstraGram: Telegram sells the gift no more, so it can only be given as a visual one, and never upgraded.
+            var astraOnlyVisual = false
+            if case let .starGift(gift, _) = component.subject, gift.availability?.remains == 0, component.peerId.namespace == Namespaces.Peer.CloudUser {
+                astraOnlyVisual = true
+            }
             
             if self.component == nil {
                 if isSelfGift {
@@ -1529,7 +1534,7 @@ private final class GiftSetupScreenComponent: Component {
             contentHeight += introContentSize.height
             contentHeight += sectionSpacing
             
-            if case let .starGift(starGift, forceUnique) = component.subject, let availability = starGift.availability, availability.resale > 0 {
+            if case let .starGift(starGift, forceUnique) = component.subject, let availability = starGift.availability, availability.resale > 0, !astraOnlyVisual {
                 if let forceUnique, !forceUnique {
                 } else {
                     let resaleSectionSize = self.resaleSection.update(
@@ -1692,7 +1697,7 @@ private final class GiftSetupScreenComponent: Component {
                     contentHeight += sectionSpacing
                 }
             case let .starGift(gift, forceUnique):
-                if let upgradeStars = gift.upgradeStars, component.peerId != component.context.account.peerId {
+                if let upgradeStars = gift.upgradeStars, component.peerId != component.context.account.peerId, !astraOnlyVisual {
                     let upgradeFooterRawString: String
                     if isChannelGift {
                         upgradeFooterRawString = environment.strings.Gift_SendChannel_Upgrade_Info(peerName).string
@@ -2092,7 +2097,7 @@ private final class GiftSetupScreenComponent: Component {
             // AstraGram: people only: the server keeps no visual gifts of channels.
             var astraButtonExtra: CGFloat = 0.0
             if case .starGift = component.subject, component.peerId.namespace == Namespaces.Peer.CloudUser {
-                let astraTitle = astraVisualGiftButtonTitle(context: component.context, isOwn: isSelfGift)
+                let astraTitle = astraVisualGiftButtonTitle(context: component.context, isOwn: isSelfGift, namesStars: true)
                 let accentColor = theme.list.itemAccentColor
                 let astraButtonSize = self.astraActionButton.update(
                     transition: .immediate,
@@ -2123,7 +2128,9 @@ private final class GiftSetupScreenComponent: Component {
                     astraButtonView.frame = CGRect(origin: CGPoint(x: rawSideInset + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - astraButtonSize.height), size: astraButtonSize)
                 }
             }
-            var bottomPanelHeight = 13.0 + buttonInsets.bottom + actionButtonSize.height + astraButtonExtra
+            // Without Telegram's button the visual gift's is the only one, with no gap above it.
+            let actionButtonHeight: CGFloat = astraOnlyVisual ? -8.0 : actionButtonSize.height
+            var bottomPanelHeight = 13.0 + buttonInsets.bottom + actionButtonHeight + astraButtonExtra
             
             let bottomEdgeEffectHeight: CGFloat = bottomPanelHeight
             let bottomEdgeEffectFrame = CGRect(origin: CGPoint(x: rawSideInset, y: availableSize.height - bottomEdgeEffectHeight), size: CGSize(width: fillingSize, height: bottomEdgeEffectHeight))
@@ -2138,12 +2145,13 @@ private final class GiftSetupScreenComponent: Component {
                 }
             }
             
-            let actionButtonFrame = CGRect(origin: CGPoint(x: rawSideInset + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - astraButtonExtra - actionButtonSize.height), size: actionButtonSize)
+            let actionButtonFrame = CGRect(origin: CGPoint(x: rawSideInset + buttonInsets.left, y: availableSize.height - buttonInsets.bottom - astraButtonExtra - actionButtonHeight), size: actionButtonSize)
             if let buttonView = self.actionButton.view {
                 if buttonView.superview == nil {
                     self.containerView.addSubview(buttonView)
                 }
                 buttonView.frame = actionButtonFrame
+                buttonView.isHidden = astraOnlyVisual
             }
                         
             bottomPanelHeight -= 1.0
@@ -2151,7 +2159,7 @@ private final class GiftSetupScreenComponent: Component {
             contentHeight += bottomPanelHeight
             initialContentHeight += bottomPanelHeight
             
-            clippingY = actionButtonFrame.maxY + astraButtonExtra + 24.0
+            clippingY = actionButtonFrame.minY + actionButtonHeight + astraButtonExtra + 24.0
                         
             var topInset: CGFloat = max(0.0, availableSize.height - containerInset - initialContentHeight)
             if self.inputPanelExternalState.isEditing {
