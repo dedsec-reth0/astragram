@@ -87,9 +87,91 @@ public enum AstraGiftMessage {
         return nil
     }
 
+    private struct Confirmed {
+        /// "giver:gift" of the gifts the server says were given to the account.
+        var gifts = Set<String>()
+        /// The messages the server was already asked about.
+        var asked = Set<MessageId>()
+        var isCheckMissed = false
+    }
+
+    /// By account: several on one device each have their own gifts.
+    private static let confirmed = Atomic<[PeerId: Confirmed]>(value: [:])
+    private static let confirmedPipe = ValuePipe<PeerId>()
+    private static let checksPipe = ValuePipe<PeerId>()
+
+    /// The accounts whose confirmed gifts changed: their gift messages are drawn again.
+    public static var confirmedChanges: Signal<PeerId, NoError> {
+        return AstraGiftMessage.confirmedPipe.signal()
+    }
+
+    /// The accounts that got a gift message the server has not confirmed yet (AstraGramUI asks it).
+    public static var checks: Signal<PeerId, NoError> {
+        return AstraGiftMessage.checksPipe.signal()
+    }
+
+    /// What the server says was given to `accountPeerId`, and by whom (AstraGramUI keeps it filled).
+    public static func setConfirmed(_ gifts: [(from: Int64, gift: Int64)], accountPeerId: PeerId) {
+        let keys = Set(gifts.filter { $0.from != 0 }.map { "\($0.from):\($0.gift)" })
+        var isChanged = false
+        let _ = AstraGiftMessage.confirmed.modify { all in
+            var all = all
+            isChanged = (all[accountPeerId]?.gifts ?? Set()) != keys
+            all[accountPeerId, default: Confirmed()].gifts = keys
+            return all
+        }
+        if isChanged {
+            AstraGiftMessage.confirmedPipe.putNext(accountPeerId)
+        }
+    }
+
+    /// Whether a message asked for a check since the last call.
+    public static func takeMissedCheck(accountPeerId: PeerId) -> Bool {
+        var result = false
+        let _ = AstraGiftMessage.confirmed.modify { all in
+            var all = all
+            result = all[accountPeerId]?.isCheckMissed ?? false
+            all[accountPeerId]?.isCheckMissed = false
+            return all
+        }
+        return result
+    }
+
+    /// Whether the server confirms that the author of an incoming message gave `gift` to this account. Asks for a check
+    /// of a message seen for the first time.
+    private static func isConfirmed(_ message: Message, gift: Int64, accountPeerId: PeerId) -> Bool {
+        guard let author = message.author?.id, author.namespace == Namespaces.Peer.CloudUser else {
+            return false
+        }
+        let key = "\(author.id._internalGetInt64Value()):\(gift)"
+        var isConfirmed = false
+        var needsCheck = false
+        let _ = AstraGiftMessage.confirmed.modify { all in
+            var all = all
+            isConfirmed = all[accountPeerId]?.gifts.contains(key) ?? false
+            if !isConfirmed {
+                needsCheck = all[accountPeerId, default: Confirmed()].asked.insert(message.id).inserted
+                if needsCheck {
+                    all[accountPeerId]?.isCheckMissed = true
+                }
+            }
+            return all
+        }
+        if needsCheck {
+            AstraGiftMessage.checksPipe.putNext(accountPeerId)
+        }
+        return isConfirmed
+    }
+
     /// A visual gift message as a gift action (for drawing it as a gift card); nil for any other message.
-    public static func displayed(_ message: Message) -> Message? {
+    /// The text alone proves nothing, anyone can paste it: an incoming message is drawn so only when the server confirms
+    /// that its author gave the gift. The author's own copy always is.
+    public static func displayed(_ message: Message, accountPeerId: PeerId) -> Message? {
         guard message.media.isEmpty, !message.text.isEmpty, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
+            return nil
+        }
+        if message.effectivelyIncoming(accountPeerId), !AstraGiftMessage.isConfirmed(message, gift: id, accountPeerId: accountPeerId) {
+            let _ = AstraGiftMessage.displayedIds.modify { $0.subtracting([message.id]) }
             return nil
         }
         let isRussian = AstraGiftMessage.isRussian.with { $0 }

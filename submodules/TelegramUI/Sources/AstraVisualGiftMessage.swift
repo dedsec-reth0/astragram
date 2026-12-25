@@ -3,9 +3,11 @@ import Display
 import TelegramCore
 import AccountContext
 import GiftViewScreen
+import AstraGramUI
 
 /// AstraGram: the screen of a visual gift from its chat message: Telegram's gift screen with the giver and the date, and
-/// no purchase, conversion or display buttons (a visual gift has none of these).
+/// no purchase, conversion or display buttons (a visual gift has none of these). Its giver can take the gift back from
+/// the "…" menu.
 func astraOpenVisualGiftMessage(context: AccountContext, gift: StarGift.Gift, giver: EnginePeer?, ownerId: EnginePeer.Id, date: Int32, push: @escaping (ViewController) -> Void) {
     let item = ProfileGiftsContext.State.StarGift(
         gift: .generic(gift),
@@ -36,7 +38,9 @@ func astraOpenVisualGiftMessage(context: AccountContext, gift: StarGift.Gift, gi
     let controller = GiftViewScreen(
         context: context,
         subject: .profileGift(ownerId, item),
-        customAction: GiftViewScreen.CustomAction(title: isRussian ? "Подарок AstraGram — понятно" : "AstraGram Gift — OK", action: {})
+        customAction: GiftViewScreen.CustomAction(title: isRussian ? "Подарок AstraGram — понятно" : "AstraGram Gift — OK", action: {}, menu: astraGiftMessageMenu(context: context, peerId: ownerId, gift: gift.id, date: date).map {
+            GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action)
+        })
     )
     push(controller)
 }

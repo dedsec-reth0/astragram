@@ -966,6 +966,22 @@ async function handleGifts(request, env) {
     await setGiftMeta(env, to, `r${row}`, { text, anonymous: body.transfer.anonymous ? 1 : 0 });
     transferred = row;
   }
+  // Taking a gift back: only whoever gave it (`from_id`), and not once the recipient has upgraded it. One statement
+  // checks and deletes, so the gift cannot be upgraded or passed on in between. The day's quota is not given back.
+  let takenBack = null;
+  if (body.takeBack !== undefined) {
+    const row = int(body.takeBack, 1, Number.MAX_SAFE_INTEGER, 0);
+    const taken = row ? await env.DB.prepare(`DELETE FROM visual_gift_received WHERE id = ? AND from_id = ? AND to_id != from_id
+      AND NOT EXISTS (SELECT 1 FROM visual_gift_meta m WHERE m.tg_id = visual_gift_received.to_id AND m.ref = 'r' || visual_gift_received.id AND m.unique_look != '')
+      RETURNING to_id`).bind(row, owner.tg_id).first() : null;
+    if (!taken) {
+      const kept = row ? await env.DB.prepare('SELECT 1 AS x FROM visual_gift_received WHERE id = ? AND from_id = ? AND to_id != from_id').bind(row, owner.tg_id).first() : null;
+      return kept ? json({ error: 'upgraded' }, 409) : json({ error: 'no such gift' }, 400);
+    }
+    await env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(taken.to_id, `r${row}`).run();
+    await env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ? AND ref = ?').bind(taken.to_id, `r${row}`).run();
+    takenBack = row;
+  }
   // Wearing a gift as the status AstraGram shows beside the name: {ref} or null to take it off.
   if (body.wear !== undefined) {
     const ref = body.wear === null ? null : giftRef(body.wear && body.wear.ref);
@@ -1077,6 +1093,8 @@ async function handleGifts(request, env) {
     if (anonymous) out.anon = true;
     const shown = shownMeta(r.to_id, `r${r.id}`, forOwner);
     if (shown) Object.assign(out, shown);
+    // The asking account gave it and may take it back (an anonymous gift too: only its giver learns so).
+    if (!forOwner && r.from_id === owner.tg_id && r.to_id !== owner.tg_id && !out.u) out.back = true;
     return out;
   };
   const received = {};
@@ -1140,6 +1158,7 @@ async function handleGifts(request, env) {
   if (upgraded) reply.upgraded = upgraded;
   if (crafted) reply.crafted = crafted;
   if (transferred !== null) reply.transferred = transferred;
+  if (takenBack !== null) reply.takenBack = takenBack;
   return json(reply);
 }
 

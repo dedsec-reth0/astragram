@@ -112,7 +112,7 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
         self.associatedData = associatedData
         self.controllerInteraction = controllerInteraction
         // AstraGram: a visual gift message is drawn as Telegram's gift card.
-        if case let .message(message, read, selection, attributes, location) = content, let displayed = AstraGiftMessage.displayed(message) {
+        if case let .message(message, read, selection, attributes, location) = content, let displayed = AstraGiftMessage.displayed(message, accountPeerId: context.account.peerId) {
             self.content = .message(message: displayed, read: read, selection: selection, attributes: attributes, location: location)
         } else {
             self.content = content

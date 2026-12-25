@@ -18,6 +18,8 @@ public struct AstraReceivedGift: Codable, Equatable {
     public var anonymous: Bool? = nil
     /// What the recipient set on it.
     public var meta: AstraGiftMeta? = nil
+    /// This account gave it and may take it back, as the server says (nil from a server that cannot take gifts back).
+    public var canTakeBack: Bool? = nil
 }
 
 /// The look a visual gift was upgraded to, as Telegram's unique gifts have: the names of a model, a pattern and a
@@ -232,6 +234,48 @@ public enum AstraVisualGifts {
         return AstraVisualGifts.decode([AstraReceivedGift].self, key: AstraVisualGifts.mineReceivedKey(accountPeerId)) ?? []
     }
 
+    /// Stores what the server says about the gifts given to this account. A gift card in a chat is shown only for a
+    /// gift the server confirms as given by that chat's author, so pasted text cannot pass for a gift.
+    private static func storeMineReceived(_ list: [AstraReceivedGift], accountPeerId: EnginePeer.Id) {
+        AstraVisualGifts.encode(list, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+        AstraVisualGifts.confirmGiftCards(list, accountPeerId: accountPeerId)
+    }
+
+    private static func confirmGiftCards(_ list: [AstraReceivedGift], accountPeerId: EnginePeer.Id) {
+        AstraGiftMessage.setConfirmed(list.map { (from: $0.from, gift: $0.gift) }, accountPeerId: accountPeerId)
+    }
+
+    /// The accounts asked for in the last 15 seconds.
+    private static var cardChecks = Set<EnginePeer.Id>()
+
+    /// A gift message came whose gift this account does not know of yet: the server is asked for the account's gifts
+    /// (nobody else's), or a real gift would show as text until the next half-hourly refresh. Many such messages at once
+    /// (someone pasting them) make one request in 15 seconds.
+    private static func checkGiftCards(context: AccountContext) {
+        let accountPeerId = context.account.peerId
+        guard AstraStreakBot.isLinked(accountPeerId: accountPeerId), AstraVisualGifts.cardChecks.insert(accountPeerId).inserted else {
+            return
+        }
+        // A moment later, with the other messages of the same screen.
+        Queue.mainQueue().after(1.0, {
+            let _ = AstraGiftMessage.takeMissedCheck(accountPeerId: accountPeerId)
+            let ownChanges = AstraVisualGifts.ownChanges[accountPeerId]
+            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, check: [], completion: { result in
+                Queue.mainQueue().async {
+                    if let result, result.status == 200 {
+                        AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false, isOwnCurrent: ownChanges == AstraVisualGifts.ownChanges[accountPeerId])
+                    }
+                }
+            })
+        })
+        Queue.mainQueue().after(15.0, {
+            AstraVisualGifts.cardChecks.remove(accountPeerId)
+            if AstraGiftMessage.takeMissedCheck(accountPeerId: accountPeerId) {
+                AstraVisualGifts.checkGiftCards(context: context)
+            }
+        })
+    }
+
     /// How many times each account's own gifts were changed from this device (when a change starts and when it is
     /// answered). A refresh asked before a change and answered after it brings the gifts as they were before.
     private static var ownChanges: [EnginePeer.Id: Int] = [:]
@@ -429,12 +473,61 @@ public enum AstraVisualGifts {
         }
     }
 
+    enum TakeBackResult {
+        case taken
+        /// The recipient upgraded it: it stays theirs.
+        case upgraded
+        /// No longer there: the recipient took it off, passed it on, or it was taken back already.
+        case gone
+        case failed
+    }
+
+    /// Takes back a gift this account gave `peerId` (the server lets only the giver): it leaves their profile, and its
+    /// visual stars come back.
+    static func takeBack(context: AccountContext, peerId: EnginePeer.Id, received: AstraReceivedGift, completion: @escaping (TakeBackResult) -> Void) {
+        let accountPeerId = context.account.peerId
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.takeBack = received.id
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [], completion: { result in
+            Queue.mainQueue().async {
+                guard let result else {
+                    completion(.failed)
+                    return
+                }
+                let isTaken = result.takenBack == received.id
+                guard isTaken || result.status == 400 else {
+                    completion(result.status == 409 ? .upgraded : .failed)
+                    return
+                }
+                let user = peerId.id._internalGetInt64Value()
+                var all = AstraVisualGifts.received(accountPeerId: accountPeerId)
+                all[user] = (all[user] ?? []).filter { $0.id != received.id }
+                AstraVisualGifts.storeReceived(all, accountPeerId: accountPeerId)
+                if isTaken, let gift = AstraGiftMessage.gift(id: received.gift) {
+                    AstraVisualStars.giveBack(gift.price, accountPeerId: accountPeerId)
+                }
+                // The recipient may have worn it.
+                AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+                completion(isTaken ? .taken : .gone)
+            }
+        })
+    }
+
+    /// The gift of a gift message this account sent to `peerId`, while it can be taken back: the message does not name
+    /// it, so it is the one of that kind given at the message's time.
+    static func givenGift(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id, gift: Int64, date: Int32) -> AstraReceivedGift? {
+        func distance(_ item: AstraReceivedGift) -> Int64 {
+            return abs(Int64(item.date) - Int64(date))
+        }
+        return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId).compactMap { $0.received }.filter { $0.canTakeBack == true && $0.gift == gift && distance($0) <= 600 }.min(by: { distance($0) < distance($1) })
+    }
+
     /// Takes a gift someone gave this account off its profile.
     static func hideReceived(context: AccountContext, id: Int64, completion: @escaping (Bool) -> Void) {
         let accountPeerId = context.account.peerId
         let current = AstraVisualGifts.mineReceived(accountPeerId: accountPeerId)
         AstraVisualGifts.noteOwnChange(accountPeerId)
-        AstraVisualGifts.encode(current.filter { $0.id != id }, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+        AstraVisualGifts.storeMineReceived(current.filter { $0.id != id }, accountPeerId: accountPeerId)
         AstraVisualGifts.changed()
         AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, hide: [id], check: [], completion: { result in
             Queue.mainQueue().async {
@@ -444,14 +537,14 @@ public enum AstraVisualGifts {
                     var list = AstraVisualGifts.mineReceived(accountPeerId: accountPeerId)
                     if let index = current.firstIndex(where: { $0.id == id }), !list.contains(where: { $0.id == id }) {
                         list.insert(current[index], at: min(index, list.count))
-                        AstraVisualGifts.encode(list, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+                        AstraVisualGifts.storeMineReceived(list, accountPeerId: accountPeerId)
                         AstraVisualGifts.changed()
                     }
                     completion(false)
                     return
                 }
                 if let mineReceived = result.mineReceived {
-                    AstraVisualGifts.encode(mineReceived, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+                    AstraVisualGifts.storeMineReceived(mineReceived, accountPeerId: accountPeerId)
                     AstraVisualGifts.changed()
                 }
                 completion(true)
@@ -467,7 +560,7 @@ public enum AstraVisualGifts {
     private static func storeOwn(_ result: AstraStreakBot.VisualGiftsResult, context: AccountContext, replaceLooks: Bool, isOwnCurrent: Bool = true) {
         let accountPeerId = context.account.peerId
         if isOwnCurrent, let mineReceived = result.mineReceived, mineReceived != AstraVisualGifts.mineReceived(accountPeerId: accountPeerId) {
-            AstraVisualGifts.encode(mineReceived, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+            AstraVisualGifts.storeMineReceived(mineReceived, accountPeerId: accountPeerId)
             AstraVisualGifts.changed()
         }
         if isOwnCurrent, let mineMeta = result.mineMeta {
@@ -560,7 +653,7 @@ public enum AstraVisualGifts {
                 var meta = list[index].meta ?? AstraGiftMeta()
                 f(&meta)
                 list[index].meta = meta
-                AstraVisualGifts.encode(list, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+                AstraVisualGifts.storeMineReceived(list, accountPeerId: accountPeerId)
             }
         } else {
             var all = AstraVisualGifts.mineMeta(accountPeerId: accountPeerId)
@@ -1504,6 +1597,15 @@ public enum AstraVisualGifts {
     static func start(context: AccountContext) {
         let peerId = context.account.peerId
         if AstraVisualGifts.ownStatusListeners[peerId]?.account != ObjectIdentifier(context.account) {
+            // The gifts given to the account as last known, until the server answers.
+            AstraVisualGifts.confirmGiftCards(AstraVisualGifts.mineReceived(accountPeerId: peerId), accountPeerId: peerId)
+            let cards = (AstraGiftMessage.checks
+            |> filter { $0 == peerId }
+            |> deliverOnMainQueue).start(next: { [weak context] _ in
+                if let context {
+                    AstraVisualGifts.checkGiftCards(context: context)
+                }
+            })
             // A new login of the same account replaces the listener holding the old context.
             AstraVisualGifts.ownStatusListeners[peerId]?.disposable.dispose()
             // Picking a Telegram emoji status takes off the AstraGram gift worn in its place (bug report #7: the gift
@@ -1516,7 +1618,10 @@ public enum AstraVisualGifts {
                 }
                 AstraVisualGifts.wear(context: context, entry: nil, completion: { _ in })
             })
-            AstraVisualGifts.ownStatusListeners[peerId] = (ObjectIdentifier(context.account), disposable)
+            AstraVisualGifts.ownStatusListeners[peerId] = (ObjectIdentifier(context.account), ActionDisposable {
+                disposable.dispose()
+                cards.dispose()
+            })
         }
         if AstraVisualGifts.languageDisposable == nil {
             // The gift cards in chats speak the app's language, which may not be the iPhone's.
