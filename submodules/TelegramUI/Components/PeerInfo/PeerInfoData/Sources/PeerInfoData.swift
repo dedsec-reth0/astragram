@@ -1291,7 +1291,7 @@ public func peerInfoScreenData(
             |> distinctUntilChanged
 
             let displayOptions = AstraGramSettings.signal
-            |> map { [$0.showObservedActivity, $0.relativeLastSeen] }
+            |> map { $0.relativeLastSeen }
             |> distinctUntilChanged
             let status = combineLatest(input, displayOptions)
             |> mapToSignal { inputData, _ -> Signal<PeerInfoStatusData?, NoError> in
@@ -1319,7 +1319,7 @@ public func peerInfoScreenData(
                     return deferred { () -> Signal<PeerInfoStatusData?, NoError> in
                         let now = Int32(Date().timeIntervalSince1970)
                         let (text, isActivity) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: presence, relativeTo: now, expanded: true)
-                        let value = PeerInfoStatusData(text: text, isActivity: isActivity, isHiddenStatus: isHidden, key: nil, astraObservedActivity: astraObservedActivityString(strings: strings, dateTimeFormat: dateTimeFormat, presence: presence, relativeTo: now))
+                        let value = PeerInfoStatusData(text: text, isActivity: isActivity, isHiddenStatus: isHidden, key: nil)
                         let interval = presence.nextStatusRefresh(at: now)
                         let next: Signal<PeerInfoStatusData?, NoError> = interval.isFinite ? (.complete() |> suspendAwareDelay(max(1, interval), queue: .mainQueue())) : .never()
                         return .single(value) |> then(next)

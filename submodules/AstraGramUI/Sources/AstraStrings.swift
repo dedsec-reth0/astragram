@@ -367,7 +367,7 @@ public struct AstraStrings {
     public var pauseMediaOnMinimize: String { t("Пауза медиа при сворачивании", "Pause Media When Minimized") }
     public var galleryVideoNoteButton: String { t("Кнопка «Кружок» во вложениях", "Video Note Button in Attachments") }
     public var showAppStoreRestricted: String { t("Каналы, скрытые для App Store", "Channels Hidden for the App Store") }
-    public var showObservedActivity: String { t("Последняя активность в профиле", "Last activity in profile") }
+    public var showObservedActivity: String { t("Последняя активность в шапке чата", "Last Activity in Chat Header") }
     public var relativeLastSeen: String { t("«Был(а) 3 ч. назад»", "\u{201C}Last Seen 3 Hours Ago\u{201D}") }
     public var chatListTitle: String { t("Заголовок списка чатов", "Chat List Title") }
     public var chatListTitleDefault: String { t("Чаты", "Chats") }

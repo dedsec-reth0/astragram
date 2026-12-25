@@ -662,14 +662,14 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                         state = .info(string, .generic)
                                     } else if let peer = peerView.peer {
                                         let timestamp = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970
-                                        let userPresence: TelegramUserPresence
+                                        let userPresence: EnginePeer.Presence
                                         if let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence {
-                                            userPresence = presence
-                                            self.presenceManager?.reset(presence: EnginePeer.Presence(presence))
+                                            userPresence = EnginePeer.Presence(presence).astraChatHeaderPresence(at: Int32(timestamp))
+                                            self.presenceManager?.reset(presence: userPresence)
                                         } else {
-                                            userPresence = TelegramUserPresence(status: .none, lastActivity: 0)
+                                            userPresence = EnginePeer.Presence(status: .longTimeAgo, lastActivity: 0)
                                         }
-                                        let (string, activity) = stringAndActivityForUserPresence(strings: self.strings, dateTimeFormat: self.dateTimeFormat, presence: EnginePeer.Presence(userPresence), relativeTo: Int32(timestamp))
+                                        let (string, activity) = stringAndActivityForUserPresence(strings: self.strings, dateTimeFormat: self.dateTimeFormat, presence: userPresence, relativeTo: Int32(timestamp))
                                         let attributedString = NSAttributedString(string: string, font: subtitleFont, textColor: activity ? titleTheme.rootController.navigationBar.accentTextColor : titleTheme.rootController.navigationBar.secondaryTextColor)
                                         state = .info(attributedString, activity ? .online : .lastSeenTime)
                                     } else {
