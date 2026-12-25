@@ -67,9 +67,29 @@ public enum AstraGiftMessage {
         return nil
     }
 
+    /// "giver:gift" pairs the server confirms as given to this account (AstraGramUI keeps them filled).
+    private static let confirmedSenders = Atomic<Set<String>>(value: Set())
+
+    public static func setConfirmedSenders(_ gifts: [(from: Int64, gift: Int64)]) {
+        let keys = Set(gifts.filter { $0.from != 0 }.map { "\($0.from):\($0.gift)" })
+        let _ = AstraGiftMessage.confirmedSenders.swap(keys)
+    }
+
+    /// Whether the server confirms that `author` gave `gift` to this account. Used for incoming messages only.
+    public static func isConfirmed(author: Int64?, gift: Int64) -> Bool {
+        guard let author = author else {
+            return false
+        }
+        return AstraGiftMessage.confirmedSenders.with { $0.contains("\(author):\(gift)") }
+    }
+
     /// A visual gift message as a gift action (for drawing it as a gift card); nil for any other message.
+    /// An incoming message is drawn only when the server confirms its author gave the gift; the author's own copy always is.
     public static func displayed(_ message: Message) -> Message? {
         guard message.media.isEmpty, !message.text.isEmpty, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
+            return nil
+        }
+        if message.flags.contains(.Incoming), !AstraGiftMessage.isConfirmed(author: message.author?.id.toInt64(), gift: id) {
             return nil
         }
         let isRussian = Locale.preferredLanguages.first.map { $0.hasPrefix("ru") || $0.hasPrefix("uk") || $0.hasPrefix("be") } ?? true

@@ -229,7 +229,16 @@ public enum AstraVisualGifts {
 
     /// The gifts others gave this account.
     private static func mineReceived(accountPeerId: EnginePeer.Id) -> [AstraReceivedGift] {
-        return AstraVisualGifts.decode([AstraReceivedGift].self, key: AstraVisualGifts.mineReceivedKey(accountPeerId)) ?? []
+        let list = AstraVisualGifts.decode([AstraReceivedGift].self, key: AstraVisualGifts.mineReceivedKey(accountPeerId)) ?? []
+        AstraGiftMessage.setConfirmedSenders(list.map { (from: $0.from, gift: $0.gift) })
+        return list
+    }
+
+    /// Stores what the server says about the gifts given to this account. A gift card in a chat is shown only for a
+    /// gift the server confirms as given by that chat's author, so pasted text cannot pass for a gift.
+    private static func storeMineReceived(_ list: [AstraReceivedGift], accountPeerId: EnginePeer.Id) {
+        AstraVisualGifts.encode(list, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+        AstraGiftMessage.setConfirmedSenders(list.map { (from: $0.from, gift: $0.gift) })
     }
 
     private static func changed() {
@@ -373,12 +382,12 @@ public enum AstraVisualGifts {
     static func hideReceived(context: AccountContext, id: Int64, completion: @escaping (Bool) -> Void) {
         let accountPeerId = context.account.peerId
         let current = AstraVisualGifts.mineReceived(accountPeerId: accountPeerId)
-        AstraVisualGifts.encode(current.filter { $0.id != id }, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+        AstraVisualGifts.storeMineReceived(current.filter { $0.id != id }, accountPeerId: accountPeerId)
         AstraVisualGifts.changed()
         AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, hide: [id], check: [], completion: { result in
             Queue.mainQueue().async {
                 if let mineReceived = result?.mineReceived {
-                    AstraVisualGifts.encode(mineReceived, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+                    AstraVisualGifts.storeMineReceived(mineReceived, accountPeerId: accountPeerId)
                     AstraVisualGifts.changed()
                 }
                 completion(result != nil)
@@ -392,7 +401,7 @@ public enum AstraVisualGifts {
     private static func storeOwn(_ result: AstraStreakBot.VisualGiftsResult, context: AccountContext, replaceLooks: Bool) {
         let accountPeerId = context.account.peerId
         if let mineReceived = result.mineReceived, mineReceived != AstraVisualGifts.mineReceived(accountPeerId: accountPeerId) {
-            AstraVisualGifts.encode(mineReceived, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+            AstraVisualGifts.storeMineReceived(mineReceived, accountPeerId: accountPeerId)
             AstraVisualGifts.changed()
         }
         if let mineMeta = result.mineMeta {
@@ -479,7 +488,7 @@ public enum AstraVisualGifts {
                 var meta = list[index].meta ?? AstraGiftMeta()
                 f(&meta)
                 list[index].meta = meta
-                AstraVisualGifts.encode(list, key: AstraVisualGifts.mineReceivedKey(accountPeerId))
+                AstraVisualGifts.storeMineReceived(list, accountPeerId: accountPeerId)
             }
         } else {
             var all = AstraVisualGifts.mineMeta(accountPeerId: accountPeerId)
