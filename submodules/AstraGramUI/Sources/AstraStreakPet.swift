@@ -267,6 +267,8 @@ final class AstraStreakPetView: UIView {
     private var mood: AstraStreakPetMood = .waiting
     private var look = AstraStreakPetLook.default
     private var renderedKey: String?
+    /// Set by the first `update`: there is something to animate.
+    private var hasContents = false
 
     /// The order the pet is put together in, back to front.
     private enum Part {
@@ -328,6 +330,7 @@ final class AstraStreakPetView: UIView {
         self.mouthLayer.lineCap = .round
         self.mouthLayer.lineJoin = .round
         self.tearLayer.fillColor = UIColor(rgb: 0x7CCBFF).cgColor
+        NotificationCenter.default.addObserver(self, selector: #selector(self.resumeAnimations), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -338,9 +341,23 @@ final class AstraStreakPetView: UIView {
         self.stage = AstraStreakPetStage.forDays(days)
         self.mood = mood
         self.look = look
+        self.hasContents = true
         self.setNeedsLayout()
         self.layoutIfNeeded()
         self.startAnimations()
+    }
+
+    // Core Animation drops the endless animations when the view leaves the window (another screen on top) and when the
+    // app goes to the background: without this the pet came back standing still.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.resumeAnimations()
+    }
+
+    @objc private func resumeAnimations() {
+        if self.window != nil && self.hasContents {
+            self.startAnimations()
+        }
     }
 
     /// The body in the 100 x 104 box: a round belly with three flame tongues on top.
@@ -1117,7 +1134,7 @@ final class AstraStreakPetController: UIViewController {
 
         if let next = stage.nextDays {
             let nextStage = AstraStreakPetStage.forDays(next)
-            self.stageLabel.text = self.text("Стадия: \(stage.nameRu). До «\(nextStage.nameRu)» ещё \(astraDaysText(max(0, next - days), isRussian: true))", "Stage: \(stage.nameEn). \(max(0, next - days)) days to \(nextStage.nameEn)")
+            self.stageLabel.text = self.text("Стадия: \(stage.nameRu). До «\(nextStage.nameRu)» ещё \(astraDaysText(max(0, next - days), isRussian: true))", "Stage: \(stage.nameEn). \(astraDaysText(max(0, next - days), isRussian: false)) to \(nextStage.nameEn)")
             self.stageProgress.progress = Float(days - stage.fromDays) / Float(max(1, next - stage.fromDays))
         } else {
             self.stageLabel.text = self.text("Стадия: \(stage.nameRu) — высшая!", "Stage: \(stage.nameEn) — the highest!")
@@ -1266,7 +1283,7 @@ final class AstraStreakPetController: UIViewController {
             let item = AstraStreakPetWardrobe.items[index]
             if self.look.best < item.unlockDays {
                 AstraHaptics.warning()
-                let alert = UIAlertController(title: self.isRussian ? item.titleRu : item.titleEn, message: self.text("Откроется, когда огонёк дойдёт до \(astraDaysText(item.unlockDays, isRussian: true)).", "Unlocks when the streak reaches \(item.unlockDays) days."), preferredStyle: .alert)
+                let alert = UIAlertController(title: self.isRussian ? item.titleRu : item.titleEn, message: self.text("Откроется, когда огонёк дойдёт до \(astraDaysGenitiveText(item.unlockDays)).", "Unlocks when the streak reaches \(astraDaysText(item.unlockDays, isRussian: false))."), preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
                 self.present(alert, animated: true)
                 return

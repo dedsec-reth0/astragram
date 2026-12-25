@@ -48,6 +48,7 @@ public struct AstraStrings {
     public var hideContents: String { t("Не отмечать голосовые и кружки", "Don't Mark Voice as Played") }
     public var markReadAfterSend: String { t("Читать при ответе", "Read When Replying") }
     public var markReadAfterSendFooter: String { t("Чат отмечается прочитанным, когда вы в него пишете.", "A chat is marked as read when you write to it.") }
+    public var markReadAfterSendScheduledFooter: String { t("«Читать при ответе» не действует, пока скрыт статус «в сети» и сообщения уходят через отложку: отметка о прочтении показала бы вас в сети.", "Read When Replying has no effect while your online status is hidden and messages are sent via schedule: a read receipt would show you online.") }
 
     // Anti-delete
     public var antiDeleteHeader: String { t("ИСТОРИЯ СООБЩЕНИЙ", "MESSAGE HISTORY") }
@@ -58,10 +59,10 @@ public struct AstraStrings {
     public var saveEdits: String { t("Сохранять историю правок", "Save Edit History") }
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
-    public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, so Clear Cache does not remove them.") }
+    public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, so Clear Cache does not remove them.") + t(" Чтобы они успели сохраниться, новые фото, голосовые и кружки скачиваются сразу (фото каналов — только по Wi-Fi). Сообщения, которые убрал таймер автоудаления чата, не сохраняются.", " So that they are saved in time, new photos, voice and round video messages are downloaded right away (channel photos on Wi-Fi only). Messages removed by a chat's auto-delete timer are not kept.") }
     public var ghostExceptions: String { t("Исключения", "Exceptions") }
     public var ghostSchedule: String { t("По расписанию", "On a Schedule") }
-    public var ghostScheduleHint: String { t("Режим призрака сам включится в начале и выключится в конце этого времени.", "Ghost mode turns on at the start of this time and off at the end.") }
+    public var ghostScheduleHint: String { t("Режим призрака сам включится в начале этого времени, а в конце вернутся ваши прежние настройки.", "Ghost mode turns on at the start of this time; at the end your previous settings come back.") }
     public var ghostPlusFooter: String { t("В чатах-исключениях прочтение и «печатает» отправляются как обычно («печатает» — только если «в сети» не скрыто).", "In exception chats, read receipts and typing are sent as usual (typing only while your online status is not hidden).") }
     public var onlineAlerts: String { t("Уведомлять, когда в сети", "Notify When Online") }
     public var onlineAlertsFooter: String { t("Уведомление, когда выбранный человек появляется в сети. Работает, только если он сам показывает вам своё время: кто его скрыл, о том уведомлений не будет.", "A notification when a chosen person comes online. Works only for people who show you their last seen: those who hide it are never reported.") }
@@ -121,13 +122,14 @@ public struct AstraStrings {
     // About
     public var aboutHeader: String { t("О ПРИЛОЖЕНИИ", "ABOUT") }
     public var resetSettings: String { t("Сбросить настройки AstraGram", "Reset AstraGram Settings") }
-    public var resetConfirm: String { t("Все настройки AstraGram вернутся к стандартным. Ключ AI, чаты под Face ID и Face ID для настроек останутся.", "All AstraGram settings return to their defaults. The AI key, chats locked with Face ID and Face ID for these settings stay.") }
+    public var resetConfirm: String { t("Все настройки AstraGram вернутся к стандартным. Ключ AI, чаты под Face ID, Face ID для настроек и выбор подключения к серверу AstraGram останутся.", "All AstraGram settings return to their defaults. The AI key, chats locked with Face ID, Face ID for these settings and your AstraGram server connection choice stay.") }
     public var resetDone: String { t("Настройки AstraGram сброшены", "AstraGram settings reset") }
 
     // Deleted messages screen
     public var noDeletedMessages: String { t("Здесь появятся сообщения, которые были удалены.", "Deleted messages will appear here.") }
     public var allChats: String { t("Все чаты", "All Chats") }
     public var copyText: String { t("Копировать текст", "Copy Text") }
+    public var saveMedia: String { t("Сохранить медиа", "Save Media") }
     public var openInChat: String { t("Показать в чате", "Show in Chat") }
     public var removeFromHistory: String { t("Удалить из истории", "Remove from History") }
     public var clearChatHistory: String { t("Очистить", "Clear") }
@@ -256,9 +258,6 @@ public struct AstraStrings {
     public var dedsecHeader: String { t("DEDSEC", "DEDSEC") }
     public var dedsecSilence: String { t("Тишина групп и каналов", "Silence Groups and Channels") }
     public var dedsecFooter: String { t("Выключает уведомления всех групп и каналов, включая новые. Исключения задаются в профиле чата.", "Mutes all groups and channels, new ones too. Set exceptions in a chat's profile.") }
-    public var liquidGlassBeta: String { t("Liquid Glass+ (бета)", "Liquid Glass+ (beta)") }
-    public var liquidGlassFooter: String { t("Бета-вид по концепту Liquid Glass: в профиле круглые стеклянные кнопки с подписью снизу, нижняя панель из трёх вкладок («Контакты», «Чаты», «Настройки»; звонки остаются в настройках). Обычный вид остаётся по умолчанию. Применяется после перезапуска приложения.", "A beta look after the Liquid Glass concept: round glass buttons with labels under them in profiles, a tab bar of three tabs (Contacts, Chats, Settings; calls stay in Settings). The regular look stays the default. Applied after the app restarts.") }
-    public var themesHeader: String { t("ВИД (БЕТА)", "LOOK (BETA)") }
     public var listAdd: String { t("Добавить", "Add") }
     public var aiHeader: String { t("OPENAI-СОВМЕСТИМЫЙ API", "OPENAI-COMPATIBLE API") }
     public var aiKey: String { t("Ключ", "Key") }
@@ -322,6 +321,10 @@ public struct AstraStrings {
     public var lookFooter: String { t("Монохром оставляет только чёрный, белый и серые. Значок AstraGram виден у тех, у кого он тоже включён. Часть изменений применяется после перезапуска.", "Monochrome keeps only black, white and grays. The AstraGram badge is seen by people who have it on too. Some changes apply after a restart.") }
     public var restartApp: String { t("Перезапустить AstraGram", "Restart AstraGram") }
     public var restartFooter: String { t("AstraGram закроется и пришлёт уведомление, чтобы открыться снова.", "AstraGram closes and sends a notification to reopen it.") }
+    public var restartWithoutNotification: String { t("Уведомления для AstraGram выключены, поэтому напоминание не придёт. Приложение закроется — откройте его снова с экрана «Домой».", "Notifications are off for AstraGram, so no reminder will come. The app will close: open it again from the Home Screen.") }
+    public var restartClose: String { t("Закрыть", "Close") }
+    /// After the title of a switch whose feature is turned off through the remote settings.
+    public var remotelyOffSuffix: String { t(" (временно недоступно)", " (temporarily unavailable)") }
     public var restartNotificationTitle: String { t("AstraGram закрыт", "AstraGram is closed") }
     public var restartNotificationText: String { t("Нажмите, чтобы открыть снова.", "Tap to open it again.") }
     public var glassMaterial: String { t("Материал стекла", "Glass Material") }
@@ -330,8 +333,8 @@ public struct AstraStrings {
     public var glassMaterialMatte: String { t("Матовый", "Matte") }
     public var springPresses: String { t("Пружинящие нажатия", "Springy Presses") }
     public var showOwnVisualMarks: String { t("Пометка ✎ на своих визуальных значениях", "✎ Mark on My Visual Values") }
-    public var showOthersVisualMarks: String { t("Пометка «визуал» у других людей", "\"Visual\" Mark on Other People") }
-    public var visualGiftNote: String { t("Визуальный подарок AstraGram ✎", "A visual AstraGram gift ✎") }
+    public var showOthersVisualMarks: String { t("Пометка AstraGram ✎ у других людей", "AstraGram ✎ Mark on Other People") }
+    public var visualGiftNote: String { t("Подарок AstraGram ✎", "An AstraGram gift ✎") }
     public var showAstraGiftRibbon: String { t("Надпись AstraGram на подарках", "AstraGram Label on Gifts") }
     public var doubleTapAction: String { t("Двойной тап по сообщению", "Double Tap on a Message") }
     public var doubleTapActionNames: [String] {
@@ -495,7 +498,7 @@ public struct AstraStrings {
     public var ownProfileRating: String { t("Рейтинг", "Rating") }
     public var ownProfilePhone: String { t("Номер", "Number") }
     public var ownProfileWallet: String { t("Кошелёк Gram", "Gram Wallet") }
-    public var ownProfileWalletHint: String { t("Баланс под именем в профиле. Другие пользователи AstraGram увидят его со словом «Визуал», если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "The balance under the name on your profile. Other AstraGram users see it with the word \"Visual\" while the AstraGram server connection is on. An empty field brings the real one back.") }
+    public var ownProfileWalletHint: String { t("Баланс под именем в профиле. Другие пользователи AstraGram увидят его с пометкой «AstraGram», если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "The balance under the name on your profile. Other AstraGram users see it marked \"AstraGram\" while the AstraGram server connection is on. An empty field brings the real one back.") }
     public var ownProfileUsernames: String { t("Юзернеймы", "Usernames") }
     public var ownProfileUsernamesHint: String { t("До 5 через пробел, от 4 символов: латиница, цифры и _. Свободные увидят и другие пользователи AstraGram, с пометкой. Занятые кем-то видны только вам. Пустое поле уберёт их.", "Up to 5 separated by spaces, from 4 characters: Latin letters, digits and _. Other AstraGram users see the free ones too, marked. The ones somebody has are visible only to you. An empty field takes them off.") }
     public func ownProfileUsernamesTaken(_ names: String) -> String { t("Видно только вам, потому что имя занято или его не удалось проверить: \(names)", "Visible only to you, as the name is taken or could not be checked: \(names)") }
@@ -503,21 +506,21 @@ public struct AstraStrings {
     public func visualCheckExplanation(isOwn: Bool) -> String {
         return isOwn
             ? t("Эту галочку вы поставили сами в AstraGram. Telegram аккаунт не подтверждал.", "You added this check mark yourself in AstraGram. Telegram has not verified the account.")
-            : t("Визуальная галочка AstraGram: человек поставил её себе сам. Telegram аккаунт не подтверждал.", "A visual AstraGram check mark the person added themselves. Telegram has not verified the account.")
+            : t("Галочка AstraGram: человек поставил её себе сам. Telegram аккаунт не подтверждал.", "An AstraGram check mark the person added themselves. Telegram has not verified the account.")
     }
-    public var visualWord: String { t("Визуал", "Visual") }
+    public var visualWord: String { "AstraGram" }
     public func visualWalletExplanation(isOwn: Bool) -> String {
         return isOwn
-            ? t("Визуальный баланс: вы поставили его сами, этих денег в кошельке нет.", "A visual balance: you set it yourself, this money is not in the wallet.")
-            : t("Визуальный баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "A visual AstraGram balance the person set themselves: this money is not in the wallet.")
+            ? t("Баланс AstraGram: вы поставили его сами, этих денег в кошельке нет.", "An AstraGram balance: you set it yourself, this money is not in the wallet.")
+            : t("Баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "An AstraGram balance the person set themselves: this money is not in the wallet.")
     }
     /// On one's own card, where the mark is asked for (`AstraOwnProfile.showsMark`).
-    public var visualWalletNotice: String { t("Визуальный баланс \(AstraOwnProfile.mark)", "Visual balance \(AstraOwnProfile.mark)") }
+    public var visualWalletNotice: String { t("Баланс AstraGram \(AstraOwnProfile.mark)", "AstraGram balance \(AstraOwnProfile.mark)") }
     public var visualUsername: String { t("юзернейм", "username") }
     public func visualUsernameExplanation(isOwn: Bool) -> String {
         return isOwn
             ? t("Этот юзернейм вы добавили сами в AstraGram. В Telegram он вам не принадлежит, и найти вас по нему нельзя.", "You added this username yourself in AstraGram. It is not yours on Telegram, and nobody can find you by it.")
-            : t("Визуальный юзернейм AstraGram: человек добавил его себе сам. В Telegram он ему не принадлежит.", "A visual AstraGram username the person added themselves. It is not theirs on Telegram.")
+            : t("Юзернейм AstraGram: человек добавил его себе сам. В Telegram он ему не принадлежит.", "An AstraGram username the person added themselves. It is not theirs on Telegram.")
     }
     public var ownProfileAwards: String { t("Награды", "Awards") }
     public var ownProfileAwardsText: String { t("Награды в профиле. Уровень бустов, место в аукционе и метку увидят и другие пользователи AstraGram, с пометкой ✎. Призы и доход видны только вам.", "Awards on your profile. Other AstraGram users see the boost level, the auction place and the tag too, marked ✎. Prizes and income are visible only to you.") }
@@ -562,15 +565,18 @@ public struct AstraStrings {
     public func visualAwardExplanation(isOwn: Bool) -> String {
         return isOwn
             ? t("Эту награду вы поставили сами в AstraGram, в Telegram её нет.", "You set this award yourself in AstraGram; it is not on Telegram.")
-            : t("Визуальная награда AstraGram: человек поставил её себе сам, в Telegram её нет.", "A visual AstraGram award the person set themselves; it is not on Telegram.")
+            : t("Награда AstraGram: человек поставил её себе сам, в Telegram её нет.", "An AstraGram award the person set themselves; it is not on Telegram.")
     }
     public var ownProfileReset: String { t("Вернуть настоящие", "Bring Back the Real Ones") }
+    public var ownProfileResetTitle: String { t("Вернуть настоящие значения?", "Bring back the real values?") }
+    public var ownProfileResetText: String { t("Всё, что вы поставили сами, удалится: звёзды AstraGram, баланс и кошелёк Gram, рейтинг, номер, юзернеймы, галочка и награды. Подарки останутся.", "Everything you set yourself will be deleted: AstraGram Stars, the Gram balance and wallet, the rating, the number, the usernames, the check mark and the awards. The gifts stay.") }
+    public var ownProfileResetConfirm: String { t("Вернуть", "Bring Back") }
     public var ownProfileLocalHint: String { t("Видно только вам. Пустое поле вернёт настоящее значение.", "Only you see it. An empty field brings the real value back.") }
     public var ownProfileRatingHint: String { t("Уровень от 1 до 999. Его увидят и другие пользователи AstraGram, с пометкой ✎, если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "A level from 1 to 999. Other AstraGram users see it too, marked ✎, while the AstraGram server connection is on. An empty field brings the real one back.") }
     public var ownProfileBadValue: String { t("Такое значение не подходит", "This value does not fit") }
     public func ownProfilePhoneTitle(_ phone: String) -> String { t("\(phone) — свой номер в профиле", "\(phone) is a number of your own in the profile of") }
     public var ownProfilePhoneText: String { t("Этот номер добавлен в AstraGram и виден только вам. К аккаунту Telegram он не привязан.", "This number was added in AstraGram and only you see it. It is not linked to the Telegram account.") }
-    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки в Telegram идут с настоящего, на звёзды AstraGram покупаются только подарки AstraGram.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases on Telegram use the real one; visual stars buy only AstraGram gifts.") }
+    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки в Telegram идут с настоящего, на звёзды AstraGram покупаются только подарки AstraGram.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases on Telegram use the real one; AstraGram Stars buy only AstraGram gifts.") }
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {
         let real = realLevel.map { t(" Уровень в Telegram: \($0).", " The level in Telegram: \($0).") } ?? ""
         return (isOwn

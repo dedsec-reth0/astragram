@@ -666,8 +666,33 @@ private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: Astr
             return false
         }
         return section.page == page
+    }.map { entry -> AstraGramSettingsEntry in
+        // A feature turned off remotely stays off whatever the switch says: the row tells so and cannot be switched.
+        guard case let .flag(id, section, title, _, _, keyPath) = entry, let key = astraRemotelySwitchableRows[id], AstraRemoteConfig.isOff(key) else {
+            return entry
+        }
+        return .flag(id: id, section: section, title: title + strings.remotelyOffSuffix, value: false, enabled: false, keyPath: keyPath)
     }.sorted(by: <)
 }
+
+/// The rows of the settings `AstraRemoteConfig` can turn off (its `switchableSettings`), by stable id.
+private let astraRemotelySwitchableRows: [Int32: String] = [
+    64: "wideMessages",
+    65: "channelBadge",
+    67: "backgroundNotifications",
+    68: "keepAliveInBackground",
+    113: "musicCapsule",
+    120: "springPresses",
+    142: "showAstraGiftRibbon",
+    170: "inlineCalculator",
+    177: "onDeviceTranscription",
+    201: "foldersAtBottom",
+    202: "newsTabOptIn",
+    203: "showObservedActivity",
+    205: "quietMentionsAndPins",
+    206: "galleryVideoNoteButton",
+    207: "showAppStoreRestricted"
+]
 
 private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?) -> [AstraGramSettingsEntry] {
     var entries: [AstraGramSettingsEntry] = []
@@ -681,8 +706,10 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.hideStories(strings.hideStories, settings.hideStoryViews))
     entries.append(.hideTyping(strings.hideTyping, settings.hideTyping))
     entries.append(.hideContents(strings.hideContents, settings.hideMessageContentsRead))
-    entries.append(.markReadAfterSend(strings.markReadAfterSend, settings.markReadAfterSend, enabled: settings.hideReadReceipts))
-    entries.append(.ghostFooter(strings.markReadAfterSendFooter))
+    // A message sent via schedule leaves the chat unread on the server (AstraGhostMode.didSendMessage).
+    let sendsViaSchedule = settings.sendViaSchedule && settings.hideOnlineStatus
+    entries.append(.markReadAfterSend(strings.markReadAfterSend, settings.markReadAfterSend, enabled: settings.hideReadReceipts && !sendsViaSchedule))
+    entries.append(.ghostFooter(sendsViaSchedule ? strings.markReadAfterSendScheduledFooter : strings.markReadAfterSendFooter))
 
     entries.append(.flag(id: 17, section: .ghostExtra, title: strings.markReadAfterReaction, value: settings.markReadAfterReaction, enabled: settings.hideReadReceipts, keyPath: \.markReadAfterReaction))
     entries.append(.flag(id: 18, section: .ghostExtra, title: strings.sendViaSchedule, value: settings.sendViaSchedule, enabled: settings.hideOnlineStatus, keyPath: \.sendViaSchedule))
@@ -928,7 +955,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 ActionSheetTextItem(title: strings.clearHistoryConfirm),
                 ActionSheetButtonItem(title: strings.clearHistory, color: .destructive, action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()
-                    store.clearAll()
+                    store.clearAll(account: context.account, exceptPeerIds: astraConcealedPeerIds())
                     AstraHaptics.success()
                     presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.clearHistoryDone, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
                 })
@@ -1024,7 +1051,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 }
                 pushControllerImpl?(picker)
             case .glassMaterial:
-                AstraGramSettings.update { $0.glassMaterial = (max(0, $0.glassMaterial) + 1) % 3 }
+                AstraGramSettings.update { $0.glassMaterial = (max(0, min(2, $0.glassMaterial)) + 1) % 3 }
             case .chatListTitle:
                 let alert = UIAlertController(title: strings.chatListTitle, message: strings.chatListTitleHint, preferredStyle: .alert)
                 alert.addTextField { field in
@@ -1336,7 +1363,12 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     pushControllerImpl?(astraHiddenChatsController(context: context))
                 })
             case .restartApp:
-                AstraAppRestart.perform(title: strings.restartNotificationTitle, text: strings.restartNotificationText)
+                AstraAppRestart.perform(title: strings.restartNotificationTitle, text: strings.restartNotificationText, confirmWithoutNotification: { close in
+                    presentControllerImpl?(textAlertController(context: context, title: strings.restartApp, text: strings.restartWithoutNotification, actions: [
+                        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                        TextAlertAction(type: .defaultAction, title: strings.restartClose, action: close)
+                    ]))
+                })
             case .pinHistory:
                 pushControllerImpl?(astraPinHistoryController(context: context))
             case .streaks:
@@ -1404,7 +1436,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
         ]))
     }
 
-    let statistics: Signal<AstraMessageStoreStatistics?, NoError> = .single(nil) |> then(store.statistics() |> map(Optional.init))
+    let statistics: Signal<AstraMessageStoreStatistics?, NoError> = .single(nil) |> then(store.statistics(exceptPeerIds: astraConcealedPeerIds()) |> map(Optional.init))
 
     // The plugin list is part of the state, so the Plugins row's counter follows installs and switches made on the
     // Plugins screen.

@@ -850,6 +850,19 @@ func chatListOpaqueWhiteIcon(_ image: UIImage, sourceAlpha: CGFloat) -> UIImage?
     return UIImage(cgImage: output, scale: image.scale, orientation: image.imageOrientation)
 }
 
+/// AstraGram: what stands in the list in place of the last message: of a chat locked with Face ID, or of a message the chat
+/// does not show (filters, blocked users, hidden by hand). Nil when the message itself is shown.
+private func astraChatListPreviewReplacement(peerId: EnginePeer.Id, messages: [EngineMessage], strings: PresentationStrings) -> String? {
+    let russian = strings.baseLanguageCode.astraUsesRussianTexts
+    if AstraGramSettings.current.lockedChats.contains(peerId.toInt64()) {
+        return russian ? "Чат заблокирован" : "Chat is locked"
+    }
+    if messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage()) }) {
+        return russian ? "Сообщение скрыто" : "Message hidden"
+    }
+    return nil
+}
+
 private func canArchivePeer(id: EnginePeer.Id, accountPeerId: EnginePeer.Id) -> Bool {
     if id.isTelegramNotifications {
         return false
@@ -1841,6 +1854,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         return item.presentationData.strings.VoiceOver_ChatList_MessageEmpty
                     }
                 case let .peer(peerData):
+                    // AstraGram: VoiceOver reads what the row shows, not the message behind it.
+                    if let astraPreviewReplacement = astraChatListPreviewReplacement(peerId: peerData.peer.peerId, messages: peerData.messages, strings: item.presentationData.strings) {
+                        return astraPreviewReplacement
+                    }
                     if let message = peerData.messages.last {
                         var result = ""
                         if message.flags.contains(.Incoming) {
@@ -2697,8 +2714,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     peerPresence = peerPresenceValue.flatMap { presence -> EnginePeer.Presence in
                         return EnginePeer.Presence(status: presence.status, lastActivity: 0)
                     }
-                    draftState = draftStateValue
-                    mediaDraftContentType = peerData.mediaDraftContentType
+                    // AstraGram security: nor is the draft of a chat locked with Face ID shown.
+                    let astraHidesDraft = AstraGramSettings.current.lockedChats.contains(peerValue.peerId.toInt64())
+                    draftState = astraHidesDraft ? nil : draftStateValue
+                    mediaDraftContentType = astraHidesDraft ? nil : peerData.mediaDraftContentType
                     threadInfo = threadInfoValue
                     hasUnseenMentions = hasUnseenMentionsValue
                     hasUnseenReactions = hasUnseenReactionsValue
@@ -2913,6 +2932,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             if case let .chat(lockedItemPeer) = contentPeer, AstraGramSettings.current.lockedChats.contains(lockedItemPeer.peerId.toInt64()) {
                 astraChatLocked = true
             }
+            // AstraGram: a message the chat does not show (filters, blocked users, hidden by hand) is not previewed either.
+            var astraMessageHidden = false
+            if !astraChatLocked, case .chat = contentPeer {
+                astraMessageHidden = messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage()) })
+            }
 
             var hideAuthor = false
             switch contentPeer {
@@ -2952,9 +2976,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         break
                     }
                     
-                    if astraChatLocked {
+                    if let astraPreviewReplacement = astraChatListPreviewReplacement(peerId: itemPeer.peerId, messages: messages, strings: item.presentationData.strings) {
                         initialHideAuthor = true
-                        messageText = item.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Чат заблокирован" : "Chat is locked"
+                        messageText = astraPreviewReplacement
                         messageEntities = []
                         spoilers = nil
                         customEmojiRanges = nil
@@ -3404,7 +3428,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             attributedText = mutableAttributedText
                         }
                         
-                        if !ignoreForwardedIcon {
+                        if !ignoreForwardedIcon && !astraChatLocked && !astraMessageHidden {
                             if case .savedMessagesChats = item.chatListLocation {
                             } else if let forwardInfo = message.forwardInfo, !forwardInfo.flags.contains(.isImported) && !message.id.peerId.isVerificationCodes {
                                 messageTypeIcon = .forward
@@ -3461,7 +3485,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             }
                             
                             for message in messages {
-                                if contentImageSpecs.count >= 3 || astraChatLocked {
+                                if contentImageSpecs.count >= 3 || astraChatLocked || astraMessageHidden {
                                     break
                                 }
                                 

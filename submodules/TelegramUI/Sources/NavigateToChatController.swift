@@ -27,7 +27,7 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
     // A topic of a locked forum is the forum's chat too.
     if let lockedPeerIdValue = params.chatLocation.asChatLocation.peerId, AstraChatLock.needsAuthentication(lockedPeerIdValue.toInt64()) {
         let lockedPeerId = lockedPeerIdValue.toInt64()
-        let isRussian = params.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        let isRussian = params.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
         AstraBiometrics.authenticate(reason: isRussian ? "Открыть защищённый чат" : "Open the locked chat", requireDeviceOwner: AstraHiddenChats.isHidden(lockedPeerId), completion: { success in
             if success {
                 AstraChatLock.markUnlocked(lockedPeerId)

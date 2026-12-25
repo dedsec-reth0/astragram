@@ -39,6 +39,10 @@ func getMessages(account: Account, ids: [MessageId]) -> Signal<[INMessage], NoEr
             if !intentMessageIsReadable(telegramMessage, accountPeerId: account.peerId) {
                 continue
             }
+            // AstraGram: chats hidden or locked with Face ID are never read out.
+            if AstraHiddenChats.isProtectedInAppGroup(id.peerId.toInt64(), accountPeerId: account.peerId.toInt64()) {
+                continue
+            }
             if let message = messageWithTelegramMessage(telegramMessage) {
                 messages.append(message)
             }
@@ -164,6 +168,10 @@ func unreadMessages(views: UnreadMessagesViews) -> Signal<[INMessage], NoError> 
                 considered.append("\(peerId): excluded namespace")
                 continue
             }
+            // AstraGram: chats hidden or locked with Face ID are never read out.
+            if AstraHiddenChats.isProtectedInAppGroup(peerId.toInt64(), accountPeerId: views.accountPeerId.toInt64()) {
+                continue
+            }
             
             var hasUnread = false
             var fixedCombinedReadStates: MessageHistoryViewReadState?
@@ -245,6 +253,9 @@ func missedCalls(account: Account) -> Signal<[CallRecord], NoError> {
             switch entry {
                 case let .message(_, messages):
                     for message in messages {
+                        if AstraHiddenChats.isProtectedInAppGroup(message.id.peerId.toInt64(), accountPeerId: account.peerId.toInt64()) {
+                            continue
+                        }
                         if let call = callWithTelegramMessage(message, account: account) {
                             calls.append(call)
                         }

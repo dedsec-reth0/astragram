@@ -1493,6 +1493,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             AstraSecurityRuntime.makeCover = { title, buttonTitle, action in
                 return PasscodeCoverView(accountManager: sharedContext.accountManager, presentationData: sharedContext.currentPresentationData.with({ $0 }), title: title, buttonTitle: buttonTitle, action: action)
             }
+            AstraSecurityRuntime.closeOpenScreens = { [weak self] in
+                self?.contextValue?.rootController.popToRoot(animated: false)
+            }
             // The dictation's speech models follow the accounts' stored lists (messages.getTranscriptionModels).
             ChatInputDictationModels.bind(sharedContext: sharedContext)
             #if DEBUG
@@ -1588,21 +1591,24 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             astraRegisterAll()
         })
 
+        // AstraGram: notifications when chosen people come online, in every logged-in account.
+        let _ = (self.sharedContextPromise.get()
+        |> mapToSignal { sharedApplicationContext -> Signal<[AccountContext], NoError> in
+            return sharedApplicationContext.sharedContext.activeAccountContexts
+            |> map { $0.accounts.map { $0.1 } }
+        }
+        |> deliverOnMainQueue).start(next: { contexts in
+            AstraOnlineAlerts.update(contexts: contexts)
+        })
+
         // AstraGram: DEDSEC silence is applied to every logged-in account when it is switched (from the settings or the
-        // home screen menu).
-        let astraPreviousDedsecSilence = Atomic<Bool?>(value: nil)
+        // home screen menu), and to an account added while it is on.
         let _ = (combineLatest(self.sharedContextPromise.get()
         |> mapToSignal { sharedApplicationContext -> Signal<(primary: AccountContext?, accounts: [(AccountRecordId, AccountContext, Int32)], currentAuth: UnauthorizedAccount?), NoError> in
             return sharedApplicationContext.sharedContext.activeAccountContexts
         }, AstraGramSettings.signal |> map { $0.dedsecSilence } |> distinctUntilChanged)
         |> deliverOnMainQueue).start(next: { accountContexts, silent in
-            let previous = astraPreviousDedsecSilence.swap(silent)
-            guard let previous, previous != silent else {
-                return
-            }
-            for (_, context, _) in accountContexts.accounts {
-                let _ = AstraDedsecSilence.apply(account: context.account, silent: silent).start()
-            }
+            AstraDedsecSilence.sync(accounts: accountContexts.accounts.map { $0.1.account }, silent: silent)
         })
             
 
@@ -1907,6 +1913,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
 
         self.logoutDisposable.set(logoutDataSignal.start(next: { accountManager, loggedOutAccountPeerIds in
+            // AstraGram: the streaks and the badge of a logged-out account are not kept up any more.
+            Queue.mainQueue().async {
+                for peerId in loggedOutAccountPeerIds {
+                    AstraStreakManager.accountLoggedOut(peerId)
+                }
+            }
             let _ = (updateIntentsSettingsInteractively(accountManager: accountManager) { current in
                 var updated = current
                 for peerId in loggedOutAccountPeerIds {
@@ -2395,7 +2407,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
     private func resetBadge() {
         var resetOnce = true
-        self.badgeDisposable.set((self.context.get()
+        let badge = self.context.get()
         |> mapToSignal { context -> Signal<Int32, NoError> in
             if let context = context {
                 return context.applicationBadge
@@ -2403,7 +2415,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return .single(0)
             }
         }
-        |> deliverOnMainQueue).start(next: { count in
+        let hideBadge = AstraGramSettings.signal
+        |> map { settings -> Bool in
+            return settings.hideAppBadge
+        }
+        |> distinctUntilChanged
+        self.badgeDisposable.set(combineLatest(queue: .mainQueue(), badge, hideBadge).start(next: { count, hideBadge in
             if resetOnce {
                 resetOnce = false
                 if count == 0 {
@@ -2411,7 +2428,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             }
             // AstraGram: no unread count on the app icon (Settings → AstraGram → Chats).
-            UIApplication.shared.applicationIconBadgeNumber = AstraGramSettings.current.hideAppBadge ? 0 : Int(count)
+            UIApplication.shared.applicationIconBadgeNumber = hideBadge ? 0 : Int(count)
         }))
     }
 
@@ -2500,6 +2517,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleWillEnterForeground() {
+        // AstraGram: the ghost schedule's timer stood still in the background; before anything is sent as "online".
+        AstraGhostSchedule.check()
         self.chatReadHold.willEnterForeground()
         
         if self.isActiveValue {
@@ -2534,6 +2553,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidBecomeActive() {
+        AstraGhostSchedule.check()
         self.isInForegroundValue = true
         self.isInForegroundPromise.set(true)
         self.isActiveValue = true
@@ -3638,7 +3658,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         if let threadId {
                             replyToMessageId = MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: Int32(clamping: threadId))
                         }
-                        return enqueueMessages(account: account, peerId: peerId, messages: [EnqueueMessage.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: replyToMessageId.flatMap { EngineMessageReplySubject(messageId: $0, quote: nil, innerSubject: nil) }, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])])
+                        return astraEnqueueMessagesViaSchedule(account: account, peerId: peerId, messages: [EnqueueMessage.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: replyToMessageId.flatMap { EngineMessageReplySubject(messageId: $0, quote: nil, innerSubject: nil) }, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])])
                         |> map { messageIds -> MessageId? in
                             if messageIds.isEmpty {
                                 return nil

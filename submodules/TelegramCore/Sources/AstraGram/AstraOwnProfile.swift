@@ -142,6 +142,13 @@ public enum AstraOwnProfile {
         return min(limit, min(limit, lhs) + min(limit, rhs))
     }
 
+    /// Those of `names` nobody has, after asking Telegram about each (`isFree`, in their order; nil: no clear answer,
+    /// which leaves what was `known` before). Nil when there are none.
+    public static func freeUsernames(names: [String], known: [String]?, isFree: [Bool?]) -> [String]? {
+        let free = zip(names, isFree).filter { name, isFree in isFree ?? (known?.contains(name) == true) }.map { $0.0 }
+        return free.isEmpty ? nil : free
+    }
+
     private static let changesPipe = ValuePipe<Void>()
 
     /// Fires after the own values or the other people's ratings change.

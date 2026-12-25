@@ -22,8 +22,8 @@ public enum UpdateMessageReaction {
 }
 
 public func updateMessageReactionsInteractively(account: Account, messageIds: [MessageId], reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool, add: Bool = false) -> Signal<Never, NoError> {
-    if let peerId = messageIds.first?.peerId, !reactions.isEmpty {
-        AstraGhostMode.didInteract(account: account, peerId: peerId)
+    if let messageId = messageIds.first, !reactions.isEmpty {
+        AstraGhostMode.didInteract(account: account, messageId: messageId)
     }
     return account.postbox.transaction { transaction -> Void in
         guard let chatPeerId = messageIds.first?.peerId else {

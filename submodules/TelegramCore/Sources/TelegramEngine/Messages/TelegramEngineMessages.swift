@@ -1413,7 +1413,18 @@ public extension TelegramEngine {
             }
         }
         
+        /// AstraGram: without the stories of hidden chats, in the chat list, its archive and the story viewer alike.
         public func storySubscriptions(isHidden: Bool, tempKeepNewlyArchived: Bool = false) -> Signal<EngineStorySubscriptions, NoError> {
+            return combineLatest(
+                self.allStorySubscriptions(isHidden: isHidden, tempKeepNewlyArchived: tempKeepNewlyArchived),
+                AstraHiddenChats.changes(accountPeerId: self.account.peerId.toInt64())
+            )
+            |> map { subscriptions, hiddenPeerIds -> EngineStorySubscriptions in
+                return subscriptions.withoutPeers(hiddenPeerIds)
+            }
+        }
+        
+        private func allStorySubscriptions(isHidden: Bool, tempKeepNewlyArchived: Bool) -> Signal<EngineStorySubscriptions, NoError> {
             return `deferred` { () -> Signal<EngineStorySubscriptions, NoError> in
                 let debugTimerSignal: Signal<Bool, NoError>
 #if DEBUG && false

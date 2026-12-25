@@ -600,8 +600,9 @@ final class GiftsListView: UIView {
                     }
                 }
                 
-                // AstraGram: a visual gift says so when the user wants it to (AstraGram settings → Оформление).
-                if product.astraIsVisual && AstraGramSettings.current.showAstraGiftRibbon {
+                // AstraGram: a visual gift says so when the user wants it to (AstraGram settings → Оформление), and on
+                // other people's profiles by the setting of their marks: an upgraded one looks just like Telegram's.
+                if product.astraIsVisual && (AstraGramSettings.current.showAstraGiftRibbon || (self.peerId != self.context.account.peerId && AstraOwnProfile.showsMark(isOwn: false))) {
                     ribbonText = "AstraGram"
                     ribbonFont = .generic
                     ribbonColor = .purple
@@ -1384,16 +1385,31 @@ extension GiftsListView {
     /// AstraGram: a visual gift opens Telegram's gift screen on its own, with AstraGram's action (manage it, give one
     /// like it) in place of the purchase buttons.
     func astraOpenVisualGift(_ product: ProfileGiftsContext.State.StarGift) {
-        let action = astraVisualGiftAction(context: self.context, peerId: self.peerId, item: product, push: { [weak self] controller in
+        astraOpenVisualGiftScreen(context: self.context, peerId: self.peerId, item: product, push: { [weak self] controller in
             self?.parentController?.push(controller)
-        }, open: { [weak self] item in
-            self?.astraOpenVisualGift(item)
         })
-        let controller = GiftViewScreen(
-            context: self.context,
-            subject: .profileGift(self.peerId, product),
-            customAction: action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note) }
-        )
-        self.parentController?.push(controller)
     }
+}
+
+private func astraOpenVisualGiftScreen(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void) {
+    let action = astraVisualGiftAction(context: context, peerId: peerId, item: item, push: push, open: { item in
+        astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
+    })
+    let controller = GiftViewScreen(
+        context: context,
+        subject: .profileGift(peerId, item),
+        customAction: action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note) }
+    )
+    push(controller)
+}
+
+/// AstraGram: a tap on an AstraGram gift worn beside a name opens the gift's screen. Such a gift has no page on t.me: its
+/// slug is empty. Nothing opens when this account does not know the gift.
+public func astraOpenWornGift(context: AccountContext, peerId: EnginePeer.Id, push: @escaping (ViewController) -> Void) {
+    let _ = (astraWornGiftItem(context: context, peerId: peerId)
+    |> deliverOnMainQueue).start(next: { item in
+        if let item {
+            astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
+        }
+    })
 }

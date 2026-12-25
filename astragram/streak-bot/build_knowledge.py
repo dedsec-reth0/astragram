@@ -14,7 +14,9 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
-MAX_CHARS = 30000
+# A guard against runaway growth. The model never gets the whole file: worker.js (aiKnowledge) picks the playbook
+# entries, at most 15 settings rows and the news that meet the question.
+MAX_CHARS = 38000
 NEWS_CHARS = 3500
 UI = os.path.join(REPO, 'submodules', 'AstraGramUI', 'Sources')
 

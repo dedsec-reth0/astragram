@@ -129,6 +129,10 @@ private func getCommonTimeline(friends: [Friend]?, in context: TimelineProviderC
         }
     }
     
+    // AstraGram: a chat locked with Face ID shows without its last message.
+    AstraGramSettings.reload()
+    let lockedChats = Set(AstraGramSettings.current.lockedChats)
+    
     var friendsByAccount: [Signal<[ParsedPeer], NoError>] = []
     for (accountId, items) in itemsByAccount {
         friendsByAccount.append(accountTransaction(rootPath: rootPath, id: AccountRecordId(rawValue: accountId), encryptionParameters: encryptionParameters, isReadOnly: true, useCopy: false, transaction: { postbox, transaction -> [ParsedPeer] in
@@ -140,6 +144,11 @@ private func getCommonTimeline(friends: [Friend]?, in context: TimelineProviderC
             let availableReplyColors = currentAvailableColorOptions(transaction: transaction, scope: .replies)
             
             for (peerId, _) in items {
+                // AstraGram: a chat hidden after it was put into the widget leaves the widget too.
+                if AstraHiddenChats.isHiddenInAppGroup(peerId, accountPeerId: state.peerId.toInt64()) {
+                    continue
+                }
+                let isLockedChat = lockedChats.contains(peerId)
                 guard let peer = transaction.getPeer(EnginePeer.Id(peerId)) else {
                     continue
                 }
@@ -174,7 +183,7 @@ private func getCommonTimeline(friends: [Friend]?, in context: TimelineProviderC
                 }
                 
                 var mappedMessage: WidgetDataPeer.Message?
-                if let index = transaction.getTopPeerMessageIndex(peerId: peer.id) {
+                if !isLockedChat, let index = transaction.getTopPeerMessageIndex(peerId: peer.id) {
                     if let message = transaction.getMessage(index.id) {
                         mappedMessage = WidgetDataPeer.Message(accountPeerId: state.peerId, message: EngineMessage(message))
                     }

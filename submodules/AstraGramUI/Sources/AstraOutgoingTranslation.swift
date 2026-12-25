@@ -57,7 +57,17 @@ public enum AstraOutgoingTranslation {
         }
         let source = original.lowercased()
         // A message that itself apologizes or talks about text and translation may translate to such words.
-        return !["translat", "gibberish", "random", "перев", "бессмысл", "извин", "прост", "sorry", "текст", "text", "input"].contains(where: { source.contains($0) })
+        return !["translat", "gibberish", "random", "перев", "бессмысл", "извин", "прост", "sorry", "текст", "text", "input", "жаль", "вибач", "пробач", "désol", "pardon", "excus", "entschuld", "leid", "siento", "perd", "scus", "desculp", "przepr"].contains(where: { source.contains($0) })
+    }
+
+    /// What of `text` goes to the translator, or nil when it goes out as it is: a message template (";name") is
+    /// translated as the text it stands for, a plugin's command is left for the plugin.
+    public static func textToTranslate(_ text: String, to language: String) -> String? {
+        if AstraPluginManager.shared.isCommand(text) {
+            return nil
+        }
+        let expanded = AstraPluginHooks.templateText(text) ?? text
+        return AstraOutgoingTranslation.isAlready(expanded, in: language) ? nil : expanded
     }
 
     /// Whether the text is already in `language`, so it goes out as written. Asked to "translate" English into

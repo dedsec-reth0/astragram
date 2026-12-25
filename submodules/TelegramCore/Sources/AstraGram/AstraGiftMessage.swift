@@ -21,6 +21,26 @@ public enum AstraGiftMessage {
         return AstraGiftMessage.catalog.with { $0[id] }
     }
 
+    /// The app's language, which may differ from the iPhone's (AstraGramUI keeps it set; the iPhone's until then).
+    private static let isRussian = Atomic<Bool>(value: Locale.preferredLanguages.first?.astraUsesRussianTexts ?? true)
+
+    public static func setIsRussian(_ isRussian: Bool) {
+        let _ = AstraGiftMessage.isRussian.swap(isRussian)
+    }
+
+    /// The text of the card. The note always shows, after the giver's own words too: without it the card looks like a
+    /// gift bought on Telegram. It stands in place of Telegram's "add it to your profile, make it collectible", as the
+    /// gift is already on the profile and has nothing to convert.
+    static func cardText(caption: String, isRussian: Bool) -> String {
+        let note = isRussian ? "Подарок AstraGram: он уже в профиле, его видят пользователи AstraGram" : "An AstraGram gift: it is on the profile already, and AstraGram users see it"
+        return caption.isEmpty ? note : "\(caption)\n\n\(note)"
+    }
+
+    /// The line above the card, in place of Telegram's, which names a price in real Stars.
+    public static func serviceText(isRussian: Bool) -> String {
+        return isRussian ? "Подарок AstraGram" : "AstraGram gift"
+    }
+
     public static func text(giftId: Int64, title: String, isRussian: Bool) -> String {
         var scalars = String.UnicodeScalarView()
         scalars.append(contentsOf: AstraGiftMessage.mark)
@@ -67,35 +87,12 @@ public enum AstraGiftMessage {
         return nil
     }
 
-    /// "giver:gift" pairs the server confirms as given to this account (AstraGramUI keeps them filled).
-    private static let confirmedSenders = Atomic<Set<String>>(value: Set())
-
-    public static func setConfirmedSenders(_ gifts: [(from: Int64, gift: Int64)]) {
-        let keys = Set(gifts.filter { $0.from != 0 }.map { "\($0.from):\($0.gift)" })
-        let _ = AstraGiftMessage.confirmedSenders.swap(keys)
-    }
-
-    /// Whether the server confirms that `author` gave `gift` to this account. Used for incoming messages only.
-    public static func isConfirmed(author: Int64?, gift: Int64) -> Bool {
-        guard let author = author else {
-            return false
-        }
-        return AstraGiftMessage.confirmedSenders.with { $0.contains("\(author):\(gift)") }
-    }
-
     /// A visual gift message as a gift action (for drawing it as a gift card); nil for any other message.
-    /// An incoming message is drawn only when the server confirms its author gave the gift; the author's own copy always is.
     public static func displayed(_ message: Message) -> Message? {
         guard message.media.isEmpty, !message.text.isEmpty, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
             return nil
         }
-        if message.flags.contains(.Incoming), !AstraGiftMessage.isConfirmed(author: message.author?.id.toInt64(), gift: id) {
-            return nil
-        }
-        let isRussian = Locale.preferredLanguages.first.map { $0.hasPrefix("ru") || $0.hasPrefix("uk") || $0.hasPrefix("be") } ?? true
-        // Shown on the card in place of Telegram's "add it to your profile, make it collectible": a visual gift is
-        // already on the profile and has nothing to convert or upgrade.
-        let note = isRussian ? "Визуальный подарок AstraGram: он уже в профиле, его видят пользователи AstraGram" : "A visual AstraGram gift: it is on the profile already, and AstraGram users see it"
+        let isRussian = AstraGiftMessage.isRussian.with { $0 }
         // The giver's own words: the sending app puts them after the fixed second line, as "\n\n" + caption. The
         // second line has a single line break, so the first blank line after the hidden mark starts the caption.
         var caption = ""
@@ -105,7 +102,7 @@ public enum AstraGiftMessage {
         let action = TelegramMediaAction(action: .starGift(
             gift: .generic(gift),
             convertStars: nil,
-            text: caption.isEmpty ? note : caption,
+            text: AstraGiftMessage.cardText(caption: caption, isRussian: isRussian),
             entities: nil,
             nameHidden: false,
             savedToProfile: true,

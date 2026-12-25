@@ -372,6 +372,7 @@ public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: Engine
             completion(false)
             return
         }
+        alert.astraFollowTheme(context)
         top.present(alert, animated: true)
     })
 }
@@ -479,11 +480,25 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             }))
         }
         menu.append((text("Убрать навсегда", "Remove for Good"), "Chat/Context Menu/Delete", true, later {
-            if let received = entry.received {
-                AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { _ in })
-            } else {
-                AstraVisualGifts.removeMine(context: context, gift: entry.gift)
-            }
+            let alert = UIAlertController(
+                title: text("Убрать подарок навсегда?", "Remove the gift for good?"),
+                message: text("Подарок исчезнет из профиля, вернуть его и звёзды будет нельзя. Чтобы его не видели другие, подарок можно скрыть.", "The gift leaves your profile, and neither it nor its stars can be brought back. To keep it from others, you can hide it instead."),
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: text("Отмена", "Cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: text("Убрать", "Remove"), style: .destructive, handler: { _ in
+                if let received = entry.received {
+                    AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { removed in
+                        if !removed {
+                            astraChangeFailed(context: context, .failed, isRussian: isRussian)
+                        }
+                    })
+                } else {
+                    AstraVisualGifts.removeMine(context: context, gift: entry.gift)
+                }
+            }))
+            alert.astraFollowTheme(context)
+            astraPresent(alert)
         }))
         action.menu = menu
         action.menuAfterUpgrade = menu.filter { $0.icon != transferIcon }
@@ -624,6 +639,7 @@ private func astraAdminUpgrade(context: AccountContext, entry: AstraVisualGifts.
                                         }
                                     })
                                 }))
+                                alert.astraFollowTheme(context)
                                 astraTopViewController()?.present(alert, animated: true)
                             })
                         })
@@ -726,12 +742,13 @@ private func astraWearVisualGift(context: AccountContext, entry: AstraVisualGift
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
+        alert.astraFollowTheme(context)
         astraPresent(alert)
     })
 }
 
 /// Asks for a caption and whether to hide the giver's name, then calls `done`.
-private func astraAskCaption(title: String, message: String, isRussian: Bool, done: @escaping (_ text: String, _ anonymous: Bool) -> Void) {
+private func astraAskCaption(context: AccountContext, title: String, message: String, isRussian: Bool, done: @escaping (_ text: String, _ anonymous: Bool) -> Void) {
     let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
     alert.addTextField { field in
         field.placeholder = isRussian ? "Подпись (необязательно)" : "Caption (optional)"
@@ -747,6 +764,7 @@ private func astraAskCaption(title: String, message: String, isRussian: Bool, do
         done(text(), true)
     }))
     alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel, handler: nil))
+    alert.astraFollowTheme(context)
     astraPresent(alert)
 }
 
@@ -762,6 +780,7 @@ private func astraTransferVisualGift(context: AccountContext, entry: AstraVisual
         let name = peer.compactDisplayTitle
         Queue.mainQueue().after(0.4, {
             astraAskCaption(
+                context: context,
                 title: isRussian ? "Передать подарок \(name)?" : "Transfer the gift to \(name)?",
                 message: isRussian ? "Подарок уйдёт из вашего профиля в профиль \(name). В чат с \(name) уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s. A message about it goes to your chat with \(name).",
                 isRussian: isRussian,

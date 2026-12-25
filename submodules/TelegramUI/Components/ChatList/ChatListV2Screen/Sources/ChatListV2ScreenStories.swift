@@ -98,7 +98,17 @@ extension ChatListV2Screen {
             }
         })
 
-        self.storySubscriptionsDisposable = (context.engine.messages.storySubscriptions(isHidden: isArchive)
+        // AstraGram: "Hide stories above chats" empties the row (stories stay available in profiles).
+        self.storySubscriptionsDisposable = (combineLatest(
+            context.engine.messages.storySubscriptions(isHidden: isArchive),
+            AstraGramSettings.signal |> map { $0.hideStoriesInChatList } |> distinctUntilChanged
+        )
+        |> map { subscriptions, hideStories -> EngineStorySubscriptions in
+            if hideStories {
+                return EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
+            }
+            return subscriptions
+        }
         |> deliverOnMainQueue).startStrict(next: { [weak self] storySubscriptions in
             guard let self else {
                 return

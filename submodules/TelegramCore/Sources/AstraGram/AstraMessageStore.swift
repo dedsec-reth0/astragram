@@ -629,8 +629,16 @@ public final class AstraMessageStore {
         return result
     }
 
+    /// A condition that leaves out the rows of these chats; true for every row when there are none.
+    static func condition(exceptPeerIds: Set<PeerId>) -> String {
+        if exceptPeerIds.isEmpty {
+            return "1"
+        }
+        return "peer_id NOT IN (\(exceptPeerIds.map { "\($0.toInt64())" }.sorted().joined(separator: ",")))"
+    }
+
     /// Deleted messages, newest deletion first, optionally of one chat; updates whenever the store changes.
-    public func deletedMessages(peerId: PeerId? = nil, limit: Int = 500) -> Signal<[AstraDeletedMessageRecord], NoError> {
+    public func deletedMessages(peerId: PeerId? = nil, exceptPeerIds: Set<PeerId> = Set(), limit: Int = 500) -> Signal<[AstraDeletedMessageRecord], NoError> {
         let read: () -> Signal<[AstraDeletedMessageRecord], NoError> = {
             return Signal { subscriber in
                 self.queue.async {
@@ -640,7 +648,7 @@ public final class AstraMessageStore {
                             sqlite3_bind_int64(statement, 1, peerId.toInt64())
                         }, limit: limit)
                     } else {
-                        result = self.readDeleted(where: "", bindings: { _ in }, limit: limit)
+                        result = self.readDeleted(where: "WHERE \(AstraMessageStore.condition(exceptPeerIds: exceptPeerIds))", bindings: { _ in }, limit: limit)
                     }
                     subscriber.putNext(result)
                     subscriber.putCompletion()
@@ -750,13 +758,14 @@ public final class AstraMessageStore {
         return result
     }
 
-    public func statistics() -> Signal<AstraMessageStoreStatistics, NoError> {
+    public func statistics(exceptPeerIds: Set<PeerId> = Set()) -> Signal<AstraMessageStoreStatistics, NoError> {
+        let condition = AstraMessageStore.condition(exceptPeerIds: exceptPeerIds)
         let read: () -> Signal<AstraMessageStoreStatistics, NoError> = {
             return Signal { subscriber in
                 self.queue.async {
                     var deletedCount = 0
                     var editedCount = 0
-                    if let statement = self.prepare("SELECT (SELECT COUNT(*) FROM deleted_messages), (SELECT COUNT(*) FROM edit_history)") {
+                    if let statement = self.prepare("SELECT (SELECT COUNT(*) FROM deleted_messages WHERE \(condition)), (SELECT COUNT(*) FROM edit_history WHERE \(condition))") {
                         if sqlite3_step(statement) == SQLITE_ROW {
                             deletedCount = Int(sqlite3_column_int64(statement, 0))
                             editedCount = Int(sqlite3_column_int64(statement, 1))
@@ -780,41 +789,65 @@ public final class AstraMessageStore {
 
     // MARK: Clearing
 
-    public func removeDeletedMessage(rowId: Int64) {
+    public func removeDeletedMessage(account: Account, rowId: Int64) {
         self.queue.async {
-            if let statement = self.prepare("DELETE FROM deleted_messages WHERE row_id = ?") {
-                sqlite3_bind_int64(statement, 1, rowId)
-                sqlite3_step(statement)
-                sqlite3_finalize(statement)
-            }
+            self.deleteRecords(postbox: account.postbox, where: "row_id = \(rowId)")
             self.changesPipe.putNext(Void())
         }
     }
 
-    public func clearDeletedMessages(peerId: PeerId? = nil) {
+    /// Clears the saved deleted messages of one chat, or of every chat but `exceptPeerIds`: the locked and hidden chats,
+    /// whose records are not on screen when they are cleared.
+    public func clearDeletedMessages(account: Account, peerId: PeerId? = nil, exceptPeerIds: Set<PeerId> = Set()) {
         self.queue.async {
             if let peerId = peerId {
-                if let statement = self.prepare("DELETE FROM deleted_messages WHERE peer_id = ?") {
-                    sqlite3_bind_int64(statement, 1, peerId.toInt64())
-                    sqlite3_step(statement)
-                    sqlite3_finalize(statement)
-                }
+                self.deleteRecords(postbox: account.postbox, where: "peer_id = \(peerId.toInt64())")
             } else {
-                self.execute("DELETE FROM deleted_messages")
+                self.deleteRecords(postbox: account.postbox, where: AstraMessageStore.condition(exceptPeerIds: exceptPeerIds))
             }
-            AstraDeletedMediaRescue.removeKept(postboxPath: self.postboxPath, peerId: peerId)
             self.changesPipe.putNext(Void())
         }
     }
 
-    public func clearAll() {
+    public func clearAll(account: Account, exceptPeerIds: Set<PeerId> = Set()) {
         self.queue.async {
-            self.execute("DELETE FROM deleted_messages")
-            self.execute("DELETE FROM edit_history")
+            let condition = AstraMessageStore.condition(exceptPeerIds: exceptPeerIds)
+            self.deleteRecords(postbox: account.postbox, where: condition)
+            self.execute("DELETE FROM edit_history WHERE \(condition)")
             let _ = self.previousTexts.swap([:])
             self.execute("VACUUM")
-            AstraDeletedMediaRescue.removeKept(postboxPath: self.postboxPath, peerId: nil)
             self.changesPipe.putNext(Void())
         }
+    }
+
+    /// Deletes the records and then the files kept for them, except those of messages still in their chat.
+    private func deleteRecords(postbox: Postbox, where condition: String) {
+        var cleared: [(messageId: MessageId, resourceIds: [MediaResourceId])] = []
+        if let statement = self.prepare("SELECT peer_id, namespace, message_id, media FROM deleted_messages WHERE (\(condition)) AND media IS NOT NULL") {
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let resourceIds = AstraDeletedMediaRescue.resources(media: decodeMedia(self.columnData(statement, 3))).map { $0.1.id }
+                if !resourceIds.isEmpty {
+                    let messageId = MessageId(peerId: PeerId(sqlite3_column_int64(statement, 0)), namespace: sqlite3_column_int(statement, 1), id: sqlite3_column_int(statement, 2))
+                    cleared.append((messageId: messageId, resourceIds: resourceIds))
+                }
+            }
+            sqlite3_finalize(statement)
+        }
+        self.execute("DELETE FROM deleted_messages WHERE \(condition)")
+        if cleared.isEmpty {
+            return
+        }
+        let postboxPath = self.postboxPath
+        let _ = (postbox.transaction { transaction -> Set<String> in
+            return AstraDeletedMediaRescue.removableKeptFileNames(cleared: cleared, isInChat: { transaction.getMessage($0) != nil })
+        }
+        |> deliverOn(self.queue)).start(next: { fileNames in
+            AstraDeletedMediaRescue.removeKept(postboxPath: postboxPath, fileNames: fileNames)
+        })
+    }
+
+    /// Media of a record whose file is complete on this device, ready to be saved.
+    public static func availableMedia(account: Account, record: AstraDeletedMessageRecord) -> [AnyMediaReference] {
+        return AstraDeletedMediaRescue.availableMedia(mediaBox: account.postbox.mediaBox, peerId: record.peerId, media: record.media)
     }
 }

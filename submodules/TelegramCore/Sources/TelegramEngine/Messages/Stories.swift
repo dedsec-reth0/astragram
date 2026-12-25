@@ -874,6 +874,14 @@ public final class EngineStorySubscriptions: Equatable {
         self.hasMoreToken = hasMoreToken
     }
     
+    /// AstraGram: the same subscriptions without these peers; the account's own item stays.
+    func withoutPeers(_ peerIds: [Int64]) -> EngineStorySubscriptions {
+        if peerIds.isEmpty || !self.items.contains(where: { peerIds.contains($0.peer.id.toInt64()) }) {
+            return self
+        }
+        return EngineStorySubscriptions(accountItem: self.accountItem, items: self.items.filter { !peerIds.contains($0.peer.id.toInt64()) }, hasMoreToken: self.hasMoreToken)
+    }
+    
     public static func ==(lhs: EngineStorySubscriptions, rhs: EngineStorySubscriptions) -> Bool {
         if lhs === rhs {
             return true

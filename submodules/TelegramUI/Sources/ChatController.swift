@@ -160,45 +160,6 @@ import PeerInfoData
 import PeerInfoCommon
 import AstraGramUI
 
-/// AstraGram ghost mode: how far ahead "Send via schedule" schedules a message, in seconds.
-let astraSendViaScheduleDelay: Int32 = 12
-
-/// AstraGram ghost mode: how far ahead "Send via schedule" schedules these messages, in seconds. As in AyuGram: 12 for
-/// text, 17 for a voice or video message, and for media that is uploaded the more the larger it is. The time must not
-/// have passed when the upload ends: a message scheduled less than 10 seconds ahead is sent at once, and sending it
-/// shows the account online.
-func astraScheduleDelay(for messages: [EnqueueMessage]) -> Int32 {
-    var uploadsMedia = false
-    var isVoice = false
-    var totalSize: Int64 = 0
-    for message in messages {
-        guard case let .message(_, _, _, mediaReference, _, _, _, _, _, _) = message, let media = mediaReference?.media else {
-            continue
-        }
-        if let file = media as? TelegramMediaFile {
-            // A sticker or a GIF that is already on the server is not uploaded.
-            if file.resource is CloudDocumentMediaResource {
-                continue
-            }
-            uploadsMedia = true
-            if file.isVoice || file.isInstantVideo {
-                isVoice = true
-            }
-            totalSize += file.size ?? 0
-        } else if media is TelegramMediaImage {
-            uploadsMedia = true
-        }
-    }
-    if !uploadsMedia {
-        return astraSendViaScheduleDelay
-    }
-    let megabytes = Double(totalSize) / 1024.0 / 1024.0
-    if isVoice && megabytes < 5.0 {
-        return 17
-    }
-    return astraSendViaScheduleDelay + Int32(max(6.0, ceil(megabytes * 0.7))) + 1
-}
-
 /// "через 12 секунд", "через 21 секунду", "через 23 секунды".
 private func astraSecondsText(_ value: Int32, isRussian: Bool) -> String {
     if !isRussian {
@@ -9249,8 +9210,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     func astraSendsViaSchedule(scheduleTime: Int32?, postpone: Bool) -> Bool {
         // Not in paid-message chats: Telegram disables scheduling there (see `hasSchedule`), and scheduling would turn
         // every send into a scheduled paid message.
-        guard scheduleTime == nil, !postpone, AstraGramSettings.current.sendViaSchedule, AstraGramSettings.current.hideOnlineStatus, self.presentationInterfaceState.sendPaidMessageStars == nil, case let .peer(peerId) = self.chatLocation, peerId.namespace != Namespaces.Peer.SecretChat, peerId != self.context.account.peerId else {
+        guard scheduleTime == nil, !postpone, AstraGramSettings.current.sendViaSchedule, AstraGramSettings.current.hideOnlineStatus, self.presentationInterfaceState.sendPaidMessageStars == nil, let peerId = self.chatLocation.peerId, peerId.namespace != Namespaces.Peer.SecretChat, peerId != self.context.account.peerId else {
             return false
+        }
+        if let channel = self.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel {
+            // Telegram offers no scheduling in a monoforum.
+            if channel.isMonoForum {
+                return false
+            }
+            // Nor is it sure to accept it for comments in a group the account is not in.
+            if case .replyThread = self.chatLocation, channel.participationStatus != .member {
+                return false
+            }
         }
         if case .scheduledMessages = self.presentationInterfaceState.subject {
             return false
@@ -9291,7 +9262,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             return
         }
         astraLastSendViaScheduleNotice = now
-        let isRussian = self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        let isRussian = self.presentationData.strings.baseLanguageCode.astraUsesRussianTexts
         let text = isRussian ? "Сообщение отправится через \(astraSecondsText(delay, isRussian: true))" : "The message will be sent in \(astraSecondsText(delay, isRussian: false))"
         self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: text, timeout: 3.0, customUndoText: nil), action: { _ in return false }), in: .current)
     }
@@ -9307,7 +9278,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         if !astraHasScheduleTime, self.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone) {
             // By the server's clock: a device clock that is behind would put the time less than 10 seconds ahead.
             let astraDelay = astraScheduleDelay(for: messages)
-            scheduleTime = Int32(self.context.account.network.globalTime) + astraDelay
+            let astraScheduleTime = Int32(self.context.account.network.globalTime) + astraDelay
+            scheduleTime = astraScheduleTime
+            if let peerId = self.chatLocation.peerId {
+                AstraAutoScheduledMessages.note(accountPeerId: self.context.account.peerId, peerId: peerId, time: astraScheduleTime)
+            }
             // After the send has set up what it waits for.
             Queue.mainQueue().after(0.15, { [weak self] in
                 self?.astraFinishSendViaSchedule(delay: astraDelay)

@@ -366,6 +366,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     private let displayUpgradeProgress: (Float?) -> Void
     
     private var spotlightDataContext: SpotlightDataContext?
+    private var astraProtectedChatsMaintenance: AstraProtectedChatsMaintenance?
     private var widgetDataContext: WidgetDataContext?
     
     private weak var appDelegate: AppDelegate?
@@ -531,6 +532,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 ComponentAccessibilityStrings.more = next.strings.Common_More
                 OverlayStatusControllerAccessibilityStrings.loading = next.strings.Channel_NotificationLoading
                 OverlayStatusControllerAccessibilityStrings.done = next.strings.Common_Done
+                // AstraGram: the language of its alerts shown without an account's strings.
+                AstraInterfaceLanguage.update(next.strings.baseLanguageCode)
                 if stringsUpdated {
                     updateLegacyLocalization(strings: next.strings)
                 }
@@ -1262,6 +1265,13 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 } else {
                     return []
                 }
+            })
+        }
+        
+        if applicationBindings.isMainApp {
+            self.astraProtectedChatsMaintenance = AstraProtectedChatsMaintenance(accounts: self.activeAccountContexts
+            |> map { _, accounts, _ -> [Account] in
+                return accounts.map { $0.1.account }
             })
         }
         

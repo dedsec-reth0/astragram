@@ -254,6 +254,10 @@ final class AccountStateEventHub {
             var wasScheduledMessages: [Message] = []
             for id in events.wasScheduledMessageIds {
                 if let message = transaction.getMessage(id) {
+                    // AstraGram: a message "Send via schedule" scheduled by itself was sent by the user seconds ago.
+                    if let accountPeerId = self.accountPeerId, AstraAutoScheduledMessages.contains(accountPeerId: accountPeerId, peerId: id.peerId, timestamp: message.timestamp) {
+                        continue
+                    }
                     wasScheduledMessages.append(message)
                 }
             }

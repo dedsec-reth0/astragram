@@ -102,6 +102,13 @@ final class AstraOwnProfileTests: XCTestCase {
         XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
     }
 
+    /// A name taken since is no longer shared, one freed since is, and one not checked this time stays as it was.
+    func testFreeUsernamesAfterACheck() {
+        XCTAssertEqual(AstraOwnProfile.freeUsernames(names: ["aaaa", "bbbb", "cccc", "dddd"], known: ["aaaa", "cccc"], isFree: [false, true, nil, nil]), ["bbbb", "cccc"])
+        XCTAssertNil(AstraOwnProfile.freeUsernames(names: ["aaaa"], known: ["aaaa"], isFree: [false]))
+        XCTAssertNil(AstraOwnProfile.freeUsernames(names: ["aaaa"], known: nil, isFree: [nil]))
+    }
+
     /// A visual withdrawal adds up, and never past what a wallet can hold.
     func testAddingGrams() {
         let gram: Int64 = 1_000_000_000

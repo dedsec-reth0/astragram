@@ -99,6 +99,11 @@ extension ChatListV2Screen {
                         }
                     }
                     
+                    // AstraGram: the topics of a forum behind Face ID open through the chat's own check.
+                    if AstraGramSettings.current.lockedChats.contains(peer.id.toInt64()) || AstraHiddenChats.isHidden(peer.id.toInt64()) {
+                        openAsInlineForum = false
+                    }
+                    
                     if openAsInlineForum, case let .channel(channel) = peer, channel.isForum, threadId == nil {
                         self.clearRowHighlight()
                         if self.inlineChatListLocation == .forum(peerId: channel.id) {

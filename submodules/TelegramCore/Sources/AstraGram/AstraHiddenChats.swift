@@ -56,6 +56,10 @@ public enum AstraHiddenChats {
     }
 
     private static func readStored() -> [Int64: [Int64]] {
+        // An extension's own defaults are another, empty container: it reads the mirror the app keeps in the group.
+        if Bundle.main.bundlePath.hasSuffix(".appex") {
+            return decode(groupDefaults?.object(forKey: AstraHiddenChats.key))
+        }
         let lists = decode(UserDefaults.standard.object(forKey: AstraHiddenChats.key))
         // Builds before the mirror existed left the group copy empty: fill it once.
         if !lists.isEmpty, let groupDefaults = AstraHiddenChats.groupDefaults, decode(groupDefaults.object(forKey: AstraHiddenChats.key)) != lists {
@@ -138,6 +142,30 @@ public enum AstraHiddenChats {
     public static func isHiddenInAppGroup(_ peerId: Int64, accountPeerId: Int64) -> Bool {
         guard let groupDefaults = AstraHiddenChats.groupDefaults else { return false }
         return decode(groupDefaults.object(forKey: AstraHiddenChats.key))[accountPeerId]?.contains(peerId) ?? false
+    }
+
+    /// For Siri: whether a chat is hidden or locked, so that nothing of it may be read out without Face ID.
+    public static func isProtectedInAppGroup(_ peerId: Int64, accountPeerId: Int64) -> Bool {
+        return isHiddenInAppGroup(peerId, accountPeerId: accountPeerId) || AstraGramSettings.current.lockedChats.contains(peerId)
+    }
+
+    /// A basic group that became a supergroup has a new peer id: the new chat joins the old one in this account's list,
+    /// so an upgrade does not bring a hidden chat back. The old one stays, for its messages from before the upgrade.
+    public static func migrate(from oldPeerId: Int64, to newPeerId: Int64, accountPeerId: Int64) {
+        var changed = false
+        let updated = state.modify { current -> State in
+            guard var list = current.lists[accountPeerId], list.contains(oldPeerId), !list.contains(newPeerId) else {
+                return current
+            }
+            changed = true
+            list.append(newPeerId)
+            var value = current
+            value.lists[accountPeerId] = list
+            return value
+        }
+        guard changed else { return }
+        persist(updated.lists)
+        publish(updated)
     }
 
     /// Replaces the active account's list. Ignored while no account is active.

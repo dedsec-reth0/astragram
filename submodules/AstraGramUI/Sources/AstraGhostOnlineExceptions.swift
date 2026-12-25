@@ -15,7 +15,6 @@ public enum AstraGhostOnlineExceptions {
         guard let previousKind = UserDefaults.standard.string(forKey: AstraGhostOnlineExceptions.previousKindKey) else {
             return
         }
-        UserDefaults.standard.removeObject(forKey: AstraGhostOnlineExceptions.previousKindKey)
         let restored: SelectivePrivacySettings
         switch previousKind {
         case "everyone":
@@ -25,6 +24,9 @@ public enum AstraGhostOnlineExceptions {
         default:
             restored = .disableEveryone(enableFor: [:], enableForCloseFriends: false, enableForPremium: false, enableForBots: false)
         }
-        let _ = context.engine.privacy.updateSelectiveAccountPrivacySettings(type: .presence, settings: restored).start()
+        let _ = context.engine.privacy.updateSelectiveAccountPrivacySettings(type: .presence, settings: restored).start(completed: {
+            // Only once the server has it: without a connection the next launch tries again.
+            UserDefaults.standard.removeObject(forKey: AstraGhostOnlineExceptions.previousKindKey)
+        })
     }
 }

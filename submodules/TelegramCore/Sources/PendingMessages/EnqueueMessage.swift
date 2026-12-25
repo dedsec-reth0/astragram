@@ -808,7 +808,7 @@ private func astraEnqueuePreparedMessages(account: Account, peerId: PeerId, mess
         }
         return attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute })
     }
-    AstraGhostMode.didSendMessage(account: account, peerId: peerId, scheduled: astraScheduled)
+    AstraGhostMode.didSendMessage(account: account, peerId: peerId, message: astraMessages.first, scheduled: astraScheduled)
     // AstraGram: the user's own activity statistics, kept on this device only.
     AstraActivityStats.noteSent(accountPeerId: account.peerId, count: astraMessages.count)
     let scheduledBatch = astraMessages.allSatisfy { message in

@@ -7532,7 +7532,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             spinner.add(fadeIn, forKey: "fadeIn")
             spinner.opacity = 1.0
         }
-        self.richTextInputNode?.inputIsUserInteractionEnabled = false
+        // The light takes the touches meant for the field. Disabling the field itself would take its focus away: the
+        // keyboard dropped, and the system's came up in place of AstraGram's.
+        glow.isUserInteractionEnabled = true
         self.sendActionButtons.isUserInteractionEnabled = false
     }
 
@@ -7647,11 +7649,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     /// AstraGram: the translation is over (or failed): the light and the arc go, and the field works again.
     public func astraEndTranslating(completion: @escaping () -> Void = {}) {
         self.astraTranslating = false
-        self.richTextInputNode?.inputIsUserInteractionEnabled = true
         self.richTextInputNode?.asNode.view.alpha = 1.0
         self.sendActionButtons.isUserInteractionEnabled = true
         if let glow = self.astraTranslateGlowView {
             self.astraTranslateGlowView = nil
+            glow.isUserInteractionEnabled = false
             glow.stop(completion: {
                 glow.removeFromSuperview()
             })

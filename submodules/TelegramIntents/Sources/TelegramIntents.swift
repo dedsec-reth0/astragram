@@ -84,6 +84,10 @@ public func donateSendMessageIntent(account: Account, sharedContext: SharedAccou
                     |> map { peerMap, isContactMap, chatListGroupMap -> [(EngineRawPeer, SendMessageIntentSubject)] in
                         var peers: [(EngineRawPeer, SendMessageIntentSubject)] = []
                         for peerId in peerIds {
+                            // AstraGram: the system must not suggest a chat hidden or locked with Face ID.
+                            if AstraHiddenChats.isHidden(peerId.toInt64(), accountPeerId: account.peerId.toInt64()) || AstraGramSettings.current.lockedChats.contains(peerId.toInt64()) {
+                                continue
+                            }
                             if peerId.namespace != Namespaces.Peer.SecretChat, let maybePeer = peerMap[peerId], let peer = maybePeer {
                                 var subject: SendMessageIntentSubject?
                                 let chatListGroup = chatListGroupMap[peerId]

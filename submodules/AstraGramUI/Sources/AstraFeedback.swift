@@ -162,6 +162,13 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
                     if let self, object == nil {
                         self.isSending = false
                         self.textViewDidChange(self.textView)
+                        // The sheet stays open and covers the app's toasts: the failure is said on the sheet itself.
+                        if self.viewIfLoaded?.window != nil {
+                            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+                            alert.addAction(UIAlertAction(title: "OK", style: .default))
+                            self.present(alert, animated: true)
+                            return
+                        }
                     }
                     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                     context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: message, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
