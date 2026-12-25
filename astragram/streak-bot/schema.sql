@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS visual_gifts (
 
 -- Visual gifts one AstraGram user gave another: shown on the recipient's profile in AstraGram, with the sender.
 -- From 1.0.89 also the second and further gifts of a kind bought for oneself (to_id = from_id).
--- The recipient can take one off (deletes the row).
+-- The recipient can take one off, the giver can take it back while it is not upgraded (both delete the row).
 CREATE TABLE IF NOT EXISTS visual_gift_received (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   to_id INTEGER NOT NULL,

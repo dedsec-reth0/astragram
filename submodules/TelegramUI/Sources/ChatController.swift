@@ -993,7 +993,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 return false
             }
             // AstraGram: a visual gift message opens as the gift card it is drawn as.
-            let message = AstraGiftMessage.displayed(storedMessage) ?? storedMessage
+            let message = AstraGiftMessage.displayed(storedMessage, accountPeerId: self.context.account.peerId) ?? storedMessage
             
             if let request = walletTonConnectRequestRoute(message: EngineMessage(message), accountPeerId: self.context.account.peerId) {
                 guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {

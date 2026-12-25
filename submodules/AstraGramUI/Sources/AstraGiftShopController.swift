@@ -556,8 +556,63 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             })
         })
     }, wear: nil, isWorn: false, setHidden: nil)
+    if let received = AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: peerId, item: item)?.received, received.canTakeBack == true {
+        action.menu = [astraTakeBackMenuItem(context: context, peerId: peerId, received: received)]
+        action.menuAfterUpgrade = action.menu
+    }
     action.note = AstraOwnProfile.showsMark(isOwn: false) ? AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).visualGiftNote : nil
     return action
+}
+
+/// "Take Back" for the giver of a gift message (a visual gift sent to `peerId`), while its gift can be taken back.
+public func astraGiftMessageMenu(context: AccountContext, peerId: EnginePeer.Id, gift: Int64, date: Int32) -> [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] {
+    guard peerId != context.account.peerId, let received = AstraVisualGifts.givenGift(accountPeerId: context.account.peerId, peerId: peerId, gift: gift, date: date) else {
+        return []
+    }
+    return [astraTakeBackMenuItem(context: context, peerId: peerId, received: received)]
+}
+
+private func astraTakeBackMenuItem(context: AccountContext, peerId: EnginePeer.Id, received: AstraReceivedGift) -> (title: String, icon: String, isDestructive: Bool, action: () -> Void) {
+    let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+    return (isRussian ? "Забрать подарок" : "Take the Gift Back", "Chat/Context Menu/Delete", true, {
+        // After the gift's screen has gone.
+        Queue.mainQueue().after(0.4, {
+            astraTakeBackVisualGift(context: context, peerId: peerId, received: received)
+        })
+    })
+}
+
+private func astraTakeBackVisualGift(context: AccountContext, peerId: EnginePeer.Id, received: AstraReceivedGift) {
+    let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+    let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+    |> deliverOnMainQueue).start(next: { peer in
+        let name = peer?.compactDisplayTitle ?? ""
+        let alert = UIAlertController(
+            title: isRussian ? "Забрать подарок?" : "Take the gift back?",
+            message: isRussian ? "Подарок исчезнет из профиля \(name), а звёзды AstraGram вернутся вам. Сообщение о подарке останется в чате." : "The gift leaves \(name)'s profile, and its AstraGram Stars come back to you. The message about it stays in the chat.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: isRussian ? "Забрать" : "Take Back", style: .destructive, handler: { _ in
+            AstraVisualGifts.takeBack(context: context, peerId: peerId, received: received, completion: { result in
+                let text: String
+                switch result {
+                case .taken:
+                    AstraHaptics.success()
+                    text = isRussian ? "Подарок забран, звёзды AstraGram вернулись" : "The gift is taken back, and its AstraGram Stars are yours again"
+                case .upgraded:
+                    text = isRussian ? "Этот подарок уже улучшили: забрать его нельзя" : "The gift has been upgraded: it can't be taken back"
+                case .gone:
+                    text = isRussian ? "Этого подарка в профиле уже нет" : "The gift is no longer on the profile"
+                case .failed:
+                    text = isRussian ? "Не получилось забрать. Проверьте интернет и попробуйте ещё раз" : "Couldn't take it back. Check the connection and try again"
+                }
+                astraToast(context: context, text)
+            })
+        }))
+        alert.astraFollowTheme(context)
+        astraPresent(alert)
+    })
 }
 
 /// The variants a visual gift's free upgrade spins through (`AstraVisualGifts.upgradePreview`).

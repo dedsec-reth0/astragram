@@ -1017,6 +1017,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private var genericReactionEffectDisposable: Disposable?
     /// AstraGram: messages redraw when their author's AstraGram badge appears or goes.
     private var astraBadgeDisposable: Disposable?
+    /// AstraGram: gift messages redraw when the server confirms their gifts, or no longer does.
+    private var astraGiftsDisposable: Disposable?
     
     private var visibleMessageRange = Atomic<VisibleMessageRange?>(value: nil)
     
@@ -1568,6 +1570,27 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         |> deliverOnMainQueue).startStrict(next: { [weak self] changed in
             self?.astraUpdateBadges(of: changed)
         })
+        let accountPeerId = context.account.peerId
+        self.astraGiftsDisposable = (AstraGiftMessage.confirmedChanges
+        |> filter { $0 == accountPeerId }
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.astraUpdateGiftMessages()
+        })
+    }
+    
+    private func astraUpdateGiftMessages() {
+        guard case .bubbles = self.mode else {
+            return
+        }
+        var messageIds: [MessageId] = []
+        self.forEachItemNode({ itemNode in
+            if let message = (itemNode as? ChatMessageItemView)?.item?.message, AstraGiftMessage.isDisplayedGiftMessage(message.id) || AstraGiftMessage.isGiftMessage(message) {
+                messageIds.append(message.id)
+            }
+        })
+        for id in messageIds {
+            self.requestMessageUpdate(id)
+        }
     }
     
     /// AstraGram: redraws the loaded messages of the people whose badge changed.
@@ -1598,6 +1621,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     
     deinit {
         self.astraBadgeDisposable?.dispose()
+        self.astraGiftsDisposable?.dispose()
         self.historyDisposable.dispose()
         self.readHistoryDisposable.dispose()
         self.interactiveReadActionDisposable?.dispose()

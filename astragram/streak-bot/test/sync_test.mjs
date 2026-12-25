@@ -207,6 +207,46 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('sender cannot take it off', r.body.received[200].length, 1);
   r = await gifts('C', { hide: [sentId], check: [] });
   check('recipient takes it off', r.body.mineReceived, []);
+  // 9c2. The giver takes a gift back; nobody else can, and not once it is upgraded.
+  r = await gifts('A', { send: { to: 200, gift: '31', text: 'hi', anonymous: true }, check: [200] });
+  const backId = r.body.sent;
+  check('the giver learns the gift can be taken back', r.body.received[200].map((g) => [g.id, g.from, g.back]), [[backId, 0, true]]);
+  r = await gifts('C', { check: [] });
+  check('the recipient is not offered that', r.body.mineReceived.map((g) => g.back), [undefined]);
+  r = await gifts('C', { takeBack: backId, check: [] });
+  check('the recipient cannot take back what was given to them', [r.status, r.body.error], [400, 'no such gift']);
+  q(`UPDATE visual_gift_received SET from_id = 300 WHERE id = ${backId}`);
+  r = await gifts('A', { takeBack: backId, check: [200] });
+  check('nor can someone who did not give it', r.status, 400);
+  r = await gifts('A', { check: [200] });
+  check('a gift of someone else is not offered, and is still there', r.body.received[200].map((g) => [g.id, g.back]), [[backId, undefined]]);
+  q(`UPDATE visual_gift_received SET from_id = 100 WHERE id = ${backId}`);
+  await gifts('C', { wear: { ref: `r${backId}` }, meta: [{ ref: `r${backId}`, pinned: true }], check: [] });
+  for (const bad of ['x', 0, -1, null, {}, backId + 1000]) {
+    r = await gifts('A', { takeBack: bad, check: [] });
+    check(`junk is not taken back (${JSON.stringify(bad)})`, r.status, 400);
+  }
+  r = await gifts('A', { takeBack: backId, check: [200] });
+  check('the giver takes it back', [r.status, r.body.takenBack, r.body.received[200], r.body.worn[200]], [200, backId, undefined, undefined]);
+  check('nothing is left of it', [q(`SELECT * FROM visual_gift_meta WHERE ref = 'r${backId}'`), q(`SELECT * FROM visual_gift_worn WHERE ref = 'r${backId}'`)], [[], []]);
+  r = await gifts('A', { takeBack: backId, check: [] });
+  check('only once', r.status, 400);
+  check('the daily quota stays used', q('SELECT COUNT(*) AS c FROM visual_gift_sends WHERE from_id = 100')[0].c, 2);
+  r = await gifts('A', { send: { to: 200, gift: '31' }, check: [] });
+  const keptId = r.body.sent;
+  await gifts('C', { upgrade: { ref: `r${keptId}`, model: 'M', pattern: 'P', backdrop: 'B' }, check: [] });
+  r = await gifts('A', { takeBack: keptId, check: [] });
+  check('an upgraded gift stays', [r.status, r.body.error], [409, 'upgraded']);
+  r = await gifts('A', { check: [200] });
+  check('and is not offered', r.body.received[200].map((g) => [g.id, g.back]), [[keptId, undefined]]);
+  await gifts('C', { hide: [keptId], check: [] });
+  r = await gifts('A', { send: { to: 100, gift: '31' }, check: [] });
+  const boughtId = r.body.sent;
+  r = await gifts('A', { takeBack: boughtId, check: [] });
+  check('a gift bought for oneself is not taken back', r.status, 400);
+  await gifts('A', { hide: [boughtId], check: [] });
+  q('DELETE FROM visual_gift_sends WHERE from_id = 100');
+  q('INSERT INTO visual_gift_sends (from_id, created_at) VALUES (100, ' + Math.floor(Date.now() / 1000) + ')');
   // One sender keeps at most 10 gifts on one profile; the day's other 10 go to someone else.
   for (let i = 0; i < 10; i++) await gifts('A', { send: { to: 200, gift: '1' } });
   r = await gifts('A', { send: { to: 200, gift: '1' } });

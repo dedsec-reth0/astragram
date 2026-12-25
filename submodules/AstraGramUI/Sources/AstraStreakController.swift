@@ -609,6 +609,8 @@ public enum AstraStreakBot {
         var badges: Set<Int64>?
         /// The server's ID of the gift this call gave (`send`).
         var sent: Int64?
+        /// The server's ID of the gift this call took back (`takeBack`).
+        var takenBack: Int64?
         /// The look an upgrade gave (`upgrade`).
         var upgraded: AstraUniqueLook?
         /// How a craft went (`craft`): the first gift's crafted look, or nil inside when it failed.
@@ -637,6 +639,8 @@ public enum AstraStreakBot {
         var craft: (refs: [String], model: String, pattern: String, backdrop: String)?
         /// Passes a gift on to someone else.
         var transfer: (ref: String, to: Int64, text: String, anonymous: Bool)?
+        /// Takes back a gift the account gave (the server's ID of it).
+        var takeBack: Int64?
         /// Wears a gift as the status (`.some(nil)` takes it off).
         var wear: String??
         /// The account's Local Premium look (`.some(nil)` takes it off); sent only with the account's own connection.
@@ -647,7 +651,7 @@ public enum AstraStreakBot {
         var profile: AstraSharedProfile?
 
         var changesOwnData: Bool {
-            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.wear != nil
+            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.takeBack != nil || self.wear != nil
         }
     }
 
@@ -713,6 +717,9 @@ public enum AstraStreakBot {
         if let transfer = change.transfer {
             body["transfer"] = ["ref": transfer.ref, "to": NSNumber(value: transfer.to), "text": transfer.text, "anonymous": transfer.anonymous]
         }
+        if let takeBack = change.takeBack {
+            body["takeBack"] = NSNumber(value: takeBack)
+        }
         if let wear = change.wear {
             body["wear"] = wear.map { ["ref": $0] as Any } ?? NSNull()
         }
@@ -734,13 +741,13 @@ public enum AstraStreakBot {
         func meta(_ value: [String: Any]) -> AstraGiftMeta {
             return AstraGiftMeta(pinnedAt: int64(value["pin"]).map { Int32(clamping: $0) }, hidden: (value["hidden"] as? Bool) == true ? true : nil, unique: look(value["u"]))
         }
-        func receivedList(_ value: Any?) -> [AstraReceivedGift] {
+        func receivedList(_ value: Any?, isOwn: Bool) -> [AstraReceivedGift] {
             return (value as? [[String: Any]] ?? []).compactMap { item in
                 guard let id = int64(item["id"]), let gift = int64(item["gift"]), let from = int64(item["from"]) else {
                     return nil
                 }
                 let text = (item["text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                return AstraReceivedGift(id: id, gift: gift, from: from, date: Int32(clamping: int64(item["date"]) ?? 0), text: text, anonymous: (item["anon"] as? Bool) == true ? true : nil, meta: meta(item))
+                return AstraReceivedGift(id: id, gift: gift, from: from, date: Int32(clamping: int64(item["date"]) ?? 0), text: text, anonymous: (item["anon"] as? Bool) == true ? true : nil, meta: meta(item), canTakeBack: isOwn && (item["back"] as? Bool) == true ? true : nil)
             }
         }
         func metaMap(_ value: Any?) -> [Int64: AstraGiftMeta] {
@@ -814,7 +821,7 @@ public enum AstraStreakBot {
                 var received: [Int64: [AstraReceivedGift]] = [:]
                 for (user, gifts) in object["received"] as? [String: Any] ?? [:] {
                     if let user = Int64(user) {
-                        received[user] = receivedList(gifts)
+                        received[user] = receivedList(gifts, isOwn: isOwn)
                     }
                 }
                 var worn: [Int64: AstraWornGift]?
@@ -868,7 +875,7 @@ public enum AstraStreakBot {
                     received: received,
                     mine: isOwn ? ids(object["mine"]) : nil,
                     mineMeta: isOwn ? metaMap(object["mineMeta"]) : nil,
-                    mineReceived: isOwn ? receivedList(object["mineReceived"]) : nil,
+                    mineReceived: isOwn ? receivedList(object["mineReceived"], isOwn: isOwn) : nil,
                     worn: worn,
                     sent: int64(object["sent"])
                 )
@@ -882,6 +889,7 @@ public enum AstraStreakBot {
                     result.crafted = .some(success ? look(crafted["u"]) : nil)
                 }
                 result.transferred = int64(object["transferred"])
+                result.takenBack = int64(object["takenBack"])
                 completion(result)
             })
         }
