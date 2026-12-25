@@ -36,7 +36,7 @@ final class AstraInstallationController: UITableViewController {
         let renewal: String
         if let date = AstraSignatureExpiry.expirationDate {
             let time = AstraSignatureExpiry.formatted(date, russian: ru)
-            renewal = ru ? "Подпись действует до \(time)." : "Your signature expires on \(time)."
+            renewal = ru ? "Подпись действует до: \(time)." : "Your signature expires on \(time)."
         } else {
             renewal = ru ? "Срок подписи указан в разделе My Apps. С бесплатным Apple ID это обычно 7 дней." : "Check My Apps for the expiry date. A free Apple ID usually gives you 7 days."
         }

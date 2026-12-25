@@ -621,7 +621,8 @@ private struct NotificationContent: CustomStringConvertible {
                 }
             }
             if let badge = self.badge {
-                content.badge = badge as NSNumber
+                // AstraGram: "no unread count on the app icon".
+                content.badge = NSNumber(value: AstraGramSettings.current.hideAppBadge ? 0 : badge)
             }
             if !self.userInfo.isEmpty {
                 content.userInfo = self.userInfo
@@ -707,7 +708,7 @@ private struct NotificationContent: CustomStringConvertible {
             content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: sound))
         }
         if let badge = self.badge {
-            content.badge = badge as NSNumber
+            content.badge = NSNumber(value: AstraGramSettings.current.hideAppBadge ? 0 : badge)
         }
         if let category = self.category {
             content.categoryIdentifier = category
@@ -1116,7 +1117,10 @@ private final class NotificationServiceHandler {
                         }
                     }
                     
-                    if let peerId, AstraHiddenChats.isHiddenInAppGroup(peerId.toInt64(), accountPeerId: accountPeerId.toInt64()) {
+                    // Hidden chats and the chats behind Face ID: neither the name nor the text is shown. The process may
+                    // outlive a change of the settings, so they are read again.
+                    AstraGramSettings.reload()
+                    if let peerId, AstraHiddenChats.isProtectedInAppGroup(peerId.toInt64(), accountPeerId: accountPeerId.toInt64()) {
                         let message: String
                         if let isLockedMessage {
                             message = isLockedMessage
@@ -2171,6 +2175,14 @@ private final class NotificationServiceHandler {
                                             var content = content
                                             
                                             let storedMessage = messageId.flatMap(transaction.getMessage)
+                                            // AstraGram: a message the filters hide in its chat is not announced either; empty
+                                            // content is what an already read message gets above.
+                                            if let storedMessage {
+                                                AstraGramSettings.reload()
+                                                if AstraGramSettings.shouldHideMessage(storedMessage) {
+                                                    return (NotificationContent(isLockedMessage: nil), nil)
+                                                }
+                                            }
                                             if let message = storedMessage, !message.containsSecretMedia, !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
                                                 if enableInlineEmoji, let author = message.author {
                                                     let authorTitle = author.debugDisplayTitle

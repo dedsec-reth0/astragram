@@ -334,16 +334,34 @@ private final class CraftGiftPageContent: Component {
                     self.state?.updated()
                 }))
                 
-                self.upgradePreviewDisposable.add((.single(nil) |> then(component.context.engine.payments.cachedStarGifts())
-                |> deliverOnMainQueue).start(next: { [weak self] starGifts in
-                    guard let self, let component = self.component, let starGifts else {
-                        return
+                // AstraGram: its gifts come from its own catalog, which has the ones Telegram no longer lists.
+                let catalog: Signal<[Int64: StarGift.Gift]?, NoError>
+                if let local = component.craftContext.local {
+                    // Known at once: a turn later, when this component is set (the closure below reads it).
+                    catalog = local.catalog
+                    |> map { gifts -> [Int64: StarGift.Gift]? in
+                        return gifts
                     }
-                    var starGiftsMap: [Int64: StarGift.Gift] = [:]
-                    for gift in starGifts {
-                        if case let .generic(gift) = gift {
-                            starGiftsMap[gift.id] = gift
+                    |> deliverOn(Queue.concurrentDefaultQueue())
+                } else {
+                    catalog = component.context.engine.payments.cachedStarGifts()
+                    |> map { starGifts -> [Int64: StarGift.Gift]? in
+                        guard let starGifts else {
+                            return nil
                         }
+                        var starGiftsMap: [Int64: StarGift.Gift] = [:]
+                        for gift in starGifts {
+                            if case let .generic(gift) = gift {
+                                starGiftsMap[gift.id] = gift
+                            }
+                        }
+                        return starGiftsMap
+                    }
+                }
+                self.upgradePreviewDisposable.add((catalog
+                |> deliverOnMainQueue).start(next: { [weak self] starGiftsMap in
+                    guard let self, let component = self.component, let starGiftsMap else {
+                        return
                     }
                     self.starGiftsMap = starGiftsMap
                     component.externalState.starGiftsMap = starGiftsMap

@@ -11,6 +11,9 @@ public enum AstraWornGifts {
         var worn: [String: PeerEmojiStatus]
         /// The status the server last sent for each user wearing a gift (nil: none).
         var real: [String: StoredStatus]
+        /// What each account's storage was last drawn with, by account: every account has a storage of its own, so a
+        /// gift taken off has to be taken off in each (nil: saved before this was kept).
+        var applied: [String: [String: PeerEmojiStatus]]?
     }
 
     private struct StoredStatus: Codable {
@@ -48,7 +51,11 @@ public enum AstraWornGifts {
         let updated = AstraWornGifts.state.modify { current in
             var current = current
             current.worn[key] = nil
-            current.real[key] = nil
+            current.applied?[key]?[key] = nil
+            // Another account's storage may still show the gift: it needs the status to put back.
+            if !(current.applied ?? [:]).values.contains(where: { $0[key] != nil }) {
+                current.real[key] = nil
+            }
             return current
         }
         AstraWornGifts.save(updated)
@@ -63,7 +70,12 @@ public enum AstraWornGifts {
     /// The user's own Telegram status (what people without AstraGram see), when they wear a gift: `.some(nil)` is no
     /// status; nil when they wear none or the server has not sent it yet.
     public static func realStatus(userId: Int64) -> PeerEmojiStatus?? {
-        return AstraWornGifts.state.with { $0.real["\(userId)"].map { $0.status } }
+        return AstraWornGifts.state.with { state -> PeerEmojiStatus?? in
+            guard state.worn["\(userId)"] != nil else {
+                return nil
+            }
+            return state.real["\(userId)"].map { $0.status }
+        }
     }
 
     /// `user` as AstraGram shows it: with their worn gift as the status (the server's status kept aside).
@@ -84,44 +96,74 @@ public enum AstraWornGifts {
         return user
     }
 
+    enum Redraw: Equatable {
+        case keep
+        /// `keepsStored`: the status in the storage is Telegram's own and is kept for later.
+        case wear(PeerEmojiStatus, keepsStored: Bool)
+        case takeOff
+    }
+
+    /// What to do with a user whose status in an account's storage is `stored`, when the gift they wear is now `new` and
+    /// that storage was last drawn with `previous` (`shown`: what `applying` drew until now, for any account). A switch
+    /// from another gift finds that gift's status stored: it is ours, and the server's status kept before stays.
+    static func redraw(stored: PeerEmojiStatus?, new: PeerEmojiStatus?, previous: PeerEmojiStatus?, shown: PeerEmojiStatus?) -> Redraw {
+        let isOurs = stored != nil && (stored == previous || stored == shown)
+        if let new {
+            return stored == new ? .keep : .wear(new, keepsStored: !isOurs)
+        }
+        return isOurs ? .takeOff : .keep
+    }
+
     /// Replaces the worn statuses this device knows of with `worn` (by Telegram ID), and redraws the users in
     /// `account`'s storage whose status changed.
     public static func update(_ worn: [Int64: PeerEmojiStatus], account: Account) -> Signal<Never, NoError> {
         let new = Dictionary(uniqueKeysWithValues: worn.map { ("\($0.key)", $0.value) })
-        let (previous, real) = AstraWornGifts.state.with { ($0.worn, $0.real) }
-        var changedIds = Set(new.keys).union(previous.keys).filter { previous[$0] != new[$0] }
-        // The first time on an account: its storage may still hold statuses that were not applied yet.
-        changedIds.formUnion(new.keys)
+        let accountKey = "\(account.peerId.id._internalGetInt64Value())"
+        var previous: [String: PeerEmojiStatus] = [:]
+        var shown: [String: PeerEmojiStatus] = [:]
+        var real: [String: StoredStatus] = [:]
         let updated = AstraWornGifts.state.modify { current in
             var current = current
+            // An account not drawn yet since `applied` is kept: the one list there was is taken as its own.
+            previous = current.applied?[accountKey] ?? current.worn
+            shown = current.worn
+            real = current.real
+            // `applying` draws these for every account from now on, before the others' own update.
+            var applied = (current.applied ?? [:]).mapValues { $0.merging(new, uniquingKeysWith: { old, _ in old }) }
+            applied[accountKey] = new
+            current.applied = applied
             current.worn = new
-            current.real = current.real.filter { new[$0.key] != nil }
+            // Another account still showing a gift taken off here needs the status to put back.
+            current.real = current.real.filter { item in applied.values.contains(where: { $0[item.key] != nil }) }
             return current
         }
+        // Those worn too: the account's storage may still hold statuses that were not applied yet.
+        let changedIds = Set(new.keys).union(previous.keys).union(shown.keys)
         AstraWornGifts.save(updated)
+        let (drawn, last, statuses) = (previous, shown, real)
         return account.postbox.transaction { transaction -> Void in
             var peers: [Peer] = []
             for key in changedIds {
                 guard let id = Int64(key), let user = transaction.getPeer(PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(id))) as? TelegramUser else {
                     continue
                 }
-                if let status = new[key] {
-                    if user.emojiStatus != status {
-                        // What the server sent, kept for when the gift is taken off. A switch from another gift finds
-                        // that gift's status stored: it is ours, and the server's status kept before stays.
-                        if previous[key] == nil || user.emojiStatus != previous[key] {
-                            let kept = AstraWornGifts.state.modify { current in
-                                var current = current
-                                current.real[key] = StoredStatus(status: user.emojiStatus)
-                                return current
-                            }
-                            AstraWornGifts.save(kept)
+                switch AstraWornGifts.redraw(stored: user.emojiStatus, new: new[key], previous: drawn[key], shown: last[key]) {
+                case .keep:
+                    break
+                case let .wear(status, keepsStored):
+                    // What the server sent, kept for when the gift is taken off.
+                    if keepsStored {
+                        let kept = AstraWornGifts.state.modify { current in
+                            var current = current
+                            current.real[key] = StoredStatus(status: user.emojiStatus)
+                            return current
                         }
-                        peers.append(user.withUpdatedEmojiStatus(status))
+                        AstraWornGifts.save(kept)
                     }
-                } else if previous[key] != nil, user.emojiStatus == previous[key] {
-                    // Taken off: the status the server last sent comes back.
-                    peers.append(user.withUpdatedEmojiStatus(real[key]?.status))
+                    peers.append(user.withUpdatedEmojiStatus(status))
+                case .takeOff:
+                    // The status the server last sent comes back.
+                    peers.append(user.withUpdatedEmojiStatus(statuses[key]?.status))
                 }
             }
             if !peers.isEmpty {

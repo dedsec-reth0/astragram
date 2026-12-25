@@ -1212,7 +1212,10 @@ public func universalServiceMessageString(presentationData: (PresentationTheme, 
             case .prizeStars:
                 attributedString = NSAttributedString(string: strings.Notification_StarsPrize, font: titleFont, textColor: primaryTextColor)
             case let .starGift(gift, _, text, entities, _, _, _, _, _, upgradeStars, _, isPrepaidUpgrade, _, peerId, senderId, _, _, _, upgradeSeparate, isAuctionAcquired, _, _):
-                if !forAdditionalServiceMessage {
+                if forAdditionalServiceMessage && AstraGiftMessage.isDisplayedGiftMessage(message.id) {
+                    // AstraGram: not bought with Stars, so no price.
+                    attributedString = NSAttributedString(string: AstraGiftMessage.serviceText(isRussian: strings.baseLanguageCode.astraUsesRussianTexts), font: titleFont, textColor: primaryTextColor)
+                } else if !forAdditionalServiceMessage {
                     if let text {
                         let mutableAttributedString = NSMutableAttributedString(attributedString: stringWithAppliedEntities(text, entities: entities ?? [], baseColor: primaryTextColor, linkColor: primaryTextColor, baseFont: titleFont, linkFont: titleBoldFont, boldFont: titleBoldFont, italicFont: titleFont, boldItalicFont: titleBoldFont, fixedFont: titleFont, blockQuoteFont: titleFont, underlineLinks: false, message: message._asMessage()))
                         attributedString = mutableAttributedString

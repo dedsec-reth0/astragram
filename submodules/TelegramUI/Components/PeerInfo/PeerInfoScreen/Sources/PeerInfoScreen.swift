@@ -2531,6 +2531,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         }
         
         self.headerNode.openUniqueGift = { [weak self] _, slug in
+            if slug.isEmpty {
+                // AstraGram: a worn AstraGram gift, which has no page of its own.
+                if let self {
+                    astraOpenWornGift(context: self.context, peerId: self.peerId, push: { [weak self] controller in
+                        self?.controller?.push(controller)
+                    })
+                }
+                return
+            }
             guard let self, let profileGifts = self.data?.profileGiftsContext else {
                 return
             }

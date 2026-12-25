@@ -22,9 +22,20 @@ enum AstraForward {
         return false
     }
 
-    /// Replaces forwards of protected messages with copies.
+    /// Whether a forward of `message` must go out as a copy: from a chat that forbids forwarding (with "Remove copy
+    /// restrictions" on), or of a message kept as deleted, which the server has nothing left of to forward.
+    private static func needsCopy(_ message: Message, transaction: Transaction) -> Bool {
+        let isProtected = AstraForward.isProtected(message, transaction: transaction)
+        if AstraGramSettings.current.removeCopyRestrictions {
+            return isProtected || message.astraDeletedAt != nil
+        } else {
+            return !isProtected && message.astraDeletedAt != nil
+        }
+    }
+
+    /// Replaces forwards the server would refuse with copies.
     static func prepare(account: Account, messages: [EnqueueMessage]) -> Signal<[EnqueueMessage], NoError> {
-        guard AstraGramSettings.current.removeCopyRestrictions, messages.contains(where: { message in
+        guard messages.contains(where: { message in
             if case .forward = message {
                 return true
             }
@@ -34,7 +45,7 @@ enum AstraForward {
         }
         return account.postbox.transaction { transaction -> [(EnqueueMessage, Message?)] in
             return messages.map { message -> (EnqueueMessage, Message?) in
-                if case let .forward(source, _, _, _, _) = message, let sourceMessage = transaction.getMessage(source), AstraForward.isProtected(sourceMessage, transaction: transaction) {
+                if case let .forward(source, _, _, _, _) = message, let sourceMessage = transaction.getMessage(source), AstraForward.needsCopy(sourceMessage, transaction: transaction) {
                     return (message, sourceMessage)
                 }
                 return (message, nil)

@@ -84,7 +84,7 @@ public final class AstraKeyboardStoreController: UIViewController {
         toggleLabel.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
         toggleLabel.textColor = .white
         let toggleNote = UILabel()
-        toggleNote.text = ru ? "Своя клавиатура с темами в поле сообщения. Кнопка 🌐 меняет язык, ⌨︎ на цифрах — обычная клавиатура iOS (эмодзи, диктовка)." : "A themed keyboard of its own in the message field. 🌐 switches the language; ⌨︎ on the numbers page goes back to the iOS keyboard (emoji, dictation)."
+        toggleNote.text = ru ? "Своя клавиатура с темами в поле сообщения. 🌐 меняет язык, удержание 🌐 — обычная клавиатура iOS (диктовка). Удержание буквы открывает другие: е → ё." : "A themed keyboard of its own in the message field. 🌐 switches the language; hold 🌐 for the iOS keyboard (dictation). Hold a letter for its other forms: e → é."
         toggleNote.font = UIFont.systemFont(ofSize: 13.0)
         toggleNote.textColor = UIColor(white: 1.0, alpha: 0.55)
         toggleNote.numberOfLines = 0

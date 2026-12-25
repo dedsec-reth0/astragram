@@ -97,8 +97,7 @@ final class AstraBotGateController: UIViewController {
 
     init(context: AccountContext) {
         self.context = context
-        let language = Locale.preferredLanguages.first?.lowercased() ?? ""
-        self.isRussian = language.hasPrefix("ru") || language.hasPrefix("uk") || language.hasPrefix("be")
+        self.isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
         super.init(nibName: nil, bundle: nil)
         // Full screen, like Telegram's sign-in screens.
         self.modalPresentationStyle = .fullScreen
@@ -254,6 +253,26 @@ final class AstraBotGateController: UIViewController {
         guard !self.isWorking else {
             return
         }
+        // Connected all the same (the screen shows only before the account connects): saying no then deletes its data
+        // from the server.
+        guard AstraStreakBot.isLinked(accountPeerId: self.context.account.peerId) else {
+            self.decline()
+            return
+        }
+        let alert = UIAlertController(
+            title: self.t("Не подключать?", "Don't connect?"),
+            message: self.t("Аккаунт уже подключён. Сервер удалит его огоньки, подарки AstraGram, значок и оформление. Подарки, которые вы дарили друзьям, пропадут и у них.", "The account is connected already. The server will delete its streaks, AstraGram gifts, badge and look. The gifts you gave friends disappear from their profiles too."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: self.t("Отмена", "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: self.t("Отключить", "Disconnect"), style: .destructive, handler: { [weak self] _ in
+            self?.decline()
+        }))
+        alert.astraFollowTheme(self.context)
+        self.present(alert, animated: true)
+    }
+
+    private func decline() {
         // Only this account says no. With another account of this device connected, that one stays connected and keeps
         // its gifts and streaks (before, this unlinked every account and the server deleted all their data). With
         // none, the app keeps off the server altogether, as before.

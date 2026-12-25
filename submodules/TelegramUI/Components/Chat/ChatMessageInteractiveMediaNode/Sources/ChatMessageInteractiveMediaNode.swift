@@ -813,7 +813,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     /// Tapping lost media explains why it can't be opened, instead of starting a download that never ends.
     private func astraExplainLostMedia() {
         guard let context = self.context else { return }
-        let russian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        let russian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
         var isVideo = false
         if let file = self.media?._asMedia() as? TelegramMediaFile, file.isVideo {
             isVideo = true
@@ -3386,7 +3386,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                 extendedMediaOverlayNode.dustNode.revealOnTap = true
             }
             if let preview, let paidContent {
-                let russian = strings.baseLanguageCode.lowercased().hasPrefix("ru")
+                let russian = strings.baseLanguageCode.astraUsesRussianTexts
                 let selected = self.mediaIndex ?? 0
                 extendedMediaOverlayNode.astraSetClearPreview(preview, russian: russian) { [weak self] in
                     guard let self, let context = self.context,

@@ -286,4 +286,9 @@ final class AstraCustomEffectController: UIViewController, UITextFieldDelegate {
         textField.resignFirstResponder()
         return true
     }
+
+    /// The field shows what is saved: at most three symbols, and the snowflake when it was left empty.
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        textField.text = astraCustomEffectSymbols(textField.text ?? "").joined()
+    }
 }

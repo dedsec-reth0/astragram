@@ -71,6 +71,8 @@ enum AstraAntiDelete {
         var snapshots: [AstraMessageSnapshot] = []
         var remaining: [MessageId] = []
         var kept: [Message] = []
+        // Only in the log of deleted messages: their photos and videos are kept as well, for the log.
+        var savedOnly: [Message] = []
         for id in ids {
             guard let message = transaction.getMessage(id), AstraAntiDelete.shouldHandle(message, settings: settings) else {
                 remaining.append(id)
@@ -87,7 +89,9 @@ enum AstraAntiDelete {
                 kept.append(message)
                 transaction.updateMessage(id, update: { currentMessage in
                     let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
-                    var attributes = currentMessage.attributes
+                    // The chat's auto-delete timer has nothing left to delete on the server; here it would remove the
+                    // message that was just kept.
+                    var attributes = currentMessage.attributes.filter { !($0 is AutoremoveTimeoutMessageAttribute) }
                     attributes.append(AstraDeletedMessageAttribute(deletedAt: now))
                     // The server no longer has it: it is no longer pinned. No unseen mention, reaction or poll vote badge
                     // leads to it either: a message with the attribute above counts in none (`messageCounterKinds`).
@@ -96,13 +100,16 @@ enum AstraAntiDelete {
                     return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
                 })
             } else {
+                if settings.saveDeletedMessages && !settings.keepDeletedMessagesInChat {
+                    savedOnly.append(message)
+                }
                 remaining.append(id)
             }
         }
         if !snapshots.isEmpty {
             AstraMessageStore.forMediaBoxBasePath(mediaBox.basePath).saveDeleted(snapshots, deletedAt: now)
         }
-        AstraDeletedMediaRescue.noteKept(kept, mediaBox: mediaBox)
+        AstraDeletedMediaRescue.noteKept(kept + savedOnly, mediaBox: mediaBox)
         return remaining
     }
 

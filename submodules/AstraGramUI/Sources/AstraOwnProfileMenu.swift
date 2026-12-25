@@ -239,13 +239,19 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
         case .plugins:
             pushImpl?(astraPluginsController(context: context))
         case .reset:
-            let hadRating = values.rating != nil
-            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0 = AstraOwnProfileValues() })
-            if hadRating {
-                AstraVisualGifts.sendRating(context: context)
-            }
-            AstraVisualGifts.sendProfile(context: context)
-            AstraHaptics.success()
+            let alert = textAlertController(context: context, title: strings.ownProfileResetTitle, text: strings.ownProfileResetText, actions: [
+                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                TextAlertAction(type: .destructiveAction, title: strings.ownProfileResetConfirm, action: {
+                    let hadRating = AstraOwnProfile.values(accountPeerId: accountPeerId).rating != nil
+                    AstraOwnProfile.update(accountPeerId: accountPeerId, { $0 = AstraOwnProfileValues() })
+                    if hadRating {
+                        AstraVisualGifts.sendRating(context: context)
+                    }
+                    AstraVisualGifts.sendProfile(context: context)
+                    AstraHaptics.success()
+                })
+            ])
+            context.sharedContext.mainWindow?.present(alert, on: .root, blockInteraction: false, completion: {})
         case .check:
             break
         }
@@ -344,6 +350,63 @@ private func astraVisualAwardsController(context: AccountContext) -> ViewControl
     })
 }
 
+/// Asks Telegram about each of `names`, in their order: whether nobody has it (nil: no clear answer).
+private func astraCheckVisualUsernames(context: AccountContext, names: [String]) -> Signal<[Bool?], NoError> {
+    return combineLatest(names.map { name in
+        return context.engine.peers.addressNameAvailability(domain: .account, name: name)
+        |> take(1)
+        |> map { result -> Bool? in
+            switch result {
+            case .available:
+                return true
+            case .taken, .purchaseAvailable:
+                return false
+            case .invalid:
+                // Any other error too, such as too many requests.
+                return nil
+            }
+        }
+        |> timeout(15.0, queue: Queue.mainQueue(), alternate: .single(nil))
+    })
+    |> take(1)
+}
+
+/// When each account's names are due to be checked again (main queue).
+private var astraUsernamesCheckAt: [EnginePeer.Id: CFAbsoluteTime] = [:]
+
+/// A day later, or in an hour when Telegram gave no clear answer about some.
+private func astraNoteUsernamesChecked(accountPeerId: EnginePeer.Id, result: [Bool?]) {
+    let hours = result.contains(where: { $0 == nil }) ? 1.0 : 24.0
+    astraUsernamesCheckAt[accountPeerId] = CFAbsoluteTimeGetCurrent() + hours * 60.0 * 60.0
+}
+
+/// Asks about the own profile's names again, at launch and once a day: somebody may have taken one since, and then it
+/// must not go to other people any more.
+func astraRecheckVisualUsernames(context: AccountContext) {
+    let accountPeerId = context.account.peerId
+    guard let names = AstraOwnProfile.values(accountPeerId: accountPeerId).usernames, !names.isEmpty else {
+        return
+    }
+    let now = CFAbsoluteTimeGetCurrent()
+    if let next = astraUsernamesCheckAt[accountPeerId], now < next {
+        return
+    }
+    astraUsernamesCheckAt[accountPeerId] = now + 60.0
+    let _ = (astraCheckVisualUsernames(context: context, names: names)
+    |> deliverOnMainQueue).start(next: { result in
+        let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+        guard values.usernames == names else {
+            return
+        }
+        astraNoteUsernamesChecked(accountPeerId: accountPeerId, result: result)
+        let free = AstraOwnProfile.freeUsernames(names: names, known: values.freeUsernames, isFree: result)
+        if free != values.freeUsernames {
+            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.freeUsernames = free })
+            AstraVisualGifts.sendProfile(context: context)
+        }
+    })
+}
+
 /// Shows `names` on the own profile at once, then asks Telegram about each: only a name nobody has goes to other people, so
 /// nobody can pass for somebody else with it.
 private func astraSetVisualUsernames(context: AccountContext, names: [String]) {
@@ -352,24 +415,16 @@ private func astraSetVisualUsernames(context: AccountContext, names: [String]) {
         $0.usernames = names
         $0.freeUsernames = nil
     })
-    let checks = names.map { name in
-        return context.engine.peers.addressNameAvailability(domain: .account, name: name)
-        |> take(1)
-        |> map { result -> String? in
-            return result == .available ? name : nil
-        }
-        |> timeout(15.0, queue: Queue.mainQueue(), alternate: .single(nil))
-    }
-    let _ = (combineLatest(checks)
-    |> take(1)
+    let _ = (astraCheckVisualUsernames(context: context, names: names)
     |> deliverOnMainQueue).start(next: { result in
         // Changed again meanwhile: the later check answers.
         guard AstraOwnProfile.values(accountPeerId: accountPeerId).usernames == names else {
             return
         }
-        let free = result.compactMap { $0 }
+        let free = AstraOwnProfile.freeUsernames(names: names, known: nil, isFree: result) ?? []
         AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.freeUsernames = free.isEmpty ? nil : free })
         AstraVisualGifts.sendProfile(context: context)
+        astraNoteUsernamesChecked(accountPeerId: accountPeerId, result: result)
         let taken = names.filter { !free.contains($0) }
         if !taken.isEmpty {
             let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)

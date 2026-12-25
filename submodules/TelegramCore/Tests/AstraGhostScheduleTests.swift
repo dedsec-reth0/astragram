@@ -1,0 +1,126 @@
+import Foundation
+import XCTest
+import Postbox
+@testable import TelegramCore
+
+/// AstraGram ghost mode and activity: the decisions that need no account.
+final class AstraGhostScheduleTests: XCTestCase {
+    private func settings(schedule: Bool = true, flags: [Bool]) -> AstraGramSettingsValues {
+        var settings = AstraGramSettingsValues.default
+        settings.ghostScheduleEnabled = schedule
+        settings.astraGhostFlags = flags
+        return settings
+    }
+
+    // MARK: - The schedule
+
+    func testTheWindowGivesTheUsersSwitchesBack() {
+        let own = [false, true, true, false, false]
+        var settings = self.settings(flags: own)
+        var state = AstraGhostScheduleState(applied: false, savedFlags: nil)
+
+        XCTAssertFalse(state.update(settings: &settings, isInWindow: false))
+        XCTAssertTrue(state.update(settings: &settings, isInWindow: true))
+        XCTAssertTrue(settings.isGhostModeFullyEnabled)
+        XCTAssertFalse(state.update(settings: &settings, isInWindow: true))
+
+        XCTAssertTrue(state.update(settings: &settings, isInWindow: false))
+        XCTAssertEqual(settings.astraGhostFlags, own)
+        XCTAssertEqual(state, AstraGhostScheduleState(applied: false, savedFlags: nil))
+    }
+
+    func testTurningTheScheduleOffInsideTheWindowGivesTheSwitchesBack() {
+        let own = [false, true, false, false, false]
+        var settings = self.settings(flags: own)
+        var state = AstraGhostScheduleState(applied: false, savedFlags: nil)
+        XCTAssertTrue(state.update(settings: &settings, isInWindow: true))
+
+        settings.ghostScheduleEnabled = false
+        XCTAssertTrue(state.update(settings: &settings, isInWindow: true))
+        XCTAssertEqual(settings.astraGhostFlags, own)
+    }
+
+    func testGhostModeTurnedOffWithTheScheduleStaysOff() {
+        var settings = self.settings(schedule: false, flags: [false, false, false, false, false])
+        var state = AstraGhostScheduleState(applied: true, savedFlags: [true, true, true, true, true])
+        XCTAssertTrue(state.update(settings: &settings, isInWindow: true))
+        XCTAssertFalse(settings.isGhostModePartiallyEnabled)
+        XCTAssertFalse(state.applied)
+    }
+
+    func testAWindowOpenedByAnOlderBuildEndsWithGhostModeOff() {
+        var settings = self.settings(flags: [true, true, true, true, true])
+        var state = AstraGhostScheduleState(applied: true, savedFlags: nil)
+        XCTAssertTrue(state.update(settings: &settings, isInWindow: false))
+        XCTAssertFalse(settings.isGhostModePartiallyEnabled)
+    }
+
+    // MARK: - Open time, split at midnight
+
+    private func split(_ start: String, _ end: String) -> [TimeInterval] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let formatter = ISO8601DateFormatter()
+        return AstraActivityStats.splitAtMidnight(from: formatter.date(from: start)!, to: formatter.date(from: end)!, calendar: calendar).map { $0.1.timeIntervalSince($0.0) }
+    }
+
+    func testAnOrdinaryMidnight() {
+        XCTAssertEqual(self.split("2026-06-10T23:30:00+02:00", "2026-06-11T00:10:00+02:00"), [1800, 600])
+        XCTAssertEqual(self.split("2026-06-10T12:00:00+02:00", "2026-06-10T12:05:00+02:00"), [300])
+    }
+
+    /// 25 October 2026 has 25 hours in Berlin: this never ended.
+    func testTheDayTheClocksGoBack() {
+        XCTAssertEqual(self.split("2026-10-25T22:50:00+01:00", "2026-10-25T23:20:00+01:00"), [1800])
+        XCTAssertEqual(self.split("2026-10-25T23:30:00+01:00", "2026-10-26T00:10:00+01:00"), [1800, 600])
+    }
+
+    /// 29 March 2026 has 23 hours there.
+    func testTheDayTheClocksGoForward() {
+        XCTAssertEqual(self.split("2026-03-29T23:30:00+02:00", "2026-03-30T00:10:00+02:00"), [1800, 600])
+    }
+
+    // MARK: - DEDSEC silence
+
+    func testSilenceGivesTheUsersOwnChoiceBack() {
+        let on = AstraDedsecSilence.update(current: [true, false], previous: nil, silent: true, isLegacy: false)
+        XCTAssertEqual(on.current, [false, false])
+        XCTAssertEqual(on.previous, [true, false])
+
+        let again = AstraDedsecSilence.update(current: [true, false], previous: on.previous, silent: true, isLegacy: false)
+        XCTAssertEqual(again.current, [true, false], "changed by the user since: not silenced again")
+
+        let off = AstraDedsecSilence.update(current: on.current, previous: on.previous, silent: false, isLegacy: false)
+        XCTAssertEqual(off.current, [true, false])
+        XCTAssertNil(off.previous)
+    }
+
+    func testAnAccountNeverSilencedIsLeftAlone() {
+        let off = AstraDedsecSilence.update(current: [false, true], previous: nil, silent: false, isLegacy: false)
+        XCTAssertEqual(off.current, [false, true])
+        XCTAssertNil(off.previous)
+    }
+
+    func testSilenceOfAnOlderBuildEndsWithBothOn() {
+        let kept = AstraDedsecSilence.update(current: [false, false], previous: nil, silent: true, isLegacy: true)
+        XCTAssertEqual(kept.current, [false, false])
+        XCTAssertEqual(kept.previous, [true, true])
+    }
+
+    // MARK: - Messages scheduled by "Send via schedule"
+
+    func testOnlyTheMessageScheduledByItselfIsQuiet() {
+        let account = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(1))
+        let chat = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(2))
+        let entries = [AstraAutoScheduledMessages.Entry(accountPeerId: account, peerId: chat, time: 1000)]
+        func matches(_ accountPeerId: PeerId, _ peerId: PeerId, _ timestamp: Int32) -> Bool {
+            return AstraAutoScheduledMessages.matches(entries, accountPeerId: accountPeerId, peerId: peerId, timestamp: timestamp)
+        }
+        XCTAssertTrue(matches(account, chat, 1000))
+        XCTAssertTrue(matches(account, chat, 1010))
+        XCTAssertFalse(matches(account, chat, 1100))
+        XCTAssertFalse(matches(account, chat, 900))
+        XCTAssertFalse(matches(account, account, 1000))
+        XCTAssertFalse(matches(chat, chat, 1000))
+    }
+}

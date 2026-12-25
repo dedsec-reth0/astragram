@@ -370,7 +370,7 @@ enum AstraChatLanguage {
         let source = original.lowercased()
         if let marker = refusalMarkers.first(where: { answer.contains($0) }), !source.contains(marker) {
             // A text that itself apologizes or talks about translating may translate to such words.
-            let selfReferential = ["translat", "перев", "извин", "прост", "sorry", "текст", "text", "запрос", "request", "помо", "help", "выполн"]
+            let selfReferential = ["translat", "перев", "извин", "прост", "sorry", "текст", "text", "запрос", "request", "помо", "help", "выполн", "жаль", "вибач", "пробач", "désol", "pardon", "excus", "entschuld", "leid", "siento", "perd", "scus", "desculp", "przepr"]
             if !selfReferential.contains(where: { source.contains($0) }) {
                 return true
             }

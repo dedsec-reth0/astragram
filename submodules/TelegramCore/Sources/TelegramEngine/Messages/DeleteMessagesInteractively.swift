@@ -140,6 +140,10 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
                 if id.namespace == Namespaces.Message.Local || id.namespace == Namespaces.Message.ScheduledLocal || id.namespace == Namespaces.Message.QuickReplyLocal || id.namespace == Namespaces.Message.EphemeralLocal || Namespaces.Message.allWelcomeMessages.contains(id.namespace) {
                     return false
                 }
+                // AstraGram: a message kept as deleted is gone from the server already.
+                if AstraAntiDelete.isKept(transaction: transaction, id: id) {
+                    return false
+                }
                 return true
             }
             if !remoteMessageIds.isEmpty {

@@ -5615,7 +5615,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         // AstraGram: "Confirm sending messages".
         if AstraGramSettings.current.confirmMessageSend && !self.astraMessageSendConfirmed, let controller = self.controller {
             let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-            let isRussian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+            let isRussian = presentationData.strings.baseLanguageCode.astraUsesRussianTexts
             controller.present(textAlertController(context: self.context, title: nil, text: isRussian ? "Отправить сообщение?" : "Send this message?", actions: [
                 TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
                 TextAlertAction(type: .defaultAction, title: isRussian ? "Отправить" : "Send", action: { [weak self] in
@@ -5644,7 +5644,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 let inputText = trimChatInputText(expandedInputStateAttributedString(attributedString(from: content)))
                 let entities = generateTextEntities(inputText.string, enabledTypes: .all, currentEntities: generateChatInputTextEntities(inputText, maxAnimatedEmojisInText: 0))
                 let hasTextMention = entities.contains(where: { if case .TextMention = $0.type { return true } else { return false } })
-                if inputText.length != 0, !hasTextMention, !controller.astraPretranslatedTexts.contains(inputText.string), !AstraOutgoingTranslation.isAlready(inputText.string, in: toLang) {
+                if inputText.length != 0, !hasTextMention, !controller.astraPretranslatedTexts.contains(inputText.string), let sourceText = AstraOutgoingTranslation.textToTranslate(inputText.string, to: toLang) {
+                    // A template (";name") is translated as its text; the formatting is of that text then.
+                    let sourceEntities = sourceText == inputText.string ? entities : generateTextEntities(sourceText, enabledTypes: .all)
+                    let typedText = textInputPanelNode.inputTextState.inputText.string
                     self.astraTranslatingInput = true
                     textInputPanelNode.astraBeginTranslating()
                     let original = inputText.string
@@ -5657,11 +5660,20 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 return
                             }
                             self.astraTranslatingInput = false
+                            // "Confirm sending messages" was answered before the translation: not asked twice.
+                            self.astraMessageSendConfirmed = true
                             self.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, completion: completion)
+                            self.astraMessageSendConfirmed = false
                         }
                         let panel = self.inputPanelNode as? ChatTextInputPanelNode
+                        if let panel, panel.inputTextState.inputText.string != typedText {
+                            // The field changed meanwhile (a draft from another device): neither text is sent in its place.
+                            self.astraTranslatingInput = false
+                            panel.astraEndTranslating()
+                            return
+                        }
                         let limit = 4096
-                        if let (translated, translatedEntities) = result, !translated.isEmpty, (translated as NSString).length <= limit, !AstraOutgoingTranslation.isRefusal(original: original, translated: translated) {
+                        if let (translated, translatedEntities) = result, !translated.isEmpty, (translated as NSString).length <= limit, !AstraOutgoingTranslation.isRefusal(original: sourceText, translated: translated) {
                             controller.astraPretranslatedTexts.insert(translated)
                             let apply: () -> Void = {
                                 controller.updateChatPresentationInterfaceState(animated: false, interactive: true, { state in
@@ -5686,7 +5698,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                             }
                         }
                     }
-                    let _ = (self.context.engine.messages.astraTranslateChatText(text: original, toLang: toLang, entities: entities)
+                    let _ = (self.context.engine.messages.astraTranslateChatText(text: sourceText, toLang: toLang, entities: sourceEntities)
+                    // Offline the request waits for the network: the original goes out instead of holding the field.
+                    |> timeout(8.0, queue: Queue.mainQueue(), alternate: .single(nil))
                     |> deliverOnMainQueue).startStandalone(next: { result in
                         finish(result)
                     }, error: { _ in

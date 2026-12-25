@@ -34,7 +34,7 @@ public enum AstraPluginHooks {
     }
 
     /// Message templates: ";name" is replaced with the template's text.
-    static func templateText(_ text: String) -> String? {
+    public static func templateText(_ text: String) -> String? {
         guard text.hasPrefix(";") else {
             return nil
         }
@@ -82,8 +82,14 @@ public enum AstraPluginHooks {
                     } else if updatedText.isEmpty && mediaReference == nil {
                         continue
                     } else {
-                        // Formatting entities no longer match the changed text.
-                        let updatedAttributes = attributes.filter { !($0 is TextEntitiesMessageAttribute) }
+                        // Formatting stays where the text is the same as before; over the changed part it goes.
+                        let updatedAttributes = attributes.compactMap { attribute -> MessageAttribute? in
+                            guard let entities = attribute as? TextEntitiesMessageAttribute else {
+                                return attribute
+                            }
+                            let preserved = AstraEntityEdits.preserved(entities.entities, from: text, to: updatedText)
+                            return preserved.isEmpty ? nil : TextEntitiesMessageAttribute(entities: preserved)
+                        }
                         result.append(.message(text: updatedText, attributes: updatedAttributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: replyToMessageId, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets))
                     }
                 case .drop?:

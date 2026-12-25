@@ -9,6 +9,13 @@ private func astraIsRussian(_ context: AccountContext) -> Bool {
     return context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
 }
 
+extension UIAlertController {
+    /// Follows the app's theme: on its own a system alert takes the iPhone's, and came up dark over a light app.
+    func astraFollowTheme(_ context: AccountContext) {
+        self.overrideUserInterfaceStyle = context.sharedContext.currentPresentationData.with({ $0 }).theme.overallDarkAppearance ? .dark : .light
+    }
+}
+
 /// The made-up Stars that AstraGram gifts cost: the balance the user sets for themselves (`AstraOwnProfileValues.stars`).
 /// Telegram's Stars are never touched here, and Telegram's own purchases never look at these.
 enum AstraVisualStars {
@@ -82,6 +89,7 @@ enum AstraVisualStars {
         )
         // The balance is set in AstraGram's own settings only; nothing here opens a purchase or a top-up.
         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        alert.astraFollowTheme(context)
         astraTopViewController()?.present(alert, animated: true)
         return false
     }
@@ -95,6 +103,7 @@ func astraSay(context: AccountContext, _ text: String) {
     }
     let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "OK", style: .default))
+    alert.astraFollowTheme(context)
     top.present(alert, animated: true)
 }
 
@@ -177,6 +186,7 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         completion(false)
         return
     }
+    alert.astraFollowTheme(context)
     top.present(alert, animated: true)
 }
 

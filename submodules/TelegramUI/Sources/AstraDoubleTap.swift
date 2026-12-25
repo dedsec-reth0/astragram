@@ -17,6 +17,10 @@ extension ChatControllerImpl {
         }
         let strings = AstraStrings(self.presentationData.strings)
         let canEdit = !message.flags.contains(.Incoming) && canEditMessage(context: self.context, limitsConfiguration: self.context.currentLimitsConfiguration.with { EngineConfiguration.Limits($0) }, message: message)
+        // A message kept as deleted no longer exists on the server: it can be neither replied to nor edited.
+        if (action == 1 || action == 5) && message.astraDeletedAt != nil {
+            return true
+        }
         switch action {
         case 1, 5:
             if action == 5 && canEdit {

@@ -9,6 +9,7 @@ import GiftViewScreen
 import ProfileLevelInfoScreen
 import ProfileModel
 import PeerWalletScreen
+import PeerInfoVisualMediaPaneNode
 import WalletSendScreen
 
 /// The header's taps (report I §6): the level badge's sheet, the name badge's Premium intro (an emoji status's with its
@@ -41,6 +42,13 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
                 sourceView = view
             }
             self.openPremiumIntro(emojiStatusFileId: emojiStatusFileId, overPhoto: overPhoto, sourceView: sourceView)
+        case let .openUniqueGift(slug) where slug.isEmpty:
+            // AstraGram: an AstraGram gift has no page of its own. The one worn (the badge's tap) opens its screen.
+            if case .row = source, let peerId = self.environment.peerId(for: .user) {
+                astraOpenWornGift(context: self.environment.context, peerId: peerId, push: { [weak environment = self.environment] controller in
+                    environment?.push(controller)
+                })
+            }
         case let .openUniqueGift(slug):
             self.openUniqueGift(slug: slug)
         default:

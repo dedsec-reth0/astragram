@@ -44,7 +44,19 @@ public final class AstraMessageFilterMatcher {
         }
         let range = NSRange(text.startIndex..., in: text)
         for expression in self.expressions {
-            if expression.firstMatch(in: text, options: [], range: range) != nil {
+            // An expression like /(a+)+$/ can take minutes on an unlucky text, and the chat waits for it: past the
+            // deadline the message counts as not matched.
+            let deadline = CFAbsoluteTimeGetCurrent() + 0.02
+            var found = false
+            expression.enumerateMatches(in: text, options: [.reportProgress], range: range, using: { result, _, stop in
+                if result != nil {
+                    found = true
+                    stop.pointee = true
+                } else if CFAbsoluteTimeGetCurrent() > deadline {
+                    stop.pointee = true
+                }
+            })
+            if found {
                 return true
             }
         }

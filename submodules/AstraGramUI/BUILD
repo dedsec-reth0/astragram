@@ -51,6 +51,7 @@ swift_library(
         "//submodules/TextFormat:TextFormat",
         "//submodules/UndoUI:UndoUI",
         "//submodules/Pasteboard:Pasteboard",
+        "//submodules/SaveToCameraRoll:SaveToCameraRoll",
         "//submodules/AppBundle:AppBundle",
         "//submodules/GZip:GZip",
         "//submodules/ComponentFlow:ComponentFlow",

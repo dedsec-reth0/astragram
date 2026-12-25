@@ -168,6 +168,8 @@ func chatHistoryEntriesForView(
         }
     }
     
+    // AstraGram: the albums a filter hides one message of (the caption is on one of them).
+    var astraHiddenGroupingKeys = Set<Int64>()
     var count = 0
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
@@ -183,6 +185,10 @@ func chatHistoryEntriesForView(
         }
         // AstraGram message filters.
         if AstraGramSettings.shouldHideMessage(message) {
+            // A photo hidden by hand hides alone; albums hidden by hand have every message in that list.
+            if let groupingKey = message.groupingKey, !AstraHiddenMessages.contains(message.id) {
+                astraHiddenGroupingKeys.insert(groupingKey)
+            }
             continue
         }
         
@@ -344,6 +350,19 @@ func chatHistoryEntriesForView(
             
             entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: false, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop)))
         }
+    }
+    
+    if !astraHiddenGroupingKeys.isEmpty {
+        entries.removeAll(where: { entry in
+            switch entry {
+            case let .MessageEntry(message, _, _, _, _, _):
+                return message.groupingKey.map({ astraHiddenGroupingKeys.contains($0) }) ?? false
+            case let .MessageGroupEntry(_, messages, _):
+                return messages.first?.0.groupingKey.map({ astraHiddenGroupingKeys.contains($0) }) ?? false
+            default:
+                return false
+            }
+        })
     }
     
     if !groupMessages && reverseGroupedMessages {

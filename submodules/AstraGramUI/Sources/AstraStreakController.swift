@@ -29,6 +29,11 @@ func astraDaysText(_ count: Int, isRussian: Bool) -> String {
     }
 }
 
+/// "до 1 дня, до 3 дней": the days after a preposition that takes the genitive.
+func astraDaysGenitiveText(_ count: Int) -> String {
+    return count % 10 == 1 && count % 100 != 11 ? "\(count) дня" : "\(count) дней"
+}
+
 /// The text shown in a profile for a streak.
 public func astraStreakSummary(_ state: AstraStreakState?, isRussian: Bool) -> String {
     guard let state = state else {
@@ -108,6 +113,9 @@ public enum AstraStreakBot {
         guard let token = token else {
             return
         }
+        // An account that connects has not said no, and an unlink still waiting would delete what it sends now.
+        AstraBotGate.clearDeclined(accountPeerId: accountPeerId)
+        AstraStreakBot.removePendingUnlinks(accountPeerId: accountPeerId)
         // A new connection: the server may have dropped this account's gifts while it was off (an unlink deletes
         // them), and its empty list must not replace the gifts still on this device: they are sent to it instead.
         AstraVisualGifts.markUnsentAfterLink(accountPeerId: accountPeerId)
@@ -142,6 +150,8 @@ public enum AstraStreakBot {
     /// hour), which is when the admin list last saw it. Nothing at all while the user has the connection off
     /// (`isAvailable`). Main queue only.
     public static func register(context: AccountContext) {
+        // Also with the connection off: what the user asked to delete there is still to be deleted.
+        AstraStreakBot.sendPendingUnlinks()
         // Only after the user agreed on the bot screen (or connected the bot themselves): nothing before consent.
         guard AstraStreakBot.isAvailable, (AstraBotGate.isDone(accountPeerId: context.account.peerId) && !AstraBotGate.isDeclined(accountPeerId: context.account.peerId)) || AstraStreakBot.isLinked(accountPeerId: context.account.peerId) else {
             return
@@ -344,6 +354,8 @@ public enum AstraStreakBot {
             Queue.mainQueue().async {
                 if ok {
                     AstraStreakBot.setToken(nil, accountPeerId: peerId)
+                    AstraStreakBot.removePendingUnlinks(accountPeerId: peerId)
+                    AstraStreakBot.forgetRegister(accountPeerId: peerId)
                 }
                 completion(ok)
             }
@@ -378,58 +390,127 @@ public enum AstraStreakBot {
         })
     }
 
-    /// Turning the server connection off: every account on this device unlinks (the server deletes its streaks, badge,
-    /// gifts and look) and forgets its token, so nothing is linked again until the user turns the connection back on.
-    /// Whether another account on this device than `accountPeerId` is connected to the server.
-    static func anotherAccountLinked(than accountPeerId: EnginePeer.Id) -> Bool {
+    /// The names of the Keychain items of a service.
+    private static func keychainAccounts(service: String) -> [String] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "org.astragram.streakbot",
+            kSecAttrService as String: service,
             kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitAll
         ]
         var result: AnyObject?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [[String: Any]] else {
-            return false
+            return []
         }
-        return items.contains(where: { ($0[kSecAttrAccount as String] as? String).flatMap(Int64.init) != accountPeerId.toInt64() })
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
+    /// The accounts on this device that are connected to the server.
+    private static func linkedAccounts() -> [EnginePeer.Id] {
+        return AstraStreakBot.keychainAccounts(service: "org.astragram.streakbot").compactMap { Int64($0) }.map { EnginePeer.Id($0) }
+    }
+
+    /// Whether another account on this device than `accountPeerId` is connected to the server.
+    static func anotherAccountLinked(than accountPeerId: EnginePeer.Id) -> Bool {
+        return AstraStreakBot.linkedAccounts().contains(where: { $0 != accountPeerId })
+    }
+
+    /// Turning the server connection off: every account on this device unlinks (the server deletes its streaks, badge,
+    /// gifts and look) and forgets its token, so nothing is linked again until the user turns the connection back on.
     static func unlinkEveryAccountOnDevice() {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "org.astragram.streakbot",
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [[String: Any]] else {
-            return
-        }
-        for item in items {
-            if let account = item[kSecAttrAccount as String] as? String, let value = Int64(account) {
-                AstraStreakBot.unlink(accountPeerId: EnginePeer.Id(value))
-            }
+        for accountPeerId in AstraStreakBot.linkedAccounts() {
+            AstraStreakBot.unlink(accountPeerId: accountPeerId)
         }
     }
 
     static func unlink(accountPeerId: EnginePeer.Id) {
         if let token = AstraStreakBot.token(accountPeerId: accountPeerId) {
-            AstraStreakBot.request(path: "/api/unlink", token: token, body: [:], completion: { _ in })
+            AstraStreakBot.addPendingUnlink(token: token, accountPeerId: accountPeerId)
         }
         AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
-        // Turned on again, the account connects at once, not a day after its last link.
+        AstraStreakBot.forgetRegister(accountPeerId: accountPeerId)
+        AstraStreakBot.sendPendingUnlinks(now: true)
+    }
+
+    // The unlinks the server has not confirmed yet: the user was promised that the data is deleted there, so with no
+    // connection the token is kept (in the Keychain, apart from the accounts' own) until the server took the request.
+    private static let pendingUnlinkService = "org.astragram.streakbot.unlink"
+    private static var lastUnlinkTry: CFAbsoluteTime = 0.0
+
+    private static func pendingUnlinkQuery(_ name: String) -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: AstraStreakBot.pendingUnlinkService,
+            kSecAttrAccount as String: name
+        ]
+    }
+
+    private static func addPendingUnlink(token: String, accountPeerId: EnginePeer.Id) {
+        var attributes = AstraStreakBot.pendingUnlinkQuery("\(accountPeerId.toInt64()):\(UUID().uuidString)")
+        attributes[kSecValueData as String] = token.data(using: .utf8)
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    private static func removePendingUnlinks(accountPeerId: EnginePeer.Id) {
+        for name in AstraStreakBot.keychainAccounts(service: AstraStreakBot.pendingUnlinkService) where name.hasPrefix("\(accountPeerId.toInt64()):") {
+            SecItemDelete(AstraStreakBot.pendingUnlinkQuery(name) as CFDictionary)
+        }
+    }
+
+    /// Sends the waiting unlinks, at most once a minute unless `now`. Main queue.
+    private static func sendPendingUnlinks(now: Bool = false) {
+        let t = CFAbsoluteTimeGetCurrent()
+        if !now && abs(t - AstraStreakBot.lastUnlinkTry) < 60.0 {
+            return
+        }
+        AstraStreakBot.lastUnlinkTry = t
+        for name in AstraStreakBot.keychainAccounts(service: AstraStreakBot.pendingUnlinkService) {
+            var query = AstraStreakBot.pendingUnlinkQuery(name)
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            var result: AnyObject?
+            guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data, let token = String(data: data, encoding: .utf8) else {
+                continue
+            }
+            AstraStreakBot.request(path: "/api/unlink", token: token, body: [:], statusCompletion: { _, status in
+                // 401 and 410: the server has nothing under this token any more.
+                if status == 200 || status == 401 || status == 410 {
+                    SecItemDelete(AstraStreakBot.pendingUnlinkQuery(name) as CFDictionary)
+                }
+            })
+        }
+    }
+
+    /// The server answered 410: the account's data was deleted on another device or on the bot's site, and must not come
+    /// back by itself. As with "Don't Connect" (`AstraBotGate`), only this account is disconnected; with no other
+    /// one connected, the switch in Privacy & Data goes off, where the user can turn it on again. Main queue.
+    private static func dataWasDeleted(token: String) {
+        for accountPeerId in AstraStreakBot.linkedAccounts() where AstraStreakBot.token(accountPeerId: accountPeerId) == token {
+            AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+            AstraStreakBot.forgetRegister(accountPeerId: accountPeerId)
+            AstraBotGate.markDone(accountPeerId: accountPeerId)
+            AstraBotGate.markDeclined(accountPeerId: accountPeerId)
+            if AstraStreakBot.linkedAccounts().isEmpty {
+                AstraGramSettings.update { $0.serverConnection = false }
+            }
+        }
+    }
+
+    /// The account was logged out on this device: nothing is sent for it any more. What the server keeps ages out
+    /// there, and a new login connects again. Main queue.
+    fileprivate static func accountLoggedOut(_ accountPeerId: EnginePeer.Id) {
+        AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+        AstraStreakBot.forgetRegister(accountPeerId: accountPeerId)
+    }
+
+    /// Turned on again, the account connects at once, not a day after its last link.
+    private static func forgetRegister(accountPeerId: EnginePeer.Id) {
         UserDefaults.standard.removeObject(forKey: "astragram.register.relinked.\(accountPeerId.toInt64())")
         Queue.mainQueue().async {
             AstraStreakBot.registerLastTry[accountPeerId] = nil
             AstraStreakBot.registerFailures[accountPeerId] = nil
         }
-    }
-
-    private static func request(path: String, token: String, body: [String: Any], completion: @escaping ([String: Any]?) -> Void) {
-        AstraStreakBot.request(path: path, token: token, body: body, statusCompletion: { object, _ in
-            completion(object)
-        })
     }
 
     /// `statusCompletion` also gets the HTTP status (0 without an answer).
@@ -457,6 +538,11 @@ public enum AstraStreakBot {
         request.httpBody = data
         URLSession.shared.dataTask(with: request, completionHandler: { data, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 410 && !token.isEmpty {
+                Queue.mainQueue().async {
+                    AstraStreakBot.dataWasDeleted(token: token)
+                }
+            }
             if status == 200, let data = data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                 completion(object, status)
             } else {
@@ -821,10 +907,11 @@ public enum AstraStreakBot {
 
     /// Sends the numbers of the streaks and what was turned on or off on this device; returns what the server keeps for
     /// the account, or nil when it did not take them (no connection, or Start not pressed in the bot yet).
-    /// `startDays` are the stored ones (a state's `startDay` is cut to the year it counts).
-    static func sync(accountPeerId: EnginePeer.Id, states: [EnginePeer.Id: AstraStreakState], startDays: [EnginePeer.Id: Int32], restores: [EnginePeer.Id: Set<Int32>], completion: @escaping (SyncResult?) -> Void) {
+    /// `startDays` are the stored ones (a state's `startDay` is cut to the year it counts). `completion` also gets the
+    /// HTTP status (0 without an answer).
+    static func sync(accountPeerId: EnginePeer.Id, states: [EnginePeer.Id: AstraStreakState], startDays: [EnginePeer.Id: Int32], restores: [EnginePeer.Id: Set<Int32>], completion: @escaping (SyncResult?, Int) -> Void) {
         guard AstraStreakBot.isAvailable, let token = AstraStreakBot.token(accountPeerId: accountPeerId) else {
-            completion(nil)
+            completion(nil, 0)
             return
         }
         var pairs: [[String: Any]] = []
@@ -871,9 +958,9 @@ public enum AstraStreakBot {
             "need": AstraStreak.messagesPerDay,
             "tz": TimeZone.current.secondsFromGMT()
         ]
-        AstraStreakBot.request(path: "/api/sync", token: token, body: body, completion: { object in
+        AstraStreakBot.request(path: "/api/sync", token: token, body: body, statusCompletion: { object, status in
             guard let object = object else {
-                completion(nil)
+                completion(nil, status)
                 return
             }
             var result = SyncResult(restores: [], streaks: nil, stopped: Set(), sentEvents: events)
@@ -903,7 +990,7 @@ public enum AstraStreakBot {
             if let stopped = object["stopped"] as? [NSNumber] {
                 result.stopped = Set(stopped.map { AstraStreakBot.userPeerId($0.int64Value) })
             }
-            completion(result)
+            completion(result, status)
         })
     }
 }
@@ -1071,6 +1158,9 @@ public final class AstraStreakManager {
     private var lastSyncedStates: [EnginePeer.Id: AstraStreakState] = [:]
     /// The bot token the numbers were last sent with: a new link (a new token) sends them again at once.
     private var lastSyncedToken: String?
+    /// Syncs in a row the server answered but did not take, and the token they went with.
+    private var syncRefusals = 0
+    private var refusedToken: String?
     private let statesPromise = ValuePromise<[EnginePeer.Id: AstraStreakState]>([:], ignoreRepeated: true)
     /// The streaks the bot keeps for the account (on all of its devices), from the last sync; nil until one answered with
     /// the list.
@@ -1091,6 +1181,7 @@ public final class AstraStreakManager {
     func syncNow(completion: @escaping (Bool) -> Void) {
         self.syncCompletions.append(completion)
         self.forceSync = true
+        self.syncRefusals = 0
         self.syncIfNeeded()
     }
 
@@ -1158,7 +1249,15 @@ public final class AstraStreakManager {
         self.refreshPipe.putNext(Void())
     }
 
-    /// Stops counting and syncing, for a manager whose account was replaced by a new login.
+    /// The account was logged out on this device: its streaks are no longer counted or sent. Main queue.
+    public static func accountLoggedOut(_ peerId: EnginePeer.Id) {
+        AstraStreakManager.managers[peerId]?.stop()
+        AstraStreakManager.managers[peerId] = nil
+        AstraBadgeSync.stop(peerId)
+        AstraStreakBot.accountLoggedOut(peerId)
+    }
+
+    /// Stops counting and syncing, for a manager whose account was logged out or replaced by a new login.
     private func stop() {
         self.disposable?.dispose()
         self.disposable = nil
@@ -1183,7 +1282,7 @@ public final class AstraStreakManager {
     }
 
     /// The bot gets the numbers when they change, at most once a minute, and every 15 minutes otherwise. A sync the
-    /// server did not take is retried the next minute: right after linking the token is sent before Start is pressed in
+    /// server did not take is retried the next minute (later after several refusals): right after linking the token is sent before Start is pressed in
     /// the bot, and the server turns it away until then.
     private func syncIfNeeded() {
         guard AstraStreakBot.isAvailable, let token = AstraStreakBot.token(accountPeerId: self.accountPeerId) else {
@@ -1195,7 +1294,10 @@ public final class AstraStreakManager {
         // A count still growing while the chat's history loads is not sent: the bot would show the friend a short one.
         let states = self.states.filter { !$0.value.isLoadingHistory }
         let changed = states != self.lastSyncedStates || token != self.lastSyncedToken || !AstraStreakEvents.pending(accountPeerId: accountPeerId).isEmpty
-        if !self.forceSync && !(changed && now - self.lastSync > 60.0) && now - self.lastSync < 15.0 * 60.0 {
+        // After a refusal in 1, 2, 4 and 8 minutes, then every 15; with a new token from the start.
+        let refusals = token == self.refusedToken ? self.syncRefusals : 0
+        let wait = min(60.0 * pow(2.0, Double(min(max(refusals - 1, 0), 4))), 15.0 * 60.0)
+        if !self.forceSync && !(changed && now - self.lastSync > wait) && now - self.lastSync < 15.0 * 60.0 {
             return
         }
         self.forceSync = false
@@ -1204,15 +1306,21 @@ public final class AstraStreakManager {
         self.lastSyncedToken = token
         let store = self.store
         let localRestores = self.localRestores
-        AstraStreakBot.sync(accountPeerId: accountPeerId, states: states, startDays: self.localStreaks, restores: localRestores, completion: { [weak self] result in
+        AstraStreakBot.sync(accountPeerId: accountPeerId, states: states, startDays: self.localStreaks, restores: localRestores, completion: { [weak self] result, status in
             Queue.mainQueue().async {
                 guard let result = result else {
-                    if let self, self.lastSyncedToken == token {
-                        self.lastSyncedToken = nil
+                    if let self {
+                        if self.lastSyncedToken == token {
+                            self.lastSyncedToken = nil
+                        }
+                        // Without an answer (no network) the next minute tries again; a server that refuses is asked less.
+                        self.syncRefusals = status == 0 ? 0 : self.syncRefusals + 1
+                        self.refusedToken = token
                     }
                     self?.finishSync(false)
                     return
                 }
+                self?.syncRefusals = 0
                 AstraStreakEvents.handedOver(result.sentEvents, accountPeerId: accountPeerId)
                 if let shared = result.streaks {
                     AstraStreakEvents.resolveUnconfirmedStarts(active: Set(shared.keys.map { $0.id._internalGetInt64Value() }), stopped: Set(result.stopped.map { $0.id._internalGetInt64Value() }), accountPeerId: accountPeerId)
@@ -1221,8 +1329,14 @@ public final class AstraStreakManager {
                 self?.finishSync(true)
                 var applied = false
                 for restore in result.restores {
-                    // Only what the rules allow now: yesterday, while it can still be restored.
-                    if let state = states[restore.peerId], state.restorableDay == restore.day, state.restoresLeft > 0 {
+                    // Only what the rules allow now: yesterday, or the day that broke the streak in the last week (the
+                    // bot promised the friend that it counts once this app is online, which may be days later).
+                    guard let state = states[restore.peerId] else {
+                        continue
+                    }
+                    let isYesterday = state.restorableDay == restore.day && state.restoresLeft > 0
+                    let isLastBreak = state.lastBreak.map { $0.day == restore.day && $0.canRestore } ?? false
+                    if isYesterday || isLastBreak {
                         store.addStreakRestore(peerId: restore.peerId, day: restore.day)
                         applied = true
                     }
@@ -1554,7 +1668,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         },
         unlinkBot: {
             let isRussian = astraIsRussian(context)
-            showAlert(title: isRussian ? "Отключить бота?" : "Disconnect the bot?", text: isRussian ? "Подключение к серверу AstraGram выключится: сервер удалит ваши огоньки, значок, подарки и оформление, и приложение больше ничего туда не отправит — аккаунт сам не подключится снова. Подарки AstraGram и значок тоже перестанут работать. Удалить всё, включая имя: «Конфиденциальность и данные»." : "The AstraGram server connection turns off: the server deletes your streaks, badge, gifts and look, and the app sends it nothing more — the account won't connect again by itself. AstraGram gifts and the badge stop working too. To delete everything, including your name: Privacy & Data.", actionTitle: isRussian ? "Отключить" : "Disconnect", destructive: true, action: {
+            showAlert(title: isRussian ? "Отключить бота?" : "Disconnect the bot?", text: isRussian ? "Подключение к серверу AstraGram выключится: сервер удалит ваши огоньки, значок, подарки и оформление, и приложение больше ничего туда не отправит — аккаунт сам не подключится снова. Подарки AstraGram и значок тоже перестанут работать, а подарки, которые вы дарили друзьям, пропадут и у них. Удалить всё, включая имя: «Конфиденциальность и данные»." : "The AstraGram server connection turns off: the server deletes your streaks, badge, gifts and look, and the app sends it nothing more — the account won't connect again by itself. AstraGram gifts and the badge stop working too, and the gifts you gave friends disappear from their profiles. To delete everything, including your name: Privacy & Data.", actionTitle: isRussian ? "Отключить" : "Disconnect", destructive: true, action: {
                 // The badge needs the bot: left on, it would connect the bot again.
                 AstraGramSettings.update {
                     $0.astraBadge = false
@@ -1695,6 +1809,8 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                     statusText = isRussian ? "Сегодня засчитано — огонёк горит." : "Today counts — the streak is alive."
                 } else if state.restorableDay != nil {
                     statusText = isRussian ? "Вчера не набралось по \(need) сообщения. Восстановите вчерашний день, иначе огонёк начнётся заново." : "Yesterday didn't reach \(need) messages each. Restore it, or the streak starts over."
+                } else if state.isOutOfRestores {
+                    statusText = isRussian ? "Вчера не набралось по \(need) сообщения, а восстановления на той неделе закончились: огонёк начинается заново." : "Yesterday didn't reach \(need) messages each, and that week's restores are used up: the streak starts over."
                 } else {
                     statusText = isRussian ? "Напишите друг другу хотя бы по \(need) сообщения, чтобы день засчитался." : "Write at least \(need) messages each for today to count."
                 }
@@ -1702,11 +1818,9 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
 
                 entries.append(.row(20, 2, AstraStreakIcons.pet, nil, isRussian ? "Серийчик" : "Streak Buddy", "", .openPet))
                 if state.restorableDay != nil {
-                    if state.restoresLeft > 0 {
-                        entries.append(.row(21, 2, AstraStreakIcons.restore, nil, isRussian ? "Восстановить вчера" : "Restore Yesterday", "", .restore))
-                    } else {
-                        entries.append(.row(21, 2, AstraStreakIcons.restore, nil, isRussian ? "Восстановлений не осталось" : "No Restores Left", "", .none))
-                    }
+                    entries.append(.row(21, 2, AstraStreakIcons.restore, nil, isRussian ? "Восстановить вчера" : "Restore Yesterday", "", .restore))
+                } else if state.isOutOfRestores {
+                    entries.append(.row(21, 2, AstraStreakIcons.restore, nil, isRussian ? "Восстановлений не осталось" : "No Restores Left", "", .none))
                 }
             } else {
                 entries.append(.footer(19, 0, isRussian ? "Считаю…" : "Counting…"))

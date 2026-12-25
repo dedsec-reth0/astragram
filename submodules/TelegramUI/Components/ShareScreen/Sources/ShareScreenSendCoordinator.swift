@@ -326,7 +326,7 @@ final class ShareScreenSendCoordinator {
         var signals: [Signal<[EngineMessage.Id?], NoError>] = []
         for peer in peers {
             let messages = Self.outgoingMessages(subject: self.subject, peerId: peer.id, threadId: topics[peer.id], caption: caption, stars: stars[peer.id], silently: self.silently, hidesSenderNames: self.hidesSenderNames, mediaStartTimestamp: self.mediaStartTimestamp, correlationIds: &correlationIds)
-            signals.append(enqueueMessages(account: self.context.account, peerId: peer.id, messages: messages))
+            signals.append(astraEnqueueMessagesViaSchedule(account: self.context.account, peerId: peer.id, messages: messages))
         }
         self.disposable.set((combineLatest(signals) |> deliverOnMainQueue).start(next: { [weak self] messageIds in
             guard let self else { return }

@@ -5,10 +5,11 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 
-/// Ghost mode on a schedule: on between the start and end times, off after. A change made by hand inside the window
-/// stays until the window ends; the schedule only acts when the window opens and when it closes.
+/// Ghost mode on a schedule: on between the start and end times, then the switches as they were before. A change made by
+/// hand inside the window stays until the window ends; the schedule only acts when the window opens and when it closes.
 public enum AstraGhostSchedule {
     private static let appliedKey = "astragram.ghostSchedule.applied"
+    private static let savedFlagsKey = "astragram.ghostSchedule.savedFlags"
     private static var timer: Foundation.Timer?
 
     static func isInWindow(now: Date, start: Int, end: Int) -> Bool {
@@ -25,25 +26,32 @@ public enum AstraGhostSchedule {
     }
 
     public static func check() {
+        let defaults = UserDefaults.standard
         let settings = AstraGramSettings.current
-        let applied = UserDefaults.standard.bool(forKey: AstraGhostSchedule.appliedKey)
-        guard settings.ghostScheduleEnabled else {
-            if applied {
-                UserDefaults.standard.set(false, forKey: AstraGhostSchedule.appliedKey)
-            }
+        let isInWindow = AstraGhostSchedule.isInWindow(now: Date(), start: settings.ghostScheduleStart, end: settings.ghostScheduleEnd)
+        var state = AstraGhostScheduleState(applied: defaults.bool(forKey: AstraGhostSchedule.appliedKey), savedFlags: defaults.array(forKey: AstraGhostSchedule.savedFlagsKey) as? [Bool])
+        // Tried on a copy first: most checks change nothing, and an update is stored and sent to every observer.
+        var copy = settings
+        guard state.update(settings: &copy, isInWindow: isInWindow) else {
             return
         }
-        let inWindow = AstraGhostSchedule.isInWindow(now: Date(), start: settings.ghostScheduleStart, end: settings.ghostScheduleEnd)
-        if inWindow && !applied {
-            UserDefaults.standard.set(true, forKey: AstraGhostSchedule.appliedKey)
-            AstraGramSettings.update { $0.setGhostMode(true) }
-        } else if !inWindow && applied {
-            UserDefaults.standard.set(false, forKey: AstraGhostSchedule.appliedKey)
-            AstraGramSettings.update { $0.setGhostMode(false) }
+        if let savedFlags = state.savedFlags {
+            defaults.set(savedFlags, forKey: AstraGhostSchedule.savedFlagsKey)
+        } else {
+            defaults.removeObject(forKey: AstraGhostSchedule.savedFlagsKey)
+        }
+        defaults.set(state.applied, forKey: AstraGhostSchedule.appliedKey)
+        AstraGramSettings.update { value in
+            value.hideOnlineStatus = copy.hideOnlineStatus
+            value.hideReadReceipts = copy.hideReadReceipts
+            value.hideStoryViews = copy.hideStoryViews
+            value.hideTyping = copy.hideTyping
+            value.hideMessageContentsRead = copy.hideMessageContentsRead
         }
     }
 
-    /// Checks now and every 30 seconds while the app runs.
+    /// Checks now and every 30 seconds while the app runs. The timer stands still while the app is suspended, so
+    /// AppDelegate also checks when the app returns to the screen.
     public static func start() {
         if AstraGhostSchedule.timer != nil {
             return
@@ -99,7 +107,22 @@ public enum AstraOnlineAlerts {
     private static var lastAlert: [EnginePeer.Id: Double] = [:]
     private static let alertInterval: Double = 5.0 * 60.0
 
-    public static func start(context: AccountContext) {
+    /// Watches in every logged-in account, also one not opened since launch, and lets go of the accounts logged out.
+    /// Main queue.
+    public static func update(contexts: [AccountContext]) {
+        let current = Set(contexts.map { $0.account.peerId })
+        for accountPeerId in Array(AstraOnlineAlerts.accounts.keys) where !current.contains(accountPeerId) {
+            AstraOnlineAlerts.disposables[accountPeerId]?.dispose()
+            AstraOnlineAlerts.disposables[accountPeerId] = nil
+            AstraOnlineAlerts.accounts[accountPeerId] = nil
+            AstraOnlineAlerts.wasOnline[accountPeerId] = nil
+        }
+        for context in contexts {
+            AstraOnlineAlerts.start(context: context)
+        }
+    }
+
+    private static func start(context: AccountContext) {
         let accountPeerId = context.account.peerId
         if AstraOnlineAlerts.accounts[accountPeerId] == ObjectIdentifier(context.account) {
             return
@@ -114,12 +137,14 @@ public enum AstraOnlineAlerts {
             return settings.onlineAlertPeerIds.map { EnginePeer.Id($0) }.filter { $0 != accountPeerId }
         }
         |> distinctUntilChanged
+        // Not the context: this lives in a static dictionary.
+        let engine = context.engine
         let presences = watched
         |> mapToSignal { ids -> Signal<[EnginePeer.Id: (EnginePeer.Presence?, EnginePeer?)], NoError> in
             if ids.isEmpty {
                 return .single([:])
             }
-            return context.engine.data.subscribe(
+            return engine.data.subscribe(
                 EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Peer.Presence.init(id:))),
                 EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Peer.Peer.init(id:)))
             )
@@ -155,6 +180,12 @@ public enum AstraOnlineAlerts {
     }
 
     private static func notify(context: AccountContext, peer: EnginePeer) {
+        // The name must not reach the lock screen for a chat hidden or locked with Face ID after the person was chosen.
+        let peerId = peer.id.toInt64()
+        let accountPeerId = context.account.peerId.toInt64()
+        if !AstraChatLock.canShow(peerId) || AstraHiddenChats.isHidden(peerId, accountPeerId: accountPeerId) {
+            return
+        }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let strings = AstraStrings(presentationData.strings)
         let name = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
@@ -162,6 +193,12 @@ public enum AstraOnlineAlerts {
         content.title = name
         content.body = strings.onlineAlertBody
         content.sound = .default
+        // As in AstraBackgroundNotifier: a tap opens the chat in its account, and hiding the chat takes this down.
+        content.userInfo = [
+            "accountId": context.account.id.int64,
+            "accountPeerId": accountPeerId,
+            "peerId": peerId
+        ]
         let request = UNNotificationRequest(identifier: "astragram.online.\(peer.id.toInt64()).\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }

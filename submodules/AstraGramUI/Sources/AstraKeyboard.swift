@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import TelegramCore
+import CryptoKit
 
 // MARK: - Theme
 
@@ -169,7 +170,9 @@ public enum AstraKeyboardThemes {
             completion(nil)
             return
         }
-        let cacheFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("astra-keyboard-\(abs(urlString.hashValue)).img")
+        // A stable name: `hashValue` differs on every launch, so the picture was downloaded each time.
+        let cacheName = SHA256.hash(data: Data(urlString.utf8)).map { String(format: "%02x", $0) }.joined()
+        let cacheFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("astra-keyboard-\(cacheName).img")
         if let data = try? Data(contentsOf: cacheFile), let image = UIImage(data: data) {
             imageCache[urlString] = image
             completion(image)
@@ -264,6 +267,10 @@ private struct AstraKeyboardMetrics {
     var strip: CGFloat
 
     static func make(width: CGFloat, landscape: Bool, suggestions: Bool, hasStrip: Bool) -> AstraKeyboardMetrics {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // iPad: taller keys, as on its own keyboard (the phone's landscape keys would be 32 pt high there).
+            return AstraKeyboardMetrics(barHeight: suggestions ? 44.0 : 0.0, top: 8.0, keyHeight: landscape ? 68.0 : 54.0, rowGap: 10.0, keyGap: 6.0, side: 3.0, bottom: hasStrip ? 0.0 : 6.0, strip: hasStrip ? 45.0 : 0.0)
+        }
         if landscape {
             return AstraKeyboardMetrics(barHeight: suggestions ? 38.0 : 0.0, top: 6.0, keyHeight: 32.0, rowGap: 7.0, keyGap: 6.0, side: 3.0, bottom: 4.0, strip: 0.0)
         }
@@ -316,6 +323,13 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
     /// Keys in the strip under the rows (the globe), laid out apart from the rows.
     private var stripKeyViews: [(AstraKeyKind, UIButton)] = []
     private let popup = UILabel()
+    /// The letters behind a held key, side by side (е → ё), and the finger choosing among them.
+    private let choicesView = UIView()
+    private var choiceLabels: [UILabel] = []
+    private var letterHoldTimer: Timer?
+    /// The text before the caret as this keyboard last saw it, and whether a check for a change is already queued.
+    private var lastContext: String?
+    private var contextRefreshQueued = false
     private var deleteTimer: Timer?
 
     /// Whether the keyboard has the iOS strip under the keys (phones with a home indicator, portrait).
@@ -368,6 +382,11 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         self.popup.isHidden = true
         self.buildSuggestionsBar()
         self.addSubview(self.popup)
+        self.choicesView.isHidden = true
+        self.choicesView.isUserInteractionEnabled = false
+        self.choicesView.layer.cornerRadius = 12.0
+        self.choicesView.layer.cornerCurve = .continuous
+        self.addSubview(self.choicesView)
         self.applyTheme()
         self.rebuildKeys()
     }
@@ -444,12 +463,35 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.resizeAttempts = 0
             self.updateTargetHeight()
         }
+        self.queueContextRefresh()
         guard theme != self.theme else {
             return
         }
         self.theme = theme
         self.applyTheme()
         self.rebuildKeys()
+    }
+
+    /// The field can change without this keyboard: a sent message, a moved caret, a reply or an edit. The capital
+    /// letter and the word strip follow it then. A Shift the person pressed stays, because the text is the same.
+    private func queueContextRefresh() {
+        guard !self.isPreview, !self.contextRefreshQueued else {
+            return
+        }
+        self.contextRefreshQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            self.contextRefreshQueued = false
+            guard self.window != nil, let before = self.textBeforeCaret(), before != self.lastContext else {
+                return
+            }
+            self.lastContext = before
+            self.suggestionSpacePending = false
+            self.updateAutoShift()
+            self.updateSuggestions()
+        }
     }
 
     /// Recomputes the height for the current width, orientation and settings and asks the host for it.
@@ -485,6 +527,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         self.popup.font = self.theme.resolvedFont(34.0, .regular)
         self.popup.textColor = UIColor(astraHex: self.theme.keyText) ?? .white
         self.popup.backgroundColor = (UIColor(astraHex: self.theme.key) ?? .gray).withAlphaComponent(1.0)
+        self.choicesView.backgroundColor = self.popup.backgroundColor
         self.popup.layer.cornerRadius = 12.0
         self.popup.layer.cornerCurve = .continuous
 
@@ -528,17 +571,22 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         return [self.languages.count > 1 ? .language : .systemKeyboard]
     }
 
+    /// The letter as the keyboard types it now: with Shift or Caps Lock on, the language's capital.
+    private func shiftedText(_ text: String) -> String {
+        return (self.shifted || self.capsLocked) ? AstraKeyboardAlternates.shifted(text, language: self.language.id) : text
+    }
+
     private func title(for kind: AstraKeyKind) -> (String?, String?) {
         switch kind {
         case let .character(c):
-            return ((self.shifted || self.capsLocked) ? c.uppercased() : c, nil)
+            return (self.shiftedText(c), nil)
         case .shift: return (nil, self.capsLocked ? "capslock.fill" : (self.shifted ? "shift.fill" : "shift"))
         case .delete: return (nil, "delete.left")
         case .space: return (self.language.space, nil)
         case .returnKey: return (nil, "return")
         case .numbers: return ("123", nil)
         case .symbols: return ("#+=", nil)
-        case .letters: return (String(self.language.rows[0].prefix(3)).uppercased(), nil)
+        case .letters: return (self.language.rows[0].prefix(3).map { AstraKeyboardAlternates.hasCapitals(language: self.language.id) ? AstraKeyboardAlternates.shifted(String($0), language: self.language.id) : String($0) }.joined(), nil)
         case .language:
             if self.hasStrip {
                 return (nil, "globe")
@@ -639,6 +687,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.stripKeyViews.append((kind, makeButton(kind, inStrip: true)))
         }
         self.bringSubviewToFront(self.popup)
+        self.bringSubviewToFront(self.choicesView)
         self.setNeedsLayout()
     }
 
@@ -821,9 +870,17 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         return input.text(in: range)
     }
 
+    /// Whether some text is selected in the field (delete then removes the selection, not a letter).
+    private func hasSelection() -> Bool {
+        guard self.textBeforeCaret() != nil, let input = AstraKeyboardView.capturedResponder as? UITextInput else {
+            return false
+        }
+        return input.selectedTextRange.map { !$0.isEmpty } ?? false
+    }
+
     /// Capital letter at the start of the message and of a sentence, as the iOS keyboard does.
     private func updateAutoShift() {
-        guard !self.isPreview, self.page == .letters, !self.capsLocked, let before = self.textBeforeCaret() else {
+        guard !self.isPreview, self.page == .letters, !self.capsLocked, AstraKeyboardAlternates.hasCapitals(language: self.language.id), let before = self.textBeforeCaret() else {
             return
         }
         let trimmed = before.replacingOccurrences(of: " ", with: "")
@@ -840,6 +897,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         if self.window != nil {
             DispatchQueue.main.async { [weak self] in
                 self?.updateAutoShift()
+                self?.lastContext = self?.textBeforeCaret()
             }
         }
     }
@@ -851,6 +909,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         }
         self.suggestionSpacePending = false
         self.lastSpaceTime = 0.0
+        self.lastContext = self.textBeforeCaret()
         self.updateSuggestions()
         self.updateAutoShift()
     }
@@ -956,7 +1015,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         if word.isEmpty {
             let base = sentenceStart ? self.starterWords() : self.middleWords()
             slots = base.map { w in
-                let shown = (shift || sentenceStart) ? w.prefix(1).uppercased() + String(w.dropFirst()) : w
+                let shown = (shift || sentenceStart) ? AstraKeyboardAlternates.capitalized(w, language: self.language.id) : w
                 return (shown, shown)
             }
         } else {
@@ -992,7 +1051,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             for c in candidates where picks.count < 2 {
                 var value = c
                 if startsUpper {
-                    value = value.prefix(1).uppercased() + String(value.dropFirst())
+                    value = AstraKeyboardAlternates.capitalized(value, language: self.language.id)
                 }
                 if seen.insert(value.lowercased()).inserted {
                     picks.append(value)
@@ -1026,10 +1085,12 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         UIDevice.current.playInputClick()
         // Replace the word typed so far with the chosen one, then a space.
         let typed = self.wordBeforeCaret().word
-        for _ in 0 ..< typed.count {
+        // Selected text goes with the first press of delete, before the word itself.
+        for _ in 0 ..< typed.count + (self.hasSelection() ? 1 : 0) {
             UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
         }
         self.insert(suggestion + " ")
+        self.lastContext = self.textBeforeCaret()
         self.currentWord = ""
         self.suggestionSpacePending = true
         if self.shifted && !self.capsLocked {
@@ -1047,6 +1108,10 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         var kind: AstraKeyKind
         var frame: CGRect
         var committed = false
+        /// What the held key offers, once its choices are open, and the one the finger is on.
+        var choices: [String] = []
+        var choice = 0
+        var holdPoint: CGPoint = .zero
         init(kind: AstraKeyKind, frame: CGRect) {
             self.kind = kind
             self.frame = frame
@@ -1108,20 +1173,119 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             // Typing with two thumbs: a new finger commits the letter under the one still down, as iOS does.
             for (_, other) in self.keyTouches where !other.committed {
                 if case .character = other.kind {
-                    other.committed = true
                     self.setPressed(false, kind: other.kind, frame: other.frame)
-                    self.perform(other.kind)
+                    self.commit(other)
                 }
             }
             let keyTouch = KeyTouch(kind: kind, frame: view.frame)
             self.keyTouches[ObjectIdentifier(touch)] = keyTouch
+            keyTouch.holdPoint = touch.location(in: self)
             self.keyDown(kind: kind, frame: view.frame)
+            self.startLetterHold(keyTouch)
+        }
+    }
+
+    /// Types what a finger chose: the letter of its key, or the one picked among the held key's choices.
+    private func commit(_ keyTouch: KeyTouch) {
+        keyTouch.committed = true
+        let choices = keyTouch.choices
+        self.stopLetterHold()
+        if choices.indices.contains(keyTouch.choice) {
+            self.typeCharacter(choices[keyTouch.choice])
+        } else {
+            self.perform(keyTouch.kind)
+        }
+    }
+
+    // MARK: Held letters
+
+    /// Holding a letter opens the letters behind it, as on iOS.
+    private func startLetterHold(_ keyTouch: KeyTouch) {
+        self.stopLetterHold()
+        guard case let .character(c) = keyTouch.kind else {
+            return
+        }
+        let alternates = AstraKeyboardAlternates.alternates(for: c, language: self.language.id, rows: self.language.rows, shift: self.shifted || self.capsLocked)
+        guard !alternates.isEmpty else {
+            return
+        }
+        self.letterHoldTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false, block: { [weak self, weak keyTouch] _ in
+            guard let self, let keyTouch, !keyTouch.committed else {
+                return
+            }
+            self.openChoices(alternates, letter: self.shiftedText(c), for: keyTouch)
+        })
+    }
+
+    private func stopLetterHold() {
+        self.letterHoldTimer?.invalidate()
+        self.letterHoldTimer = nil
+        self.choicesView.isHidden = true
+    }
+
+    private func openChoices(_ alternates: [String], letter: String, for keyTouch: KeyTouch) {
+        // One letter behind the key is typed on lifting the finger; among several, the key's own comes first.
+        var choices = alternates.count == 1 ? alternates : [letter] + alternates
+        keyTouch.choice = 0
+        let frame = keyTouch.frame
+        if choices.count > 1, frame.midX > self.bounds.width / 2.0 {
+            // A key on the right opens to the left.
+            choices.reverse()
+            keyTouch.choice = choices.count - 1
+        }
+        keyTouch.choices = choices
+        let itemWidth = min(38.0, (self.bounds.width - 12.0) / CGFloat(choices.count))
+        let width = itemWidth * CGFloat(choices.count) + 8.0
+        let x = frame.midX - 4.0 - itemWidth * (CGFloat(keyTouch.choice) + 0.5)
+        self.choicesView.frame = CGRect(x: min(max(2.0, x), self.bounds.width - width - 2.0), y: max(0.0, frame.minY - 54.0), width: width, height: 50.0)
+        for label in self.choiceLabels {
+            label.removeFromSuperview()
+        }
+        self.choiceLabels = choices.enumerated().map { index, text in
+            let label = UILabel(frame: CGRect(x: 4.0 + itemWidth * CGFloat(index), y: 4.0, width: itemWidth, height: 42.0))
+            label.text = text
+            label.textAlignment = .center
+            label.font = self.theme.resolvedFont(25.0, .regular)
+            label.layer.cornerRadius = 8.0
+            label.layer.cornerCurve = .continuous
+            label.clipsToBounds = true
+            self.choicesView.addSubview(label)
+            return label
+        }
+        self.updateChoice(keyTouch)
+        self.popup.isHidden = true
+        self.choicesView.isHidden = false
+        self.keyHaptic.impactOccurred(intensity: 0.5)
+    }
+
+    private func updateChoice(_ keyTouch: KeyTouch) {
+        for (index, label) in self.choiceLabels.enumerated() {
+            let selected = index == keyTouch.choice
+            label.backgroundColor = selected ? (UIColor(astraHex: self.theme.accent) ?? .systemBlue) : .clear
+            label.textColor = selected ? (UIColor(astraHex: self.theme.accentText) ?? .white) : (UIColor(astraHex: self.theme.keyText) ?? .white)
+        }
+    }
+
+    /// The finger slides over the open choices.
+    private func moveChoice(_ keyTouch: KeyTouch, to point: CGPoint) {
+        guard let itemWidth = self.choiceLabels.first?.bounds.width, itemWidth > 0.0, abs(point.x - keyTouch.holdPoint.x) > 10.0 else {
+            return
+        }
+        let position = Int(floor((point.x - self.choicesView.frame.minX - 4.0) / itemWidth))
+        let choice = min(max(0, position), keyTouch.choices.count - 1)
+        if choice != keyTouch.choice {
+            keyTouch.choice = choice
+            self.updateChoice(keyTouch)
         }
     }
 
     override public func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
             guard let keyTouch = self.keyTouches[ObjectIdentifier(touch)], !keyTouch.committed else {
+                continue
+            }
+            if !keyTouch.choices.isEmpty {
+                self.moveChoice(keyTouch, to: touch.location(in: self))
                 continue
             }
             // A finger sliding over the letters moves to the letter under it before it is lifted, as on iOS.
@@ -1131,7 +1295,9 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.setPressed(false, kind: keyTouch.kind, frame: keyTouch.frame)
             keyTouch.kind = kind
             keyTouch.frame = view.frame
+            keyTouch.holdPoint = touch.location(in: self)
             self.setPressed(true, kind: kind, frame: view.frame)
+            self.startLetterHold(keyTouch)
         }
     }
 
@@ -1143,8 +1309,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.setPressed(false, kind: keyTouch.kind, frame: keyTouch.frame)
             self.stopHolds(for: keyTouch.kind)
             if !keyTouch.committed {
-                keyTouch.committed = true
-                self.perform(keyTouch.kind)
+                self.commit(keyTouch)
             }
         }
         self.stopAllHoldsIfIdle()
@@ -1155,6 +1320,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             if let keyTouch = self.keyTouches.removeValue(forKey: ObjectIdentifier(touch)) {
                 self.setPressed(false, kind: keyTouch.kind, frame: keyTouch.frame)
                 self.stopHolds(for: keyTouch.kind)
+                self.stopLetterHold()
             }
         }
         self.stopAllHoldsIfIdle()
@@ -1168,6 +1334,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.globeHoldTimer?.invalidate()
             self.globeHoldTimer = nil
             self.popup.isHidden = true
+            self.stopLetterHold()
         }
     }
 
@@ -1279,7 +1446,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 button.alpha = 0.6
             }
             if case let .character(c) = kind, !self.isLandscape {
-                self.popup.text = (self.shifted || self.capsLocked) ? c.uppercased() : c
+                self.popup.text = self.shiftedText(c)
                 let width = max(button.frame.width + 22.0, 46.0)
                 self.popup.frame = CGRect(x: button.frame.midX - width / 2.0, y: button.frame.minY - 56.0, width: width, height: 54.0)
                 self.popup.frame.origin.x = min(max(2.0, self.popup.frame.origin.x), self.bounds.width - width - 2.0)
@@ -1300,7 +1467,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
 
     /// Delete held long: whole words go, back to the previous space, as the iOS keyboard does.
     private func deleteWordBackward() {
-        guard let before = self.textBeforeCaret(), !before.isEmpty else {
+        guard !self.hasSelection(), let before = self.textBeforeCaret(), !before.isEmpty else {
             self.deleteBackward()
             return
         }
@@ -1319,6 +1486,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         for _ in 0 ..< max(1, count) {
             UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
         }
+        self.lastContext = self.textBeforeCaret()
         self.currentWord = ""
         self.updateSuggestions()
         self.updateAutoShift()
@@ -1348,25 +1516,29 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         }
     }
 
+    /// Types a letter or sign as it is. Punctuation after an accepted suggestion takes the place of its space, and adds
+    /// none of its own, as on iOS.
+    private func typeCharacter(_ ch: String) {
+        let attaches = [".", ",", "!", "?", ":", ";", ")", "…"].contains(ch)
+        if self.suggestionSpacePending && attaches {
+            UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
+        }
+        self.insert(ch)
+        self.lastContext = self.textBeforeCaret()
+        self.suggestionSpacePending = false
+        self.lastSpaceTime = 0.0
+        self.noteTyped(ch)
+        if self.shifted && !self.capsLocked {
+            self.shifted = false
+            self.refreshKeyLabels()
+            self.updateSuggestions()
+        }
+    }
+
     private func perform(_ kind: AstraKeyKind) {
         switch kind {
         case let .character(c):
-            let ch = (self.shifted || self.capsLocked) ? c.uppercased() : c
-            let attaches = [".", ",", "!", "?", ":", ";", ")", "…"].contains(ch)
-            if self.suggestionSpacePending && attaches {
-                UIApplication.shared.sendAction(NSSelectorFromString("deleteBackward"), to: nil, from: nil, for: nil)
-                self.insert(ch + " ")
-            } else {
-                self.insert(ch)
-            }
-            self.suggestionSpacePending = false
-            self.lastSpaceTime = 0.0
-            self.noteTyped(ch)
-            if self.shifted && !self.capsLocked {
-                self.shifted = false
-                self.refreshKeyLabels()
-                self.updateSuggestions()
-            }
+            self.typeCharacter(self.shiftedText(c))
         case .space:
             let now = CACurrentMediaTime()
             // Double space ends the sentence, as on iOS: "word  " → "word. ".
@@ -1378,6 +1550,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
                 self.insert(" ")
                 self.lastSpaceTime = self.suggestionSpacePending ? 0.0 : now
             }
+            self.lastContext = self.textBeforeCaret()
             self.suggestionSpacePending = false
             self.clearWord()
             if self.page != .letters {
@@ -1387,6 +1560,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             self.updateAutoShift()
         case .returnKey:
             self.insert("\n")
+            self.lastContext = self.textBeforeCaret()
             self.clearWord()
             self.updateAutoShift()
         case .delete:
