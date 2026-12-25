@@ -1034,13 +1034,6 @@ func infoItems(
         }, requestLayout: { animated in
             interaction.requestLayout(animated)
         }))
-        // AstraGram: when Telegram hides their last seen, the moment the app last saw them act (their message to us,
-        // their reading ours). The status above stays Telegram's own.
-        if let observed = data.status?.astraObservedActivity {
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.observedActivity", label: isRussian ? "Последняя активность (замечено AstraGram)" : "Last activity (seen by AstraGram)", text: observed, textColor: .primary, action: nil, requestLayout: { animated in
-                interaction.requestLayout(animated)
-            }))
-        }
     }
 
     // AstraGram: the awards and the member tag the person drew on their profile, labelled visual where the settings ask for the mark.

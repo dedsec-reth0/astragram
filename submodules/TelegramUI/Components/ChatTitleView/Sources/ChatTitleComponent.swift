@@ -1115,14 +1115,14 @@ public final class ChatTitleComponent: Component {
                                     state = .info(string, .generic)
                                 } else if let peer = peerView.peer {
                                     let timestamp = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970
-                                    let userPresence: TelegramUserPresence
+                                    let userPresence: EnginePeer.Presence
                                     if let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence {
-                                        userPresence = presence
-                                        self.presenceManager?.reset(presence: EnginePeer.Presence(presence))
+                                        userPresence = EnginePeer.Presence(presence).astraChatHeaderPresence(at: Int32(timestamp))
+                                        self.presenceManager?.reset(presence: userPresence)
                                     } else {
-                                        userPresence = TelegramUserPresence(status: .none, lastActivity: 0)
+                                        userPresence = EnginePeer.Presence(status: .longTimeAgo, lastActivity: 0)
                                     }
-                                    let (string, activity) = stringAndActivityForUserPresence(strings: component.strings, dateTimeFormat: component.dateTimeFormat, presence: EnginePeer.Presence(userPresence), relativeTo: Int32(timestamp))
+                                    let (string, activity) = stringAndActivityForUserPresence(strings: component.strings, dateTimeFormat: component.dateTimeFormat, presence: userPresence, relativeTo: Int32(timestamp))
                                     let attributedString = NSAttributedString(string: string, font: subtitleFont, textColor: activity ? component.theme.rootController.navigationBar.accentTextColor : component.theme.chat.inputPanel.inputControlColor)
                                     state = .info(attributedString, activity ? .online : .lastSeenTime)
                                 } else {

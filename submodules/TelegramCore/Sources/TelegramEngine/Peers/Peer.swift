@@ -401,6 +401,13 @@ public extension EnginePeer.Presence {
         return activeUntil >= now ? activeUntil : nil
     }
 
+    /// AstraGram: what the chat header shows. When Telegram hides someone's last seen, the moment the app last saw them
+    /// act (their message to us, their reading ours) takes the place of "last seen recently"; "online" stays Telegram's own.
+    func astraChatHeaderPresence(at now: Int32, showsObserved: Bool = AstraGramSettings.current.showObservedActivity) -> EnginePeer.Presence {
+        guard showsObserved, stockOnlineUntil(at: now) == nil, let observed = observedActivity(at: now) else { return self }
+        return EnginePeer.Presence(status: .present(until: min(observed, now - 1)), lastActivity: lastActivity)
+    }
+
     func nextStatusRefresh(at now: Int32) -> Double {
         switch status {
         case let .present(until):

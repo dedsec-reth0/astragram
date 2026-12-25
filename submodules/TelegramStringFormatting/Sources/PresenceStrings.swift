@@ -358,8 +358,8 @@ public func relativeUserPresenceStatus(_ presence: EnginePeer.Presence, relative
         if let onlineUntil = presence.stockOnlineUntil(at: timestamp) {
             return .online(at: onlineUntil)
         }
-        // AstraGram: the moment the app saw them act is not their status: it is shown in the profile
-        // ("Последняя активность"), the status stays Telegram's own.
+        // AstraGram: the moment the app saw them act is not their status: only the chat header
+        // shows it (`astraChatHeaderPresence`), the status stays Telegram's own.
         if case .recently = presence.status { return .recently }
         if case .lastWeek = presence.status {
             return .lastWeek
@@ -633,8 +633,8 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
         if presence.stockOnlineUntil(at: timestamp) != nil {
             return (strings.Presence_online, true)
         }
-        // AstraGram: the status stays Telegram's own ("last seen recently"); the moment the app saw them act is a
-        // separate line in the profile (`astraObservedActivityString`).
+        // AstraGram: the status stays Telegram's own ("last seen recently"); only the chat header
+        // shows the moment the app saw them act (`astraChatHeaderPresence`).
         if case .recently = presence.status {
             return (strings.LastSeen_Lately, false)
         }
@@ -645,23 +645,6 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
     case .longTimeAgo:
         return (strings.LastSeen_ALongTimeAgo, false)
     }
-}
-
-/// AstraGram: when Telegram hides someone's last seen, the moment the app last saw them act (their last message to us,
-/// their reading ours), in Telegram's last-seen wording ("last seen yesterday at 23:56"). Shown in the profile as its
-/// own line, never as the status. Nil when the status is not hidden, nothing was seen, or the option is off.
-public func astraObservedActivityString(strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, presence: EnginePeer.Presence, relativeTo timestamp: Int32) -> String? {
-    guard AstraGramSettings.current.showObservedActivity, let activity = presence.observedActivity(at: timestamp) else {
-        return nil
-    }
-    switch presence.status {
-    case .recently, .lastWeek, .lastMonth:
-        break
-    default:
-        return nil
-    }
-    let (text, _) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(status: .present(until: min(activity, timestamp - 1)), lastActivity: presence.lastActivity), relativeTo: timestamp, expanded: true)
-    return text
 }
 
 public func peerStatusExpirationString(statusTimestamp: Int32, relativeTo timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat) -> String {

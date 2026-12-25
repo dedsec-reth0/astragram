@@ -97,6 +97,29 @@ final class AstraActivityAndFeedTests: StateSyncTestCase {
         XCTAssertNil(EnginePeer.Presence(status: .recently(isHidden: true), lastActivity: 0).observedActivity(at: self.now))
     }
 
+    func testChatHeaderShowsObservedActivityOnlyWhenTheTimeIsHidden() {
+        let hidden = EnginePeer.Presence(status: .recently(isHidden: true), lastActivity: self.now - 300)
+        XCTAssertEqual(hidden.astraChatHeaderPresence(at: self.now, showsObserved: true).status, .present(until: self.now - 300))
+        XCTAssertEqual(hidden.astraChatHeaderPresence(at: self.now, showsObserved: false), hidden)
+        // The header counts minutes, so it redraws within one.
+        XCTAssertLessThanOrEqual(hidden.astraChatHeaderPresence(at: self.now, showsObserved: true).nextStatusRefresh(at: self.now), 60)
+
+        for presence in [
+            EnginePeer.Presence(status: .recently(isHidden: true), lastActivity: self.now - 10),
+            EnginePeer.Presence(status: .recently(isHidden: true), lastActivity: 0),
+            EnginePeer.Presence(status: .recently(isHidden: true), lastActivity: self.now - 4 * 86400),
+            EnginePeer.Presence(status: .present(until: self.now - 900), lastActivity: self.now - 300),
+            EnginePeer.Presence(status: .present(until: self.now + 35), lastActivity: self.now - 300),
+            EnginePeer.Presence(status: .longTimeAgo, lastActivity: self.now - 300)
+        ] {
+            XCTAssertEqual(presence.astraChatHeaderPresence(at: self.now, showsObserved: true), presence)
+        }
+
+        // A week-hidden status, seen this very second: never "online".
+        let justNow = EnginePeer.Presence(status: .lastWeek(isHidden: true), lastActivity: self.now)
+        XCTAssertEqual(justNow.astraChatHeaderPresence(at: self.now, showsObserved: true).status, .present(until: self.now - 1))
+    }
+
     private func post(_ channel: Int64, _ time: Int32, album: Int64? = nil) -> FeedPageMessage {
         let peer = PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(channel))
         return FeedPageMessage(id: MessageId(peerId: peer, namespace: Namespaces.Message.Cloud, id: time), timestamp: time, groupingKey: album)
