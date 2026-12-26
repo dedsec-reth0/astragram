@@ -15,7 +15,7 @@ extension AstraStrings {
         case 14: return ru ? "Прослушанные голосовые и просмотренные кружки остаются для отправителя непрослушанными." : "Voice and round video messages you played stay unplayed for the sender."
         case 15: return ru ? "Когда вы отвечаете в чате, он отмечается прочитанным — иначе собеседник увидит ответ без прочтения." : "Replying in a chat marks it read, so the other person does not see a reply without a read."
         case 17: return ru ? "Поставили реакцию — чат отмечается прочитанным." : "Reacting to a message marks the chat read."
-        case 18: return ru ? "Сообщения уходят через отложенную отправку, так вы не появляетесь «в сети» в момент отправки." : "Messages go out through scheduling, so sending does not show you online."
+        case 18: return ru ? "Сообщения уходят через отложенную отправку, так вы не появляетесь «в сети» в момент отправки. Одноразовые медиа уходят сразу: отложить их Telegram не даёт." : "Messages go out through scheduling, so sending does not show you online. View-once media is sent at once: Telegram does not let it be scheduled."
         case 4: return ru ? "Одна кнопка заглушает уведомления сразу всех групп и каналов, личные чаты продолжают звонить." : "One button mutes every group and channel; private chats still notify."
         // Deleted and edited messages
         case 21: return ru ? "Если собеседник удалит сообщение, у вас оно останется. Хранится только на этом устройстве." : "Messages the other person deletes stay with you. Kept on this device only."

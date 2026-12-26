@@ -199,7 +199,7 @@ public struct AstraStrings {
     public var ghostButtonHint: String { t("", "") }
     public var markReadAfterReaction: String { t("Читать при реакции", "Read When Reacting") }
     public var sendViaSchedule: String { t("Отправлять через отложку", "Send via Schedule") }
-    public var sendViaScheduleFooter: String { t("Сообщения уходят как отложенные через 12 секунд — так отправка не показывает вас «в сети».", "Messages are sent as scheduled in 12 seconds, so sending doesn't show you online.") }
+    public var sendViaScheduleFooter: String { t("Сообщения уходят как отложенные через 12 секунд — так отправка не показывает вас «в сети». Одноразовые и исчезающие медиа Telegram отложить не даёт: они уходят сразу, и вы можете на мгновение появиться «в сети».", "Messages are sent as scheduled in 12 seconds, so sending doesn't show you online. Telegram does not let view-once and self-destructing media be scheduled: they are sent at once, and you may appear online for a moment.") }
     public var privacyHeader: String { t("ОГРАНИЧЕНИЯ", "RESTRICTIONS") }
     public var removeCopyRestrictions: String { t("Снять запрет копирования", "Remove Copy Restrictions") }
     public var allowScreenshots: String { t("Разрешить скриншоты", "Allow Screenshots") }
