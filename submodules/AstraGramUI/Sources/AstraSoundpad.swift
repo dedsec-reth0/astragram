@@ -90,7 +90,15 @@ public enum AstraSoundpad {
     static func sounds(isRussian: Bool) -> [AstraSound] {
         // Recordings in the public domain (CC0), made by astragram/soundpad/build.py; their authors are in sources.tsv there.
         let items: [(file: String, emoji: String, ru: String, en: String, duration: Double)] = [
-@@ITEMS@@
+            ("fart", "💩", "Пук", "Fart", 1.55),
+            ("applause", "👏", "Аплодисменты", "Applause", 4.8),
+            ("laugh", "😂", "Смех", "Laughter", 3.75),
+            ("party", "🎉", "Праздник", "Party", 4.4),
+            ("trombone", "😢", "Тромбон", "Trombone", 4.73),
+            ("drums", "🥁", "Ба-дум-тсс", "Ba Dum Tss", 2.81),
+            ("horn", "📯", "Гудок", "Air Horn", 2.01),
+            ("crickets", "🦗", "Сверчки", "Crickets", 3.68),
+            ("bell", "🔔", "Динь", "Ding", 2.96)
         ]
         let builtIn = items.map { item in
             return AstraSound(source: .builtIn("astra_sound_" + item.file), name: isRussian ? item.ru : item.en, emoji: item.emoji, duration: item.duration)
