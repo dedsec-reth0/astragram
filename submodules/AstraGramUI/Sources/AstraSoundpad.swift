@@ -1,0 +1,301 @@
+import Foundation
+import CoreMedia
+import SwiftSignalKit
+import UniversalMediaPlayer
+import AstraVoice
+
+/// A button of the soundpad: a sound the user plays into a call.
+public struct AstraSound: Equatable {
+    enum Source: Equatable {
+        case builtIn(Int32)
+        case own(String)
+    }
+
+    let source: Source
+    let name: String
+    let emoji: String
+    let duration: Double
+
+    var isOwn: Bool {
+        if case .own = self.source {
+            return true
+        }
+        return false
+    }
+}
+
+public enum AstraSoundpadAddResult {
+    case added
+    case full
+    case failed
+}
+
+/// The sounds of the soundpad and their playback into the running call (AstraVoice mixes them). The user's own sounds are
+/// kept on this device only: an index and one file of raw mono 16-bit samples at 48 kHz each. Main queue only.
+public enum AstraSoundpad {
+    static let maxOwnSounds = 24
+    /// Longer recordings are cut.
+    public static let maxDuration = 10.0
+
+    private static let sampleRate = Double(ASTRA_SOUNDPAD_SAMPLE_RATE)
+    private static let volumeKey = "astragram.soundpad.volume"
+    private static let queue = Queue(name: "AstraSoundpad", qos: .userInitiated)
+
+    private struct Entry: Codable {
+        var id: String
+        var name: String
+        var duration: Double
+    }
+
+    private static let folder: URL? = {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let folder = support.appendingPathComponent("AstraSoundpad", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
+    private static var entries: [Entry] = {
+        guard let url = folder?.appendingPathComponent("sounds.json"), let data = try? Data(contentsOf: url) else {
+            return []
+        }
+        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+    }()
+
+    /// Built-in sounds already computed, by number.
+    private static var rendered: [Int32: Data] = [:]
+    /// Grows with every tap: a sound still being read when another one is tapped (or Stop) is not played.
+    private static var playGeneration = 0
+
+    private static func save(_ updated: [Entry]) -> Bool {
+        guard let url = folder?.appendingPathComponent("sounds.json"), let data = try? JSONEncoder().encode(updated) else {
+            return false
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            return false
+        }
+        entries = updated
+        return true
+    }
+
+    private static func fileUrl(_ id: String) -> URL? {
+        return folder?.appendingPathComponent(id + ".pcm")
+    }
+
+    static func sounds(isRussian: Bool) -> [AstraSound] {
+        let names: [(emoji: String, ru: String, en: String)] = [
+            ("🥁", "Барабаны", "Drums"),
+            ("📯", "Гудок", "Air Horn"),
+            ("👏", "Аплодисменты", "Applause"),
+            ("🎺", "Провал", "Fail"),
+            ("🦗", "Сверчки", "Crickets"),
+            ("🔔", "Динь", "Ding")
+        ]
+        let builtIn = names.enumerated().map { index, item in
+            return AstraSound(source: .builtIn(Int32(index)), name: isRussian ? item.ru : item.en, emoji: item.emoji, duration: Double(AstraSoundpadBuiltInLength(Int32(index))) / sampleRate)
+        }
+        let own = entries.map { entry -> AstraSound in
+            let (emoji, name) = splitName(entry.name)
+            return AstraSound(source: .own(entry.id), name: name, emoji: emoji ?? "🎙", duration: entry.duration)
+        }
+        // The user's own first: they are why the panel is opened again.
+        return own + builtIn
+    }
+
+    /// An emoji at the start of a name becomes the picture of the button (digits and # count as emoji, so not those).
+    private static func splitName(_ name: String) -> (emoji: String?, name: String) {
+        guard let first = name.first, let scalar = first.unicodeScalars.first, scalar.properties.isEmoji, scalar.value >= 0x2000 else {
+            return (nil, name)
+        }
+        return (String(first), name.dropFirst().trimmingCharacters(in: .whitespaces))
+    }
+
+    // MARK: Playback
+
+    static var volume: Float {
+        get {
+            return (UserDefaults.standard.object(forKey: volumeKey) as? NSNumber)?.floatValue ?? 0.7
+        }
+        set {
+            UserDefaults.standard.set(NSNumber(value: newValue), forKey: volumeKey)
+            AstraSoundpadSetVolume(newValue)
+        }
+    }
+
+    /// `started` is false when the sound could not be read, and is not called when another tap came first.
+    static func play(_ sound: AstraSound, started: @escaping (Bool) -> Void) {
+        playGeneration += 1
+        let generation = playGeneration
+        let finish: (Data?) -> Void = { data in
+            guard generation == playGeneration else {
+                return
+            }
+            guard let data, data.count >= 2 else {
+                started(false)
+                return
+            }
+            started(data.withUnsafeBytes { buffer -> Bool in
+                let samples = buffer.bindMemory(to: Int16.self)
+                return AstraSoundpadPlay(samples.baseAddress, samples.count, sampleRate, volume)
+            })
+        }
+        switch sound.source {
+        case let .builtIn(number):
+            if let data = rendered[number] {
+                finish(data)
+                return
+            }
+            queue.async {
+                let count = AstraSoundpadBuiltInLength(number)
+                var data = Data(count: count * 2)
+                let isRendered = count != 0 && data.withUnsafeMutableBytes { buffer -> Bool in
+                    return AstraSoundpadBuiltInRender(number, buffer.bindMemory(to: Int16.self).baseAddress)
+                }
+                Queue.mainQueue().async {
+                    if isRendered {
+                        rendered[number] = data
+                    }
+                    finish(isRendered ? data : nil)
+                }
+            }
+        case let .own(id):
+            let url = fileUrl(id)
+            queue.async {
+                let data = url.flatMap { try? Data(contentsOf: $0) }
+                Queue.mainQueue().async {
+                    finish(data)
+                }
+            }
+        }
+    }
+
+    static func stop() {
+        playGeneration += 1
+        AstraSoundpadStop()
+    }
+
+    // MARK: The user's own sounds
+
+    /// Makes a button of the audio in the file at `path` (a voice message, a round video, music).
+    public static func add(path: String, name: String, completion: @escaping (AstraSoundpadAddResult) -> Void) {
+        guard entries.count < maxOwnSounds else {
+            completion(.full)
+            return
+        }
+        let id = UUID().uuidString
+        guard let url = fileUrl(id) else {
+            completion(.failed)
+            return
+        }
+        queue.async {
+            var duration = 0.0
+            if let samples = decode(path: path) {
+                let data = samples.withUnsafeBufferPointer { Data(buffer: $0) }
+                if (try? data.write(to: url, options: .atomic)) != nil {
+                    duration = Double(samples.count) / sampleRate
+                }
+            }
+            Queue.mainQueue().async {
+                guard duration > 0.0 else {
+                    completion(.failed)
+                    return
+                }
+                guard entries.count < maxOwnSounds, save(entries + [Entry(id: id, name: name, duration: duration)]) else {
+                    try? FileManager.default.removeItem(at: url)
+                    completion(entries.count < maxOwnSounds ? .failed : .full)
+                    return
+                }
+                completion(.added)
+            }
+        }
+    }
+
+    static func rename(_ sound: AstraSound, name: String) {
+        guard case let .own(id) = sound.source else {
+            return
+        }
+        let _ = save(entries.map { entry in
+            var entry = entry
+            if entry.id == id {
+                entry.name = name
+            }
+            return entry
+        })
+    }
+
+    static func delete(_ sound: AstraSound) {
+        guard case let .own(id) = sound.source, save(entries.filter { $0.id != id }) else {
+            return
+        }
+        if let url = fileUrl(id) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// The first `maxDuration` seconds after the silence at the start, as loud as the built-in sounds.
+    private static func decode(path: String) -> [Int16]? {
+        let source = SoftwareAudioSource(path: path)
+        let limit = Int(maxDuration * sampleRate)
+        // Where the sound starts (a little before the first sample over the threshold), once it has.
+        let threshold: Int16 = 500
+        let lead = Int(0.03 * sampleRate)
+        var samples: [Int16] = []
+        var hasStarted = false
+        while samples.count < limit, let sampleBuffer = source.readSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else {
+                continue
+            }
+            let count = CMBlockBufferGetDataLength(block) / 2
+            var chunk = [Int16](repeating: 0, count: count)
+            let status = chunk.withUnsafeMutableBytes { buffer -> OSStatus in
+                guard let address = buffer.baseAddress else {
+                    return -1
+                }
+                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * 2, destination: address)
+            }
+            guard status == kCMBlockBufferNoErr else {
+                continue
+            }
+            samples.append(contentsOf: chunk)
+            if !hasStarted {
+                if let start = samples.firstIndex(where: { $0 > threshold || $0 < -threshold }) {
+                    hasStarted = true
+                    samples.removeFirst(max(0, start - lead))
+                } else if samples.count > lead {
+                    samples.removeFirst(samples.count - lead)
+                }
+            }
+        }
+        // Silence only, or nothing that could be decoded.
+        guard hasStarted else {
+            return nil
+        }
+        if samples.count > limit {
+            samples.removeLast(samples.count - limit)
+        }
+
+        var peak = 1.0
+        var sum = 0.0
+        var loudCount = 0
+        for sample in samples {
+            let value = abs(Double(sample))
+            peak = max(peak, value)
+            if value > Double(threshold) {
+                sum += value * value
+                loudCount += 1
+            }
+        }
+        let level = (sum / Double(max(1, loudCount))).squareRoot()
+        // Up to 4 times louder: more would lift the noise of a quiet recording.
+        let gain = min(4.0, min(5000.0 / max(1.0, level), 30000.0 / peak))
+        let fade = min(samples.count, Int(0.02 * sampleRate))
+        for i in 0 ..< samples.count {
+            let fadeOut = min(1.0, Double(samples.count - i) / Double(max(1, fade)))
+            samples[i] = Int16(clamping: Int(Double(samples[i]) * gain * fadeOut))
+        }
+        return samples
+    }
+}

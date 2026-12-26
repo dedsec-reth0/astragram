@@ -19,6 +19,7 @@ import TelegramPresentationData
 import ComponentFlow
 import MultilineTextComponent
 import AVFoundation
+import AstraGramUI
 
 private func resolvedEmojiKey(data: Data) -> [String] {
     let resolvedKey = stringForEmojiHashOfData(data, 4) ?? []
@@ -293,6 +294,30 @@ extension VideoChatScreenComponent.View {
             canSpeak = muteState.canUnmute
         } else {
             canSpeak = true
+        }
+        
+        if !isScheduled && canSpeak && AstraGramSettings.current.soundpadInCalls {
+            items.append(.action(ContextMenuActionItem(text: AstraStrings(environment.strings).soundpad, icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular)), color: theme.actionSheet.primaryTextColor)
+            }, action: { [weak self] _, f in
+                f(.default)
+                
+                guard let self, let environment = self.environment, let currentCall = self.currentCall else {
+                    return
+                }
+                let isMuted: Signal<Bool, NoError>
+                let ended: Signal<Bool, NoError>
+                switch currentCall {
+                case let .group(groupCall):
+                    isMuted = groupCall.isMuted
+                    ended = groupCall.canBeRemoved
+                case let .conferenceSource(conferenceSource):
+                    isMuted = conferenceSource.isMuted
+                    ended = conferenceSource.canBeRemoved
+                }
+                let controller = AstraSoundpadController(strings: environment.strings, isMuted: isMuted, ended: ended)
+                astraPresentNative(controller.wrapped(), in: self.window)
+            })))
         }
         
         if !isScheduled && canSpeak {

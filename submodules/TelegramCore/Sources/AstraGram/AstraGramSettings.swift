@@ -223,6 +223,8 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var voiceEffect: Int = 0
     public var voiceEffectInCalls: Bool = true
     public var voiceEffectInRecordings: Bool = true
+    /// Calls have a button with sounds that everyone in the call hears.
+    public var soundpadInCalls: Bool = true
     /// Deleted messages kept in the chat are drawn half transparent.
     public var dimDeletedMessages: Bool = false
     /// Spoilers in messages are shown without a tap.
@@ -637,6 +639,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.voiceEffect = try container.decodeIfPresent(Int.self, forKey: .voiceEffect) ?? d.voiceEffect
         self.voiceEffectInCalls = try container.decodeIfPresent(Bool.self, forKey: .voiceEffectInCalls) ?? d.voiceEffectInCalls
         self.voiceEffectInRecordings = try container.decodeIfPresent(Bool.self, forKey: .voiceEffectInRecordings) ?? d.voiceEffectInRecordings
+        self.soundpadInCalls = try container.decodeIfPresent(Bool.self, forKey: .soundpadInCalls) ?? d.soundpadInCalls
         self.dimDeletedMessages = try container.decodeIfPresent(Bool.self, forKey: .dimDeletedMessages) ?? d.dimDeletedMessages
         self.revealSpoilers = try container.decodeIfPresent(Bool.self, forKey: .revealSpoilers) ?? d.revealSpoilers
         self.sendSilentlyByDefault = try container.decodeIfPresent(Bool.self, forKey: .sendSilentlyByDefault) ?? d.sendSilentlyByDefault

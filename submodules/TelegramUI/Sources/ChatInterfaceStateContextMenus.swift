@@ -1468,6 +1468,43 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         })
                     })))
                 }
+                // AstraGram: a button of the soundpad out of a voice message, a round video or music.
+                if !astraIsCopyProtected && !astraMessage.containsSecretMedia && AstraGramSettings.current.soundpadInCalls, let astraSoundFile = astraMessage.media.first(where: { media in
+                    if let file = media as? TelegramMediaFile {
+                        return file.isVoice || file.isInstantVideo || file.isMusic
+                    }
+                    return false
+                }) as? TelegramMediaFile {
+                    subItems.append(.action(ContextMenuActionItem(text: astraStrings.soundpadAdd, icon: { theme in
+                        return generateTintedImage(image: UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular)), color: theme.actionSheet.primaryTextColor)
+                    }, action: { c, _ in
+                        c?.dismiss(completion: {
+                            let alert = astraSoundNameAlert(strings: astraStrings, cancelTitle: chatPresentationInterfaceState.strings.Common_Cancel, value: astraStrings.soundpadNameDefault, completion: { name in
+                                let _ = (astraDownloadResource(context: context, message: astraMessage, media: astraSoundFile, resource: astraSoundFile.resource)
+                                |> deliverOnMainQueue).startStandalone(next: { path in
+                                    let finished: (AstraSoundpadAddResult) -> Void = { result in
+                                        let text: String
+                                        switch result {
+                                        case .added:
+                                            text = astraStrings.soundpadAdded
+                                        case .full:
+                                            text = astraStrings.soundpadFull
+                                        case .failed:
+                                            text = astraStrings.soundpadFailed
+                                        }
+                                        controllerInteraction.displayUndo(.info(title: nil, text: text, timeout: 3.0, customUndoText: nil))
+                                    }
+                                    guard let path else {
+                                        finished(.failed)
+                                        return
+                                    }
+                                    AstraSoundpad.add(path: path, name: name, completion: finished)
+                                })
+                            })
+                            astraPresentNative(alert, in: controllerInteraction.navigationController()?.view.window)
+                        })
+                    })))
+                }
                 // AstraGram: every message of this sender in the chat (groups), through the chat's search by member.
                 if astraMessage.id.peerId.namespace != Namespaces.Peer.CloudUser, let astraAuthor = astraMessage.author {
                     subItems.append(.action(ContextMenuActionItem(text: astraStrings.allMessagesFromUser, icon: { theme in

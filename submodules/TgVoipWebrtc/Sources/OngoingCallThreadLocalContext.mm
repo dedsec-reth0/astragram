@@ -29,6 +29,7 @@
 #include "platform/darwin/iOS/tgcalls_audio_device_module_ios.h"
 #include "platform/darwin/iOS/tgcalls_voice_processing_audio_unit.h"
 #include "SharedAudioDeviceMixer.h"
+#include <AstraVoice/AstraSoundpad.h>
 #include <AstraVoice/AstraVoiceDSP.h>
 #include "BroadcastAudioCoreBridge.h"
 #include "BroadcastPlayoutObserver.h"
@@ -478,7 +479,7 @@ public:
         bool keyPressed,
         uint32_t& newMicLevel
     ) override {
-        audioSamples = astraChangedVoice(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
+        audioSamples = astraOutgoingAudio(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {
             transport->RecordedDataIsAvailable(
                 audioSamples,
@@ -509,7 +510,7 @@ public:
         uint32_t& newMicLevel,
         std::optional<int64_t> estimatedCaptureTimeNS
     ) override {
-        audioSamples = astraChangedVoice(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
+        audioSamples = astraOutgoingAudio(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {
             transport->RecordedDataIsAvailable(
                 audioSamples,
@@ -539,7 +540,13 @@ public:
         int64_t* elapsed_time_ms,
         int64_t* ntp_time_ms
     ) override {
-        return _mixer.needMorePlayData(nSamples, nBytesPerSample, nChannels, samplesPerSec, audioSamples, nSamplesOut, elapsed_time_ms, ntp_time_ms);
+        const int32_t result = _mixer.needMorePlayData(nSamples, nBytesPerSample, nChannels, samplesPerSec, audioSamples, nSamplesOut, elapsed_time_ms, ntp_time_ms);
+        // AstraGram's soundpad: the user hears the sound too. It is part of the playout, so echo cancellation takes it
+        // out of the microphone, and the others hear it once, from astraOutgoingAudio.
+        if (nBytesPerSample == nChannels * sizeof(int16_t)) {
+            AstraSoundpadMixPlayout(static_cast<int16_t *>(audioSamples), std::min(nSamplesOut, nSamples), nChannels, samplesPerSec);
+        }
+        return result;
     }
 
     virtual void PullRenderData(
@@ -576,6 +583,7 @@ public:
         if (_isStarted) {
             return true;
         }
+        AstraSoundpadStop();
         auto instance = WrappedInstance();
         const auto fail = [&](const char *step, int32_t result) {
             failureDescription = std::string(step) + " failed with " + std::to_string(result);
@@ -661,30 +669,39 @@ public:
     virtual void ActualStop() {
         RTC_LOG(LS_WARNING) << "SharedAudioDeviceModule: stopping the audio device (wasStarted=" << _isStarted << ")";
         _isStarted = false;
+        AstraSoundpadStop();
         WrappedInstance()->StopPlayout();
         WrappedInstance()->StopRecording();
         WrappedInstance()->Terminate();
     }
     
 private:
-    // AstraGram's voice changer: every call on this device gets the changed voice. The microphone comes here after the
-    // system's voice processing, so echo cancellation still sees the real one. Recording thread only; `nBytesPerSample`
-    // is the size of one frame.
-    const void *astraChangedVoice(const void *audioSamples, size_t nSamples, size_t nBytesPerSample, size_t nChannels, uint32_t samplesPerSec) {
+    // AstraGram's voice changer and soundpad: every call on this device gets the changed voice with the sound over it. The
+    // microphone comes here after the system's voice processing, so echo cancellation still sees the real one and noise
+    // suppression leaves the sound alone. Recording thread only; `nBytesPerSample` is the size of one frame.
+    const void *astraOutgoingAudio(const void *audioSamples, size_t nSamples, size_t nBytesPerSample, size_t nChannels, uint32_t samplesPerSec) {
         const int effect = AstraVoiceCallEffect();
         if (effect == AstraVoiceEffectNone) {
             _astraVoiceChanger.reset();
+        }
+        const bool hasSound = AstraSoundpadHasCapture();
+        if (effect == AstraVoiceEffectNone && !hasSound) {
             return audioSamples;
         }
         if (audioSamples == nullptr || nChannels == 0 || nBytesPerSample != nChannels * sizeof(int16_t)) {
             return audioSamples;
         }
-        if (!_astraVoiceChanger) {
-            _astraVoiceChanger.reset(AstraVoiceChangerCreate());
-        }
         const int16_t *samples = static_cast<const int16_t *>(audioSamples);
         _astraVoiceSamples.assign(samples, samples + nSamples * nChannels);
-        AstraVoiceChangerProcessInt16(_astraVoiceChanger.get(), effect, _astraVoiceSamples.data(), nSamples, nChannels, samplesPerSec);
+        if (effect != AstraVoiceEffectNone) {
+            if (!_astraVoiceChanger) {
+                _astraVoiceChanger.reset(AstraVoiceChangerCreate());
+            }
+            AstraVoiceChangerProcessInt16(_astraVoiceChanger.get(), effect, _astraVoiceSamples.data(), nSamples, nChannels, samplesPerSec);
+        }
+        if (hasSound) {
+            AstraSoundpadMixCapture(_astraVoiceSamples.data(), nSamples, nChannels, samplesPerSec);
+        }
         return _astraVoiceSamples.data();
     }
 

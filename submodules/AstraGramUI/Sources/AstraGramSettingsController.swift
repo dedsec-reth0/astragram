@@ -366,7 +366,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
         let ids: [Int32] = [
             0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 187, 188, 189,
             20, 21, 22, 23, 24, 27, 25, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
-            40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 179, 180, 181, 182, 183, 45, 46, 47, 208,
+            40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 215, 179, 180, 181, 182, 183, 45, 46, 47, 208,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
             130, 139, 195, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
@@ -803,6 +803,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.button(id: 209, section: .chats, title: strings.voiceEffect, label: strings.voiceEffectNames[voiceEffect], kind: .voiceEffect))
     entries.append(.flag(id: 210, section: .chats, title: strings.voiceEffectInCalls, value: settings.voiceEffectInCalls, enabled: voiceEffect != 0, keyPath: \.voiceEffectInCalls))
     entries.append(.flag(id: 211, section: .chats, title: strings.voiceEffectInRecordings, value: settings.voiceEffectInRecordings, enabled: voiceEffect != 0, keyPath: \.voiceEffectInRecordings))
+    entries.append(.flag(id: 215, section: .chats, title: strings.soundpadInCalls, value: settings.soundpadInCalls, enabled: true, keyPath: \.soundpadInCalls))
     entries.append(.flag(id: 179, section: .chats, title: strings.dimDeletedMessages, value: settings.dimDeletedMessages, enabled: true, keyPath: \.dimDeletedMessages))
     entries.append(.flag(id: 180, section: .chats, title: strings.revealSpoilers, value: settings.revealSpoilers, enabled: true, keyPath: \.revealSpoilers))
     entries.append(.flag(id: 181, section: .chats, title: strings.sendSilentlyByDefault, value: settings.sendSilentlyByDefault, enabled: true, keyPath: \.sendSilentlyByDefault))

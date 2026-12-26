@@ -6,6 +6,8 @@ objc_library(
     enable_modules = True,
     module_name = "AstraVoice",
     srcs = [
+        "Sources/AstraSoundpad.c",
+        "Sources/AstraSoundpadSounds.c",
         "Sources/AstraVoiceDSP.c",
         "Sources/AstraVoiceProcessor.m",
     ],
@@ -32,6 +34,20 @@ cc_test(
         "PublicHeaders/AstraVoice/AstraVoiceDSP.h",
         "Sources/AstraVoiceDSP.c",
         "Tests/AstraVoiceDSPTest.c",
+    ],
+    includes = [
+        "PublicHeaders",
+    ],
+)
+
+# Host test of the soundpad's mixing and built-in sounds: bazel test //submodules/AstraVoice:AstraSoundpadTest
+cc_test(
+    name = "AstraSoundpadTest",
+    srcs = [
+        "PublicHeaders/AstraVoice/AstraSoundpad.h",
+        "Sources/AstraSoundpad.c",
+        "Sources/AstraSoundpadSounds.c",
+        "Tests/AstraSoundpadTest.c",
     ],
     includes = [
         "PublicHeaders",
