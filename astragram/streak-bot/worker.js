@@ -761,11 +761,16 @@ const customRating = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_CUSTOM_RA
 const MAX_CUSTOM_NAMES = 5;
 const MAX_CUSTOM_AWARD = 9999;
 const MAX_CUSTOM_TAG = 16;
+// The badges an app offers in place of the check mark (AstraCheckStyle in AstraOwnProfile.swift).
+const CHECK_STYLES = ['star', 'crown', 'heart', 'bolt', 'flame', 'diamond', 'moon', 'music'];
 const customProfile = (v) => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
   if (typeof v.wallet === 'string' && /^[1-9][0-9]{0,17}$/.test(v.wallet)) out.wallet = v.wallet;
-  if (v.check === true) out.check = true;
+  if (v.check === true) {
+    out.check = true;
+    if (CHECK_STYLES.includes(v.style)) out.style = v.style;
+  }
   if (Array.isArray(v.names)) {
     const names = [...new Set(v.names.slice(0, MAX_CUSTOM_NAMES).filter((n) => typeof n === 'string' && /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(n)))];
     if (names.length) out.names = names;
@@ -780,6 +785,30 @@ const customProfile = (v) => {
   }
   return Object.keys(out).length ? out : null;
 };
+
+// Whether another upgraded gift of the kind has the number: the pattern and the gift ID go in twice each.
+const NUMBER_TAKEN = `EXISTS (SELECT 1 FROM visual_gift_meta o WHERE o.unique_look LIKE ? AND NOT (o.tg_id = ? AND o.ref = ?)
+  AND (o.ref = 'o' || ? OR EXISTS (SELECT 1 FROM visual_gift_received r WHERE o.ref = 'r' || r.id AND r.to_id = o.tg_id AND r.gift_id = ?)))`;
+const numberPattern = (n) => `{"n":${n},%`;
+
+// The next number of an upgraded gift of the kind, past the ones their owners picked.
+async function nextGiftNumber(env, tgId, ref, gift) {
+  let n = 0;
+  for (let i = 0; i < 10; i++) {
+    const counter = await env.DB.prepare('INSERT INTO visual_gift_numbers (gift_id, next) VALUES (?, 2) ON CONFLICT (gift_id) DO UPDATE SET next = next + 1 RETURNING next').bind(gift).first();
+    n = counter.next - 1;
+    const taken = await env.DB.prepare(`SELECT ${NUMBER_TAKEN} AS taken`).bind(numberPattern(n), tgId, ref, gift, gift).first();
+    if (!taken.taken) break;
+  }
+  return n;
+}
+
+// AstraGram's play Gram sent from one user to another: no money moves, only the balance each app draws. The server
+// keeps who sent what, so a recipient's app draws the card only of a transfer that was made (pasted text is not one).
+const GRAMS_PER_DAY = 30;
+const MAX_GRAMS_SHOWN = 100;
+const GRAM_KEEP_DAYS = 365;
+const gramAmount = (v) => (typeof v === 'string' && /^[1-9][0-9]{0,17}$/.test(v) ? v : null);
 
 async function handleGifts(request, env) {
   const owner = await ownerFromRequest(request, env);
@@ -894,16 +923,41 @@ async function handleGifts(request, env) {
       const number = int(body.upgrade.number, 1, 1000000, 0);
       look = { n: number || (look ? look.n : 0), m, p, b };
       if (!look.n) {
-        const counter = await env.DB.prepare('INSERT INTO visual_gift_numbers (gift_id, next) VALUES (?, 2) ON CONFLICT (gift_id) DO UPDATE SET next = next + 1 RETURNING next').bind(gift).first();
-        look.n = counter.next - 1;
+        look.n = await nextGiftNumber(env, owner.tg_id, ref, gift);
       }
       await setGiftMeta(env, owner.tg_id, ref, { unique_look: JSON.stringify(look) });
     } else if (!look) {
-      const counter = await env.DB.prepare('INSERT INTO visual_gift_numbers (gift_id, next) VALUES (?, 2) ON CONFLICT (gift_id) DO UPDATE SET next = next + 1 RETURNING next').bind(gift).first();
-      look = { n: counter.next - 1, m, p, b };
+      look = { n: await nextGiftNumber(env, owner.tg_id, ref, gift), m, p, b };
       await setGiftMeta(env, owner.tg_id, ref, { unique_look: JSON.stringify(look) });
     }
     upgraded = { ref, u: look };
+  }
+  // The owner's own number for an upgraded gift: {ref, n}. One gift of a kind has a number; the check and the change are
+  // one statement, so two owners cannot both take it.
+  if (body.number && typeof body.number === 'object') {
+    const ref = giftRef(body.number.ref);
+    const n = Number.isInteger(body.number.n) && body.number.n >= 1 && body.number.n <= 1000000 ? body.number.n : 0;
+    const gift = ref && n ? await ownedGift(env, owner.tg_id, ref) : null;
+    const row = gift ? await env.DB.prepare('SELECT unique_look FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).first() : null;
+    const look = row ? uniqueLook(row.unique_look) : null;
+    if (!look) return json({ error: 'bad number' }, 400);
+    look.n = n;
+    const changed = await env.DB.prepare(`UPDATE visual_gift_meta SET unique_look = ? WHERE tg_id = ? AND ref = ? AND NOT ${NUMBER_TAKEN}`)
+      .bind(JSON.stringify(look), owner.tg_id, ref, numberPattern(n), owner.tg_id, ref, gift, gift).run();
+    if (!(changed.meta && changed.meta.changes)) return json({ error: 'number taken' }, 409);
+    upgraded = { ref, u: look };
+  }
+  // Play Gram for another user: {to, amount in nanograms}. The daily limit and the row are one statement, as for gifts.
+  let gram = null;
+  if (body.gram && typeof body.gram === 'object') {
+    const to = int(body.gram.to, 1, Number.MAX_SAFE_INTEGER, 0);
+    const amount = gramAmount(body.gram.amount);
+    if (!to || to === owner.tg_id || !amount) return json({ error: 'bad transfer' }, 400);
+    const row = await env.DB.prepare(`INSERT INTO gram_transfers (to_id, from_id, amount, created_at) SELECT ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM gram_transfers WHERE from_id = ? AND created_at > ?) < ? RETURNING id`)
+      .bind(to, owner.tg_id, amount, t, owner.tg_id, t - 86400, GRAMS_PER_DAY).first();
+    if (!row) return json({ error: 'too many transfers today' }, 429);
+    gram = row.id;
   }
   // Crafting, as Telegram's: two to four upgraded gifts go in and, with luck, the first comes back with a crafted model.
   // The others are used up either way, and a failed craft uses up the first too. The chance is AstraGram's own (Telegram
@@ -1032,6 +1086,7 @@ async function handleGifts(request, env) {
     received: chunksOf(check).map((c) => env.DB.prepare(`SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id IN (${placeholders(c)}) ORDER BY id DESC`).bind(...c)),
     mineReceived: [env.DB.prepare('SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id = ? ORDER BY id DESC').bind(owner.tg_id)],
     mine: [env.DB.prepare('SELECT gifts FROM visual_gifts WHERE tg_id = ?').bind(owner.tg_id)],
+    gramIn: [env.DB.prepare('SELECT id, from_id, amount, created_at FROM gram_transfers WHERE to_id = ? ORDER BY id DESC LIMIT ?').bind(owner.tg_id, MAX_GRAMS_SHOWN)],
     worn: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, ref FROM visual_gift_worn WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     looks: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, look FROM premium_look WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     // Ratings and drawn profiles in one statement, for the free plan's query limit (MAX_GIFT_CHECK). The IDs are numbered
@@ -1151,6 +1206,7 @@ async function handleGifts(request, env) {
     } catch {}
   }
   const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings, profiles };
+  reply.gramIn = rowsOf.gramIn.map((r) => ({ id: r.id, from: r.from_id, amount: r.amount, date: r.created_at }));
   // Which of the checked people show the AstraGram badge, so an opened profile gets it with its gifts. Only for an
   // account that shows its own, as with /api/badge.
   if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
@@ -1158,6 +1214,7 @@ async function handleGifts(request, env) {
   if (upgraded) reply.upgraded = upgraded;
   if (crafted) reply.crafted = crafted;
   if (transferred !== null) reply.transferred = transferred;
+  if (gram !== null) reply.gram = gram;
   if (takenBack !== null) reply.takenBack = takenBack;
   return json(reply);
 }
@@ -1331,6 +1388,7 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
+    env.DB.prepare('DELETE FROM gram_transfers WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
   ]);
   return json({ ok: true });
 }
@@ -1382,6 +1440,7 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM custom_rating WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
+    env.DB.prepare('DELETE FROM gram_transfers WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
     env.DB.prepare('DELETE FROM visual_gift_sends WHERE from_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM check_budget WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM profiles WHERE tg_id = ?').bind(tgId),
@@ -3357,6 +3416,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM broadcasts WHERE done = 1 AND created_at < ?').bind(t - 2 * 86400),
     // The daily gift limit looks back one day; the hourly check budget one hour.
     env.DB.prepare('DELETE FROM visual_gift_sends WHERE created_at < ?').bind(t - 86400),
+    env.DB.prepare('DELETE FROM gram_transfers WHERE created_at < ?').bind(t - GRAM_KEEP_DAYS * 86400),
     env.DB.prepare('DELETE FROM check_budget WHERE period < ?').bind(Math.floor(t / 3600) - 1),
     // Restored days are needed only while the app's count can reach them (it looks back a year).
     env.DB.prepare('DELETE FROM streak_restores WHERE day < ?').bind(Math.floor(t / 86400) - 400),
