@@ -43,11 +43,13 @@ func isAstraRevealRow(_ id: EngineMessage.Id) -> Bool {
 
 func astraRevealRows(reveal: AstraChatReveal, isGroup: Bool, languageCode: String, dateTimeFormat: PresentationDateTimeFormat) -> [AstraRevealRow] {
     let isRussian = languageCode.astraUsesRussianTexts
+    let showsServiceTime = AstraGramSettings.current.showServiceMessageTime
     var rows: [AstraRevealRow] = []
 
     func add(rowId: Int32, timestamp: Int32, text: String) {
-        let time = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
-        rows.append(AstraRevealRow(id: -1000 - rowId, stableId: UInt32.max - 2_000_000 - UInt32(rowId), timestamp: timestamp, text: "\(text) · \(time)"))
+        // With "Service Message Time" on, the bubble writes the time itself.
+        let text = showsServiceTime ? text : "\(text) · \(stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat))"
+        rows.append(AstraRevealRow(id: -1000 - rowId, stableId: UInt32.max - 2_000_000 - UInt32(rowId), timestamp: timestamp, text: text))
     }
     func quoted(_ text: String) -> String {
         return isRussian ? "«\(text)»" : "“\(text)”"
