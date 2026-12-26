@@ -330,6 +330,7 @@ extension ReplayContext {
         // of a private-chat or basic-group message is its MessageId.id.
         let storedIds = transaction.messageIdsForGlobalIds(ids)
         let remainingIds = AstraAntiDelete.interceptReceivedDeletion(transaction: transaction, mediaBox: mediaBox, ids: storedIds)
+        AstraHiddenEvents.recordChatDeletion(transaction: transaction, mediaBox: mediaBox, deleted: storedIds, removed: remainingIds)
         let keptGlobalIds = Set(storedIds.map { $0.id }).subtracting(remainingIds.map { $0.id })
         let ids = keptGlobalIds.isEmpty ? ids : ids.filter { !keptGlobalIds.contains($0) }
 
@@ -378,6 +379,7 @@ extension ReplayContext {
         var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
         // AstraGram edit history: keep the version this edit replaces.
         AstraAntiDelete.recordEdit(transaction: transaction, mediaBox: mediaBox, id: id, updated: message)
+        AstraHiddenEvents.recordReactionChange(transaction: transaction, mediaBox: mediaBox, accountPeerId: accountPeerId, id: id, updated: message.attributes.first(where: { $0 is ReactionsMessageAttribute }) as? ReactionsMessageAttribute)
         transaction.updateMessage(id, update: { previousMessage in
             let peers: [PeerId:Peer] = previousMessage.peers.reduce([:], { current, value in
                 var current = current
@@ -536,6 +538,8 @@ extension ReplayContext {
         // kept seen (`messageCounterKeptOut`).
         let readPending = transaction.getPendingMessageAction(type: .readReactionOrPollVote, id: messageId) != nil
         var keptOutThreadId: Int64??
+        // AstraGram: a reaction someone took back is remembered (AstraHiddenEvents.swift).
+        AstraHiddenEvents.recordReactionChange(transaction: transaction, mediaBox: mediaBox, accountPeerId: accountPeerId, id: messageId, updated: ReactionsMessageAttribute(apiReactions: reactions))
         transaction.updateMessage(messageId, update: { currentMessage in
             var updatedReactions = ReactionsMessageAttribute(apiReactions: reactions)
 
