@@ -74,6 +74,33 @@ final class AstraViewOnceTests: StateSyncTestCase {
         XCTAssertEqual(self.restore(), AstraViewOnceRestore.Result(restored: 0, unreadable: 0))
     }
 
+    /// "Clear Cache" removes the cached file; the kept one stays.
+    func testCachedViewOnceMediaIsKeptApartFromTheCache() {
+        self.fixture.seedAccount(state: self.state(pts: 100))
+        let peerId = self.seedUserChat(500)
+        self.storeViewOncePhoto(peerId)
+        let mediaBox = self.fixture.postbox.mediaBox
+        mediaBox.storeResourceData(self.photoResource.id, data: self.jpeg, synchronous: true)
+        mediaBox.storageBox.add(reference: StorageBox.Reference(peerId: peerId.toInt64(), messageNamespace: UInt8(Namespaces.Message.Cloud), messageId: 10), to: Data(self.photoResource.id.stringRepresentation.utf8), contentType: MediaResourceUserContentType.image.rawValue)
+
+        let kept = self.expectation(description: "kept")
+        let removed = self.expectation(description: "removed")
+        let disposable = (AstraViewOnceRestore.keepCached(postbox: self.fixture.postbox)).start(completed: {
+            kept.fulfill()
+        })
+        self.wait(for: [kept], timeout: 10.0)
+        disposable.dispose()
+        let removal = mediaBox.removeCachedResources([self.photoResource.id], force: true).start(completed: {
+            removed.fulfill()
+        })
+        self.wait(for: [removed], timeout: 10.0)
+        removal.dispose()
+
+        XCTAssertNil(mediaBox.completedResourceStoragePath(id: self.photoResource.id))
+        let image = self.fixture.message(self.messageId(peerId, 10))?.media.first
+        XCTAssertEqual(AstraDeletedMediaRescue.availableMedia(mediaBox: mediaBox, peerId: peerId, media: [image].compactMap { $0 }).count, 1)
+    }
+
     private func restore() -> AstraViewOnceRestore.Result? {
         let done = self.expectation(description: "restored")
         let value = Atomic<AstraViewOnceRestore.Result?>(value: nil)

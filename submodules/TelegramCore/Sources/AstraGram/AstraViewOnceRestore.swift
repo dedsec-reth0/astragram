@@ -99,6 +99,42 @@ public enum AstraViewOnceRestore {
         }
     }
 
+    /// View-once media opened before 1.0.96 was only in the media cache, which "Clear Cache" empties. Puts what is still
+    /// there into the kept folder, once for each account.
+    static func keepCachedOnce(postbox: Postbox) -> Signal<Void, NoError> {
+        let mediaBox = postbox.mediaBox
+        let account = URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
+        let defaultsKey = "astragram.viewOnceKept.v1.\(account)"
+        if UserDefaults.standard.bool(forKey: defaultsKey) || !AstraGramSettings.current.keepSelfDestructingMedia {
+            return .complete()
+        }
+        return AstraViewOnceRestore.keepCached(postbox: postbox)
+        |> afterCompleted {
+            UserDefaults.standard.set(true, forKey: defaultsKey)
+        }
+    }
+
+    static func keepCached(postbox: Postbox) -> Signal<Void, NoError> {
+        let mediaBox = postbox.mediaBox
+        return AstraViewOnceRestore.candidates(mediaBox: mediaBox, startingWith: nil, found: [:])
+        |> mapToSignal { candidates -> Signal<Void, NoError> in
+            return postbox.transaction { transaction -> Void in
+                var messages: [Message] = []
+                for (id, files) in candidates {
+                    guard let message = transaction.getMessage(id), message.containsSecretMedia, AstraSelfDestructingMedia.keepsMedia(of: message) else {
+                        continue
+                    }
+                    // Only files that are here: nothing is downloaded for this.
+                    let needed = AstraDeletedMediaRescue.resources(media: message.media).map { $0.1.id }
+                    if needed.contains(where: { id in files.contains(where: { $0.resourceId == id }) && mediaBox.completedResourceStoragePath(id: id) != nil }) {
+                        messages.append(message)
+                    }
+                }
+                AstraDeletedMediaRescue.noteKept(messages, mediaBox: mediaBox)
+            }
+        }
+    }
+
     /// The photos and documents in the media cache's index by the message they were downloaded for.
     private static func candidates(mediaBox: MediaBox, startingWith startId: Data?, found: [MessageId: [Candidate]]) -> Signal<[MessageId: [Candidate]], NoError> {
         return mediaBox.storageBox.enumerateItems(startingWith: startId, limit: 1000)
