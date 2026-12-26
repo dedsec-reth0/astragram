@@ -32,6 +32,7 @@ extension ReplayContext {
                 }
             }
 
+            AstraHiddenEvents.recordUsernameChange(transaction: transaction, accountPeerId: accountPeerId, previous: transaction.getPeer(id), updated: peer)
             updatePeersCustom(transaction: transaction, peers: [peer], update: { _, updated in
                 return updated
             })

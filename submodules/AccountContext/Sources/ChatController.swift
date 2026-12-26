@@ -73,6 +73,8 @@ public final class ChatMessageItemAssociatedData: Equatable {
     public let hidesBubbleBackground: Bool
     /// The host draws the author line itself (the News tab's expanded post): the bubble shows none.
     public let hidesAuthorHeader: Bool
+    /// AstraGram: the chat shows what it hides, so ordinary messages are faded (`astraContentAlpha`).
+    public let astraReveal: Bool
     /// A feed row: no share arrow beside the bubble.
     public let hidesShareButton: Bool
     /// The text's line spacing, a factor of the line's height, where it is not the chat's own (nil: 0.12). The News
@@ -130,8 +132,10 @@ public final class ChatMessageItemAssociatedData: Equatable {
         hidesAuthorHeader: Bool = false,
         hidesShareButton: Bool = false,
         textLineSpacing: CGFloat? = nil,
-        hostHandlesGestures: Bool = false
+        hostHandlesGestures: Bool = false,
+        astraReveal: Bool = false
     ) {
+        self.astraReveal = astraReveal
         self.automaticDownloadPeerType = automaticDownloadPeerType
         self.automaticDownloadPeerId = automaticDownloadPeerId
         self.automaticDownloadNetworkType = automaticDownloadNetworkType
@@ -280,6 +284,9 @@ public final class ChatMessageItemAssociatedData: Equatable {
             return false
         }
         if lhs.accountCountry != rhs.accountCountry {
+            return false
+        }
+        if lhs.astraReveal != rhs.astraReveal {
             return false
         }
         if lhs.hidesBubbleBackground != rhs.hidesBubbleBackground {
@@ -1018,6 +1025,38 @@ public enum ChatControllerSubject: Equatable {
             return false
         default:
             return true
+        }
+    }
+}
+
+public extension ChatMessageItemAssociatedData {
+    /// AstraGram: how opaque a message is drawn. While the chat shows what it hides, ordinary messages are faded and the
+    /// hidden ones, with the lines added for the events (local service messages), are not. Otherwise only the setting for
+    /// deleted messages applies.
+    func astraContentAlpha(context: AccountContext, messages: [EngineRawMessage]) -> CGFloat {
+        if self.astraReveal {
+            let store = AstraMessageStore.forAccount(context.account)
+            let isHiddenContent = messages.contains(where: { message in
+                if message.id.namespace == Namespaces.Message.Local && message.media.contains(where: { $0 is TelegramMediaAction }) {
+                    return true
+                }
+                return store.isHiddenContent(message: message, accountPeerId: context.account.peerId)
+            })
+            return isHiddenContent ? 1.0 : 0.2
+        }
+        return AstraGramSettings.current.dimDeletedMessages && messages.first?.astraDeletedAt != nil ? 0.5 : 1.0
+    }
+
+    /// Fades to `astraContentAlpha` on screen, sets it at once elsewhere.
+    func astraApplyContentAlpha(to node: ASDisplayNode, context: AccountContext, messages: [EngineRawMessage]) {
+        let alpha = self.astraContentAlpha(context: context, messages: messages)
+        let previousAlpha = node.alpha
+        if abs(previousAlpha - alpha) < 0.001 {
+            return
+        }
+        node.alpha = alpha
+        if node.isNodeLoaded && node.view.window != nil {
+            node.layer.animateAlpha(from: previousAlpha, to: alpha, duration: 0.35)
         }
     }
 }

@@ -557,6 +557,10 @@ func updateChatPresentationInterfaceStateImpl(
             }
             chatTitleContent = .peer(peerView: peerView, customTitle: customTitle, customSubtitle: subtitle, onlineMemberCount: onlineMemberCount, isScheduledMessages: isScheduledMessages, isMuted: isMuted, customMessageCount: customMessageCount, hidePeerStatus: hidePeerStatus, isEnabled: isEnabled)
         }
+        // AstraGram: how much the chat hides, while it is shown.
+        if let subtitle = selfController.astraRevealSubtitle, case let .peer(peerView, customTitle, _, onlineMemberCount, isScheduledMessages, isMuted, _, hidePeerStatus, isEnabled) = chatTitleContent {
+            chatTitleContent = .peer(peerView: peerView, customTitle: customTitle, customSubtitle: subtitle, onlineMemberCount: onlineMemberCount, isScheduledMessages: isScheduledMessages, isMuted: isMuted, customMessageCount: nil, hidePeerStatus: hidePeerStatus, isEnabled: isEnabled)
+        }
         var titleTransition = ComponentTransition(transition)
         if case .messageOptions = selfController.subject {
             titleTransition = titleTransition.withAnimation(.none)

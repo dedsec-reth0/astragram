@@ -88,7 +88,8 @@ func chatHistoryEntriesForView(
     adMessage: Message?,
     dynamicAdMessages: [Message],
     isMusicPlaylist: Bool,
-    pinToTopStableId: EngineMessage.StableId?
+    pinToTopStableId: EngineMessage.StableId?,
+    astraReveal: AstraChatReveal? = nil
 ) -> ([ChatHistoryEntry], ChatHistoryEntriesForViewState) {
     var currentState = currentState
     
@@ -941,6 +942,47 @@ func chatHistoryEntriesForView(
                 )
                 entries.insert(.MessageEntry(message, presentationData, false, nil, .none, ChatMessageEntryAttributes(rank: nil, isContact: false, contentTypeHint: .generic, updatingMedia: nil, isPlaying: false, isCentered: false, authorStoryStats: nil, displayContinueThreadFooter: false, pinToTop: false)), at: 0)
             }
+        }
+    }
+    
+    if let astraReveal, let peerId = location.peerId, !view.isLoading, !entries.isEmpty {
+        // AstraGram: the events the chat hides, each at its time. The ones outside of the loaded part of the history come
+        // with that part.
+        let timestamps = view.entries.map { $0.message.timestamp }
+        let minTimestamp = view.earlierId == nil ? Int32.min : (timestamps.min() ?? Int32.max)
+        let maxTimestamp = view.laterId == nil ? Int32.max : (timestamps.max() ?? Int32.min)
+        for row in astraRevealRows(reveal: astraReveal, isGroup: peerId.namespace != Namespaces.Peer.CloudUser, languageCode: presentationData.strings.baseLanguageCode, dateTimeFormat: presentationData.dateTimeFormat) {
+            if row.timestamp < minTimestamp || row.timestamp > maxTimestamp {
+                continue
+            }
+            let message = Message(
+                stableId: row.stableId,
+                stableVersion: 0,
+                id: MessageId(peerId: peerId, namespace: Namespaces.Message.Local, id: row.id),
+                globallyUniqueId: nil,
+                groupingKey: nil,
+                groupInfo: nil,
+                threadId: nil,
+                timestamp: row.timestamp,
+                flags: [.Incoming],
+                tags: [],
+                globalTags: [],
+                localTags: [],
+                customTags: [],
+                forwardInfo: nil,
+                author: nil,
+                text: "",
+                attributes: [],
+                media: [TelegramMediaAction(action: .customText(text: row.text, entities: [], additionalAttributes: nil))],
+                peers: SimpleDictionary<PeerId, Peer>(),
+                associatedMessages: SimpleDictionary<MessageId, Message>(),
+                associatedMessageIds: [],
+                associatedMedia: [:],
+                associatedThreadInfo: nil,
+                associatedStories: [:]
+            )
+            let index = entries.firstIndex(where: { $0.index > message.index }) ?? entries.count
+            entries.insert(.MessageEntry(message, presentationData, false, nil, .none, ChatMessageEntryAttributes(rank: nil, isContact: false, contentTypeHint: .generic, updatingMedia: nil, isPlaying: false, isCentered: false, authorStoryStats: nil, displayContinueThreadFooter: false, pinToTop: false)), at: index)
         }
     }
     

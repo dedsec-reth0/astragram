@@ -340,6 +340,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     let chatWallpaperPromise = Promise<TelegramWallpaper?>()
     
     var chatTitleView: ChatNavigationBarTitleView?
+    /// AstraGram: what the chat hides, while it is shown (ChatControllerAstraReveal.swift).
+    var astraReveal: AstraChatReveal?
+    var astraRevealDisposable: Disposable?
+    var astraRevealFeedback: HapticFeedback?
+    let astraUnsentTracker = AstraUnsentTracker()
+    var astraUnsentMessagesDisposable: Disposable?
     /// Set by a tap on the header's title pill or avatar, just before the `.openChatInfo` it sends, which takes it at once.
     var openChatInfoFromHeader = false
     /// The profile `.openChatInfo` pushed for a header tap: only its push expands (the push waits for the profile to be
@@ -6158,6 +6164,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.chatTitleView?.longTapAction = { [weak self] in
             if let strongSelf = self, let peerView = strongSelf.contentData?.state.peerView, let peer = peerView.peers[peerView.peerId], peer.restrictionText(platform: "ios", contentSettings: strongSelf.context.currentContentSettings.with { $0 }) == nil && !strongSelf.presentationInterfaceState.isNotAccessible {
                 if case .standard(.previewing) = strongSelf.mode {
+                } else if strongSelf.astraToggleReveal() {
                 } else {
                     strongSelf.interfaceInteraction?.beginMessageSearch(.everything, "")
                 }
@@ -6542,6 +6549,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
         self.navigationItem.titleView = self.chatTitleView
         self.chatTitleView?.tapAction = { [weak self] in
+            if let self, self.astraReveal != nil {
+                self.astraEndReveal()
+                return
+            }
             self?.openChatInfoFromHeader = true
             self?.navigationButtonAction(.openChatInfo(expandAvatar: false, section: nil))
         }
@@ -7136,6 +7147,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.astraRevealDisposable?.dispose()
+        self.astraUnsentMessagesDisposable?.dispose()
         self.isOnScreenPromise.set(false)
         let _ = ChatControllerCount.modify { value in
             return value - 1
