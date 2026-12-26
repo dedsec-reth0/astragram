@@ -51,6 +51,10 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
             let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
             // AstraGram: keep self-destructing media viewable, the self-destruct countdown is not started.
             let astraKeepsMedia = AstraSelfDestructingMedia.keepsMedia(of: message)
+            if astraKeepsMedia && message.containsSecretMedia {
+                // The server drops it now, so its file is kept apart from the media cache.
+                AstraDeletedMediaRescue.noteKept([message], mediaBox: postbox.mediaBox)
+            }
             for i in 0 ..< updatedAttributes.count where !astraKeepsMedia {
                 if let attribute = updatedAttributes[i] as? AutoremoveTimeoutMessageAttribute {
                     if attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0 {

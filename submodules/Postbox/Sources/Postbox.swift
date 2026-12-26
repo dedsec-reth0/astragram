@@ -2709,6 +2709,12 @@ final class PostboxImpl {
     }
     
     fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {
+        let messages = messages.map { message -> StoreMessage in
+            guard case let .Id(id) = message.id else {
+                return message
+            }
+            return self.seedConfiguration.messageVersionOverStored(message, { self.getMessage(id) })
+        }
         // R2 holes below each new message only: one already stored is where it was, its spaces as they were. Each
         // anchored chat's anchor is read before its batch is stored, so a first read's initial anchor (the seed's hook)
         // sees the store as it was and a first store above the history never takes itself as the anchor. The derived

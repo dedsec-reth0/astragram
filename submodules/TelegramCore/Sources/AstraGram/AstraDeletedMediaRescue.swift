@@ -383,7 +383,11 @@ public final class AstraDeletedMediaRescue {
     }
 
     private static func resources(of message: Message) -> [(Media, MediaResource, MediaResourceUserContentType)] {
-        guard message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.isSelfExpiring, !message.isCopyProtectedAtSource else {
+        guard message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.isCopyProtectedAtSource else {
+            return []
+        }
+        // View-once media is kept once it was opened, and the server gives it out only once.
+        if message.isSelfExpiring && !(message.containsSecretMedia && AstraSelfDestructingMedia.keepsMedia(of: message)) {
             return []
         }
         return AstraDeletedMediaRescue.resources(media: message.media)

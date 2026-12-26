@@ -76,7 +76,15 @@ public enum AstraMessageActions {
 
     /// "Burn now": expires a kept self-destructing or view-once media right away, as Telegram would have.
     public static func expireSelfDestructingMedia(account: Account, id: MessageId) -> Signal<Void, NoError> {
+        let mediaBox = account.postbox.mediaBox
         return account.postbox.transaction { transaction -> Void in
+            // The files go as well: otherwise "Restore View-Once Media" would find them.
+            if let message = transaction.getMessage(id) {
+                var resourceIds: [MediaResourceId] = []
+                addMessageMediaResourceIdsToRemove(message: message, resourceIds: &resourceIds)
+                AstraDeletedMediaRescue.removeKept(postboxPath: URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().path, fileNames: Set(resourceIds.map { AstraDeletedMediaRescue.keptFileName(peerId: id.peerId, resourceId: $0) }))
+                let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).startStandalone()
+            }
             transaction.updateMessage(id, update: { currentMessage in
                 let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
                 var updatedMedia = currentMessage.media
