@@ -59,6 +59,10 @@ public struct AstraStrings {
     public var chatReveal: String { t("Изнанка чата", "Reverse Side of a Chat") }
     public var saveEdits: String { t("Сохранять историю правок", "Save Edit History") }
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
+    public var restoreViewOnce: String { t("Вернуть пропавшие одноразовые", "Restore Lost View-Once Media") }
+    public func restoreViewOnceDone(_ count: Int) -> String {
+        return count > 0 ? t("Одноразовых медиа возвращено: \(count)", "View-once media restored: \(count)") : t("Возвращать нечего: файлов пропавших одноразовых медиа на устройстве нет", "Nothing to restore: no files of lost view-once media are left on this device")
+    }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
     public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, so Clear Cache does not remove them.") + t(" Чтобы они успели сохраниться, новые фото, голосовые и кружки скачиваются сразу (фото каналов — только по Wi-Fi). Сообщения, которые убрал таймер автоудаления чата, не сохраняются.", " So that they are saved in time, new photos, voice and round video messages are downloaded right away (channel photos on Wi-Fi only). Messages removed by a chat's auto-delete timer are not kept.") }
     public var ghostExceptions: String { t("Исключения", "Exceptions") }
