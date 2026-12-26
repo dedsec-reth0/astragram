@@ -365,7 +365,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
     private static let displayOrder: [Int32: Int] = {
         let ids: [Int32] = [
             0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 187, 188, 189,
-            20, 21, 22, 23, 24, 27, 25, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
+            20, 21, 22, 23, 24, 27, 25, 28, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 215, 179, 180, 181, 182, 183, 45, 46, 47, 208,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
@@ -537,7 +537,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
-            case .backupExport, .backupImport, .restartApp, .clearBadge:
+            case .backupExport, .backupImport, .restartApp, .clearBadge, .restoreViewOnce:
                 return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: section, style: .blocks, action: {
                     arguments.openTool(kind)
                 })
@@ -601,6 +601,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case shareApp
     case newsChannel
     case keptMediaLimit
+    case restoreViewOnce
     case ghostExceptions
     case ghostSchedule
     case onlineAlerts
@@ -730,6 +731,9 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.saveEdits(strings.saveEdits, settings.saveEditHistory))
     entries.append(.flag(id: 27, section: .antiDelete, title: strings.showPreviousText, value: settings.showPreviousText, enabled: true, keyPath: \.showPreviousText))
     entries.append(.keepSelfDestructing(strings.keepSelfDestructing, settings.keepSelfDestructingMedia))
+    if settings.keepSelfDestructingMedia {
+        entries.append(.button(id: 28, section: .antiDelete, title: strings.restoreViewOnce, label: "", kind: .restoreViewOnce))
+    }
     entries.append(.antiDeleteFooter(strings.antiDeleteFooter))
 
     entries.append(.deletedMessages(strings.deletedMessages, statistics.flatMap { "\($0.deletedCount)" } ?? ""))
@@ -1143,6 +1147,16 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     completion(.success(astraActivityStatsText(strings: strings, accountKey: accountKey)))
                 })
                 presentNativeControllerImpl?(resultController.wrapped())
+            case .restoreViewOnce:
+                let _ = (AstraViewOnceRestore.restore(account: context.account)
+                |> deliverOnMainQueue).startStandalone(next: { result in
+                    if result.restored > 0 {
+                        AstraHaptics.success()
+                    } else {
+                        AstraHaptics.warning()
+                    }
+                    presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.restoreViewOnceDone(result.restored), timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
+                })
             case .keptMediaLimit:
                 let current = AstraGramSettings.current.keptMediaLimitGB
                 let setLimit: (Int) -> Void = { gigabytes in

@@ -50,6 +50,9 @@ public final class SeedConfiguration {
     public let getGlobalNotificationSettings: (Transaction) -> PostboxGlobalNotificationSettings?
     public let defaultGlobalNotificationSettings: PostboxGlobalNotificationSettings
     public let mergeMessageAttributes: ([MessageAttribute], inout [MessageAttribute]) -> Void
+    /// AstraGram: the version of a message to store over one already stored with the same id (`addMessages` only; the
+    /// closure reads the stored one, and is called only when that is needed).
+    public let messageVersionOverStored: (StoreMessage, () -> Message?) -> StoreMessage
     public let decodeMessageThreadInfo: (CodableEntry) -> Message.AssociatedThreadInfo?
     public let decodeAutoremoveTimeout: (CachedPeerData) -> Int32?
     public let decodeDisplayPeerAsRegularChat: (CachedPeerData) -> Bool
@@ -123,7 +126,8 @@ public final class SeedConfiguration {
         messageCounterKeptOutVersion: @escaping (MessageCounterKind, [MessageAttribute], [Media]) -> ([MessageAttribute], [Media]) = { _, attributes, media in (attributes, media) },
         messageHistoryAnchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>] = [:],
         initialMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace) -> MessageHistoryAnchor = { _, _, _ in .none },
-        storedMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace, MessageHistoryAnchor) -> MessageHistoryAnchor = { _, _, _, anchor in anchor }
+        storedMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace, MessageHistoryAnchor) -> MessageHistoryAnchor = { _, _, _, anchor in anchor },
+        messageVersionOverStored: @escaping (StoreMessage, () -> Message?) -> StoreMessage = { message, _ in message }
     ) {
         self.globalMessageIdsPeerIdNamespaces = globalMessageIdsPeerIdNamespaces
         self.initializeChatListWithHole = initializeChatListWithHole
@@ -158,5 +162,6 @@ public final class SeedConfiguration {
         self.messageHistoryAnchoredNamespaces = messageHistoryAnchoredNamespaces
         self.initialMessageHistoryAnchor = initialMessageHistoryAnchor
         self.storedMessageHistoryAnchor = storedMessageHistoryAnchor
+        self.messageVersionOverStored = messageVersionOverStored
     }
 }

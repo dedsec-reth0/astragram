@@ -37,4 +37,16 @@ enum AstraSelfDestructingMedia {
             return attribute
         }
     }
+
+    /// The version of the server's copy `message` to store over `stored`. Once the media was opened the server's copy of the
+    /// message has none, and every history fill, account reset or edit brings that copy; the kept media stays in it.
+    static func version(of message: StoreMessage, over stored: () -> Message?) -> StoreMessage {
+        guard message.media.contains(where: { $0 is TelegramMediaExpiredContent }), let stored = stored(), stored.containsSecretMedia, AstraSelfDestructingMedia.keepsMedia(of: stored) else {
+            return message
+        }
+        var attributes = message.attributes.filter { !($0 is AutoclearTimeoutMessageAttribute) }
+        attributes.append(contentsOf: AstraSelfDestructingMedia.attributesWithoutCountdown(stored.attributes.filter { $0 is AutoclearTimeoutMessageAttribute }))
+        let (mediaTags, _) = tagsForStoreMessage(incoming: true, attributes: attributes, media: stored.media, textEntities: nil, isPinned: false)
+        return StoreMessage(id: message.id, customStableId: message.customStableId, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: message.threadId, timestamp: message.timestamp, flags: message.flags, tags: message.tags.union(mediaTags), globalTags: message.globalTags, localTags: message.localTags, forwardInfo: message.forwardInfo, authorId: message.authorId, text: message.text, attributes: attributes, media: stored.media)
+    }
 }

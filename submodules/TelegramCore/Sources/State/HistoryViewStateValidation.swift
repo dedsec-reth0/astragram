@@ -982,7 +982,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                             if currentMessage.localTags.contains(.OutgoingLiveLocation) {
                                                 updatedLocalTags.insert(.OutgoingLiveLocation)
                                             }
-                                            return .update(message.withUpdatedLocalTags(updatedLocalTags))
+                                            return .update(AstraSelfDestructingMedia.version(of: message.withUpdatedLocalTags(updatedLocalTags), over: { currentMessage }))
                                         } else {
                                             var storeForwardInfo: StoreMessageForwardInfo?
                                             if let forwardInfo = currentMessage.forwardInfo {
@@ -1224,7 +1224,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                                         if currentMessage.localTags.contains(.OutgoingLiveLocation) {
                                             updatedLocalTags.insert(.OutgoingLiveLocation)
                                         }
-                                        return .update(message.withUpdatedLocalTags(updatedLocalTags))
+                                        return .update(AstraSelfDestructingMedia.version(of: message.withUpdatedLocalTags(updatedLocalTags), over: { currentMessage }))
                                     } else {
                                         var storeForwardInfo: StoreMessageForwardInfo?
                                         if let forwardInfo = currentMessage.forwardInfo {
@@ -1468,7 +1468,7 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, medi
                 if currentMessage.localTags.contains(.OutgoingLiveLocation) {
                     updatedLocalTags.insert(.OutgoingLiveLocation)
                 }
-                return .update(message.withUpdatedLocalTags(updatedLocalTags))
+                return .update(AstraSelfDestructingMedia.version(of: message.withUpdatedLocalTags(updatedLocalTags), over: { currentMessage }))
             }
             var storeForwardInfo: StoreMessageForwardInfo?
             if let forwardInfo = currentMessage.forwardInfo {
