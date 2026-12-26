@@ -1262,7 +1262,7 @@ private final class CraftGiftPageContent: Component {
                                             navigationController?.pushViewController(controller)
                                         })
                                         if let action {
-                                            customAction = GiftViewScreen.CustomAction(title: customAction.title, action: customAction.action, wear: action.wear, isWorn: action.isWorn, setHidden: action.setHidden, menu: action.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, note: action.note)
+                                            customAction = GiftViewScreen.CustomAction(title: customAction.title, action: customAction.action, wear: action.wear, isWorn: action.isWorn, setHidden: action.setHidden, menu: action.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, note: action.note, price: action.price)
                                         }
                                     }
                                     let giftController = GiftViewScreen(

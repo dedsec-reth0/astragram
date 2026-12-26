@@ -1,0 +1,296 @@
+import Foundation
+import Postbox
+import SwiftSignalKit
+
+/// One line of the Money screen's history.
+public struct AstraGramOperation: Codable, Equatable {
+    public enum Kind: String, Codable {
+        case topUp
+        case sent
+        case received
+    }
+
+    public var kind: Kind
+    /// In nanograms.
+    public var amount: Int64
+    public var date: Int32
+    /// The other person's Telegram ID (nil for a top-up).
+    public var user: Int64?
+
+    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil) {
+        self.kind = kind
+        self.amount = amount
+        self.date = date
+        self.user = user
+    }
+}
+
+/// A transfer to the account, as the server keeps it.
+public struct AstraIncomingGram: Codable, Equatable {
+    public var id: Int64
+    public var from: Int64
+    /// In nanograms.
+    public var amount: Int64
+    public var date: Int32
+
+    public init(id: Int64, from: Int64, amount: Int64, date: Int32) {
+        self.id = id
+        self.from = from
+        self.amount = amount
+        self.date = date
+    }
+}
+
+/// AstraGram: play Gram one user sends another from the Money screen. No money: only the balance each of them set for
+/// their own profile (`AstraOwnProfileValues.wallet`) changes. The sender's app sends a plain text message that says so,
+/// with the transfer's ID and amount in invisible characters; AstraGram draws it as Telegram's transfer card with
+/// AstraGram's name where a real one has the wallet's address.
+public enum AstraGramTransfer {
+    /// What a drawn transfer has as its address. No real wallet address is this, so it also tells such a card from
+    /// Telegram's: the card, its tap and its menu look at it.
+    public static let address = "AstraGram"
+
+    /// The line above the card, in place of Telegram's.
+    public static func serviceText(amount: String, isIncoming: Bool, peerName: String, isRussian: Bool) -> String {
+        if isRussian {
+            return isIncoming ? "\(peerName): вам \(amount) в AstraGram. Это игровые Gram" : "Вы отправили \(amount) в AstraGram. Это игровые Gram"
+        } else {
+            return isIncoming ? "\(peerName) sent you \(amount) in AstraGram. This is play Gram" : "You sent \(amount) in AstraGram. This is play Gram"
+        }
+    }
+
+    /// Around the numbers; other characters than those of a gift, a streak restore and the badge, so they never mix.
+    private static let mark: [Unicode.Scalar] = ["\u{2063}", "\u{2062}", "\u{2064}"]
+    private static let digits: [Unicode.Scalar] = ["\u{200B}", "\u{200C}", "\u{2060}", "\u{2061}"]
+
+    static let maxAmount: Int64 = AstraOwnProfile.maxGrams * 1_000_000_000 + 999_999_999
+
+    private static func hidden(_ value: Int64) -> [Unicode.Scalar] {
+        var value = UInt64(bitPattern: value)
+        var encoded: [Unicode.Scalar] = []
+        repeat {
+            encoded.insert(AstraGramTransfer.digits[Int(value % 4)], at: 0)
+            value /= 4
+        } while value > 0
+        return encoded
+    }
+
+    /// The message's text, which other apps show: it says itself that this is no money.
+    public static func text(id: Int64, amount: Int64, isRussian: Bool) -> String {
+        var scalars = String.UnicodeScalarView()
+        scalars.append(contentsOf: AstraGramTransfer.mark)
+        scalars.append(contentsOf: AstraGramTransfer.hidden(id))
+        scalars.append(contentsOf: AstraGramTransfer.mark)
+        scalars.append(contentsOf: AstraGramTransfer.hidden(amount))
+        scalars.append(contentsOf: AstraGramTransfer.mark)
+        let hidden = String(scalars)
+        let sum = AstraOwnProfile.groupedGramsText(amount, groupingSeparator: "\u{00A0}", decimalSeparator: isRussian ? "," : ".")
+        if isRussian {
+            return "💎 Перевод \(sum) Gram в AstraGram\(hidden)\nЭто игровые Gram из AstraGram, не деньги"
+        } else {
+            return "💎 \(sum) Gram sent in AstraGram\(hidden)\nThis is play Gram from AstraGram, not money"
+        }
+    }
+
+    /// The transfer a message's text carries.
+    public static func reference(in text: String) -> (id: Int64, amount: Int64)? {
+        let mark = AstraGramTransfer.mark
+        guard text.unicodeScalars.contains(mark[0]) else {
+            return nil
+        }
+        let scalars = Array(text.unicodeScalars)
+        func isMark(at index: Int) -> Bool {
+            return index + mark.count <= scalars.count && Array(scalars[index ..< index + mark.count]) == mark
+        }
+        func number(from start: Int) -> (value: Int64, end: Int)? {
+            var position = start
+            var value: UInt64 = 0
+            while position < scalars.count, let digit = AstraGramTransfer.digits.firstIndex(of: scalars[position]) {
+                if position - start >= 32 {
+                    return nil
+                }
+                value = value &* 4 &+ UInt64(digit)
+                position += 1
+            }
+            guard position > start, value <= UInt64(Int64.max) else {
+                return nil
+            }
+            return (Int64(value), position)
+        }
+        guard scalars.count >= mark.count * 3 else {
+            return nil
+        }
+        for index in 0 ... scalars.count - mark.count where isMark(at: index) {
+            guard let id = number(from: index + mark.count), isMark(at: id.end), let amount = number(from: id.end + mark.count), isMark(at: amount.end) else {
+                continue
+            }
+            guard id.value > 0, amount.value > 0, amount.value <= AstraGramTransfer.maxAmount else {
+                return nil
+            }
+            return (id.value, amount.value)
+        }
+        return nil
+    }
+
+    /// A transfer's message with Telegram's transfer action in place of its text; nil for any other message. Anyone can
+    /// paste such a text, so an incoming one is drawn only when the server has the transfer from its author, with the
+    /// server's amount. The author's own copy always is.
+    static func displayed(_ message: Message, accountPeerId: PeerId) -> Message? {
+        guard message.media.isEmpty, !message.text.isEmpty, message.forwardInfo == nil, message.id.peerId.namespace == Namespaces.Peer.CloudUser, message.id.peerId != accountPeerId, let reference = AstraGramTransfer.reference(in: message.text) else {
+            return nil
+        }
+        var amount = reference.amount
+        if message.effectivelyIncoming(accountPeerId) {
+            guard let author = message.author?.id, author.namespace == Namespaces.Peer.CloudUser else {
+                return nil
+            }
+            guard let transfer = AstraGramTransfer.stored(accountPeerId).incoming.first(where: { $0.id == reference.id && $0.from == author.id._internalGetInt64Value() }) else {
+                AstraGiftMessage.askOnce(message.id, accountPeerId: accountPeerId)
+                return nil
+            }
+            amount = transfer.amount
+        }
+        let action = TelegramMediaAction(action: .gramTransfer(
+            amount: amount,
+            peerAddress: AstraGramTransfer.address,
+            transactionId: "",
+            comment: nil,
+            commentEncrypted: false,
+            onrampProviderName: nil
+        ))
+        return message.withUpdatedText("").withUpdatedMedia([action])
+    }
+
+    // MARK: The history
+
+    struct Stored: Codable, Equatable {
+        /// Newest first.
+        var operations: [AstraGramOperation] = []
+        /// The transfers to the account the server last gave.
+        var incoming: [AstraIncomingGram] = []
+        /// The newest transfer already counted. Stays when the user takes the balance off, so none is counted twice.
+        var lastIncomingId: Int64 = 0
+        /// Received while the account shows no balance: added when the user sets one up here.
+        var waiting: Int64 = 0
+    }
+
+    private static let maxOperations = 200
+    private static let maxIncoming = 200
+    private static let cached = Atomic<[PeerId: Stored]>(value: [:])
+
+    private static func key(_ accountPeerId: PeerId) -> String {
+        return "astragram.gramTransfers.\(accountPeerId.toInt64())"
+    }
+
+    static func stored(_ accountPeerId: PeerId) -> Stored {
+        if let stored = AstraGramTransfer.cached.with({ $0[accountPeerId] }) {
+            return stored
+        }
+        var stored = Stored()
+        if let data = UserDefaults.standard.data(forKey: AstraGramTransfer.key(accountPeerId)), let value = try? JSONDecoder().decode(Stored.self, from: data) {
+            stored = value
+        }
+        let _ = AstraGramTransfer.cached.modify { all in
+            var all = all
+            all[accountPeerId] = stored
+            return all
+        }
+        return stored
+    }
+
+    private static func store(_ stored: Stored, accountPeerId: PeerId) {
+        var stored = stored
+        stored.operations = Array(stored.operations.prefix(AstraGramTransfer.maxOperations))
+        stored.incoming = Array(stored.incoming.prefix(AstraGramTransfer.maxIncoming))
+        let _ = AstraGramTransfer.cached.modify { all in
+            var all = all
+            all[accountPeerId] = stored
+            return all
+        }
+        if let data = try? JSONEncoder().encode(stored) {
+            UserDefaults.standard.set(data, forKey: AstraGramTransfer.key(accountPeerId))
+        }
+    }
+
+    /// The Money screen's history, newest first.
+    public static func operations(accountPeerId: PeerId) -> [AstraGramOperation] {
+        return AstraGramTransfer.stored(accountPeerId).operations
+    }
+
+    /// What was received while the account shows no balance.
+    public static func waiting(accountPeerId: PeerId) -> Int64 {
+        return AstraGramTransfer.stored(accountPeerId).waiting
+    }
+
+    /// Takes the server's list of transfers to the account (main queue). New ones raise the balance if the user has set
+    /// one; otherwise they wait, as nobody's profile starts to show a balance they did not ask for. True when the
+    /// balance changed.
+    public static func takeIncoming(_ transfers: [AstraIncomingGram], accountPeerId: PeerId) -> Bool {
+        let transfers = transfers.filter { $0.id > 0 && $0.from > 0 && $0.amount > 0 && $0.amount <= AstraGramTransfer.maxAmount }.sorted(by: { $0.id > $1.id })
+        let previous = AstraGramTransfer.stored(accountPeerId)
+        // An answer older than one already taken.
+        guard transfers != previous.incoming, (transfers.first?.id ?? 0) >= (previous.incoming.first?.id ?? 0) || transfers.isEmpty else {
+            return false
+        }
+        var stored = previous
+        stored.incoming = transfers
+        let new = transfers.filter { $0.id > previous.lastIncomingId }
+        let hasWallet = AstraOwnProfile.values(accountPeerId: accountPeerId).wallet != nil
+        var sum: Int64 = 0
+        for transfer in new.reversed() {
+            stored.operations.insert(AstraGramOperation(kind: .received, amount: transfer.amount, date: transfer.date, user: transfer.from), at: 0)
+            sum = AstraOwnProfile.addingGrams(sum, transfer.amount)
+            stored.lastIncomingId = transfer.id
+        }
+        if !hasWallet {
+            stored.waiting = AstraOwnProfile.addingGrams(stored.waiting, sum)
+        }
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        if sum > 0 && hasWallet {
+            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = AstraOwnProfile.addingGrams($0.wallet ?? 0, sum) })
+        } else if sum > 0 {
+            AstraOwnProfile.redraw()
+        }
+        AstraGiftMessage.noteConfirmed(accountPeerId: accountPeerId)
+        return sum > 0 && hasWallet
+    }
+
+    /// Adds `amount` to the balance, with what was waiting for one.
+    public static func topUp(_ amount: Int64, date: Int32, accountPeerId: PeerId) {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        let sum = AstraOwnProfile.addingGrams(amount, stored.waiting)
+        stored.waiting = 0
+        stored.operations.insert(AstraGramOperation(kind: .topUp, amount: amount, date: date), at: 0)
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = AstraOwnProfile.addingGrams($0.wallet ?? 0, sum) })
+    }
+
+    /// Takes `amount` off the balance before a transfer is sent; false when there is not enough.
+    public static func take(_ amount: Int64, accountPeerId: PeerId) -> Bool {
+        guard amount > 0, let wallet = AstraOwnProfile.values(accountPeerId: accountPeerId).wallet, wallet >= amount else {
+            return false
+        }
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = wallet - amount })
+        return true
+    }
+
+    /// Puts back what `take` took for a transfer that was not sent.
+    public static func giveBack(_ amount: Int64, accountPeerId: PeerId) {
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = AstraOwnProfile.addingGrams($0.wallet ?? 0, amount) })
+    }
+
+    public static func noteSent(_ amount: Int64, to user: Int64, date: Int32, accountPeerId: PeerId) {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        stored.operations.insert(AstraGramOperation(kind: .sent, amount: amount, date: date, user: user), at: 0)
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        AstraOwnProfile.redraw()
+    }
+
+    /// The user took every made-up value off: the history goes too, what the server already gave stays counted.
+    public static func reset(accountPeerId: PeerId) {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        stored.operations = []
+        stored.waiting = 0
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+    }
+}

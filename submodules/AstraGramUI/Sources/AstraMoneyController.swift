@@ -1,0 +1,565 @@
+import Foundation
+import UIKit
+import Display
+import AsyncDisplayKit
+import SwiftSignalKit
+import TelegramCore
+import TelegramPresentationData
+import AccountContext
+import ItemListUI
+import ComponentFlow
+import ButtonComponent
+import MultilineTextComponent
+import SegmentControlComponent
+import WalletCardComponent
+import WalletContext
+import TelegramStringFormatting
+
+private func astraMoneyStrings(_ context: AccountContext) -> AstraStrings {
+    return AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+}
+
+private func astraGramText(_ nanograms: Int64, presentationData: PresentationData) -> String {
+    return formatTonAmountText(nanograms, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 3, formatString: presentationData.strings.Currency_Grams)
+}
+
+/// A made-up price as every screen shows it, with AstraGram's name.
+func astraPriceText(context: AccountContext, _ nanotons: Int64) -> String {
+    let format = context.sharedContext.currentPresentationData.with { $0 }.dateTimeFormat
+    return AstraOwnProfile.priceText(nanotons, groupingSeparator: format.groupingSeparator, decimalSeparator: format.decimalSeparator)
+}
+
+/// The price the user set for the number on their own profile.
+public func astraPhonePriceText(context: AccountContext) -> String? {
+    return AstraOwnProfile.values(accountPeerId: context.account.peerId).phonePrice.map { astraPriceText(context: context, $0) }
+}
+
+/// Asks for a price; nil from the prompt's empty field takes it off.
+private func astraAskPrice(context: AccountContext, title: String, value: Int64?, set: @escaping (Int64?) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    astraOwnProfilePrompt(context: context, title: title, message: AstraStrings(presentationData.strings).ownProfilePriceHint, value: value.map { AstraOwnProfile.gramsText($0, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator) }, keyboardType: .decimalPad, apply: { text in
+        guard let price = AstraOwnProfile.parseGrams(text), price > 0 else {
+            return false
+        }
+        set(price)
+        return true
+    }, clear: {
+        set(nil)
+    })
+}
+
+func astraAskPhonePrice(context: AccountContext) {
+    let accountPeerId = context.account.peerId
+    astraAskPrice(context: context, title: astraMoneyStrings(context).ownProfilePhonePrice, value: AstraOwnProfile.values(accountPeerId: accountPeerId).phonePrice, set: { price in
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.phonePrice = price })
+    })
+}
+
+func astraAskGiftPrice(context: AccountContext, ref: String) {
+    let accountPeerId = context.account.peerId
+    astraAskPrice(context: context, title: astraMoneyStrings(context).ownProfileGiftPrice, value: AstraOwnProfile.values(accountPeerId: accountPeerId).giftPrices?[ref], set: { price in
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            var prices = values.giftPrices ?? [:]
+            prices[ref] = price
+            values.giftPrices = prices.isEmpty ? nil : prices
+        })
+    })
+}
+
+/// The user's own number for an upgraded AstraGram gift of theirs, for AstraGram Stars.
+func astraPickGiftNumber(context: AccountContext, ref: String) {
+    let accountPeerId = context.account.peerId
+    // The gift as it is now: its screen may have upgraded it.
+    guard let entry = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == ref }), let look = entry.meta.unique else {
+        return
+    }
+    let strings = astraMoneyStrings(context)
+    astraOwnProfilePrompt(context: context, title: strings.giftNumber, message: strings.giftNumberHint(balance: AstraVisualStars.number(AstraVisualStars.balance(accountPeerId: accountPeerId))), value: "\(look.number)", keyboardType: .numberPad, apply: { text in
+        guard let number = AstraOwnProfile.parseGiftNumber(text) else {
+            return false
+        }
+        if number == look.number {
+            return true
+        }
+        let price = AstraOwnProfile.giftNumberPrice(number)
+        guard AstraVisualStars.take(price, accountPeerId: accountPeerId) else {
+            astraToast(context: context, strings.giftNumberNotEnough(price: AstraVisualStars.number(price), balance: AstraVisualStars.number(AstraVisualStars.balance(accountPeerId: accountPeerId))))
+            return true
+        }
+        AstraVisualGifts.setNumber(context: context, entry: entry, number: number, completion: { result in
+            switch result {
+            case .done:
+                AstraHaptics.success()
+                astraToast(context: context, strings.giftNumberDone(number))
+            case .pinLimit:
+                AstraVisualStars.giveBack(price, accountPeerId: accountPeerId)
+                astraToast(context: context, strings.giftNumberTaken)
+            case .limit, .failed:
+                AstraVisualStars.giveBack(price, accountPeerId: accountPeerId)
+                astraToast(context: context, strings.giftNumberFailed)
+            }
+        })
+        return true
+    }, clear: {})
+}
+
+private func astraTopUpGram(context: AccountContext) {
+    let accountPeerId = context.account.peerId
+    let strings = astraMoneyStrings(context)
+    astraOwnProfilePrompt(context: context, title: strings.moneyTopUp, message: strings.moneyTopUpHint, value: nil, keyboardType: .decimalPad, apply: { text in
+        guard let amount = AstraOwnProfile.parseGrams(text), amount > 0 else {
+            return false
+        }
+        AstraGramTransfer.topUp(amount, date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
+        AstraVisualGifts.sendProfile(context: context)
+        return true
+    }, clear: {})
+}
+
+/// Picks a person and an amount, then sends play Gram and its card to the chat.
+private func astraSendGram(context: AccountContext, push: @escaping (ViewController) -> Void) {
+    let accountPeerId = context.account.peerId
+    let strings = astraMoneyStrings(context)
+    guard let balance = AstraOwnProfile.values(accountPeerId: accountPeerId).wallet, balance > 0 else {
+        astraToast(context: context, strings.moneyEmpty)
+        return
+    }
+    let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyPrivateChats, .excludeBots, .excludeSavedMessages, .excludeSecretChats, .excludeRecent, .doNotSearchMessages], hasContactSelector: false, title: strings.moneySend))
+    picker.peerSelected = { [weak picker] peer, _ in
+        picker?.dismiss()
+        // A person, not a bot or Telegram's service account.
+        guard case let .user(user) = peer, user.botInfo == nil, peer.id != accountPeerId, peer.id.id._internalGetInt64Value() != 777000 else {
+            return
+        }
+        // After the picker has gone.
+        Queue.mainQueue().after(0.4, {
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            astraOwnProfilePrompt(context: context, title: strings.moneySendTo(peer.compactDisplayTitle), message: strings.moneySendHint(astraGramText(balance, presentationData: presentationData)), value: nil, keyboardType: .decimalPad, apply: { text in
+                guard let amount = AstraOwnProfile.parseGrams(text), amount > 0 else {
+                    return false
+                }
+                astraConnectForGram(context: context, name: peer.compactDisplayTitle, connected: {
+                    astraSendGram(context: context, amount: amount, to: peer)
+                })
+                return true
+            }, clear: {})
+        })
+    }
+    push(picker)
+}
+
+/// The first transfer connects the server: said before anything is sent.
+private func astraConnectForGram(context: AccountContext, name: String, connected: @escaping () -> Void) {
+    if AstraStreakBot.isLinked(accountPeerId: context.account.peerId) {
+        connected()
+        return
+    }
+    let strings = astraMoneyStrings(context)
+    // After the prompt has gone.
+    Queue.mainQueue().after(0.4, {
+        let alert = UIAlertController(title: strings.moneyConnectTitle, message: strings.moneyConnectText(bot: AstraStreakBot.username, name: name), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: strings.moneyConnect, style: .default, handler: { _ in
+            AstraStreakBot.linkSilently(context: context, completion: { _ in
+                // The server may take a moment to know the new token.
+                Queue.mainQueue().after(5.0, connected)
+            })
+        }))
+        alert.astraFollowTheme(context)
+        astraTopViewController()?.present(alert, animated: true)
+    })
+}
+
+private func astraSendGram(context: AccountContext, amount: Int64, to peer: EnginePeer) {
+    let accountPeerId = context.account.peerId
+    let strings = astraMoneyStrings(context)
+    guard AstraGramTransfer.take(amount, accountPeerId: accountPeerId) else {
+        astraToast(context: context, strings.moneyNotEnough)
+        return
+    }
+    AstraVisualGifts.sendGram(context: context, to: peer.id, amount: amount, completion: { id, result in
+        guard let id else {
+            AstraGramTransfer.giveBack(amount, accountPeerId: accountPeerId)
+            if case .limit = result {
+                astraToast(context: context, strings.moneyLimit)
+            } else {
+                astraToast(context: context, strings.moneyFailed)
+            }
+            return
+        }
+        AstraGramTransfer.noteSent(amount, to: peer.id.id._internalGetInt64Value(), date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
+        AstraVisualGifts.sendProfile(context: context)
+        let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+        let text = AstraGramTransfer.text(id: id, amount: amount, isRussian: isRussian)
+        let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
+        AstraHaptics.success()
+        if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
+            context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
+        }
+    })
+}
+
+// MARK: - The screen
+
+private enum AstraMoneyTab: Int {
+    case operations
+    case collectibles
+}
+
+private final class AstraMoneyArguments {
+    let context: AccountContext
+    let topUp: () -> Void
+    let send: () -> Void
+    let selectTab: (AstraMoneyTab) -> Void
+    let openPeer: (EnginePeer) -> Void
+
+    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openPeer: @escaping (EnginePeer) -> Void) {
+        self.context = context
+        self.topUp = topUp
+        self.send = send
+        self.selectTab = selectTab
+        self.openPeer = openPeer
+    }
+}
+
+private enum AstraMoneyEntry: ItemListNodeEntry {
+    case card(balance: Int64, name: String, tab: AstraMoneyTab)
+    case operation(index: Int, title: String, amount: String, date: String, peer: EnginePeer?)
+    case phone(title: String, price: String)
+    case gift(index: Int, ref: String, title: String, price: String)
+    case empty(text: String)
+    case footer(text: String)
+
+    var section: ItemListSectionId {
+        switch self {
+        case .card:
+            return 0
+        case .operation, .phone, .gift, .empty, .footer:
+            return 1
+        }
+    }
+
+    var stableId: Int {
+        switch self {
+        case .card:
+            return 0
+        case .phone:
+            return 1
+        case let .operation(index, _, _, _, _):
+            return 1000 + index
+        case let .gift(index, _, _, _):
+            return 10000 + index
+        case .empty:
+            return 100000
+        case .footer:
+            return 100001
+        }
+    }
+
+    static func <(lhs: AstraMoneyEntry, rhs: AstraMoneyEntry) -> Bool {
+        return lhs.stableId < rhs.stableId
+    }
+
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        let arguments = arguments as! AstraMoneyArguments
+        switch self {
+        case let .card(balance, name, tab):
+            return AstraMoneyHeaderItem(presentationData: presentationData, balance: balance, name: name, tab: tab, sectionId: self.section, topUp: arguments.topUp, send: arguments.send, selectTab: arguments.selectTab)
+        case let .operation(_, title, amount, date, peer):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? PresentationResourcesSettings.ton : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: date, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: peer.map { peer in
+                return {
+                    arguments.openPeer(peer)
+                }
+            })
+        case let .phone(title, price):
+            let context = arguments.context
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price, sectionId: self.section, style: .blocks, action: {
+                astraAskPhonePrice(context: context)
+            })
+        case let .gift(_, ref, title, price):
+            let context = arguments.context
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price, sectionId: self.section, style: .blocks, action: {
+                astraAskGiftPrice(context: context, ref: ref)
+            })
+        case let .empty(text), let .footer(text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        }
+    }
+}
+
+/// AstraGram: the Money screen: the play Gram balance as Telegram's wallet card, adding to it, sending it to people, its
+/// history, and the prices of the own number and gifts. Nothing here reads or touches the real wallet.
+public func astraMoneyController(context: AccountContext) -> ViewController {
+    let accountPeerId = context.account.peerId
+    let tabPromise = ValuePromise<AstraMoneyTab>(.operations, ignoreRepeated: true)
+    var pushImpl: ((ViewController) -> Void)?
+    var navigationControllerImpl: (() -> NavigationController?)?
+
+    let arguments = AstraMoneyArguments(context: context, topUp: {
+        astraTopUpGram(context: context)
+    }, send: {
+        astraSendGram(context: context, push: { pushImpl?($0) })
+    }, selectTab: { tab in
+        tabPromise.set(tab)
+    }, openPeer: { peer in
+        guard let navigationController = navigationControllerImpl?() else {
+            return
+        }
+        context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
+    })
+
+    let operations = Signal<Void, NoError>.single(Void())
+    |> then(AstraOwnProfile.changes)
+    |> map { _ -> [AstraGramOperation] in
+        return AstraGramTransfer.operations(accountPeerId: accountPeerId)
+    }
+    let peers = operations
+    |> map { operations -> Set<EnginePeer.Id> in
+        return Set(operations.compactMap { $0.user.map { EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0)) } })
+    }
+    |> distinctUntilChanged
+    |> mapToSignal { ids -> Signal<[EnginePeer.Id: EnginePeer], NoError> in
+        if ids.isEmpty {
+            return .single([:])
+        }
+        return context.engine.data.get(EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Peer.Peer.init(id:))))
+        |> map { found -> [EnginePeer.Id: EnginePeer] in
+            var result: [EnginePeer.Id: EnginePeer] = [:]
+            for (id, peer) in found {
+                if let peer {
+                    result[id] = peer
+                }
+            }
+            return result
+        }
+    }
+
+    let signal = combineLatest(queue: .mainQueue(),
+        context.sharedContext.presentationData,
+        operations,
+        peers,
+        AstraVisualGifts.entriesSignal(accountPeerId: accountPeerId, peerId: accountPeerId),
+        tabPromise.get(),
+        context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId))
+    )
+    |> map { presentationData, operations, peers, gifts, tab, account -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let strings = AstraStrings(presentationData.strings)
+        let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+        var entries: [AstraMoneyEntry] = [
+            .card(balance: values.wallet ?? 0, name: (account?.compactDisplayTitle ?? "").uppercased(), tab: tab)
+        ]
+        switch tab {
+        case .operations:
+            for (index, operation) in operations.enumerated() {
+                let peer = operation.user.flatMap { peers[EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0))] }
+                let title: String
+                switch operation.kind {
+                case .topUp:
+                    title = strings.moneyTopUp
+                case .sent, .received:
+                    title = peer?.compactDisplayTitle ?? "ID \(operation.user ?? 0)"
+                }
+                let sign = operation.kind == .sent ? "−" : "+"
+                entries.append(.operation(index: index, title: title, amount: sign + astraGramText(operation.amount, presentationData: presentationData), date: stringForMediumDate(timestamp: operation.date, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat), peer: peer))
+            }
+            if operations.isEmpty {
+                entries.append(.empty(text: strings.moneyNoOperations))
+            }
+        case .collectibles:
+            if let phone = values.phone {
+                entries.append(.phone(title: phone, price: values.phonePrice.map { astraPriceText(context: context, $0) } ?? strings.ownProfilePhonePrice))
+            }
+            var isEmpty = values.phone == nil
+            for (index, gift) in gifts.enumerated() {
+                guard let look = gift.meta.unique else {
+                    continue
+                }
+                isEmpty = false
+                let title = AstraGiftMessage.gift(id: gift.gift)?.title ?? look.model
+                entries.append(.gift(index: index, ref: gift.ref, title: "\(title) #\(look.number)", price: values.giftPrices?[gift.ref].map { astraPriceText(context: context, $0) } ?? strings.ownProfileGiftPrice))
+            }
+            if isEmpty {
+                entries.append(.empty(text: strings.moneyNoCollectibles))
+            }
+        }
+        var footer = strings.moneyFooter
+        let waiting = AstraGramTransfer.waiting(accountPeerId: accountPeerId)
+        if waiting > 0 {
+            footer = strings.moneyWaiting(astraGramText(waiting, presentationData: presentationData)) + "\n\n" + footer
+        }
+        entries.append(.footer(text: footer))
+
+        let listPresentationData = ItemListPresentationData(presentationData)
+        let controllerState = ItemListControllerState(presentationData: listPresentationData, title: .text(strings.money), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: listPresentationData, entries: entries, style: .blocks, animateChanges: false)
+        return (controllerState, (listState, arguments))
+    }
+    let controller = ItemListController(context: context, state: signal)
+    pushImpl = { [weak controller] c in
+        controller?.push(c)
+    }
+    navigationControllerImpl = { [weak controller] in
+        return controller?.navigationController as? NavigationController
+    }
+    // What others sent since the last refresh.
+    AstraVisualGifts.checkGiftCards(context: context)
+    return controller
+}
+
+// MARK: - The card, the buttons and the tabs
+
+private final class AstraMoneyHeaderItem: ListViewItem, ItemListItem {
+    let presentationData: ItemListPresentationData
+    let balance: Int64
+    let name: String
+    let tab: AstraMoneyTab
+    let sectionId: ItemListSectionId
+    let topUp: () -> Void
+    let send: () -> Void
+    let selectTab: (AstraMoneyTab) -> Void
+    let isAlwaysPlain: Bool = true
+
+    init(presentationData: ItemListPresentationData, balance: Int64, name: String, tab: AstraMoneyTab, sectionId: ItemListSectionId, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void) {
+        self.presentationData = presentationData
+        self.balance = balance
+        self.name = name
+        self.tab = tab
+        self.sectionId = sectionId
+        self.topUp = topUp
+        self.send = send
+        self.selectTab = selectTab
+    }
+
+    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
+        async {
+            let node = AstraMoneyHeaderItemNode()
+            let layout = AstraMoneyHeaderItemNode.layout(params: params)
+            node.contentSize = layout.contentSize
+            node.insets = layout.insets
+            Queue.mainQueue().async {
+                completion(node, {
+                    return (nil, { _ in
+                        node.apply(item: self, params: params)
+                    })
+                })
+            }
+        }
+    }
+
+    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
+        Queue.mainQueue().async {
+            guard let nodeValue = node() as? AstraMoneyHeaderItemNode else {
+                assertionFailure()
+                return
+            }
+            completion(AstraMoneyHeaderItemNode.layout(params: params), { _ in
+                nodeValue.apply(item: self, params: params)
+            })
+        }
+    }
+}
+
+private final class AstraMoneyHeaderItemNode: ListViewItemNode, ItemListItemNode {
+    private static let topInset: CGFloat = 8.0
+    private static let spacing: CGFloat = 20.0
+    private static let buttonHeight: CGFloat = 50.0
+    private static let tabsHeight: CGFloat = 36.0
+
+    private let card = ComponentView<Empty>()
+    private let topUpButton = ComponentView<Empty>()
+    private let sendButton = ComponentView<Empty>()
+    private let tabs = ComponentView<Empty>()
+
+    var tag: ItemListItemTag? {
+        return nil
+    }
+
+    init() {
+        super.init(layerBacked: false)
+    }
+
+    /// The width between the side insets, and the card on its axis (`WalletCardComponent` keeps 370 to 220).
+    private static func geometry(params: ListViewItemLayoutParams) -> (contentX: CGFloat, contentWidth: CGFloat, cardSize: CGSize) {
+        let sideInset: CGFloat = 16.0
+        let contentX = params.leftInset + sideInset
+        let contentWidth = max(1.0, params.width - params.leftInset - params.rightInset - sideInset * 2.0)
+        let cardWidth = min(430.0, contentWidth)
+        return (contentX, contentWidth, CGSize(width: cardWidth, height: cardWidth * 220.0 / 370.0))
+    }
+
+    static func layout(params: ListViewItemLayoutParams) -> ListViewItemNodeLayout {
+        let cardHeight = AstraMoneyHeaderItemNode.geometry(params: params).cardSize.height
+        let height = topInset + cardHeight + spacing + buttonHeight + spacing + tabsHeight + 16.0
+        return ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: ceil(height)), insets: UIEdgeInsets())
+    }
+
+    func apply(item: AstraMoneyHeaderItem, params: ListViewItemLayoutParams) {
+        let theme = item.presentationData.theme
+        let strings = AstraStrings(item.presentationData.strings)
+        let (contentX, contentWidth, cardSize) = AstraMoneyHeaderItemNode.geometry(params: params)
+
+        func place(_ view: ComponentView<Empty>, component: AnyComponent<Empty>, frame: CGRect) {
+            let size = view.update(transition: .immediate, component: component, environment: {}, containerSize: frame.size)
+            if let componentView = view.view {
+                if componentView.superview == nil {
+                    self.view.addSubview(componentView)
+                }
+                componentView.frame = CGRect(origin: CGPoint(x: frame.minX + floor((frame.width - size.width) / 2.0), y: frame.minY), size: size)
+            }
+        }
+        func button(title: String, isProminent: Bool, action: @escaping () -> Void) -> AnyComponent<Empty> {
+            let color = isProminent ? theme.list.itemCheckColors.fillColor : theme.list.itemBlocksBackgroundColor
+            let foreground = isProminent ? theme.list.itemCheckColors.foregroundColor : theme.list.itemPrimaryTextColor
+            return AnyComponent(ButtonComponent(
+                background: ButtonComponent.Background(
+                    style: .glass,
+                    color: color,
+                    foreground: foreground,
+                    pressedColor: color.withMultipliedAlpha(0.9)
+                ),
+                content: AnyComponentWithIdentity(
+                    id: AnyHashable(title),
+                    component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: title, font: Font.semibold(17.0), textColor: foreground))))
+                ),
+                action: action
+            ))
+        }
+
+        var y = AstraMoneyHeaderItemNode.topInset
+        place(self.card, component: AnyComponent(WalletCardComponent(
+            theme: theme,
+            balance: item.balance,
+            fiatCurrency: .usd,
+            fiatRate: nil,
+            dateTimeFormat: item.presentationData.dateTimeFormat,
+            name: "ASTRAGRAM · \(item.name)",
+            address: "",
+            isVisible: true,
+            qrPressed: item.topUp,
+            qrAccessibilityLabel: strings.moneyTopUp
+        )), frame: CGRect(x: contentX + floor((contentWidth - cardSize.width) / 2.0), y: y, width: cardSize.width, height: cardSize.height))
+        y += cardSize.height + AstraMoneyHeaderItemNode.spacing
+
+        let buttonSpacing: CGFloat = 10.0
+        let buttonWidth = floor((contentWidth - buttonSpacing) / 2.0)
+        place(self.topUpButton, component: button(title: strings.moneyTopUp, isProminent: false, action: item.topUp), frame: CGRect(x: contentX, y: y, width: buttonWidth, height: AstraMoneyHeaderItemNode.buttonHeight))
+        place(self.sendButton, component: button(title: strings.moneySend, isProminent: true, action: item.send), frame: CGRect(x: contentX + buttonWidth + buttonSpacing, y: y, width: buttonWidth, height: AstraMoneyHeaderItemNode.buttonHeight))
+        y += AstraMoneyHeaderItemNode.buttonHeight + AstraMoneyHeaderItemNode.spacing
+
+        let selectTab = item.selectTab
+        place(self.tabs, component: AnyComponent(SegmentControlComponent(
+            theme: theme,
+            items: [
+                SegmentControlComponent.Item(id: AnyHashable(AstraMoneyTab.operations.rawValue), title: strings.moneyOperations),
+                SegmentControlComponent.Item(id: AnyHashable(AstraMoneyTab.collectibles.rawValue), title: strings.moneyCollectibles)
+            ],
+            selectedId: AnyHashable(item.tab.rawValue),
+            fillWidth: true,
+            action: { id in
+                if let value = id.base as? Int, let tab = AstraMoneyTab(rawValue: value) {
+                    selectTab(tab)
+                }
+            }
+        )), frame: CGRect(x: contentX, y: y, width: contentWidth, height: AstraMoneyHeaderItemNode.tabsHeight))
+    }
+}

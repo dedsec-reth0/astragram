@@ -15,8 +15,13 @@ private enum AstraOwnProfileRow: Int {
     case stars
     case grams
     case wallet
+    case money
     case rating
+    case progress
     case phone
+    case phonePrice
+    case channel
+    case checkStyle
     case usernames
     case check
     case awards
@@ -92,6 +97,16 @@ private enum AstraOwnProfileEntry: ItemListNodeEntry {
                 icon = PresentationResourcesSettings.premiumGift
             case .plugins:
                 icon = PresentationResourcesSettings.astraGram
+            case .money:
+                icon = PresentationResourcesSettings.money
+            case .progress:
+                icon = PresentationResourcesSettings.stats
+            case .phonePrice:
+                icon = PresentationResourcesSettings.ton
+            case .channel:
+                icon = PresentationResourcesSettings.channels
+            case .checkStyle:
+                icon = PresentationResourcesSettings.astraCheck
             case .check, .reset:
                 icon = nil
             }
@@ -207,9 +222,48 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
                 AstraVisualGifts.sendRating(context: context)
                 return true
             }, clear: {
-                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.rating = nil })
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.rating = nil
+                    $0.ratingPoints = nil
+                    $0.ratingNext = nil
+                })
                 AstraVisualGifts.sendRating(context: context)
             })
+        case .progress:
+            astraOwnProfilePrompt(context: context, title: strings.ownProfileProgress, message: strings.ownProfileProgressHint, value: AstraOwnProfile.ratingProgress(accountPeerId: accountPeerId).map { "\($0.points)/\($0.next)" }, keyboardType: .numbersAndPunctuation, apply: { text in
+                guard let progress = AstraOwnProfile.parseProgress(text) else {
+                    return false
+                }
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.ratingPoints = progress.points
+                    $0.ratingNext = progress.next
+                })
+                return true
+            }, clear: {
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.ratingPoints = nil
+                    $0.ratingNext = nil
+                })
+            })
+        case .money:
+            pushImpl?(astraMoneyController(context: context))
+        case .phonePrice:
+            astraAskPhonePrice(context: context)
+        case .channel:
+            astraOwnProfilePrompt(context: context, title: strings.ownProfileChannel, message: strings.ownProfileChannelHint, value: values.channelName.map { "@\($0)" }, keyboardType: .asciiCapable, apply: { text in
+                guard let name = AstraOwnProfile.parseChannel(text) else {
+                    return false
+                }
+                astraSetOwnChannel(context: context, name: name)
+                return true
+            }, clear: {
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.channelId = nil
+                    $0.channelName = nil
+                })
+            })
+        case .checkStyle:
+            astraPickCheckStyle(context: context)
         case .phone:
             astraOwnProfilePrompt(context: context, title: strings.ownProfilePhone, message: strings.ownProfileLocalHint, value: values.phone, keyboardType: .numbersAndPunctuation, apply: { text in
                 guard let phone = AstraOwnProfile.parsePhone(text) else {
@@ -218,7 +272,10 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
                 AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.phone = phone })
                 return true
             }, clear: {
-                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.phone = nil })
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.phone = nil
+                    $0.phonePrice = nil
+                })
             })
         case .usernames:
             astraOwnProfilePrompt(context: context, title: strings.ownProfileUsernames, message: strings.ownProfileUsernamesHint, value: values.usernames.map { $0.map { "@\($0)" }.joined(separator: " ") }, keyboardType: .asciiCapable, apply: { text in
@@ -244,6 +301,7 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
                 TextAlertAction(type: .destructiveAction, title: strings.ownProfileResetConfirm, action: {
                     let hadRating = AstraOwnProfile.values(accountPeerId: accountPeerId).rating != nil
                     AstraOwnProfile.update(accountPeerId: accountPeerId, { $0 = AstraOwnProfileValues() })
+                    AstraGramTransfer.reset(accountPeerId: accountPeerId)
                     if hadRating {
                         AstraVisualGifts.sendRating(context: context)
                     }
@@ -256,7 +314,12 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
             break
         }
     }, setChecked: { isChecked in
-        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.isChecked = isChecked ? true : nil })
+        AstraOwnProfile.update(accountPeerId: accountPeerId, {
+            $0.isChecked = isChecked ? true : nil
+            if !isChecked {
+                $0.checkStyle = nil
+            }
+        })
         AstraVisualGifts.sendProfile(context: context)
         AstraHaptics.success()
         if isChecked {
@@ -275,20 +338,33 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
         let awardCount = (values.awards?.count ?? 0) + (values.tag == nil ? 0 : 1)
         var entries: [AstraOwnProfileEntry] = [
             .header(section: 0, index: 0, text: strings.ownProfileBalancesHeader),
-            .value(section: 0, index: 1, row: .stars, title: strings.ownProfileStars, label: label(values.stars.map { "\($0)" })),
-            .value(section: 0, index: 2, row: .grams, title: strings.ownProfileGrams, label: label(values.nanograms.map { AstraOwnProfile.gramsText($0, decimalSeparator: decimalSeparator) })),
-            .value(section: 0, index: 3, row: .wallet, title: strings.ownProfileWallet, label: label(values.wallet.map { AstraOwnProfile.gramsText($0, decimalSeparator: decimalSeparator) })),
-            .header(section: 1, index: 4, text: strings.ownProfileProfileHeader),
-            .check(section: 1, index: 5, title: strings.ownProfileCheck, value: values.isChecked == true),
-            .value(section: 1, index: 6, row: .rating, title: strings.ownProfileRating, label: label(values.rating.map { "\($0)" })),
-            .value(section: 1, index: 7, row: .phone, title: strings.ownProfilePhone, label: label(values.phone)),
-            .value(section: 1, index: 8, row: .usernames, title: strings.ownProfileUsernames, label: label(values.usernames.map { names in names.count == 1 ? "@\(names[0])" : "\(names.count)" })),
-            .value(section: 1, index: 9, row: .awards, title: strings.ownProfileAwards, label: label(awardCount == 0 ? nil : "\(awardCount)")),
-            .footer(section: 1, index: 10, text: strings.ownProfileMenuText),
-            .value(section: 2, index: 11, row: .plugins, title: strings.plugins, label: "")
+            .value(section: 0, index: 10, row: .stars, title: strings.ownProfileStars, label: label(values.stars.map { "\($0)" })),
+            .value(section: 0, index: 20, row: .grams, title: strings.ownProfileGrams, label: label(values.nanograms.map { AstraOwnProfile.gramsText($0, decimalSeparator: decimalSeparator) })),
+            .value(section: 0, index: 30, row: .wallet, title: strings.ownProfileWallet, label: label(values.wallet.map { AstraOwnProfile.gramsText($0, decimalSeparator: decimalSeparator) })),
+            .header(section: 1, index: 40, text: strings.ownProfileProfileHeader),
+            .check(section: 1, index: 50, title: strings.ownProfileCheck, value: values.isChecked == true),
+            .value(section: 1, index: 60, row: .rating, title: strings.ownProfileRating, label: label(values.rating.map { "\($0)" })),
+            .value(section: 1, index: 70, row: .phone, title: strings.ownProfilePhone, label: label(values.phone)),
+            .value(section: 1, index: 80, row: .usernames, title: strings.ownProfileUsernames, label: label(values.usernames.map { names in names.count == 1 ? "@\(names[0])" : "\(names.count)" })),
+            .value(section: 1, index: 90, row: .awards, title: strings.ownProfileAwards, label: label(awardCount == 0 ? nil : "\(awardCount)")),
+            .footer(section: 1, index: 100, text: strings.ownProfileMenuText),
+            .value(section: 2, index: 110, row: .plugins, title: strings.plugins, label: "")
         ]
+        // Each beside the row it belongs to; the indices leave room for them.
+        entries.append(.value(section: 0, index: 35, row: .money, title: strings.money, label: ""))
+        entries.append(.value(section: 1, index: 85, row: .channel, title: strings.ownProfileChannel, label: label(values.channelName.map { "@\($0)" })))
+        if values.isChecked == true {
+            entries.append(.value(section: 1, index: 55, row: .checkStyle, title: strings.ownProfileCheckStyle, label: strings.checkStyleName(values.checkStyle.flatMap(AstraCheckStyle.init(rawValue:)))))
+        }
+        if values.rating != nil {
+            entries.append(.value(section: 1, index: 65, row: .progress, title: strings.ownProfileProgress, label: label(AstraOwnProfile.ratingProgress(accountPeerId: accountPeerId).map { "\($0.points)/\($0.next)" })))
+        }
+        if values.phone != nil {
+            entries.append(.value(section: 1, index: 75, row: .phonePrice, title: strings.ownProfilePhonePrice, label: astraPhonePriceText(context: context) ?? ""))
+        }
+        entries.sort()
         if !values.isEmpty {
-            entries.append(.reset(section: 3, index: 12, title: strings.ownProfileReset))
+            entries.append(.reset(section: 3, index: 120, title: strings.ownProfileReset))
         }
         return entries
     })
@@ -296,6 +372,76 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
         controller?.push(c)
     }
     return controller
+}
+
+/// The signs that can stand beside the name in place of the check mark.
+private func astraPickCheckStyle(context: AccountContext) {
+    let accountPeerId = context.account.peerId
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    let current = AstraOwnProfile.values(accountPeerId: accountPeerId).checkStyle.flatMap(AstraCheckStyle.init(rawValue:))
+    let actionSheet = ActionSheetController(presentationData: presentationData)
+    var items: [ActionSheetItem] = [ActionSheetTextItem(title: strings.ownProfileCheckStyleHint)]
+    let styles: [AstraCheckStyle?] = [nil] + AstraCheckStyle.allCases.map { $0 }
+    for style in styles {
+        let symbol: String
+        switch style {
+        case nil:
+            symbol = "✔️"
+        case .star:
+            symbol = "⭐️"
+        case .crown:
+            symbol = "👑"
+        case .heart:
+            symbol = "❤️"
+        case .bolt:
+            symbol = "⚡️"
+        case .flame:
+            symbol = "🔥"
+        case .diamond:
+            symbol = "♦️"
+        case .moon:
+            symbol = "🌙"
+        case .music:
+            symbol = "🎵"
+        }
+        items.append(ActionSheetButtonItem(title: "\(symbol) \(strings.checkStyleName(style))", font: style == current ? .bold : .default, action: { [weak actionSheet] in
+            actionSheet?.dismissAnimated()
+            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.checkStyle = style?.rawValue })
+            AstraVisualGifts.sendProfile(context: context)
+            AstraHaptics.success()
+        }))
+    }
+    actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, font: .bold, action: { [weak actionSheet] in
+            actionSheet?.dismissAnimated()
+        })
+    ])])
+    context.sharedContext.mainWindow?.present(actionSheet, on: .root, blockInteraction: false, completion: {})
+}
+
+/// Finds the channel and puts it on the own profile, on this device only.
+private func astraSetOwnChannel(context: AccountContext, name: String) {
+    let accountPeerId = context.account.peerId
+    let _ = (context.engine.peers.resolvePeerByName(name: name, referrer: nil)
+    |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
+        guard case let .result(peer) = result else {
+            return .complete()
+        }
+        return .single(peer)
+    }
+    |> take(1)
+    |> timeout(15.0, queue: Queue.mainQueue(), alternate: .single(nil))
+    |> deliverOnMainQueue).start(next: { peer in
+        guard let peer, case let .channel(channel) = peer, case .broadcast = channel.info else {
+            astraToast(context: context, AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).ownProfileChannelNotFound)
+            return
+        }
+        AstraOwnProfile.update(accountPeerId: accountPeerId, {
+            $0.channelId = peer.id.toInt64()
+            $0.channelName = name
+        })
+    })
 }
 
 /// The awards Telegram gives, each a number of the user's own (`AstraVisualAward`), and a member tag.
@@ -435,7 +581,7 @@ private func astraSetVisualUsernames(context: AccountContext, names: [String]) {
 
 /// Asks for one value in Telegram's own alert; an empty field brings Telegram's value back (`clear`). `apply` returns false
 /// for a text it cannot take, and nothing changes then.
-private func astraOwnProfilePrompt(context: AccountContext, title: String, message: String, value: String?, keyboardType: UIKeyboardType, apply: @escaping (String) -> Bool, clear: @escaping () -> Void) {
+func astraOwnProfilePrompt(context: AccountContext, title: String, message: String, value: String?, keyboardType: UIKeyboardType, apply: @escaping (String) -> Bool, clear: @escaping () -> Void) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let inputState = AlertInputFieldComponent.ExternalState()
     let content: [AnyComponentWithIdentity<AlertComponentEnvironment>] = [

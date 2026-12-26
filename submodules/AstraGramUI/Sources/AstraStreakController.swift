@@ -617,6 +617,10 @@ public enum AstraStreakBot {
         var crafted: AstraUniqueLook??
         /// The gift's new server ID after `transfer`.
         var transferred: Int64?
+        /// The server's ID of the play Gram transfer this call made (`gram`).
+        var gram: Int64?
+        /// The play Gram others sent this account; nil when another account's token asked, or from an older server.
+        var gramIn: [AstraIncomingGram]?
         /// The HTTP status of a refused call (429: the day's gifts are used up; 409: too many pinned).
         var status: Int = 200
     }
@@ -635,6 +639,10 @@ public enum AstraStreakBot {
         var upgrade: (ref: String, model: String, pattern: String, backdrop: String)?
         /// The admin's own number for the upgrade.
         var upgradeNumber: Int32?
+        /// The user's own number for an upgraded gift of theirs.
+        var number: (ref: String, n: Int32)?
+        /// Sends play Gram (nanograms) to someone.
+        var gram: (to: Int64, amount: Int64)?
         /// Crafts the first of these upgraded gifts into the look given, using up the others.
         var craft: (refs: [String], model: String, pattern: String, backdrop: String)?
         /// Passes a gift on to someone else.
@@ -651,7 +659,7 @@ public enum AstraStreakBot {
         var profile: AstraSharedProfile?
 
         var changesOwnData: Bool {
-            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.takeBack != nil || self.wear != nil
+            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.takeBack != nil || self.wear != nil || self.number != nil || self.gram != nil
         }
     }
 
@@ -710,6 +718,12 @@ public enum AstraStreakBot {
                 value["number"] = NSNumber(value: number)
             }
             body["upgrade"] = value
+        }
+        if let number = change.number {
+            body["number"] = ["ref": number.ref, "n": NSNumber(value: number.n)] as [String: Any]
+        }
+        if let gram = change.gram {
+            body["gram"] = ["to": NSNumber(value: gram.to), "amount": "\(gram.amount)"] as [String: Any]
         }
         if let craft = change.craft {
             body["craft"] = ["v": 2, "refs": craft.refs, "model": craft.model, "pattern": craft.pattern, "backdrop": craft.backdrop] as [String: Any]
@@ -776,6 +790,9 @@ public enum AstraStreakBot {
                 }
                 if profile.isChecked {
                     value["check"] = true
+                    if let style = profile.checkStyle {
+                        value["style"] = style
+                    }
                 }
                 if !profile.usernames.isEmpty {
                     value["names"] = profile.usernames
@@ -863,7 +880,7 @@ public enum AstraStreakBot {
                             for award in AstraVisualAward.allCases where award.isShared {
                                 awards[award.rawValue] = int64(item[award.rawValue])
                             }
-                            drawn[user] = AstraSharedProfile(wallet: int64(item["wallet"]), isChecked: (item["check"] as? Bool) == true, usernames: item["names"] as? [String] ?? [], awards: awards, tag: item["tag"] as? String)
+                            drawn[user] = AstraSharedProfile(wallet: int64(item["wallet"]), isChecked: (item["check"] as? Bool) == true, usernames: item["names"] as? [String] ?? [], awards: awards, tag: item["tag"] as? String, checkStyle: item["style"] as? String)
                         }
                     }
                     profiles = drawn
@@ -889,6 +906,15 @@ public enum AstraStreakBot {
                     result.crafted = .some(success ? look(crafted["u"]) : nil)
                 }
                 result.transferred = int64(object["transferred"])
+                result.gram = int64(object["gram"])
+                if isOwn, let list = object["gramIn"] as? [[String: Any]] {
+                    result.gramIn = list.compactMap { item in
+                        guard let id = int64(item["id"]), let from = int64(item["from"]), let amount = int64(item["amount"]) else {
+                            return nil
+                        }
+                        return AstraIncomingGram(id: id, from: from, amount: amount, date: Int32(clamping: int64(item["date"]) ?? 0))
+                    }
+                }
                 result.takenBack = int64(object["takenBack"])
                 completion(result)
             })

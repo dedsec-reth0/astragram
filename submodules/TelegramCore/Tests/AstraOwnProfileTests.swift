@@ -49,6 +49,43 @@ final class AstraOwnProfileTests: XCTestCase {
         XCTAssertEqual(AstraOwnProfile.gramsText(12_500_000_000, decimalSeparator: ","), "12,5")
     }
 
+    func testProgressChannelAndNumber() {
+        XCTAssertEqual(AstraOwnProfile.parseProgress("62711/90000")?.points, 62711)
+        XCTAssertEqual(AstraOwnProfile.parseProgress("62 711 / 90 000")?.next, 90000)
+        for text in ["", "5", "5/5", "6/5", "1/2/3", "a/5"] {
+            XCTAssertNil(AstraOwnProfile.parseProgress(text), text)
+        }
+        for text in ["@durov", "durov", "https://t.me/durov", "t.me/durov/12", "https://t.me/durov?boost"] {
+            XCTAssertEqual(AstraOwnProfile.parseChannel(text), "durov", text)
+        }
+        XCTAssertNil(AstraOwnProfile.parseChannel("https://t.me/+abc"))
+        XCTAssertNil(AstraOwnProfile.parseChannel(""))
+        XCTAssertEqual(AstraOwnProfile.parseGiftNumber("#777"), 777)
+        XCTAssertEqual(AstraOwnProfile.parseGiftNumber("1000000"), 1_000_000)
+        for text in ["0", "1000001", "#", "-1"] {
+            XCTAssertNil(AstraOwnProfile.parseGiftNumber(text), text)
+        }
+        XCTAssertEqual([1, 77, 777, 7777].map { AstraOwnProfile.giftNumberPrice($0) }, [10_000, 5_000, 2_500, 500])
+    }
+
+    /// A price always names AstraGram, and the user's progress is drawn as typed.
+    func testPriceAndProgress() {
+        XCTAssertEqual(AstraOwnProfile.priceText(4_100_000_000_000, groupingSeparator: " ", decimalSeparator: ","), "4 100 TON · AstraGram")
+        XCTAssertEqual(AstraOwnProfile.groupedGramsText(1_234_567_500_000_000, groupingSeparator: " ", decimalSeparator: ","), "1 234 567,5")
+        XCTAssertEqual(AstraOwnProfile.groupedGramsText(100_000_000_000, groupingSeparator: " ", decimalSeparator: ","), "100")
+        let rating = AstraOwnProfile.starRating(level: 5, progress: (62711, 90000))
+        XCTAssertEqual(rating.stars, 62711)
+        XCTAssertEqual(rating.nextLevelStars, 90000)
+    }
+
+    func testCheckStyleIsSharedOnlyWithACheck() {
+        var values = AstraOwnProfileValues()
+        values.checkStyle = "crown"
+        XCTAssertNil(values.shared.checkStyle)
+        values.isChecked = true
+        XCTAssertEqual(values.shared.checkStyle, "crown")
+    }
+
     /// A device that never set a rating must not take off the one another device set.
     func testRatingToSend() {
         let account = self.peer(987654322)
