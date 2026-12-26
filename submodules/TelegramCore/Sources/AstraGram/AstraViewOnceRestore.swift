@@ -71,7 +71,8 @@ public enum AstraViewOnceRestore {
                 }
                 return result
             }
-            |> deliverOn(Queue.concurrentDefaultQueue())
+            // A serial queue: on a concurrent one the completion may overtake the value, which is then lost.
+            |> deliverOn(Queue(name: "AstraViewOnceRestore"))
             |> mapToSignal { expired -> Signal<Result, NoError> in
                 var media: [MessageId: Media] = [:]
                 for (id, kind) in expired {

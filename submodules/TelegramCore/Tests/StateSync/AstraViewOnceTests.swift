@@ -135,7 +135,7 @@ final class AstraViewOnceTests: StateSyncTestCase {
             return number(UInt32(content.count + 8)) + Data(type.utf8) + content
         }
         // Turned by 90 degrees, as a phone records a portrait video.
-        let matrix = [0, 0x10000, 0, UInt32(bitPattern: -0x10000), 0, 0, 0, 0, 0x40000000].reduce(Data(), { $0 + number($1) })
+        let matrix = [0, 0x10000, 0, UInt32(bitPattern: Int32(-0x10000)), 0, 0, 0, 0, 0x40000000].reduce(Data(), { $0 + number($1) })
         let sound = box("trak", box("tkhd", Data(count: 84)))
         let picture = box("trak", box("tkhd", Data(count: 40) + matrix + number(1280 << 16) + number(720 << 16)))
         let movie = box("moov", box("mvhd", Data(count: 12) + number(600) + number(1500) + Data(count: 80)) + sound + picture)
