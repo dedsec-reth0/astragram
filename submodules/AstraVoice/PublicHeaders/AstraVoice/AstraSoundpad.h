@@ -26,22 +26,8 @@ bool AstraSoundpadHasCapture(void);
 void AstraSoundpadMixCapture(int16_t *samples, size_t frames, size_t channels, double sampleRate);
 void AstraSoundpadMixPlayout(int16_t *samples, size_t frames, size_t channels, double sampleRate);
 
-// The built-in sounds, computed here: nothing is recorded, so nobody else holds rights to them. Mono at 48 kHz.
-enum {
-    AstraSoundpadBuiltInDrums = 0,
-    AstraSoundpadBuiltInHorn = 1,
-    AstraSoundpadBuiltInApplause = 2,
-    AstraSoundpadBuiltInFail = 3,
-    AstraSoundpadBuiltInCrickets = 4,
-    AstraSoundpadBuiltInBell = 5,
-    AstraSoundpadBuiltInCount = 6
-};
+// The rate the app keeps its sounds at.
 #define ASTRA_SOUNDPAD_SAMPLE_RATE 48000
-
-// The length of a built-in sound in samples; 0 for an unknown one.
-size_t AstraSoundpadBuiltInLength(int sound);
-// Writes all of it to `samples`, which has room for AstraSoundpadBuiltInLength(sound). False when out of memory.
-bool AstraSoundpadBuiltInRender(int sound, int16_t *samples);
 
 #ifdef __cplusplus
 }

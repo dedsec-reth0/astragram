@@ -115,45 +115,10 @@ static void testThreads(void) {
     CHECK(!AstraSoundpadHasCapture(), "plays after Stop");
 }
 
-static void testBuiltIn(const char *directory) {
-    CHECK(AstraSoundpadBuiltInLength(-1) == 0 && AstraSoundpadBuiltInLength(AstraSoundpadBuiltInCount) == 0, "an unknown sound has a length");
-    int16_t none;
-    CHECK(!AstraSoundpadBuiltInRender(AstraSoundpadBuiltInCount, &none), "an unknown sound renders");
-    for (int sound = 0; sound < AstraSoundpadBuiltInCount; sound++) {
-        const size_t count = AstraSoundpadBuiltInLength(sound);
-        CHECK(count > 48000 && count <= 480000, "sound %d: length %zu", sound, count);
-        int16_t *samples = malloc(count * sizeof(int16_t));
-        CHECK(AstraSoundpadBuiltInRender(sound, samples), "sound %d does not render", sound);
-        int peak = 0;
-        double sum = 0.0;
-        for (size_t i = 0; i < count; i++) {
-            peak = abs(samples[i]) > peak ? abs(samples[i]) : peak;
-            sum += (double)samples[i] * samples[i];
-        }
-        const double rms = sqrt(sum / (double)count);
-        CHECK(peak > 6000 && peak <= 30000, "sound %d: peak %d", sound, peak);
-        CHECK(rms > 700.0 && rms < 9000.0, "sound %d: level %g", sound, rms);
-        CHECK(abs(samples[0]) < 3000 && abs(samples[count - 1]) < 300, "sound %d: clicks %d %d", sound, samples[0], samples[count - 1]);
-        printf("sound %d: %.1f s, peak %d, level %.0f\n", sound, (double)count / 48000.0, peak, rms);
-        if (directory != NULL) {
-            char path[1024];
-            snprintf(path, sizeof(path), "%s/%d.pcm", directory, sound);
-            FILE *file = fopen(path, "wb");
-            if (file != NULL) {
-                fwrite(samples, sizeof(int16_t), count, file);
-                fclose(file);
-            }
-        }
-        free(samples);
-    }
-}
-
-// With a directory as its argument it also writes the built-in sounds there (raw mono s16 at 48 kHz) to listen to.
-int main(int argc, char **argv) {
+int main(void) {
     testMixing();
     testRates();
     testThreads();
-    testBuiltIn(argc > 1 ? argv[1] : NULL);
     printf(failures == 0 ? "OK\n" : "%d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }

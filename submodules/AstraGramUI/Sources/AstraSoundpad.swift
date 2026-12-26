@@ -1,13 +1,15 @@
 import Foundation
 import CoreMedia
 import SwiftSignalKit
+import AppBundle
 import UniversalMediaPlayer
 import AstraVoice
 
 /// A button of the soundpad: a sound the user plays into a call.
 public struct AstraSound: Equatable {
     enum Source: Equatable {
-        case builtIn(Int32)
+        /// The name of its file in the app, without the extension.
+        case builtIn(String)
         case own(String)
     }
 
@@ -63,8 +65,8 @@ public enum AstraSoundpad {
         return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
     }()
 
-    /// Built-in sounds already computed, by number.
-    private static var rendered: [Int32: Data] = [:]
+    /// Built-in sounds already read, by file.
+    private static var builtInData: [String: Data] = [:]
     /// Grows with every tap: a sound still being read when another one is tapped (or Stop) is not played.
     private static var playGeneration = 0
 
@@ -86,16 +88,20 @@ public enum AstraSoundpad {
     }
 
     static func sounds(isRussian: Bool) -> [AstraSound] {
-        let names: [(emoji: String, ru: String, en: String)] = [
-            ("🥁", "Барабаны", "Drums"),
-            ("📯", "Гудок", "Air Horn"),
-            ("👏", "Аплодисменты", "Applause"),
-            ("🎺", "Провал", "Fail"),
-            ("🦗", "Сверчки", "Crickets"),
-            ("🔔", "Динь", "Ding")
+        // Recordings in the public domain (CC0), made by astragram/soundpad/build.py; their authors are in sources.tsv there.
+        let items: [(file: String, emoji: String, ru: String, en: String, duration: Double)] = [
+            ("fart", "💩", "Пук", "Fart", 1.55),
+            ("applause", "👏", "Аплодисменты", "Applause", 4.8),
+            ("laugh", "😂", "Смех", "Laughter", 3.75),
+            ("party", "🎉", "Праздник", "Party", 4.4),
+            ("trombone", "😢", "Тромбон", "Trombone", 4.73),
+            ("drums", "🥁", "Ба-дум-тсс", "Ba Dum Tss", 2.81),
+            ("horn", "📯", "Гудок", "Air Horn", 2.01),
+            ("crickets", "🦗", "Сверчки", "Crickets", 3.68),
+            ("bell", "🔔", "Динь", "Ding", 2.96)
         ]
-        let builtIn = names.enumerated().map { index, item in
-            return AstraSound(source: .builtIn(Int32(index)), name: isRussian ? item.ru : item.en, emoji: item.emoji, duration: Double(AstraSoundpadBuiltInLength(Int32(index))) / sampleRate)
+        let builtIn = items.map { item in
+            return AstraSound(source: .builtIn("astra_sound_" + item.file), name: isRussian ? item.ru : item.en, emoji: item.emoji, duration: item.duration)
         }
         let own = entries.map { entry -> AstraSound in
             let (emoji, name) = splitName(entry.name)
@@ -143,22 +149,21 @@ public enum AstraSoundpad {
             })
         }
         switch sound.source {
-        case let .builtIn(number):
-            if let data = rendered[number] {
+        case let .builtIn(file):
+            if let data = builtInData[file] {
                 finish(data)
                 return
             }
+            let path = getAppBundle().path(forResource: file, ofType: "mp3")
             queue.async {
-                let count = AstraSoundpadBuiltInLength(number)
-                var data = Data(count: count * 2)
-                let isRendered = count != 0 && data.withUnsafeMutableBytes { buffer -> Bool in
-                    return AstraSoundpadBuiltInRender(number, buffer.bindMemory(to: Int16.self).baseAddress)
+                let data = path.flatMap { decode(path: $0) }.map { samples in
+                    return samples.withUnsafeBufferPointer { Data(buffer: $0) }
                 }
                 Queue.mainQueue().async {
-                    if isRendered {
-                        rendered[number] = data
+                    if let data {
+                        builtInData[file] = data
                     }
-                    finish(isRendered ? data : nil)
+                    finish(data)
                 }
             }
         case let .own(id):
