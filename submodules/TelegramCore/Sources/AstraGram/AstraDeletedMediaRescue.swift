@@ -213,6 +213,7 @@ public final class AstraDeletedMediaRescue {
     private var restoreDisposable: Disposable?
     private var prefetchDisposable: Disposable?
     private var networkTypeDisposable: Disposable?
+    private let viewOnceDisposable = MetaDisposable()
 
     init(postbox: Postbox, networkType: Signal<NetworkType, NoError>) {
         self.rescueFetches = AstraFetchQueue(queue: self.queue, limit: 16, timeout: 30.0 * 60.0)
@@ -293,8 +294,10 @@ public final class AstraDeletedMediaRescue {
         |> deliverOn(queue)).start(next: { _ in
             AstraDeletedMediaRescue.restore(mediaBox: mediaBox, directory: keptDirectory)
         })
+        let viewOnceDisposable = self.viewOnceDisposable
         queue.after(5.0, {
             AstraDeletedMediaRescue.restore(mediaBox: mediaBox, directory: keptDirectory)
+            viewOnceDisposable.set(AstraViewOnceRestore.keepCachedOnce(postbox: postbox).start())
         })
     }
 
@@ -303,6 +306,7 @@ public final class AstraDeletedMediaRescue {
         self.restoreDisposable?.dispose()
         self.prefetchDisposable?.dispose()
         self.networkTypeDisposable?.dispose()
+        self.viewOnceDisposable.dispose()
         self.rescueFetches.dispose()
         self.prefetches.dispose()
     }
@@ -383,7 +387,12 @@ public final class AstraDeletedMediaRescue {
     }
 
     private static func resources(of message: Message) -> [(Media, MediaResource, MediaResourceUserContentType)] {
-        guard message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.isSelfExpiring, !message.isCopyProtectedAtSource else {
+        guard message.id.peerId.namespace != Namespaces.Peer.SecretChat else {
+            return []
+        }
+        // The server gives view-once media out only once: what the chat keeps of it is kept here too. Nothing else that
+        // expires or is protected is.
+        if !(message.containsSecretMedia && AstraSelfDestructingMedia.keepsMedia(of: message)) && (message.isSelfExpiring || message.isCopyProtectedAtSource) {
             return []
         }
         return AstraDeletedMediaRescue.resources(media: message.media)

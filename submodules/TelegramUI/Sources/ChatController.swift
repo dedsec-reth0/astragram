@@ -340,6 +340,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     let chatWallpaperPromise = Promise<TelegramWallpaper?>()
     
     var chatTitleView: ChatNavigationBarTitleView?
+    /// AstraGram: what the chat hides, while it is shown (ChatControllerAstraReveal.swift).
+    var astraReveal: AstraChatReveal?
+    var astraRevealDisposable: Disposable?
+    var astraRevealFeedback: HapticFeedback?
+    let astraUnsentTracker = AstraUnsentTracker()
+    var astraUnsentMessagesDisposable: Disposable?
     /// Set by a tap on the header's title pill or avatar, just before the `.openChatInfo` it sends, which takes it at once.
     var openChatInfoFromHeader = false
     /// The profile `.openChatInfo` pushed for a header tap: only its push expands (the push waits for the profile to be
@@ -6163,6 +6169,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.chatTitleView?.longTapAction = { [weak self] in
             if let strongSelf = self, let peerView = strongSelf.contentData?.state.peerView, let peer = peerView.peers[peerView.peerId], peer.restrictionText(platform: "ios", contentSettings: strongSelf.context.currentContentSettings.with { $0 }) == nil && !strongSelf.presentationInterfaceState.isNotAccessible {
                 if case .standard(.previewing) = strongSelf.mode {
+                } else if strongSelf.astraToggleReveal() {
                 } else {
                     strongSelf.interfaceInteraction?.beginMessageSearch(.everything, "")
                 }
@@ -6547,6 +6554,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
         self.navigationItem.titleView = self.chatTitleView
         self.chatTitleView?.tapAction = { [weak self] in
+            if let self, self.astraReveal != nil {
+                self.astraEndReveal()
+                return
+            }
             self?.openChatInfoFromHeader = true
             self?.navigationButtonAction(.openChatInfo(expandAvatar: false, section: nil))
         }
@@ -7141,6 +7152,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.astraRevealDisposable?.dispose()
+        self.astraUnsentMessagesDisposable?.dispose()
         self.isOnScreenPromise.set(false)
         let _ = ChatControllerCount.modify { value in
             return value - 1
@@ -9272,6 +9285,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: text, timeout: 3.0, customUndoText: nil), action: { _ in return false }), in: .current)
     }
 
+    /// AstraGram ghost mode: view-once media cannot be sent via schedule and goes out at once, which may show the account
+    /// online for a moment. The user counts on ghost mode, so a notice says so.
+    func astraNoteSentWithoutSchedule() {
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - self.astraLastDroppedSend < 0.3 || now - astraLastSendViaScheduleNotice < 1.0 {
+            return
+        }
+        astraLastSendViaScheduleNotice = now
+        let isRussian = self.presentationData.strings.baseLanguageCode.astraUsesRussianTexts
+        let text = isRussian ? "Одноразовое отправлено сразу: отложить его Telegram не даёт. Вы могли на мгновение появиться «в сети»" : "View-once media was sent at once: Telegram does not let it be scheduled. You may have appeared online for a moment"
+        self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: text, timeout: 5.0, customUndoText: nil), action: { _ in return false }), in: .current)
+    }
+
     func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting astraRequestedSilent: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
         // AstraGram: "send without sound" by default (Settings → AstraGram → Chats).
         let silentPosting = astraRequestedSilent || AstraGramSettings.current.sendSilentlyByDefault
@@ -9280,7 +9306,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         var scheduleTime = scheduleTime
         // Messages that already have a time keep it: `sendMessages` comes here again after the user has picked one.
         let astraHasScheduleTime = messages.contains(where: { $0.attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute }) })
-        if !astraHasScheduleTime, self.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone) {
+        if !astraHasScheduleTime, self.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone), astraHasMediaTimer(messages) {
+            Queue.mainQueue().after(0.15, { [weak self] in
+                self?.astraNoteSentWithoutSchedule()
+            })
+        } else if !astraHasScheduleTime, self.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone) {
             // By the server's clock: a device clock that is behind would put the time less than 10 seconds ahead.
             let astraDelay = astraScheduleDelay(for: messages)
             let astraScheduleTime = Int32(self.context.account.network.globalTime) + astraDelay
@@ -9585,7 +9615,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
                 // AstraGram ghost mode: sent via schedule, the message does not appear here now, so nothing may wait for it
                 // (the photo screen closes when `completion` runs).
-                if strongSelf.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone) {
+                if strongSelf.astraSendsViaSchedule(scheduleTime: scheduleTime, postpone: postpone), !astraHasMediaTimer(items.map(\.message)) {
                     skipAddingTransitions = true
                 }
                 if !animateTransition {

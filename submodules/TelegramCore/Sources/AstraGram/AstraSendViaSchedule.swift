@@ -41,6 +41,18 @@ public func astraScheduleDelay(for messages: [EnqueueMessage]) -> Int32 {
     return astraSendViaScheduleDelay + Int32(max(6.0, ceil(megabytes * 0.7))) + 1
 }
 
+/// Whether one of the messages is media with a timer (view-once or self-destructing). Telegram does not accept such media
+/// for a later time, its own app offers no scheduling for them either: scheduled, they fail to send. The timer of a
+/// message that is not sent yet is an `AutoremoveTimeoutMessageAttribute` in a cloud chat too.
+public func astraHasMediaTimer(_ messages: [EnqueueMessage]) -> Bool {
+    return messages.contains(where: { message in
+        guard case let .message(_, attributes, _, mediaReference, _, _, _, _, _, _) = message, mediaReference != nil else {
+            return false
+        }
+        return attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute })
+    })
+}
+
 /// The messages "Send via schedule" scheduled by itself. Once the server sends one it arrives like any scheduled
 /// message, which is announced with a sound and a banner; the user has just sent it and needs neither. A message the
 /// user scheduled for later is not here and is announced as always.
@@ -81,13 +93,16 @@ public enum AstraAutoScheduledMessages {
 /// seconds ahead, so sending them does not show the account online.
 ///
 /// Sent at once, as before: secret chats and Saved Messages; paid messages, monoforums and groups the account is not in,
-/// where Telegram offers no scheduling. A message that already has a time keeps it.
+/// where Telegram offers no scheduling; view-once and self-destructing media (`astraHasMediaTimer`). A message that already has a time keeps it.
 public func astraEnqueueMessagesViaSchedule(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
     let settings = AstraGramSettings.current
     guard settings.sendViaSchedule, settings.hideOnlineStatus, peerId.namespace != Namespaces.Peer.SecretChat, peerId != account.peerId else {
         return enqueueMessages(account: account, peerId: peerId, messages: messages)
     }
     if messages.contains(where: { message in message.attributes.contains(where: { $0 is PaidStarsMessageAttribute }) }) {
+        return enqueueMessages(account: account, peerId: peerId, messages: messages)
+    }
+    if astraHasMediaTimer(messages) {
         return enqueueMessages(account: account, peerId: peerId, messages: messages)
     }
     return account.postbox.transaction { transaction -> Bool in

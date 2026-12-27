@@ -301,6 +301,10 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
         },
         storedMessageHistoryAnchor: { transaction, peerId, _, anchor in
             return storedMessageHistoryAnchor(transaction: transaction, peerId: peerId, anchor: anchor)
+        },
+        // AstraGram: opened view-once media the server no longer has stays, whichever way its copy of the message comes.
+        messageVersionOverStored: { message, stored in
+            return AstraSelfDestructingMedia.version(of: message, over: stored)
         }
     )
 }()

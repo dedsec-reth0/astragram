@@ -1376,6 +1376,7 @@ public class Account {
         self.networkStatsContext = NetworkStatsContext(postbox: postbox)
         
         self.peerInputActivityManager = PeerInputActivityManager()
+        AstraHiddenEvents.register(accountPeerId: peerId, mediaBox: postbox.mediaBox)
         
         if !supplementary {
             self.filteredStorySubscriptionsContext = StorySubscriptionsContext(accountPeerId: peerId, postbox: postbox, network: network, isHidden: false)

@@ -110,7 +110,9 @@ private enum AstraOwnProfileEntry: ItemListNodeEntry {
             case .check, .reset:
                 icon = nil
             }
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+            // A price stands under its title: beside it, AstraGram's name would be cut off.
+            let labelStyle: ItemListDisclosureLabelStyle = row == .phonePrice && !label.isEmpty ? .detailText : .text
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: title, label: label, labelStyle: labelStyle, sectionId: self.section, style: .blocks, action: {
                 arguments.open(row)
             })
         case let .check(_, _, title, value):

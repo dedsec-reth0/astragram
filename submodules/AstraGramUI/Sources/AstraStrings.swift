@@ -56,8 +56,13 @@ public struct AstraStrings {
     public var keepDeletedInChat: String { t("Показывать удалённые в чате", "Keep Deleted in Chat") }
     public var saveInChannels: String { t("Сохранять и в каналах", "Also in Channels") }
     public var showPreviousText: String { t("Старый текст над изменённым", "Old Text Above Edited") }
+    public var chatReveal: String { t("Изнанка чата", "Reverse Side of a Chat") }
     public var saveEdits: String { t("Сохранять историю правок", "Save Edit History") }
     public var keepSelfDestructing: String { t("Не сжигать одноразовые медиа", "Keep View-Once Media") }
+    public var restoreViewOnce: String { t("Вернуть пропавшие одноразовые", "Restore Lost View-Once Media") }
+    public func restoreViewOnceDone(_ count: Int) -> String {
+        return count > 0 ? t("Одноразовых медиа возвращено: \(count)", "View-once media restored: \(count)") : t("Возвращать нечего: файлов пропавших одноразовых медиа на устройстве нет", "Nothing to restore: no files of lost view-once media are left on this device")
+    }
     public var deletedMessages: String { t("Удалённые сообщения", "Deleted Messages") }
     public var antiDeleteFooter: String { t("Удалённые собеседниками сообщения и одноразовые медиа остаются у вас. Хранятся только на этом устройстве.", "Messages others delete and view-once media stay with you. Stored only on this device.") + t(" Фото и видео из удалённых сообщений хранятся отдельно от кэша Telegram: «Очистить кэш» их не удаляет.", " Photos and videos from deleted messages are kept apart from Telegram's cache, so Clear Cache does not remove them.") + t(" Чтобы они успели сохраниться, новые фото, голосовые и кружки скачиваются сразу (фото каналов — только по Wi-Fi). Сообщения, которые убрал таймер автоудаления чата, не сохраняются.", " So that they are saved in time, new photos, voice and round video messages are downloaded right away (channel photos on Wi-Fi only). Messages removed by a chat's auto-delete timer are not kept.") }
     public var ghostExceptions: String { t("Исключения", "Exceptions") }
@@ -194,7 +199,7 @@ public struct AstraStrings {
     public var ghostButtonHint: String { t("", "") }
     public var markReadAfterReaction: String { t("Читать при реакции", "Read When Reacting") }
     public var sendViaSchedule: String { t("Отправлять через отложку", "Send via Schedule") }
-    public var sendViaScheduleFooter: String { t("Сообщения уходят как отложенные через 12 секунд — так отправка не показывает вас «в сети».", "Messages are sent as scheduled in 12 seconds, so sending doesn't show you online.") }
+    public var sendViaScheduleFooter: String { t("Сообщения уходят как отложенные через 12 секунд — так отправка не показывает вас «в сети». Одноразовые и исчезающие медиа Telegram отложить не даёт: они уходят сразу, и вы можете на мгновение появиться «в сети».", "Messages are sent as scheduled in 12 seconds, so sending doesn't show you online. Telegram does not let view-once and self-destructing media be scheduled: they are sent at once, and you may appear online for a moment.") }
     public var privacyHeader: String { t("ОГРАНИЧЕНИЯ", "RESTRICTIONS") }
     public var removeCopyRestrictions: String { t("Снять запрет копирования", "Remove Copy Restrictions") }
     public var allowScreenshots: String { t("Разрешить скриншоты", "Allow Screenshots") }
@@ -566,6 +571,7 @@ public struct AstraStrings {
     // The Money screen.
     public var money: String { "Money" }
     public var moneyTopUp: String { t("Пополнить", "Add Funds") }
+    public var moneyToppedUp: String { t("Пополнение", "Top-up") }
     public var moneySend: String { t("Отправить", "Send") }
     public var moneyOperations: String { t("Операции", "Transactions") }
     public var moneyCollectibles: String { t("Коллекционное", "Collectibles") }

@@ -227,6 +227,10 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var soundpadInCalls: Bool = true
     /// Deleted messages kept in the chat are drawn half transparent.
     public var dimDeletedMessages: Bool = false
+    /// Holding a chat's title shows what the chat hides (AstraHiddenEvents.swift): ordinary messages fade, deleted and
+    /// edited ones stay, and removed reactions, former names and unsent messages appear in their places. Off: nothing of
+    /// it is saved, and holding the title searches the chat, as in Telegram.
+    public var chatReveal: Bool = true
     /// Spoilers in messages are shown without a tap.
     public var revealSpoilers: Bool = false
     /// Messages are sent without sound unless the user chooses otherwise.
@@ -641,6 +645,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.voiceEffectInRecordings = try container.decodeIfPresent(Bool.self, forKey: .voiceEffectInRecordings) ?? d.voiceEffectInRecordings
         self.soundpadInCalls = try container.decodeIfPresent(Bool.self, forKey: .soundpadInCalls) ?? d.soundpadInCalls
         self.dimDeletedMessages = try container.decodeIfPresent(Bool.self, forKey: .dimDeletedMessages) ?? d.dimDeletedMessages
+        self.chatReveal = try container.decodeIfPresent(Bool.self, forKey: .chatReveal) ?? d.chatReveal
         self.revealSpoilers = try container.decodeIfPresent(Bool.self, forKey: .revealSpoilers) ?? d.revealSpoilers
         self.sendSilentlyByDefault = try container.decodeIfPresent(Bool.self, forKey: .sendSilentlyByDefault) ?? d.sendSilentlyByDefault
         self.hidePremiumStatuses = try container.decodeIfPresent(Bool.self, forKey: .hidePremiumStatuses) ?? d.hidePremiumStatuses
