@@ -1181,6 +1181,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   };
   const pay = (id, payload, stars, charge, extra = {}) => update({ message_id: 900, date: seconds(), from: person(id), chat: { id, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: stars, invoice_payload: payload, telegram_payment_charge_id: charge, ...extra } });
   const state = async (d) => (await plus(d, {})).body;
+  const seen = async (d, id) => (await post('/api/gifts', { check: [id] }, { authorization: 'Bearer ' + TOKENS[d] })).body;
   const kvOff = async (on) => update({ message_id: 905, from: admin, chat: { id: admin.id, type: 'private' }, text: on ? '/plus on' : '/plus off' });
   const month = (n) => ({ subscription_expiration_date: seconds() + n * 86400, is_recurring: true, is_first_recurring: true });
 
@@ -1189,6 +1190,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('plus: no look without it', (await plus('A', { look: { badge: 'plus' } })).status, 403);
   sent.length = 0;
   await update({ message_id: 901, from: person(100), chat: { id: 100, type: 'private' }, text: '/plus on' });
+  check('plus: the app offers nothing yet', (await seen('A', 200)).plusOffered, false);
   check('plus: only the admin turns it on', (await state('A')).sales, false);
   await update({ message_id: 902, from: admin, chat: { id: admin.id, type: 'private' }, text: '/plus on' });
   r = await state('A');
@@ -1213,7 +1215,6 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('plus: renewed quietly', [(await state('A')).until > seconds() + 29 * 86400, sent.some((m) => m.chat_id === 100)], [true, false]);
 
   check('plus: look and number', [(await plus('A', { look: { name: [255, 65280], badge: 'plus', frame: 'Bad Name', x: 1 }, number: 777 })).body.look, (await state('A')).number], [{ name: [255, 65280], badge: 'plus' }, 777]);
-  const seen = async (d, id) => (await post('/api/gifts', { check: [id] }, { authorization: 'Bearer ' + TOKENS[d] })).body;
   r = await seen('C', 100);
   check('plus: others see it', [r.plus[100], r.first], [{ name: [255, 65280], badge: 'plus', number: 777 }, [100, 200]]);
 

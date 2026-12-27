@@ -205,6 +205,11 @@ public enum AstraOwnProfile {
         return AstraOwnProfile.changesPipe.signal()
     }
 
+    /// Something else a profile is drawn with changed (`AstraPlus`).
+    static func notifyChanged() {
+        AstraOwnProfile.changesPipe.putNext(Void())
+    }
+
     // MARK: The own values
 
     private static let cached = Atomic<[PeerId: AstraOwnProfileValues]>(value: [:])

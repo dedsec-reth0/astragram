@@ -1,0 +1,857 @@
+import Foundation
+import UIKit
+import Display
+import AsyncDisplayKit
+import SwiftSignalKit
+import TelegramCore
+import TelegramPresentationData
+import AccountContext
+import AvatarNode
+import ItemListUI
+import ComponentFlow
+import ButtonComponent
+import MultilineTextComponent
+import TelegramStringFormatting
+
+/// What the server says about the account's Plus (`/api/plus`).
+private struct AstraPlusState: Equatable {
+    var isOnSale: Bool
+    var month: Int
+    var forever: Int
+    var foreverLater: Int
+    /// Places left at the first buyers' price.
+    var early: Int
+    var isActive: Bool
+    var isForever: Bool
+    var until: Int32
+    var renews: Bool
+    /// Stars the last payment can still give back; 0: nothing.
+    var refund: Int
+    var giftsPaidFrom: Int32
+    var look: AstraPlusLook
+
+    init?(_ object: [String: Any]) {
+        func int(_ value: Any?) -> Int {
+            return (value as? NSNumber)?.intValue ?? 0
+        }
+        guard let prices = object["prices"] as? [String: Any], int(prices["month"]) > 0, int(prices["forever"]) > 0 else {
+            return nil
+        }
+        self.isOnSale = object["sales"] as? Bool ?? false
+        self.month = int(prices["month"])
+        self.forever = int(prices["forever"])
+        self.foreverLater = int(prices["foreverLater"])
+        self.early = int(prices["early"])
+        self.isActive = object["active"] as? Bool ?? false
+        self.isForever = object["forever"] as? Bool ?? false
+        self.until = Int32(clamping: int(object["until"]))
+        self.renews = object["renews"] as? Bool ?? false
+        self.refund = int(object["refund"])
+        self.giftsPaidFrom = Int32(clamping: int(object["giftsPaidFrom"]))
+        self.look = AstraStreakBot.plusLook(object["look"] as? [String: Any] ?? [:], number: Int64(int(object["number"])))
+        self.look.isFirst = object["first"] as? Bool == true ? true : nil
+    }
+
+    var canBuyForever: Bool {
+        return self.isOnSale && !self.isForever
+    }
+
+    /// A month that does not renew can be bought again; one that does renews by itself.
+    var canBuyMonth: Bool {
+        return self.isOnSale && !self.isForever && !self.renews
+    }
+}
+
+/// The screen's work with the server. Main queue only.
+private final class AstraPlusModel {
+    private let context: AccountContext
+    private var state: AstraPlusState?
+    private var draft: AstraPlusLook
+
+    let statePromise = ValuePromise<AstraPlusState?>(nil, ignoreRepeated: true)
+    let draftPromise: ValuePromise<AstraPlusLook>
+    let isLinked: ValuePromise<Bool>
+    var navigationController: (() -> NavigationController?)?
+
+    private var isSaving = false
+    private var isSaveWaiting = false
+    /// Ends the wait for a payment when another one starts or the screen goes.
+    private var paymentWait = 0
+    private var isBusy = false
+
+    init(context: AccountContext) {
+        self.context = context
+        let accountPeerId = context.account.peerId
+        // Before the first purchase the screen shows what there is to buy.
+        var draft = AstraPlus.look(peerId: accountPeerId, accountPeerId: accountPeerId) ?? AstraPlusLook()
+        draft.isFirst = nil
+        if draft.isEmpty {
+            draft = AstraPlusModel.showcase
+        }
+        self.draft = draft
+        self.draftPromise = ValuePromise(draft, ignoreRepeated: true)
+        self.isLinked = ValuePromise(AstraStreakBot.isLinked(accountPeerId: accountPeerId), ignoreRepeated: true)
+    }
+
+    private static let showcase = AstraPlusLook(name: AstraPlusNameColors.candy.colors, badge: AstraPlus.badge, frame: AstraPlusFrame.neon.rawValue, background: AstraPlusBackground.night.rawValue)
+
+    private var strings: AstraStrings {
+        return AstraStrings(self.context.sharedContext.currentPresentationData.with { $0 }.strings)
+    }
+
+    private func request(_ body: [String: Any], completion: @escaping (AstraPlusState?, [String: Any]?, Int) -> Void) {
+        guard AstraStreakBot.isAvailable else {
+            completion(nil, nil, 0)
+            return
+        }
+        AstraStreakBot.publicRequest(path: "/api/plus", accountPeerId: self.context.account.peerId, body: body, completion: { object, status in
+            Queue.mainQueue().async {
+                completion(object.flatMap(AstraPlusState.init), object, status)
+            }
+        })
+    }
+
+    private func apply(_ state: AstraPlusState) {
+        let accountPeerId = self.context.account.peerId
+        let wasActive = self.state?.isActive
+        self.state = state
+        self.statePromise.set(state)
+        self.isLinked.set(true)
+
+        let first = AstraPlusLook(isFirst: state.look.isFirst)
+        AstraPlus.setLook(state.isActive ? state.look : first, userId: accountPeerId.id._internalGetInt64Value(), accountPeerId: accountPeerId)
+        if state.isActive {
+            AstraPlus.setOffered(true, accountPeerId: accountPeerId)
+        }
+
+        if wasActive == false && state.isActive {
+            // Just bought: what the person tried on is what others see from now on.
+            self.draft.number = state.look.number
+            self.draftPromise.set(self.draft)
+            self.save()
+        } else if wasActive == nil {
+            var look = state.look
+            look.isFirst = nil
+            if state.isActive || !look.isEmpty {
+                self.draft = look
+                self.draftPromise.set(look)
+            }
+        }
+    }
+
+    func load() {
+        guard AstraStreakBot.isLinked(accountPeerId: self.context.account.peerId) else {
+            self.isLinked.set(false)
+            return
+        }
+        self.request([:], completion: { [weak self] state, _, status in
+            guard let self else {
+                return
+            }
+            if let state {
+                self.apply(state)
+            } else if status == 401 {
+                self.isLinked.set(false)
+            } else {
+                astraToast(context: self.context, self.strings.plusFailed)
+            }
+        })
+    }
+
+    func connect() {
+        let strings = self.strings
+        let alert = UIAlertController(title: strings.moneyConnectTitle, message: strings.plusConnectText(bot: AstraStreakBot.username), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: strings.moneyConnect, style: .default, handler: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            AstraStreakBot.linkSilently(context: self.context, completion: { [weak self] _ in
+                // The server may take a moment to know the new token.
+                Queue.mainQueue().after(5.0, {
+                    self?.load()
+                })
+            })
+        }))
+        alert.astraFollowTheme(self.context)
+        astraTopViewController()?.present(alert, animated: true)
+    }
+
+    // MARK: The look
+
+    var currentDraft: AstraPlusLook {
+        return self.draft
+    }
+
+    /// Shows a change at once; with Plus others see it too.
+    func change(_ f: (inout AstraPlusLook) -> Void) {
+        f(&self.draft)
+        self.draftPromise.set(self.draft)
+        AstraHaptics.toggle()
+        if self.state?.isActive == true {
+            self.save()
+        }
+    }
+
+    /// One save at a time, so an older look cannot land after a newer one.
+    private func save() {
+        if self.isSaving {
+            self.isSaveWaiting = true
+            return
+        }
+        self.isSaving = true
+        var look: [String: Any] = [:]
+        if let name = self.draft.name {
+            look["name"] = name.map { NSNumber(value: $0) }
+        }
+        look["badge"] = self.draft.badge
+        look["frame"] = self.draft.frame
+        look["background"] = self.draft.background
+        self.request(["look": look], completion: { [weak self] state, _, _ in
+            guard let self else {
+                return
+            }
+            self.isSaving = false
+            if self.isSaveWaiting {
+                self.isSaveWaiting = false
+                self.save()
+                return
+            }
+            if let state {
+                self.apply(state)
+            } else {
+                astraToast(context: self.context, self.strings.plusFailed)
+                // Back to what others really see.
+                if var look = self.state?.look {
+                    look.isFirst = nil
+                    self.draft = look
+                    self.draftPromise.set(look)
+                }
+            }
+        })
+    }
+
+    func pickNumber() {
+        let strings = self.strings
+        guard self.state?.isActive == true else {
+            astraToast(context: self.context, strings.plusNumberNeeds)
+            return
+        }
+        astraOwnProfilePrompt(context: self.context, title: strings.plusNumber, message: strings.plusNumberHint, value: self.draft.number.map { "\($0)" }, keyboardType: .numberPad, apply: { [weak self] text in
+            guard let number = Int32(text), number > 0, number <= AstraPlus.maxNumber else {
+                return false
+            }
+            self?.request(["number": Int(number)], completion: { [weak self] state, _, status in
+                guard let self else {
+                    return
+                }
+                if let state {
+                    self.draft.number = state.look.number
+                    self.draftPromise.set(self.draft)
+                    self.apply(state)
+                    AstraHaptics.success()
+                } else {
+                    astraToast(context: self.context, status == 409 ? self.strings.plusNumberTaken : self.strings.plusFailed)
+                }
+            })
+            return true
+        }, clear: {})
+    }
+
+    // MARK: Payments
+
+    /// Telegram's own payment sheet for the server's invoice. The server learns of the payment from Telegram, so it is asked
+    /// until it knows.
+    func buy(_ kind: String) {
+        guard AstraStreakBot.isLinked(accountPeerId: self.context.account.peerId) else {
+            self.connect()
+            return
+        }
+        if self.isBusy {
+            return
+        }
+        self.isBusy = true
+        let isRussian = self.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+        let before = self.state
+        self.request(["buy": kind, "lang": isRussian ? "ru" : "en"], completion: { [weak self] state, object, status in
+            guard let self else {
+                return
+            }
+            self.isBusy = false
+            guard let link = object?["link"] as? String, link.hasPrefix("https://t.me/") else {
+                astraToast(context: self.context, self.strings.plusFailed)
+                if status == 409 {
+                    // The price or the sale has changed.
+                    self.load()
+                }
+                return
+            }
+            if let state {
+                self.apply(state)
+            }
+            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+            self.context.sharedContext.openExternalUrl(context: self.context, urlContext: .generic, url: link, forceExternal: false, presentationData: presentationData, navigationController: self.navigationController?(), dismissInput: {})
+            self.paymentWait += 1
+            self.waitForPayment(self.paymentWait, before: state ?? before, attempt: 0)
+        })
+    }
+
+    private func waitForPayment(_ id: Int, before: AstraPlusState?, attempt: Int) {
+        // About three minutes; opening the screen again asks too.
+        guard attempt < 60 else {
+            return
+        }
+        Queue.mainQueue().after(3.0, { [weak self] in
+            guard let self, self.paymentWait == id else {
+                return
+            }
+            self.request([:], completion: { [weak self] state, _, _ in
+                guard let self, self.paymentWait == id else {
+                    return
+                }
+                if let state, state.isActive, before?.isActive != true || state.isForever != before?.isForever || state.until != before?.until {
+                    self.paymentWait += 1
+                    self.apply(state)
+                    AstraHaptics.success()
+                    astraToast(context: self.context, self.strings.plusBought)
+                } else {
+                    self.waitForPayment(id, before: before, attempt: attempt + 1)
+                }
+            })
+        })
+    }
+
+    private func confirm(title: String, text: String, isDestructive: Bool, body: [String: Any], done: String) {
+        let alert = UIAlertController(title: title, message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: title, style: isDestructive ? .destructive : .default, handler: { [weak self] _ in
+            guard let self, !self.isBusy else {
+                return
+            }
+            self.isBusy = true
+            self.request(body, completion: { [weak self] state, _, _ in
+                guard let self else {
+                    return
+                }
+                self.isBusy = false
+                if let state {
+                    self.apply(state)
+                    astraToast(context: self.context, done)
+                } else {
+                    astraToast(context: self.context, self.strings.plusFailed)
+                }
+            })
+        }))
+        alert.astraFollowTheme(self.context)
+        astraTopViewController()?.present(alert, animated: true)
+    }
+
+    func cancelRenewal() {
+        let strings = self.strings
+        self.confirm(title: strings.plusCancel, text: strings.plusCancelText, isDestructive: false, body: ["cancel": true], done: strings.plusCanceled)
+    }
+
+    func refund() {
+        guard let stars = self.state?.refund, stars > 0 else {
+            return
+        }
+        let strings = self.strings
+        self.confirm(title: strings.plusRefund(stars), text: strings.plusRefundText, isDestructive: true, body: ["refund": true], done: strings.plusRefunded)
+    }
+}
+
+// MARK: - The screen
+
+private enum AstraPlusRow: Int {
+    case name
+    case frame
+    case background
+    case number
+}
+
+private enum AstraPlusCommand: Int {
+    case connect
+    case terms
+    case cancel
+    case refund
+}
+
+private final class AstraPlusArguments {
+    let context: AccountContext
+    let buy: (String) -> Void
+    let open: (AstraPlusRow) -> Void
+    let setBadge: (Bool) -> Void
+    let run: (AstraPlusCommand) -> Void
+
+    init(context: AccountContext, buy: @escaping (String) -> Void, open: @escaping (AstraPlusRow) -> Void, setBadge: @escaping (Bool) -> Void, run: @escaping (AstraPlusCommand) -> Void) {
+        self.context = context
+        self.buy = buy
+        self.open = open
+        self.setBadge = setBadge
+        self.run = run
+    }
+}
+
+private struct AstraPlusButton: Equatable {
+    var kind: String
+    var title: String
+}
+
+private enum AstraPlusEntry: ItemListNodeEntry {
+    case preview(peer: EnginePeer?, look: AstraPlusLook, buttons: [AstraPlusButton])
+    case about(text: String)
+    case lookHeader(text: String)
+    case badge(title: String, value: Bool)
+    case row(kind: AstraPlusRow, title: String, value: String)
+    case lookFooter(text: String)
+    case command(kind: AstraPlusCommand, title: String)
+    case footer(text: String)
+
+    var section: ItemListSectionId {
+        switch self {
+        case .preview, .about:
+            return 0
+        case .lookHeader, .badge, .row, .lookFooter:
+            return 1
+        case .command, .footer:
+            return 2
+        }
+    }
+
+    var stableId: Int {
+        switch self {
+        case .preview:
+            return 0
+        case .about:
+            return 1
+        case .lookHeader:
+            return 2
+        case .badge:
+            return 3
+        case let .row(kind, _, _):
+            return 10 + kind.rawValue
+        case .lookFooter:
+            return 20
+        case let .command(kind, _):
+            return 30 + kind.rawValue
+        case .footer:
+            return 40
+        }
+    }
+
+    static func <(lhs: AstraPlusEntry, rhs: AstraPlusEntry) -> Bool {
+        return lhs.stableId < rhs.stableId
+    }
+
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        let arguments = arguments as! AstraPlusArguments
+        switch self {
+        case let .preview(peer, look, buttons):
+            return AstraPlusPreviewItem(context: arguments.context, presentationData: presentationData, peer: peer, look: look, buttons: buttons, sectionId: self.section, buy: arguments.buy)
+        case let .about(text), let .lookFooter(text), let .footer(text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .lookHeader(text):
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+        case let .badge(title, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.setBadge(value)
+            })
+        case let .row(kind, title, value):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value, sectionId: self.section, style: .blocks, action: {
+                arguments.open(kind)
+            })
+        case let .command(kind, title):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: kind == .refund ? .destructive : .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.run(kind)
+            })
+        }
+    }
+}
+
+/// Lists the choices of one part of the look; nil takes it off.
+private func astraPickPlus<T: Equatable>(context: AccountContext, title: String, choices: [T], current: T?, name: (T) -> String, set: @escaping (T?) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let actionSheet = ActionSheetController(presentationData: presentationData)
+    var items: [ActionSheetItem] = [ActionSheetTextItem(title: title)]
+    var all: [T?] = choices
+    all.append(nil)
+    for choice in all {
+        items.append(ActionSheetButtonItem(title: choice.map(name) ?? AstraStrings(presentationData.strings).plusNone, font: choice == current ? .bold : .default, action: { [weak actionSheet] in
+            actionSheet?.dismissAnimated()
+            set(choice)
+        }))
+    }
+    actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, font: .bold, action: { [weak actionSheet] in
+            actionSheet?.dismissAnimated()
+        })
+    ])])
+    context.sharedContext.mainWindow?.present(actionSheet, on: .root, blockInteraction: false, completion: {})
+}
+
+private func astraFullName(_ peer: EnginePeer?) -> String {
+    guard case let .user(user) = peer else {
+        return " "
+    }
+    return [user.firstName, user.lastName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+}
+
+private func astraPlusNameColors(_ look: AstraPlusLook) -> AstraPlusNameColors? {
+    return AstraPlusNameColors.allCases.first(where: { $0.colors == look.name })
+}
+
+/// AstraGram Plus: the look tried on, bought with Telegram Stars and set up. What is tried on before buying stays on this
+/// screen.
+public func astraPlusController(context: AccountContext) -> ViewController {
+    let model = AstraPlusModel(context: context)
+
+    let arguments = AstraPlusArguments(context: context, buy: { kind in
+        model.buy(kind)
+    }, open: { row in
+        let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+        let look = model.currentDraft
+        switch row {
+        case .name:
+            astraPickPlus(context: context, title: strings.plusName, choices: AstraPlusNameColors.allCases, current: astraPlusNameColors(look), name: strings.plusNameColors, set: { value in
+                model.change { $0.name = value?.colors }
+            })
+        case .frame:
+            astraPickPlus(context: context, title: strings.plusFrame, choices: AstraPlusFrame.allCases, current: look.frameStyle, name: strings.plusFrameName, set: { value in
+                model.change { $0.frame = value?.rawValue }
+            })
+        case .background:
+            astraPickPlus(context: context, title: strings.plusBackground, choices: AstraPlusBackground.allCases, current: look.backgroundStyle, name: strings.plusBackgroundName, set: { value in
+                model.change { $0.background = value?.rawValue }
+            })
+        case .number:
+            model.pickNumber()
+        }
+    }, setBadge: { value in
+        model.change { $0.badge = value ? AstraPlus.badge : nil }
+    }, run: { command in
+        switch command {
+        case .connect:
+            model.connect()
+        case .terms:
+            context.sharedContext.applicationBindings.openUrl("\(AstraStreakBot.link)?text=/terms")
+        case .cancel:
+            model.cancelRenewal()
+        case .refund:
+            model.refund()
+        }
+    })
+
+    let signal = combineLatest(queue: .mainQueue(),
+        context.sharedContext.presentationData,
+        model.statePromise.get(),
+        model.draftPromise.get(),
+        model.isLinked.get(),
+        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+    )
+    |> map { presentationData, state, look, isLinked, peer -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let strings = AstraStrings(presentationData.strings)
+        func date(_ timestamp: Int32) -> String {
+            return stringForMediumDate(timestamp: timestamp, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, withTime: false)
+        }
+
+        var buttons: [AstraPlusButton] = []
+        if let state {
+            if state.canBuyMonth {
+                buttons.append(AstraPlusButton(kind: "month", title: strings.plusMonth(state.month)))
+            }
+            if state.canBuyForever {
+                buttons.append(AstraPlusButton(kind: "forever", title: strings.plusForever(state.forever)))
+            }
+        }
+
+        var about = strings.plusAbout
+        if let state {
+            if state.isActive {
+                about = state.isForever ? strings.plusActiveForever : strings.plusActiveUntil(date(state.until), renews: state.renews)
+            } else if !state.isOnSale {
+                about = strings.plusNotOnSale
+            }
+            if state.canBuyForever && state.early > 0 {
+                about += "\n\n" + strings.plusEarly(price: state.forever, later: state.foreverLater, left: state.early)
+            }
+        } else if isLinked {
+            about += "\n\n" + strings.plusLoading
+        }
+
+        var entries: [AstraPlusEntry] = [
+            .preview(peer: peer, look: look, buttons: buttons),
+            .about(text: about),
+            .lookHeader(text: strings.plusLookHeader),
+            .badge(title: strings.plusBadge, value: look.hasBadge),
+            .row(kind: .name, title: strings.plusName, value: look.name == nil ? strings.plusNone : (astraPlusNameColors(look).map(strings.plusNameColors) ?? strings.plusOwnColors)),
+            .row(kind: .frame, title: strings.plusFrame, value: look.frameStyle.map(strings.plusFrameName) ?? strings.plusNone),
+            .row(kind: .background, title: strings.plusBackground, value: look.backgroundStyle.map(strings.plusBackgroundName) ?? strings.plusNone),
+            .row(kind: .number, title: strings.plusNumber, value: look.number.map { "№\($0)" } ?? strings.plusNone),
+            .lookFooter(text: strings.plusNumberHint)
+        ]
+        if !isLinked {
+            entries.append(.command(kind: .connect, title: strings.moneyConnect))
+        }
+        entries.append(.command(kind: .terms, title: strings.plusTerms))
+        var footer: [String] = []
+        if let state {
+            if state.isActive && !state.isForever && state.renews {
+                entries.append(.command(kind: .cancel, title: strings.plusCancel))
+            }
+            if state.refund > 0 {
+                entries.append(.command(kind: .refund, title: strings.plusRefund(state.refund)))
+            }
+            if !buttons.isEmpty {
+                footer.append(strings.plusPaymentHint)
+            }
+            if state.giftsPaidFrom > 0 {
+                footer.append(state.isActive ? strings.plusGiftsActive : strings.plusGifts(from: date(state.giftsPaidFrom)))
+            }
+        }
+        footer.append(strings.plusOthersFree)
+        entries.append(.footer(text: footer.joined(separator: "\n\n")))
+
+        let listPresentationData = ItemListPresentationData(presentationData)
+        let controllerState = ItemListControllerState(presentationData: listPresentationData, title: .text(strings.plus), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: listPresentationData, entries: entries, style: .blocks, animateChanges: false)
+        return (controllerState, (listState, arguments))
+    }
+    let controller = ItemListController(context: context, state: signal)
+    model.navigationController = { [weak controller] in
+        return controller?.navigationController as? NavigationController
+    }
+    model.load()
+    return controller
+}
+
+// MARK: - The preview and the buttons
+
+private final class AstraPlusPreviewItem: ListViewItem, ItemListItem {
+    let context: AccountContext
+    let presentationData: ItemListPresentationData
+    let peer: EnginePeer?
+    let look: AstraPlusLook
+    let buttons: [AstraPlusButton]
+    let sectionId: ItemListSectionId
+    let buy: (String) -> Void
+    let isAlwaysPlain: Bool = true
+
+    init(context: AccountContext, presentationData: ItemListPresentationData, peer: EnginePeer?, look: AstraPlusLook, buttons: [AstraPlusButton], sectionId: ItemListSectionId, buy: @escaping (String) -> Void) {
+        self.context = context
+        self.presentationData = presentationData
+        self.peer = peer
+        self.look = look
+        self.buttons = buttons
+        self.sectionId = sectionId
+        self.buy = buy
+    }
+
+    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
+        async {
+            let node = AstraPlusPreviewItemNode()
+            let layout = AstraPlusPreviewItemNode.layout(item: self, params: params)
+            node.contentSize = layout.contentSize
+            node.insets = layout.insets
+            Queue.mainQueue().async {
+                completion(node, {
+                    return (nil, { _ in
+                        node.apply(item: self, params: params)
+                    })
+                })
+            }
+        }
+    }
+
+    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
+        Queue.mainQueue().async {
+            guard let nodeValue = node() as? AstraPlusPreviewItemNode else {
+                assertionFailure()
+                return
+            }
+            completion(AstraPlusPreviewItemNode.layout(item: self, params: params), { _ in
+                nodeValue.apply(item: self, params: params)
+            })
+        }
+    }
+}
+
+private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode {
+    private static let topInset: CGFloat = 8.0
+    private static let cardHeight: CGFloat = 212.0
+    private static let avatarSize: CGFloat = 96.0
+    private static let buttonHeight: CGFloat = 50.0
+    private static let spacing: CGFloat = 12.0
+
+    private struct Views {
+        let card = UIView()
+        let gradient = CAGradientLayer()
+        let avatar = UIImageView()
+        let frame = AstraPlusFrameView(frame: CGRect())
+        let name = UILabel()
+        let badge = UIImageView()
+        let number = UILabel()
+    }
+
+    /// Made on the main queue: the node itself is not.
+    private var views: Views?
+    private var buttonViews: [String: ComponentView<Empty>] = [:]
+    private var avatarPeer: EnginePeer?
+    private let avatarDisposable = MetaDisposable()
+
+    var tag: ItemListItemTag? {
+        return nil
+    }
+
+    init() {
+        super.init(layerBacked: false)
+    }
+
+    deinit {
+        self.avatarDisposable.dispose()
+    }
+
+    static func layout(item: AstraPlusPreviewItem, params: ListViewItemLayoutParams) -> ListViewItemNodeLayout {
+        var height = topInset + cardHeight + 8.0
+        if !item.buttons.isEmpty {
+            height += spacing + buttonHeight
+        }
+        return ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: height), insets: UIEdgeInsets())
+    }
+
+    private func makeViews() -> Views {
+        if let views = self.views {
+            return views
+        }
+        let views = Views()
+        views.card.clipsToBounds = true
+        views.card.layer.cornerRadius = 26.0
+        views.card.layer.cornerCurve = .continuous
+        views.gradient.type = .radial
+        views.gradient.startPoint = CGPoint(x: 0.5, y: 0.38)
+        views.gradient.endPoint = CGPoint(x: 1.1, y: 1.25)
+        views.card.layer.addSublayer(views.gradient)
+        views.card.addSubview(views.frame)
+        views.card.addSubview(views.avatar)
+        views.card.addSubview(views.name)
+        views.card.addSubview(views.badge)
+        views.card.addSubview(views.number)
+        self.view.addSubview(views.card)
+        self.views = views
+        return views
+    }
+
+    func apply(item: AstraPlusPreviewItem, params: ListViewItemLayoutParams) {
+        let theme = item.presentationData.theme
+        let views = self.makeViews()
+        let sideInset: CGFloat = 16.0
+        let contentX = params.leftInset + sideInset
+        let contentWidth = max(1.0, params.width - params.leftInset - params.rightInset - sideInset * 2.0)
+        let background = item.look.backgroundStyle
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        views.card.frame = CGRect(x: contentX, y: AstraPlusPreviewItemNode.topInset, width: contentWidth, height: AstraPlusPreviewItemNode.cardHeight)
+        views.card.backgroundColor = theme.list.itemBlocksBackgroundColor
+        views.gradient.frame = views.card.bounds
+        views.gradient.isHidden = background == nil
+        if let colors = background?.colors {
+            views.gradient.colors = [UIColor(rgb: colors.inner).cgColor, UIColor(rgb: colors.outer).cgColor]
+        }
+        CATransaction.commit()
+
+        let avatarSize = AstraPlusPreviewItemNode.avatarSize
+        let avatarFrame = CGRect(x: floor((contentWidth - avatarSize) / 2.0), y: 24.0, width: avatarSize, height: avatarSize)
+        views.avatar.frame = avatarFrame
+        if let peer = item.peer, self.avatarPeer != peer {
+            self.avatarPeer = peer
+            self.avatarDisposable.set((peerAvatarCompleteImage(account: item.context.account, peer: peer, size: CGSize(width: avatarSize, height: avatarSize), font: avatarPlaceholderFont(size: 40.0), fullSize: true)
+            |> deliverOnMainQueue).start(next: { [weak self] image in
+                if let image {
+                    self?.views?.avatar.image = image
+                }
+            }))
+        }
+        if let style = item.look.frameStyle {
+            views.frame.isHidden = false
+            views.frame.frame = avatarFrame.insetBy(dx: -AstraPlusFrameView.outset, dy: -AstraPlusFrameView.outset)
+            views.frame.update(style: style)
+        } else {
+            views.frame.isHidden = true
+        }
+
+        // The name and its badge stand in the middle together.
+        let isOnDark = background != nil || theme.overallDarkAppearance
+        let textColor: UIColor = background != nil ? .white : theme.list.itemPrimaryTextColor
+        let name = NSMutableAttributedString(string: astraFullName(item.peer), attributes: [.font: Font.semibold(24.0), .foregroundColor: textColor])
+        if let colors = item.look.name {
+            astraApplyPlusColors(colors, to: name, brightness: isOnDark ? 1.0 : 0.68)
+        }
+        views.name.attributedText = name
+        let badgeSize: CGFloat = item.look.hasBadge ? 26.0 : 0.0
+        let badgeSpacing: CGFloat = item.look.hasBadge ? 4.0 : 0.0
+        let nameWidth = min(contentWidth - 32.0 - badgeSize - badgeSpacing, ceil(views.name.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 32.0)).width))
+        let nameX = floor((contentWidth - nameWidth - badgeSize - badgeSpacing) / 2.0)
+        let nameY = avatarFrame.maxY + 16.0
+        views.name.frame = CGRect(x: nameX, y: nameY, width: nameWidth, height: 30.0)
+        views.badge.isHidden = !item.look.hasBadge
+        if item.look.hasBadge {
+            // By bounds and centre: the badge's pulse scales it.
+            views.badge.bounds = CGRect(x: 0.0, y: 0.0, width: badgeSize, height: badgeSize)
+            views.badge.center = CGPoint(x: nameX + nameWidth + badgeSpacing + badgeSize / 2.0, y: nameY + 15.0)
+            views.badge.image = astraPlusBadgeImage(name: item.look.name, size: badgeSize)
+        }
+        astraUpdatePlusBadgeMotion(views.badge.layer, isOn: item.look.hasBadge)
+
+        views.number.text = item.look.number.map { "№\($0)" } ?? "AstraGram Plus"
+        views.number.font = Font.regular(16.0)
+        views.number.textAlignment = .center
+        views.number.textColor = background != nil ? UIColor(white: 1.0, alpha: 0.75) : theme.list.itemSecondaryTextColor
+        views.number.frame = CGRect(x: 16.0, y: nameY + 32.0, width: contentWidth - 32.0, height: 22.0)
+
+        self.updateButtons(item: item, x: contentX, width: contentWidth)
+    }
+
+    private func updateButtons(item: AstraPlusPreviewItem, x: CGFloat, width: CGFloat) {
+        let theme = item.presentationData.theme
+        for (kind, view) in self.buttonViews where !item.buttons.contains(where: { $0.kind == kind }) {
+            view.view?.removeFromSuperview()
+            self.buttonViews[kind] = nil
+        }
+        guard !item.buttons.isEmpty else {
+            return
+        }
+        let buttonSpacing: CGFloat = 10.0
+        let buttonWidth = floor((width - buttonSpacing * CGFloat(item.buttons.count - 1)) / CGFloat(item.buttons.count))
+        let y = AstraPlusPreviewItemNode.topInset + AstraPlusPreviewItemNode.cardHeight + AstraPlusPreviewItemNode.spacing
+        for (index, button) in item.buttons.enumerated() {
+            // "Forever" is the main one.
+            let isProminent = button.kind == "forever" || item.buttons.count == 1
+            let color = isProminent ? theme.list.itemCheckColors.fillColor : theme.list.itemBlocksBackgroundColor
+            let foreground = isProminent ? theme.list.itemCheckColors.foregroundColor : theme.list.itemPrimaryTextColor
+            let view = self.buttonViews[button.kind] ?? ComponentView<Empty>()
+            self.buttonViews[button.kind] = view
+            let buy = item.buy
+            let size = view.update(transition: .immediate, component: AnyComponent(ButtonComponent(
+                background: ButtonComponent.Background(
+                    style: .glass,
+                    color: color,
+                    foreground: foreground,
+                    pressedColor: color.withMultipliedAlpha(0.9)
+                ),
+                content: AnyComponentWithIdentity(
+                    id: AnyHashable(button.title),
+                    component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: button.title, font: Font.semibold(15.0), textColor: foreground))))
+                ),
+                action: {
+                    buy(button.kind)
+                }
+            )), environment: {}, containerSize: CGSize(width: buttonWidth, height: AstraPlusPreviewItemNode.buttonHeight))
+            if let buttonView = view.view {
+                if buttonView.superview == nil {
+                    self.view.addSubview(buttonView)
+                }
+                buttonView.frame = CGRect(origin: CGPoint(x: x + CGFloat(index) * (buttonWidth + buttonSpacing), y: y), size: size)
+            }
+        }
+    }
+}

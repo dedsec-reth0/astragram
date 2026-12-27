@@ -1049,6 +1049,24 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
+        // AstraGram Plus's personal number, and the mark of those who were here before Plus.
+        if let plus = AstraPlus.look(peerId: user.id, accountPeerId: context.account.peerId) {
+            if let number = plus.number {
+                items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.plus.number", label: strings.plusNumber, text: "№\(number)", textColor: .primary, action: { _, _ in
+                    UIPasteboard.general.string = "\(number)"
+                    astraToast(context: context, strings.plusNumberCopied)
+                }, requestLayout: { animated in
+                    interaction.requestLayout(animated)
+                }))
+            }
+            if plus.isFirst == true {
+                items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.plus.first", label: strings.plusFirstLabel, text: strings.plusFirst, textColor: .primary, action: { _, _ in
+                    astraToast(context: context, strings.plusFirstText)
+                }, requestLayout: { animated in
+                    interaction.requestLayout(animated)
+                }))
+            }
+        }
         var rows: [(id: String, name: String, text: String)] = []
         for award in AstraVisualAward.allCases {
             if let value = drawn.awards?[award.rawValue] {

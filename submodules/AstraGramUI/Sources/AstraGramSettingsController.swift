@@ -169,6 +169,7 @@ public enum AstraGramSettingsPage: Equatable {
 /// What a row of the main page opens.
 private enum AstraGramSettingsRootTarget: Equatable {
     case page(AstraGramSettingsPage)
+    case plus
     case streaks
     case giftShop
     case plugins
@@ -220,6 +221,7 @@ enum AstraGramSettingsIcons {
     static let chats = bundled("Chat", UIColor(rgb: 0x0A84FF))
     static let notifications = bundled("Notifications", UIColor(rgb: 0xFF453A))
     static let streaks = symbol("flame.fill", UIColor(rgb: 0xFF6A00))
+    static let plus = symbol("sparkles", UIColor(rgb: 0xB07BFF))
     static let giftShop = symbol("gift.fill", UIColor(rgb: 0xFF2D55))
     static let tools = bundled("AITools", UIColor(rgb: 0xAF52DE))
     static let plugins = bundled("Bot", UIColor(rgb: 0x00C7BE))
@@ -509,6 +511,8 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 switch target {
                 case let .page(page):
                     arguments.openPage(page)
+                case .plus:
+                    arguments.openTool(.plus)
                 case .streaks:
                     arguments.openTool(.streaks)
                 case .giftShop:
@@ -533,7 +537,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .bulkSave, .installation:
+            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .bulkSave, .installation:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -594,6 +598,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case securityCheck
     case telegramPrivacy
     case clearBadge
+    case plus
     case streaks
     case giftShop
     case feedback
@@ -610,7 +615,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
 }
 
 /// The main page: one row per part, grouped like Telegram's Settings.
-private func astraGramSettingsRootEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsRootEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool) -> [AstraGramSettingsEntry] {
     var entries: [AstraGramSettingsEntry] = []
     let ghostLabel = settings.isGhostModeFullyEnabled ? strings.valueOn : (settings.isGhostModePartiallyEnabled ? strings.valuePartial : strings.valueOff)
     let deletedLabel = statistics.flatMap { $0.deletedCount > 0 ? "\($0.deletedCount)" : nil } ?? ""
@@ -625,6 +630,10 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     entries.append(.rootRow(id: 1011, section: .rootLook, icon: AstraGramSettingsIcons.chats, title: strings.pageChats, label: "", target: .page(.chats)))
     entries.append(.rootRow(id: 1012, section: .rootLook, icon: AstraGramSettingsIcons.notifications, title: strings.pageNotifications, label: settings.backgroundNotifications ? strings.valueOn : strings.valueOff, target: .page(.notifications)))
 
+    // Hidden until the server says there is something to buy.
+    if offersPlus {
+        entries.append(.rootRow(id: 1019, section: .rootExtras, icon: AstraGramSettingsIcons.plus, title: strings.plus, label: "", target: .plus))
+    }
     entries.append(.rootRow(id: 1020, section: .rootExtras, icon: AstraGramSettingsIcons.streaks, title: strings.pageStreaks, label: "", target: .streaks))
     entries.append(.rootRow(id: 1021, section: .rootExtras, icon: AstraGramSettingsIcons.giftShop, title: strings.pageGiftShop, label: "", target: .giftShop))
     entries.append(.rootRow(id: 1022, section: .rootExtras, icon: AstraGramSettingsIcons.tools, title: strings.pageTools, label: "", target: .page(.tools)))
@@ -641,9 +650,9 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     return entries
 }
 
-private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool) -> [AstraGramSettingsEntry] {
     if page == .root {
-        return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics)
+        return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics, offersPlus: offersPlus)
     }
     // A part's page: the rows of its sections. The Plugins and Streaks rows are on the main page.
     return astraGramAllSettingsEntries(strings: strings, settings: settings, statistics: statistics).filter { entry in
@@ -1389,6 +1398,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 pushControllerImpl?(astraPinHistoryController(context: context))
             case .streaks:
                 pushControllerImpl?(astraStreaksListController(context: context))
+            case .plus:
+                pushControllerImpl?(astraPlusController(context: context))
             case .giftShop:
                 astraOpenGiftShop(context: context)
             case .feedback:
@@ -1461,7 +1472,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
         AstraGramSettings.signal,
         statistics,
         AstraPluginManager.shared.plugins,
-        combineLatest(AstraHiddenChats.changes, AstraBookmarks.signal),
+        combineLatest(AstraHiddenChats.changes, AstraBookmarks.signal, Signal<Void, NoError>.single(Void()) |> then(AstraOwnProfile.changes)),
         hiddenMessageCount.get()
     )
     |> map { presentationData, settings, statistics, _, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
@@ -1490,7 +1501,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             title = strings.pageAbout
         }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics), style: .blocks, animateChanges: true)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId)), style: .blocks, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 

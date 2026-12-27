@@ -599,6 +599,12 @@ public enum AstraVisualGifts {
         if replaceLooks, let profiles = result.profiles {
             AstraOwnProfile.setOthersProfiles(profiles, accountPeerId: accountPeerId)
         }
+        if replaceLooks, let plus = result.plus {
+            AstraPlus.setLooks(plus, isOwn: result.isOwn, accountPeerId: accountPeerId)
+        }
+        if let plusOffered = result.plusOffered {
+            AstraPlus.setOffered(plusOffered, accountPeerId: accountPeerId)
+        }
     }
 
     enum ChangeResult {
@@ -1486,6 +1492,9 @@ public enum AstraVisualGifts {
         if let profiles = result.profiles {
             AstraOwnProfile.setOthersProfile(profiles[user], userId: user, accountPeerId: accountPeerId)
         }
+        if let plus = result.plus {
+            AstraPlus.setLook(plus[user], userId: user, accountPeerId: accountPeerId)
+        }
         if let badges = result.badges, AstraGramSettings.current.astraBadge {
             AstraBadge.setUser(user, shows: badges.contains(user), accountPeerId: accountPeerId)
         }
@@ -1562,6 +1571,9 @@ public enum AstraVisualGifts {
                         }
                         if let profiles = result.profiles {
                             current.profiles = (current.profiles ?? [:]).merging(profiles, uniquingKeysWith: { _, new in new })
+                        }
+                        if let plus = result.plus {
+                            current.plus = (current.plus ?? [:]).merging(plus, uniquingKeysWith: { _, new in new })
                         }
                         merged = current
                     } else {

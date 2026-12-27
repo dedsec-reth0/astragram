@@ -68,6 +68,7 @@ swift_library(
         "//submodules/TelegramStringFormatting",
         "//submodules/WalletContext",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+        "//submodules/AvatarNode:AvatarNode",
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",
         "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",
     ],

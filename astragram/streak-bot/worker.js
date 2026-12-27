@@ -1099,8 +1099,8 @@ async function handleGifts(request, env) {
         UNION ALL SELECT tg_id, NULL, NULL, NULL, NULL, 1 FROM plus_first WHERE tg_id IN (${ids})`).bind(...c);
     }),
     ownBadge: badgeStatements(env, [owner.tg_id], t),
-    // When showing gifts to others starts to need Plus (/plus gifts); empty: it does not.
-    giftsPaid: [env.DB.prepare("SELECT value FROM kv WHERE key = 'plus_gifts'")],
+    // When showing gifts to others starts to need Plus (/plus gifts; empty: it does not), and whether Plus is on sale.
+    plusKeys: [env.DB.prepare("SELECT key, value FROM kv WHERE key IN ('plus_gifts', 'plus_sales')")],
     badges: badgeStatements(env, check, t),
   };
   const batch = await env.DB.batch(Object.values(groups).flat());
@@ -1228,7 +1228,8 @@ async function handleGifts(request, env) {
   // With paid display on, an account without Plus shows others one gift. The admin sees all, and a giver still sees what
   // they gave (their app takes a gift back from there). Older apps get the same answer, and replace the gifts they
   // remember with it.
-  const paidFrom = rowsOf.giftsPaid.length ? Number(rowsOf.giftsPaid[0].value) || 0 : 0;
+  const plusKey = (key) => (rowsOf.plusKeys.find((r) => r.key === key) || {}).value;
+  const paidFrom = Number(plusKey('plus_gifts')) || 0;
   if (paidFrom > 0 && t >= paidFrom && !isAdmin(owner.tg_id)) {
     for (const id of check) {
       if (id === owner.tg_id || hasPlus.has(id)) continue;
@@ -1255,6 +1256,8 @@ async function handleGifts(request, env) {
     }
   }
   const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings, profiles, plus, first };
+  // The app shows its Plus row only when there is something to buy or to set up.
+  reply.plusOffered = isAdmin(owner.tg_id) || plusKey('plus_sales') === '1' || hasPlus.has(owner.tg_id);
   reply.gramIn = rowsOf.gramIn.map((r) => ({ id: r.id, from: r.from_id, amount: r.amount, date: r.created_at }));
   // Which of the checked people show the AstraGram badge, so an opened profile gets it with its gifts. Only for an
   // account that shows its own, as with /api/badge.
