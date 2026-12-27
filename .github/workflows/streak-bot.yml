@@ -35,6 +35,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       BOT_TOKEN: ${{ secrets.STREAK_BOT_TOKEN }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       SUPPORT_AGENT_KEY: ${{ secrets.SUPPORT_AGENT_KEY }}
       WRANGLER: npx --yes wrangler@4.155.0
     steps:
@@ -88,6 +89,7 @@ jobs:
           $WRANGLER deploy | tee deploy.log
           printf '%s' "$BOT_TOKEN" | $WRANGLER secret put BOT_TOKEN
           # Optional: the support AI's spare provider (console.groq.com/keys).
+          if [ -n "$ANTHROPIC_API_KEY" ]; then printf '%s' "$ANTHROPIC_API_KEY" | $WRANGLER secret put ANTHROPIC_API_KEY; fi
           if [ -n "$GROQ_API_KEY" ]; then printf '%s' "$GROQ_API_KEY" | $WRANGLER secret put GROQ_API_KEY; fi
           # Optional: the key Claude answers waiting clients with (POST /api/agent); without it the route is off.
           if [ -n "$SUPPORT_AGENT_KEY" ]; then printf '%s' "$SUPPORT_AGENT_KEY" | $WRANGLER secret put SUPPORT_AGENT_KEY; fi

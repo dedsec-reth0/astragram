@@ -58,4 +58,23 @@ for (const [text, bad] of [
 ]) check(`store: ${text}`, aiChecked(text, 'вопрос') !== text, bad);
 check('the replacement itself is clean', aiChecked(aiChecked('Обновите в RuStore.', 'вопрос'), 'вопрос').startsWith('Нет, AstraGram нет в App Store'), true);
 check('the replacement in English', aiChecked(aiChecked('Update it in RuStore.', 'question'), 'question').startsWith('No, AstraGram is not'), true);
+// Claude answers first when its key is set, and the free models take over when it cannot.
+const realFetch = globalThis.fetch;
+let sent = null, reply = { status: 200, body: { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'Ответ Claude' }] } };
+globalThis.fetch = async (url, init) => { sent = { url, body: JSON.parse(init.body) }; return new Response(JSON.stringify(reply.body), { status: reply.status }); };
+const claudeEnv = () => ({ ...env('Ответ запасной'), ANTHROPIC_API_KEY: 'test' });
+asked = 0;
+check('Claude answers', (await aiAnswer(claudeEnv(), 1, 'расскажи про призрака', true)).text, 'Ответ Claude');
+check('only Claude was asked', asked === 0 && sent.url.startsWith('https://api.anthropic.com/'), true);
+check('the prompt goes as system', sent.body.system.length > 1000 && sent.body.messages.every((m) => m.role !== 'system') && !('temperature' in sent.body), true);
+for (const [name, r] of [['no credit', { status: 400, body: { error: { message: 'credit balance is too low' } } }], ['a refusal', { status: 200, body: { stop_reason: 'refusal', content: [] } }], ['an outage', { status: 529, body: {} }]]) {
+  reply = r;
+  check(`${name}: the free model answers`, (await aiAnswer(claudeEnv(), 1, 'расскажи про призрака', true)).text, 'Ответ запасной');
+}
+reply = { status: 200, body: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Обновите через RuStore.' }] } };
+check('the store check covers Claude too', /^Нет, AstraGram нет в App Store/.test((await aiAnswer(claudeEnv(), 1, 'как обновить', true)).text), true);
+sent = null;
+await aiAnswer(env('x'), 1, 'расскажи про призрака', true);
+check('no key: Claude is not asked', sent, null);
+globalThis.fetch = realFetch;
 process.exit(failed ? 1 : 0);

@@ -1593,8 +1593,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Claude от Anthropic, Cloudflare Workers AI или Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Claude by Anthropic, Cloudflare Workers AI or Groq; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -1852,8 +1852,33 @@ const GROQ = 'groq:';
 const GROQ_MODELS = ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-20b'];
 const GROQ_TIMEOUT = 20000;
 
+// Claude (Anthropic), the first helper when the secret ANTHROPIC_API_KEY is set: it follows the playbook better than the
+// free models, which made up stores and steps. Paid by use, about a tenth of a cent an answer. Without the secret, or
+// when it fails (no credit, an outage), the free ones answer as before.
+const CLAUDE = 'claude:';
+const CLAUDE_MODELS = ['claude:claude-haiku-5-5'];
+const CLAUDE_TIMEOUT = 20000;
+
+async function claudeRun(env, model, messages) {
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
+    // It thinks before it answers and the thoughts count as output, so the cap is well above an answer's length.
+    body: JSON.stringify({ model: model.slice(CLAUDE.length), max_tokens: 4000, output_config: { effort: 'low' },
+      system: messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n'),
+      messages: messages.filter((m) => m.role !== 'system') }),
+    signal: AbortSignal.timeout(CLAUDE_TIMEOUT),
+  });
+  if (!response.ok) throw new Error(`Claude ${response.status}: ${(await response.text()).slice(0, 300)}`);
+  const result = await response.json();
+  const text = (result.content || []).filter((block) => block.type === 'text').map((block) => block.text).join('');
+  // Thrown, not returned empty: an empty answer would put the model aside for hours because of one question.
+  if (result.stop_reason === 'refusal' || result.stop_reason === 'max_tokens' || !text.trim()) throw new Error(`Claude: no answer (${result.stop_reason})`);
+  return { response: text, usage: result.usage };
+}
+
 function aiModels(env) {
-  return [...(env.AI ? AI_MODELS : []), ...(env.GROQ_API_KEY ? GROQ_MODELS : [])];
+  return [...(env.ANTHROPIC_API_KEY ? CLAUDE_MODELS : []), ...(env.AI ? AI_MODELS : []), ...(env.GROQ_API_KEY ? GROQ_MODELS : [])];
 }
 
 async function groqRun(env, model, messages, maxTokens) {
@@ -1890,7 +1915,8 @@ async function aiSkip(env, model, seconds) {
 
 // One model run: {text, raw} (text '' when the model said nothing usable). Throws the model's error.
 async function aiRun(env, model, messages, maxTokens) {
-  const raw = model.startsWith(GROQ) ? await groqRun(env, model, messages, maxTokens)
+  const raw = model.startsWith(CLAUDE) ? await claudeRun(env, model, messages)
+    : model.startsWith(GROQ) ? await groqRun(env, model, messages, maxTokens)
     : await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.3 });
   return { ...aiParse(aiText(raw)), raw };
 }
@@ -2241,7 +2267,7 @@ async function aiAnswer(env, userId, question, ru) {
   // client gets the spare helper or the ready answer at once.
   let spent = (Number(await kvGet(env, 'ai_spent')) || 0) > now();
   for (const model of aiModels(env)) {
-    if (skips[model] || (spent && !model.startsWith(GROQ))) continue;
+    if (skips[model] || (spent && model.startsWith('@cf/'))) continue;
     try {
       const reply = await aiRun(env, model, messages, 700);
       if (reply.kind) return aiKindReply(reply.kind, ru);
@@ -2251,6 +2277,7 @@ async function aiAnswer(env, userId, question, ru) {
     } catch (error) {
       console.error('ai failed', model, error && error.message);
       if (aiBrokenModel(error)) await aiSkip(env, model, AI_SKIP_BROKEN);
+      else if (/^Claude 40[0-3]:/.test(String(error && error.message))) await aiSkip(env, model, 900);   // the key or the credit: the free ones answer meanwhile
       await kvSet(env, 'ai_last_error', JSON.stringify({ t: now(), model, error: String((error && error.message) || error).slice(0, 500) }));
       if (/daily free allocation/i.test(String(error && error.message))) {
         await kvSet(env, 'ai_spent', String(now() + 900));
@@ -2568,6 +2595,7 @@ async function adminAiStatus(env, note) {
   if (!aiModels(env).length) lines.push('🔴 ИИ не подключён к боту (нет привязки AI в wrangler.toml). Команды здесь не помогут.');
   else if (off) lines.push('⏸ ИИ-помощник ВЫКЛЮЧЕН: все вопросы клиентов идут вам без автоответа.');
   else lines.push('🟢 ИИ-помощник включён: отвечает клиентам сам, сложное передаёт вам.');
+  lines.push(`Claude: ${env.ANTHROPIC_API_KEY ? 'подключён, отвечает первым' : 'нет ключа'}.`);
   lines.push(`Запасной ИИ (Groq): ${env.GROQ_API_KEY ? 'подключён' : 'нет ключа'}.`);
   const live = await liveChats(env);
   if (live.length) {
