@@ -74,6 +74,12 @@ AstraGram бесплатный, джейлбрейк не нужен 🙌 Нуж
 Файлы IPA (например, для ESign): https://github.com/dedsec-reth0/astragram/releases/latest
 Важно: с 25 декабря 2026 Apple отклоняет вход в AltStore и SideStore (ошибка -20970) даже с верным паролем. Если увидите её, дело не в вас: установить пока может не получиться, нужно дождаться обновления AltStore или SideStore.
 
+## Есть ли AstraGram в App Store, RuStore, Google Play или TestFlight?
+Слова: через app store appstore апстор эпстор аппстор rustore рустор рустора google play гугл плей маркет testflight тестфлайт appgallery
+Нет, AstraGram нет в App Store, RuStore, Google Play, TestFlight и других магазинах приложений: приложение с таким названием там не наше. Скачать и обновить его через них нельзя.
+Ставится он на iPhone через AltStore, SideStore или файлом IPA через ESign, всё есть здесь: https://dedsec-reth0.github.io/astragram/install/
+Важно: с 25 декабря 2026 Apple отклоняет вход в AltStore и SideStore (ошибка -20970), поэтому установить через них пока может не получиться.
+
 ## AltStore или SideStore не пускает в Apple ID: ошибка -20970, неверный пароль
 Слова: ошибка 20970 apple id эпл айди вход войти войду пароль неверный отклоняет altstore sidestore альтстор
 Пароль, скорее всего, верный: с 25 декабря 2026 Apple отклоняет вход в AltStore и SideStore с ошибкой -20970, и дело не в вас и не в AstraGram. Исправления пока нет, нужно дождаться обновления AltStore или SideStore.
