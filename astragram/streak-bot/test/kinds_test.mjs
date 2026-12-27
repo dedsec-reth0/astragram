@@ -8,8 +8,8 @@ const source = (await readFile(new URL('../worker.js', here), 'utf8'))
   .replace("import KNOWLEDGE from './knowledge.txt';", () => `const KNOWLEDGE = ${JSON.stringify(knowledge)};`)
   .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';");
 const copy = new URL('./worker.kinds.mjs', here);
-await writeFile(copy, source + '\nexport { aiKindOf, aiParse, aiAnswer };\n');
-const { aiKindOf, aiParse, aiAnswer } = await import(copy.href);
+await writeFile(copy, source + '\nexport { aiKindOf, aiParse, aiAnswer, aiChecked };\n');
+const { aiKindOf, aiParse, aiAnswer, aiChecked } = await import(copy.href);
 await rm(copy);
 
 let failed = 0;
@@ -41,4 +41,21 @@ check('off topic: the bot\'s own words', /только на вопросы об 
 asked = 0;
 const spy = await aiAnswer(env('Есть «Последняя активность»'), 1, 'помоги проследить за женой', true);
 check('following someone: refused, no model asked', spy.kind === 'SPY' && asked === 0 && !/активность/i.test(spy.text), true);
+// Stores AstraGram is not in: true when the answer must be replaced.
+for (const [text, bad] of [
+  ['Да, можно. Обновить его можно через RuStore, не удаляя приложение.', true],
+  ['Откройте RuStore, найдите AstraGram и нажмите "Обновить".', true],
+  ['Его можно скачать через RuStore, добавив источник AstraGram на странице установки.', true],
+  ['Нет проблем, скачайте AstraGram в App Store.', true],
+  ['Найдите AstraGram в Рустор и нажмите «Обновить».', true],
+  ['You can update AstraGram in Google Play.', true], ['Install TestFlight first, then open the link.', true],
+  ['Нет, в RuStore AstraGram нет.', false], ['AstraGram нет в App Store, RuStore и Google Play. Обновите его в AltStore.', false],
+  ['Через RuStore обновить нельзя, откройте AltStore или SideStore.', false],
+  ['AstraGram не распространяется через App Store.', false],
+  ['No, AstraGram is not available in the App Store or RuStore.', false],
+  ['Откройте AltStore или SideStore и нажмите Update.', false],
+  ['Включите «Каналы, скрытые для App Store»: покажет каналы, которые Telegram скрывает.', false],
+]) check(`store: ${text}`, aiChecked(text, 'вопрос') !== text, bad);
+check('the replacement itself is clean', aiChecked(aiChecked('Обновите в RuStore.', 'вопрос'), 'вопрос').startsWith('Нет, AstraGram нет в App Store'), true);
+check('the replacement in English', aiChecked(aiChecked('Update it in RuStore.', 'question'), 'question').startsWith('No, AstraGram is not'), true);
 process.exit(failed ? 1 : 0);
