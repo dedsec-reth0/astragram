@@ -617,8 +617,9 @@ private final class PeerWalletOverlayComponent: Component {
                     name: (component.astraVisual?.namePrefix ?? "") + state.peer.debugDisplayTitle.uppercased(),
                     address: state.address ?? "",
                     isVisible: environment.isVisible,
-                    cardPressed: openQr,
-                    qrPressed: openQr
+                    cardPressed: component.astraVisual == nil ? openQr : nil,
+                    qrPressed: openQr,
+                    isAstraVisual: component.astraVisual != nil
                 )),
                 environment: {},
                 containerSize: CGSize(width: cardWidth, height: cardHeightLimit)

@@ -52,6 +52,8 @@ public final class WalletCardComponent: Component {
     public let qrPressed: () -> Void
     /// VoiceOver label of the card's QR button (it shows only a glyph).
     public let qrAccessibilityLabel: String?
+    /// AstraGram: a balance that is no money: without the fiat line and the QR button (there is no address to show).
+    public let isAstraVisual: Bool
 
     public init(
         theme: PresentationTheme = defaultDarkPresentationTheme,
@@ -64,7 +66,8 @@ public final class WalletCardComponent: Component {
         isVisible: Bool,
         cardPressed: (() -> Void)? = nil,
         qrPressed: @escaping () -> Void,
-        qrAccessibilityLabel: String? = nil
+        qrAccessibilityLabel: String? = nil,
+        isAstraVisual: Bool = false
     ) {
         self.theme = theme
         self.balance = balance
@@ -77,6 +80,7 @@ public final class WalletCardComponent: Component {
         self.cardPressed = cardPressed
         self.qrPressed = qrPressed
         self.qrAccessibilityLabel = qrAccessibilityLabel
+        self.isAstraVisual = isAstraVisual
     }
 
     public static func ==(lhs: WalletCardComponent, rhs: WalletCardComponent) -> Bool {
@@ -105,6 +109,9 @@ public final class WalletCardComponent: Component {
             return false
         }
         if lhs.qrAccessibilityLabel != rhs.qrAccessibilityLabel {
+            return false
+        }
+        if lhs.isAstraVisual != rhs.isAstraVisual {
             return false
         }
         return true
@@ -146,7 +153,7 @@ public final class WalletCardComponent: Component {
                     balanceText = formatTonAmountText(balance, dateTimeFormat: component.dateTimeFormat, maxDecimalPositions: 2)
                 }
                 var value = "\(balanceText) GRAM"
-                if let balance = component.balance, let fiatRate = component.fiatRate {
+                if let balance = component.balance, let fiatRate = component.fiatRate, !component.isAstraVisual {
                     value += ", " + formatTonFiatValue(balance, divide: true, rate: fiatRate.unitsPerGram, currencySymbol: component.fiatCurrency.symbol, maxDecimalPositions: balance == 0 ? 0 : 2, dateTimeFormat: component.dateTimeFormat)
                 }
                 if !component.address.isEmpty {
@@ -354,7 +361,7 @@ public final class WalletCardComponent: Component {
             let mask = CAShapeLayer(); mask.fillRule = .evenOdd
             let bounds = self.foregroundView.bounds
             let path = UIBezierPath(roundedRect: bounds, cornerRadius: 20 * bounds.width / 370)
-            if let qr = self.qrButton.view {
+            if let qr = self.qrButton.view, !qr.isHidden {
                 path.append(UIBezierPath(roundedRect: qr.convert(qr.bounds, to: self.foregroundView).insetBy(dx: -2, dy: -2), cornerRadius: 10 * bounds.width / 370))
             }
             mask.frame = bounds; mask.path = path.cgPath
@@ -597,7 +604,7 @@ public final class WalletCardComponent: Component {
                 let maskImage = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
                     UIColor.white.setFill()
                     UIBezierPath(roundedRect: self.stickerContainer.bounds, cornerRadius: 20 * scale).fill()
-                    if let qrView = self.qrButton.view {
+                    if let qrView = self.qrButton.view, !qrView.isHidden {
                         UIBezierPath(roundedRect: qrView.frame, cornerRadius: 8 * scale).fill(with: .clear, alpha: 1)
                     }
                     guard !self.stickerPlacements.isEmpty else { return }
@@ -938,7 +945,9 @@ public final class WalletCardComponent: Component {
             }
 
             let secondaryText: String
-            if let balance = component.balance, let fiatRate = component.fiatRate {
+            if component.isAstraVisual {
+                secondaryText = ""
+            } else if let balance = component.balance, let fiatRate = component.fiatRate {
                 secondaryText = formatTonFiatValue(
                     balance,
                     divide: true,
@@ -976,8 +985,8 @@ public final class WalletCardComponent: Component {
                 origin: CGPoint(x: width - qrSize.width - 47.0 * scale, y: 82.0 * scale),
                 size: qrSize
             )
-            self.qrFrame = qrFrame
-            let balanceRightEdge = qrFrame.minX - 10.0 * scale
+            self.qrFrame = component.isAstraVisual ? .zero : qrFrame
+            let balanceRightEdge = component.isAstraVisual ? width - 20.0 * scale : qrFrame.minX - 10.0 * scale
             let integralFont = Font.with(
                 size: 22.0 * scale,
                 design: .round,
@@ -1272,6 +1281,7 @@ public final class WalletCardComponent: Component {
                 if qrView.superview !== self.foregroundView {
                     self.foregroundView.addSubview(qrView)
                 }
+                qrView.isHidden = component.isAstraVisual
                 transition.setFrame(
                     view: qrView,
                     frame: qrFrame

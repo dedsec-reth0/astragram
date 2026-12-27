@@ -1044,7 +1044,7 @@ func infoItems(
         if drawn.isChecked, !user.isVerified, let style = drawn.checkStyle.flatMap(AstraCheckStyle.init(rawValue:)) {
             // Who gave the badge, as Telegram says under a profile an organization verified.
             items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.checkStyle", label: strings.visualBadgeLabel, text: strings.visualBadgeText(style, isOwn: isOwn), textColor: .primary, action: { _, _ in
-                astraToast(context: context, strings.visualCheckExplanation(isOwn: isOwn))
+                astraToast(context: context, strings.visualCheckExplanation(style: style, isOwn: isOwn))
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
