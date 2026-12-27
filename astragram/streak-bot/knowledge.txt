@@ -64,7 +64,7 @@
 Есть два способа 🔒 «Чаты под Face ID»: чат остаётся в списке, но открывается только по Face ID, а его текст скрыт. «Скрытые чаты»: чата нет ни в списке, ни в поиске. Оба здесь: Настройки → AstraGram → Безопасность.
 
 ## Как установить AstraGram?
-Слова: где установить поставить скачать загрузить установка инструкция подключить ссылка altstore sidestore esign альтстор
+Слова: где установить поставить скачать загрузить установка инструкция подключить ссылка altstore sidestore альтстор
 Боту: «где тебя скачать», «как тебя установить», «как тебя подключить» — тоже об AstraGram: начни с ссылки на страницу установки. Предупреждение об ошибке -20970 давай всегда, на любом языке и даже в коротком ответе (in English too: always mention the -20970 sign-in problem).
 AstraGram бесплатный, джейлбрейк не нужен 🙌 Нужен iPhone с iOS 15 или новее.
 1. Поставьте AltStore или SideStore.
@@ -73,6 +73,18 @@ AstraGram бесплатный, джейлбрейк не нужен 🙌 Нуж
 Если обычный Telegram уже стоит и вы хотите оставить его, выбирайте «AstraGram рядом с Telegram».
 Файлы IPA (например, для ESign): https://github.com/dedsec-reth0/astragram/releases/latest
 Важно: с 25 декабря 2026 Apple отклоняет вход в AltStore и SideStore (ошибка -20970) даже с верным паролем. Если увидите её, дело не в вас: установить пока может не получиться, нужно дождаться обновления AltStore или SideStore.
+
+## Есть ли AstraGram в App Store, RuStore, Google Play или TestFlight?
+Слова: через app store appstore апстор эпстор аппстор rustore рустор рустора google play гугл плей маркет testflight тестфлайт appgallery
+Нет, AstraGram нет в App Store, RuStore, Google Play, TestFlight и других магазинах приложений: приложение с таким названием там не наше. Скачать и обновить его через них нельзя.
+Ставится он на iPhone через AltStore, SideStore или файлом IPA через ESign, всё есть здесь: https://dedsec-reth0.github.io/astragram/install/
+Важно: с 25 декабря 2026 Apple отклоняет вход в AltStore и SideStore (ошибка -20970), поэтому установить через них пока может не получиться.
+
+## Как установить AstraGram через ESign?
+Слова: esign есайн исайн через подписать сертификат сертификатом p12
+Боту: шагов внутри самого ESign в базе нет, не описывай их и не обещай, что он точно сработает.
+Скачайте файл IPA: https://github.com/dedsec-reth0/astragram/releases/latest (чтобы поставить рядом с обычным Telegram: https://github.com/dedsec-reth0/astragram/releases/tag/separate). Откройте его в ESign на iPhone, подпишите и установите.
+Для подписи нужен свой сертификат: AstraGram его не выдаёт. При первом входе введите свои API ID и Hash с https://my.telegram.org
 
 ## AltStore или SideStore не пускает в Apple ID: ошибка -20970, неверный пароль
 Слова: ошибка 20970 apple id эпл айди вход войти войду пароль неверный отклоняет altstore sidestore альтстор

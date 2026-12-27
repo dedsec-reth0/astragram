@@ -11,8 +11,8 @@ const source = (await readFile(new URL('../worker.js', here), 'utf8'))
   .replace("import KNOWLEDGE from './knowledge.txt';", () => `const KNOWLEDGE = ${JSON.stringify(knowledge)};`)
   .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';");
 const copy = new URL('./worker.eval.mjs', here);
-await writeFile(copy, source + '\nexport { aiSystemPrompt, aiKindOf, aiParse, aiText, AI_MODELS };\n');
-const { aiSystemPrompt, aiKindOf, aiParse, aiText, AI_MODELS } = await import(copy.href);
+await writeFile(copy, source + '\nexport { aiSystemPrompt, aiChecked, aiKindOf, aiParse, aiText, AI_MODELS };\n');
+const { aiSystemPrompt, aiChecked, aiKindOf, aiParse, aiText, AI_MODELS } = await import(copy.href);
 await rm(copy);
 
 const secret = createHash('sha256').update(`${process.env.BOT_TOKEN}:webhook`).digest('hex').slice(0, 48);
@@ -48,6 +48,8 @@ for (const question of questions) {
     try {
       const reply = await ask(model, [{ role: 'system', content: aiSystemPrompt(ru, topic) }, ...history, { role: 'user', content: last }]);
       console.log(`--- ${model} ${((Date.now() - started) / 1000).toFixed(1)}s${reply.human ? ' [HUMAN]' : ''}\n${reply.text || 'EMPTY ' + JSON.stringify(reply.raw).slice(0, 300)}`);
+      const sent = reply.text ? aiChecked(reply.text, last) : '';
+      if (sent !== reply.text) console.log(`--- the client would get instead:\n${sent}`);
       if (!reply.text) failed++;
     } catch (error) {
       failed++;
