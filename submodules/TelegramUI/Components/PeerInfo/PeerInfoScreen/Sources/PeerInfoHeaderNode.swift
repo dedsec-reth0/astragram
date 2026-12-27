@@ -1693,7 +1693,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             break
         }
         if let isOwn = self.astraVisualCheckIsOwn {
-            titleAccessibilityText += ", \(AstraStrings(presentationData.strings).visualCheckExplanation(isOwn: isOwn))"
+            titleAccessibilityText += ", \(AstraStrings(presentationData.strings).visualCheckExplanation(style: self.astraCheckStyle, isOwn: isOwn))"
         }
         
         if threadData == nil, let colors = astraPlusLook?.name {
@@ -3420,7 +3420,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         guard let isOwn = self.astraVisualCheckIsOwn, let strings = self.presentationData?.strings else {
             return
         }
-        astraToast(context: self.context, AstraStrings(strings).visualCheckExplanation(isOwn: isOwn))
+        astraToast(context: self.context, AstraStrings(strings).visualCheckExplanation(style: self.astraCheckStyle, isOwn: isOwn))
     }
 
     private func walletBalanceCutoutIcon(color: UIColor) -> UIImage? {

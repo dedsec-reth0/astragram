@@ -525,7 +525,13 @@ public struct AstraStrings {
     public var ownProfileUsernamesHint: String { t("До 5 через пробел, от 4 символов: латиница, цифры и _. Свободные увидят и другие пользователи AstraGram, с пометкой. Занятые кем-то видны только вам. Пустое поле уберёт их.", "Up to 5 separated by spaces, from 4 characters: Latin letters, digits and _. Other AstraGram users see the free ones too, marked. The ones somebody has are visible only to you. An empty field takes them off.") }
     public func ownProfileUsernamesTaken(_ names: String) -> String { t("Видно только вам, потому что имя занято или его не удалось проверить: \(names)", "Visible only to you, as the name is taken or could not be checked: \(names)") }
     public var ownProfileCheckAdded: String { t("Галочка в профиле. У себя вы видите синюю, другие пользователи AstraGram видят фиолетовую с пометкой ✎", "The check mark is on your profile. You see a blue one, other AstraGram users a purple one marked ✎") }
-    public func visualCheckExplanation(isOwn: Bool) -> String {
+    public func visualCheckExplanation(style: AstraCheckStyle?, isOwn: Bool) -> String {
+        if let style {
+            let name = self.checkStyleName(style)
+            return isOwn
+                ? t("Значок «\(name)» вы поставили сами в AstraGram. Telegram аккаунт не подтверждал.", "You added the \(name) badge yourself in AstraGram. Telegram has not verified the account.")
+                : t("Значок AstraGram «\(name)»: человек поставил его себе сам. Telegram аккаунт не подтверждал.", "The AstraGram \(name) badge was added by the person themselves. Telegram has not verified the account.")
+        }
         return isOwn
             ? t("Эту галочку вы поставили сами в AstraGram. Telegram аккаунт не подтверждал.", "You added this check mark yourself in AstraGram. Telegram has not verified the account.")
             : t("Галочка AstraGram: человек поставил её себе сам. Telegram аккаунт не подтверждал.", "An AstraGram check mark the person added themselves. Telegram has not verified the account.")

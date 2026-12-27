@@ -2493,7 +2493,28 @@ function aiReadyAnswer(question) {
 const AI_FALSE_PROMISE = /не\s+(за)?бан(ят|ит)|не\s+заблокиру|без\s+риска|риска?\s+(блокировки\s+)?нет|(won['’]?t|will not|cannot|can['’]?t|not)\s+(get|be)\s+(banned|blocked)|no risk|without (any )?risk|не нарушает/i;
 const AI_SAFE_ANSWER_EN = 'You can use it calmly 💙 Telegram allows third-party apps and issues API keys for them, and you sign in with your own personal keys. Your chats go directly through Telegram\'s servers, and AstraGram\'s code is open. Just chat as usual, without spam or mass messaging: decisions about accounts are made by Telegram itself.';
 
+// AstraGram is in no app store, yet a model agreed with a client who named one and explained how to update there.
+// Such an answer is replaced with the playbook's. A sentence may name a store only to say that the app is not in it;
+// the App Store also comes up in settings, so there it must be about getting the app.
+const AI_STORE = 'ru\\s?store|ру\\s?стор[а-яё]*|google\\s?play|гугл\\s?пле[йея]|app\\s?gallery|test\\s?flight|тест\\s?флайт[а-яё]*|app\\s?store|апп?\\s?стор[а-яё]*|эпп?\\s?стор[а-яё]*';
+const AI_APPLE_STORE = /^(?:app\s?store|апп?\s?стор|эпп?\s?стор)/i;
+const AI_GET_APP = /скача|устан|обнов|загруз|поставить|найд|download|install|updat|\bget\b|\bfind\b/i;
+const AI_STORE_DENIED = new RegExp(`(?:нет|нельзя|не|недоступ[а-яё]*|not|no|cannot|n['’]t|unavailable)(?![а-яёa-z])[^.!?,;]{0,60}(?:${AI_STORE})|(?:${AI_STORE})[^.!?;]{0,40}(?:(?:^|[^а-яё])(?:нет|нельзя|недоступ|не (?:получ|выйд|работ|публик|распростр|поддерж))|\\bnot\\b|n['’]t|unavailable)`, 'i');
+const AI_NO_STORE_EN = 'No, AstraGram is not in the App Store, RuStore, Google Play, TestFlight or any other app store, so it cannot be downloaded or updated there.\n\nIt is installed on an iPhone through AltStore, SideStore, or as an IPA file with ESign: https://dedsec-reth0.github.io/astragram/install/\n\nSince 25 December 2026 Apple refuses sign-in to AltStore and SideStore (error -20970), so installing through them may not work for now.';
+
+function aiFalseStore(text) {
+  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => {
+    const stores = sentence.match(new RegExp(AI_STORE, 'gi'));
+    if (!stores || AI_STORE_DENIED.test(sentence)) return false;
+    return stores.some((s) => !AI_APPLE_STORE.test(s)) || AI_GET_APP.test(sentence);
+  });
+}
+
 function aiChecked(text, question) {
+  if (aiFalseStore(text)) {
+    const store = PLAYBOOK.find((e) => /RuStore/.test(e.title));
+    return /[а-яё]/i.test(question) && store ? store.answer : AI_NO_STORE_EN;
+  }
   if (!AI_FALSE_PROMISE.test(text)) return text;
   const entry = PLAYBOOK.find((e) => /забанить/.test(e.title));
   return /[а-яё]/i.test(question) && entry ? entry.answer : AI_SAFE_ANSWER_EN;
@@ -2606,6 +2627,7 @@ function aiSystemPrompt(ru, question) {
     '- [SPY] — человек хочет следить за другим человеком, контролировать его, узнать, с кем тот общается, читать чужую переписку или взломать аккаунт. Если такое желание видно из прошлых сообщений, то и на следующие вопросы об этом человеке отвечай [SPY] и не подсказывай функции. Обычный вопрос о функции («как увидеть, когда был в сети», «как включить призрак») без такого желания — не слежка, на него отвечай.',
     '- [UNCLEAR] — набор букв или символов без смысла.',
     'Короткая жалоба («не работает», «почему так») или вопрос, который может быть об AstraGram, — по теме: ответь или уточни одним вопросом. Приветствие и благодарность — тоже по теме.',
+    'Клиент часто обращается к тебе как к приложению: «где тебя скачать», «как тебя подключить», «какие у тебя функции», «сколько ты стоишь». Это вопросы об AstraGram: отвечай о приложении, а не о себе и не о боте.',
     '',
     'КАК СТРОИТЬ ОТВЕТ',
     '1. Первая фраза — сразу суть: «Да, можно», «Нет, но есть вот что», причина проблемы. Не пересказывай вопрос и не начинай с «Чтобы…».',
@@ -2624,6 +2646,8 @@ function aiSystemPrompt(ru, question) {
     '- В базе ниже сначала идёт РЕГЛАМЕНТ: вопросы и готовые ответы. Найди вопрос, самый близкий по смыслу, и ответь по нему: сохрани факты, ограничения, пути и ссылки, а слова подстрой под то, что спросил человек. Отвечай только на то, что он спросил.',
     '- Если в регламенте нет, ищи в разделах о настройках и «ЧТО НОВОГО». Не выдумывай функции, пункты настроек, ссылки и сроки. Цену называй, только если она написана в базе; иначе скажи, где её посмотреть.',
     '- Общих советов от себя («проверьте интернет», «закройте другие приложения») не давай. Если по вопросу неясно, что именно не так, а в базе нет точного ответа, задай один уточняющий вопрос.',
+    '- Способов установить и обновить AstraGram ровно четыре: AltStore, SideStore, файл IPA через ESign и PlayCover на Mac. В App Store, RuStore, Google Play, TestFlight и других магазинах его нет. Если клиент называет другой магазин или способ, не соглашайся с ним: первая фраза — «Нет, там AstraGram нет», потом как ставить на самом деле.',
+    '- Действия в чужих программах и на чужих сайтах (AltStore, SideStore, ESign, Apple) называй только те, что написаны в базе. Чего там нет, того ты не знаешь: так и скажи, шаги не придумывай.',
     '- Не подставляй ответ про другую, лишь похожую функцию. Строки «Боту:» — указания тебе, клиенту их не пиши.',
     '- Если ответа нет нигде, скажи об этом по-доброму и передай вопрос разработчику с меткой [HUMAN].',
     '',

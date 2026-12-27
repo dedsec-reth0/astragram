@@ -536,8 +536,8 @@ private final class AstraMoneyHeaderItemNode: ListViewItemNode, ItemListItemNode
             name: "ASTRAGRAM · \(item.name)",
             address: "",
             isVisible: true,
-            qrPressed: item.topUp,
-            qrAccessibilityLabel: strings.moneyTopUp
+            qrPressed: {},
+            isAstraVisual: true
         )), frame: CGRect(x: contentX + floor((contentWidth - cardSize.width) / 2.0), y: y, width: cardSize.width, height: cardSize.height))
         y += cardSize.height + AstraMoneyHeaderItemNode.spacing
 
