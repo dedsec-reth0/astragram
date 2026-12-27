@@ -571,6 +571,7 @@ public struct AstraStrings {
     // The Money screen.
     public var money: String { "Money" }
     public var moneyTopUp: String { t("Пополнить", "Add Funds") }
+    public var moneyToppedUp: String { t("Пополнение", "Top-up") }
     public var moneySend: String { t("Отправить", "Send") }
     public var moneyOperations: String { t("Операции", "Transactions") }
     public var moneyCollectibles: String { t("Коллекционное", "Collectibles") }

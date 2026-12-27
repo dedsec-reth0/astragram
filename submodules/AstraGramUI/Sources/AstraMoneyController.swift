@@ -222,11 +222,12 @@ private final class AstraMoneyArguments {
     }
 }
 
+/// A price stands under its title: beside it, AstraGram's name would be cut off.
 private enum AstraMoneyEntry: ItemListNodeEntry {
     case card(balance: Int64, name: String, tab: AstraMoneyTab)
     case operation(index: Int, title: String, amount: String, date: String, peer: EnginePeer?)
-    case phone(title: String, price: String)
-    case gift(index: Int, ref: String, title: String, price: String)
+    case phone(title: String, price: String?)
+    case gift(index: Int, ref: String, title: String, price: String?)
     case empty(text: String)
     case footer(text: String)
 
@@ -273,12 +274,12 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
             })
         case let .phone(title, price):
             let context = arguments.context
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price ?? astraMoneyStrings(context).ownProfilePhonePrice, labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
                 astraAskPhonePrice(context: context)
             })
         case let .gift(_, ref, title, price):
             let context = arguments.context
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price ?? astraMoneyStrings(context).ownProfileGiftPrice, labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
                 astraAskGiftPrice(context: context, ref: ref)
             })
         case let .empty(text), let .footer(text):
@@ -355,7 +356,7 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
                 let title: String
                 switch operation.kind {
                 case .topUp:
-                    title = strings.moneyTopUp
+                    title = strings.moneyToppedUp
                 case .sent, .received:
                     title = peer?.compactDisplayTitle ?? "ID \(operation.user ?? 0)"
                 }
@@ -367,7 +368,7 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
             }
         case .collectibles:
             if let phone = values.phone {
-                entries.append(.phone(title: phone, price: values.phonePrice.map { astraPriceText(context: context, $0) } ?? strings.ownProfilePhonePrice))
+                entries.append(.phone(title: phone, price: values.phonePrice.map { astraPriceText(context: context, $0) }))
             }
             var isEmpty = values.phone == nil
             for (index, gift) in gifts.enumerated() {
@@ -376,7 +377,7 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
                 }
                 isEmpty = false
                 let title = AstraGiftMessage.gift(id: gift.gift)?.title ?? look.model
-                entries.append(.gift(index: index, ref: gift.ref, title: "\(title) #\(look.number)", price: values.giftPrices?[gift.ref].map { astraPriceText(context: context, $0) } ?? strings.ownProfileGiftPrice))
+                entries.append(.gift(index: index, ref: gift.ref, title: "\(title) #\(look.number)", price: values.giftPrices?[gift.ref].map { astraPriceText(context: context, $0) }))
             }
             if isEmpty {
                 entries.append(.empty(text: strings.moneyNoCollectibles))
