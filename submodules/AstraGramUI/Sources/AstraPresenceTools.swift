@@ -171,7 +171,12 @@ public enum AstraOnlineAlerts {
                 // The first value seen for someone only records the state: opening the app is not "came online".
                 if let was = previous[id], !was, online, let peer = value.1, Double(now) - (AstraOnlineAlerts.lastAlert[id] ?? 0.0) >= AstraOnlineAlerts.alertInterval {
                     AstraOnlineAlerts.lastAlert[id] = Double(now)
-                    AstraOnlineAlerts.notify(context: context, peer: peer)
+                    let lock = context.sharedContext.appLockContext
+                    let _ = (combineLatest(lock.autolockDeadline, lock.isPasscodeLocked)
+                    |> take(1)
+                    |> deliverOnMainQueue).startStandalone(next: { deadline, isLocked in
+                        AstraOnlineAlerts.notify(context: context, peer: peer, hasPasscode: deadline != nil || isLocked)
+                    })
                 }
                 previous[id] = online
             }
@@ -179,7 +184,7 @@ public enum AstraOnlineAlerts {
         })
     }
 
-    private static func notify(context: AccountContext, peer: EnginePeer) {
+    private static func notify(context: AccountContext, peer: EnginePeer, hasPasscode: Bool) {
         // The name must not reach the lock screen for a chat hidden or locked with Face ID after the person was chosen.
         let peerId = peer.id.toInt64()
         let accountPeerId = context.account.peerId.toInt64()
@@ -190,8 +195,9 @@ public enum AstraOnlineAlerts {
         let strings = AstraStrings(presentationData.strings)
         let name = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
         let content = UNMutableNotificationContent()
-        content.title = name
-        content.body = strings.onlineAlertBody
+        // As for messages: behind the passcode, not even who it is about.
+        content.title = hasPasscode ? "AstraGram" : name
+        content.body = hasPasscode ? strings.onlineAlertHiddenBody : strings.onlineAlertBody
         content.sound = .default
         // As in AstraBackgroundNotifier: a tap opens the chat in its account, and hiding the chat takes this down.
         content.userInfo = [
@@ -199,7 +205,14 @@ public enum AstraOnlineAlerts {
             "accountPeerId": accountPeerId,
             "peerId": peerId
         ]
-        let request = UNNotificationRequest(identifier: "astragram.online.\(peer.id.toInt64()).\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        let identifier = "astragram.online.\(peerId).\(Int(Date().timeIntervalSince1970))"
+        let shownContent = hasPasscode ? content : AstraNotificationPhoto.add(to: content, context: context, sender: peer, conversationId: peer.id, groupTitle: nil)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: shownContent, trigger: nil)) { error in
+            // iOS can reject the photo; the notification matters more.
+            if error != nil && !shownContent.attachments.isEmpty {
+                shownContent.attachments = []
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: shownContent, trigger: nil))
+            }
+        }
     }
 }

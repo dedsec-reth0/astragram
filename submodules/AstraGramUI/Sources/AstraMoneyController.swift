@@ -133,17 +133,35 @@ private func astraSendGram(context: AccountContext, push: @escaping (ViewControl
         }
         // After the picker has gone.
         Queue.mainQueue().after(0.4, {
-            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-            push(AstraGramAmountController(context: context, peer: peer, balance: balance, amountText: { amount in
-                return astraGramText(amount, presentationData: presentationData)
-            }, send: { amount in
-                astraConnectForGram(context: context, name: peer.compactDisplayTitle, connected: {
-                    astraSendGram(context: context, amount: amount, to: peer)
-                })
-            }))
+            astraAskGramAmount(context: context, balance: balance, to: peer, push: push)
         })
     }
     push(picker)
+}
+
+private func astraAskGramAmount(context: AccountContext, balance: Int64, to peer: EnginePeer, push: (ViewController) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    push(AstraGramAmountController(context: context, peer: peer, balance: balance, amountText: { amount in
+        return astraGramText(amount, presentationData: presentationData)
+    }, send: { amount in
+        astraConnectForGram(context: context, name: peer.compactDisplayTitle, connected: {
+            astraCheckGramRecipient(context: context, peer: peer, confirmed: {
+                astraSendGram(context: context, amount: amount, to: peer)
+            })
+        })
+    }))
+}
+
+/// "send" beside the person of an operation: the amount, with nobody to pick.
+func astraSendGram(context: AccountContext, to peer: EnginePeer) {
+    guard let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController else {
+        return
+    }
+    guard let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet, balance > 0 else {
+        astraToast(context: context, astraMoneyStrings(context).moneyEmpty)
+        return
+    }
+    astraAskGramAmount(context: context, balance: balance, to: peer, push: { navigationController.pushViewController($0) })
 }
 
 /// The first transfer connects the server: said before anything is sent.
@@ -165,6 +183,25 @@ private func astraConnectForGram(context: AccountContext, name: String, connecte
         }))
         alert.astraFollowTheme(context)
         astraTopViewController()?.present(alert, animated: true)
+    })
+}
+
+/// Says before anything is sent that AstraGram is not seen at the recipient's: Telegram's own app shows only a text.
+private func astraCheckGramRecipient(context: AccountContext, peer: EnginePeer, confirmed: @escaping () -> Void) {
+    AstraVisualGifts.gramReaches(context: context, peerId: peer.id, completion: { reaches in
+        // Without an answer the transfer itself fails and says so.
+        guard reaches == false, let top = astraTopViewController() else {
+            confirmed()
+            return
+        }
+        let strings = astraMoneyStrings(context)
+        let alert = UIAlertController(title: strings.moneyMayNotReachTitle, message: strings.moneyMayNotReachText(name: peer.compactDisplayTitle), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: strings.moneySendAnyway, style: .default, handler: { _ in
+            confirmed()
+        }))
+        alert.astraFollowTheme(context)
+        top.present(alert, animated: true)
     })
 }
 
@@ -209,21 +246,23 @@ private final class AstraMoneyArguments {
     let topUp: () -> Void
     let send: () -> Void
     let selectTab: (AstraMoneyTab) -> Void
-    let openPeer: (EnginePeer) -> Void
+    let openOperation: (AstraGramOperation, EnginePeer?) -> Void
+    let openGift: (String) -> Void
 
-    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openPeer: @escaping (EnginePeer) -> Void) {
+    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openOperation: @escaping (AstraGramOperation, EnginePeer?) -> Void, openGift: @escaping (String) -> Void) {
         self.context = context
         self.topUp = topUp
         self.send = send
         self.selectTab = selectTab
-        self.openPeer = openPeer
+        self.openOperation = openOperation
+        self.openGift = openGift
     }
 }
 
 /// A price stands under its title: beside it, AstraGram's name would be cut off.
 private enum AstraMoneyEntry: ItemListNodeEntry {
     case card(balance: Int64, name: String, tab: AstraMoneyTab)
-    case operation(index: Int, title: String, amount: String, date: String, peer: EnginePeer?)
+    case operation(index: Int, title: String, amount: String, date: String, peer: EnginePeer?, operation: AstraGramOperation)
     case phone(title: String, price: String?)
     case gift(index: Int, ref: String, title: String, price: String?)
     case empty(text: String)
@@ -244,7 +283,7 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
             return 0
         case .phone:
             return 1
-        case let .operation(index, _, _, _, _):
+        case let .operation(index, _, _, _, _, _):
             return 1000 + index
         case let .gift(index, _, _, _):
             return 10000 + index
@@ -264,26 +303,29 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
         switch self {
         case let .card(balance, name, tab):
             return AstraMoneyHeaderItem(presentationData: presentationData, balance: balance, name: name, tab: tab, sectionId: self.section, topUp: arguments.topUp, send: arguments.send, selectTab: arguments.selectTab)
-        case let .operation(_, title, amount, date, peer):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? PresentationResourcesSettings.ton : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: date, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: peer.map { peer in
-                return {
-                    arguments.openPeer(peer)
-                }
+        case let .operation(_, title, amount, date, peer, operation):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? PresentationResourcesSettings.ton : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: date, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+                arguments.openOperation(operation, peer)
             })
         case let .phone(title, price):
             let context = arguments.context
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price ?? astraMoneyStrings(context).ownProfilePhonePrice, labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
-                astraAskPhonePrice(context: context)
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price ?? "", labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
+                astraShowPhoneCard(context: context)
             })
         case let .gift(_, ref, title, price):
-            let context = arguments.context
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price ?? astraMoneyStrings(context).ownProfileGiftPrice, labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
-                astraAskGiftPrice(context: context, ref: ref)
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price ?? "", labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
+                arguments.openGift(ref)
             })
         case let .empty(text), let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
     }
+}
+
+/// The gift's screen is in a module above this one, which puts itself here at launch.
+public enum AstraGiftScreen {
+    /// One's own gift by its `ref`; the last argument pushes the screen.
+    public static var openOwn: ((AccountContext, String, @escaping (ViewController) -> Void) -> Void)?
 }
 
 /// AstraGram: the Money screen: the play Gram balance as Telegram's wallet card, adding to it, sending it to people, its
@@ -292,7 +334,6 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
     let accountPeerId = context.account.peerId
     let tabPromise = ValuePromise<AstraMoneyTab>(.operations, ignoreRepeated: true)
     var pushImpl: ((ViewController) -> Void)?
-    var navigationControllerImpl: (() -> NavigationController?)?
 
     let arguments = AstraMoneyArguments(context: context, topUp: {
         astraTopUpGram(context: context)
@@ -300,11 +341,10 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
         astraSendGram(context: context, push: { pushImpl?($0) })
     }, selectTab: { tab in
         tabPromise.set(tab)
-    }, openPeer: { peer in
-        guard let navigationController = navigationControllerImpl?() else {
-            return
-        }
-        context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
+    }, openOperation: { operation, peer in
+        astraShowGramOperation(context: context, operation: operation, peer: peer, fromChat: false)
+    }, openGift: { ref in
+        AstraGiftScreen.openOwn?(context, ref, { pushImpl?($0) })
     })
 
     let operations = Signal<Void, NoError>.single(Void())
@@ -359,7 +399,7 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
                     title = peer?.compactDisplayTitle ?? "ID \(operation.user ?? 0)"
                 }
                 let sign = operation.kind == .sent ? "−" : "+"
-                entries.append(.operation(index: index, title: title, amount: sign + astraGramText(operation.amount, presentationData: presentationData), date: stringForMediumDate(timestamp: operation.date, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat), peer: peer))
+                entries.append(.operation(index: index, title: title, amount: sign + astraGramText(operation.amount, presentationData: presentationData), date: stringForMediumDate(timestamp: operation.date, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat), peer: peer, operation: operation))
             }
             if operations.isEmpty {
                 entries.append(.empty(text: strings.moneyNoOperations))
@@ -381,12 +421,10 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
                 entries.append(.empty(text: strings.moneyNoCollectibles))
             }
         }
-        var footer = strings.moneyFooter
-        let waiting = AstraGramTransfer.waiting(accountPeerId: accountPeerId)
-        if waiting > 0 {
-            footer = strings.moneyWaiting(astraGramText(waiting, presentationData: presentationData)) + "\n\n" + footer
+        // On one's own balance nothing has to be explained; Gram from somebody else always says what it is.
+        if operations.contains(where: { $0.kind == .received }) {
+            entries.append(.footer(text: strings.moneyFooter))
         }
-        entries.append(.footer(text: footer))
 
         let listPresentationData = ItemListPresentationData(presentationData)
         let controllerState = ItemListControllerState(presentationData: listPresentationData, title: .text(strings.money), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
@@ -396,9 +434,6 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
     let controller = ItemListController(context: context, state: signal)
     pushImpl = { [weak controller] c in
         controller?.push(c)
-    }
-    navigationControllerImpl = { [weak controller] in
-        return controller?.navigationController as? NavigationController
     }
     // What others sent since the last refresh.
     AstraVisualGifts.checkGiftCards(context: context)

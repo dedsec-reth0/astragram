@@ -702,6 +702,17 @@ public enum AstraVisualGifts {
         })
     }
 
+    /// Whether AstraGram is seen at `peerId`'s, to draw a transfer there; nil without an answer.
+    static func gramReaches(context: AccountContext, peerId: EnginePeer.Id, completion: @escaping (Bool?) -> Void) {
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.gramTo = peerId.id._internalGetInt64Value()
+        AstraStreakBot.visualGifts(accountPeerId: context.account.peerId, change: change, check: [], completion: { result in
+            Queue.mainQueue().async {
+                completion(result?.status == 200 ? result?.gramReaches : nil)
+            }
+        })
+    }
+
     /// Sends play Gram to `to`; the server's ID of the transfer when it was made.
     static func sendGram(context: AccountContext, to: EnginePeer.Id, amount: Int64, completion: @escaping (Int64?, ChangeResult) -> Void) {
         var change = AstraStreakBot.VisualGiftsChange()
@@ -1709,6 +1720,8 @@ public enum AstraVisualGifts {
             AstraVisualGifts.lastRefresh[peerId] = nil
         }
         AstraVisualGifts.timerAccountIds[peerId] = ObjectIdentifier(context.account)
+        // Play Gram an older version kept waiting for a first top-up.
+        AstraGramTransfer.settle(accountPeerId: peerId)
         // The gifts worn as a status, as last known, until the server answers.
         AstraVisualGifts.applyWorn(context: context)
         let timer = SwiftSignalKit.Timer(timeout: AstraVisualGifts.refreshInterval, repeat: true, completion: { [weak context] in
@@ -1899,8 +1912,15 @@ extension AstraVisualGifts {
 
 /// The visual gift `peerId` wears beside their name, as their profile lists it; nil when this account knows of none.
 public func astraWornGiftItem(context: AccountContext, peerId: EnginePeer.Id) -> Signal<ProfileGiftsContext.State.StarGift?, NoError> {
-    let accountPeerId = context.account.peerId
-    guard let worn = AstraVisualGifts.worn(accountPeerId: accountPeerId)[peerId.id._internalGetInt64Value()], let entry = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId).first(where: { $0.ref == worn.ref }) else {
+    guard let worn = AstraVisualGifts.worn(accountPeerId: context.account.peerId)[peerId.id._internalGetInt64Value()] else {
+        return .single(nil)
+    }
+    return astraGiftItem(context: context, peerId: peerId, ref: worn.ref)
+}
+
+/// An AstraGram gift of somebody's as Telegram's gift screen takes it; nil when this account does not know the gift.
+public func astraGiftItem(context: AccountContext, peerId: EnginePeer.Id, ref: String) -> Signal<ProfileGiftsContext.State.StarGift?, NoError> {
+    guard let entry = AstraVisualGifts.entries(accountPeerId: context.account.peerId, peerId: peerId).first(where: { $0.ref == ref }) else {
         return .single(nil)
     }
     let giver: Signal<EnginePeer?, NoError>

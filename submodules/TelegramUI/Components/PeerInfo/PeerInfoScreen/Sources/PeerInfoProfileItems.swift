@@ -191,7 +191,11 @@ func infoItems(
             items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: (customPhone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile) + AstraOwnProfile.markSuffix(isOwn: true), text: customPhone, textColor: .accent, action: { _, _ in
                 let strings = AstraStrings(presentationData.strings)
                 interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText(price: astraPhonePriceText(context: context)))))
-            }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
+            }, longTapAction: nil, contextAction: { node, gesture, _ in
+                astraOpenOwnValueMenu(context: context, interaction: interaction, node: node, gesture: gesture, value: customPhone, editTitle: presentationData.strings.MyProfile_PhoneActionEdit, copyTitle: presentationData.strings.MyProfile_PhoneActionCopy, copiedText: presentationData.strings.Conversation_PhoneCopied, edit: {
+                    astraEditOwnPhone(context: context)
+                })
+            }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
         } else if let phone = user.phone, !(user.id == context.account.peerId && AstraGramSettings.current.hideOwnPhone) {
@@ -216,8 +220,10 @@ func infoItems(
         let astraNames = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId).usernames.filter { name in
             return !user.usernames.contains(where: { $0.username.lowercased() == name.lowercased() }) && user.addressName?.lowercased() != name.lowercased()
         }
-        let astraExplainName = {
-            astraToast(context: context, AstraStrings(presentationData.strings).visualUsernameExplanation(isOwn: astraIsOwn))
+        // Never by the name itself: whoever has it on Telegram must not open here.
+        let astraOpenOwnName: (String) -> Void = { name in
+            let strings = AstraStrings(presentationData.strings)
+            interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraUsername: name, title: strings.cardOwnUsernameTitle(name), text: strings.cardOwnUsername)))
         }
         if let mainUsername = user.addressName {
             var additionalUsernames: String?
@@ -241,8 +247,7 @@ func infoItems(
                         if case .tap = type {
                             if case let .mention(username) = item {
                                 if astraIsOwn && astraNames.contains(String(username.dropFirst())) {
-                                    // Not the user's: whoever has it on Telegram must not open here.
-                                    astraExplainName()
+                                    astraOpenOwnName(String(username.dropFirst()))
                                     return
                                 }
                                 interaction.openUsername(String(username[username.index(username.startIndex, offsetBy: 1)...]), false, progress)
@@ -263,17 +268,21 @@ func infoItems(
             // One's own profile without a username on Telegram: laid out as Telegram lays out real ones.
             let otherNames = astraNames.dropFirst().map { "@\($0)" }.joined(separator: ", ")
             items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: presentationData.strings.Profile_Username + AstraOwnProfile.markSuffix(isOwn: true), text: "@\(firstName)", additionalText: otherNames.isEmpty ? nil : presentationData.strings.Profile_AdditionalUsernames(otherNames).string, textColor: .accent, action: { _, _ in
-                astraExplainName()
-            }, linkItemAction: { type, _, _, _, _ in
-                if case .tap = type {
-                    astraExplainName()
+                astraOpenOwnName(firstName)
+            }, linkItemAction: { type, item, _, _, _ in
+                if case .tap = type, case let .mention(username) = item {
+                    astraOpenOwnName(String(username.dropFirst()))
                 }
+            }, contextAction: { node, gesture, _ in
+                astraOpenOwnValueMenu(context: context, interaction: interaction, node: node, gesture: gesture, value: "@\(firstName)", editTitle: presentationData.strings.MyProfile_UsernameActionEdit, copyTitle: presentationData.strings.MyProfile_UsernameActionCopy, copiedText: presentationData.strings.Conversation_UsernameCopied, edit: {
+                    astraEditOwnUsernames(context: context)
+                })
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
         } else if !astraNames.isEmpty && !astraIsOwn && !user.isScam && !user.isFake {
             items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraStrings(presentationData.strings).visualUsername) \(AstraOwnProfile.mark)" : presentationData.strings.Profile_Username, text: astraNames.map { "@\($0)" }.joined(separator: ", "), textColor: .primary, action: { _, _ in
-                astraExplainName()
+                astraToast(context: context, AstraStrings(presentationData.strings).visualUsernameExplanation)
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
@@ -1044,7 +1053,7 @@ func infoItems(
         if drawn.isChecked, !user.isVerified, let style = drawn.checkStyle.flatMap(AstraCheckStyle.init(rawValue:)) {
             // Who gave the badge, as Telegram says under a profile an organization verified.
             items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.checkStyle", label: strings.visualBadgeLabel, text: strings.visualBadgeText(style, isOwn: isOwn), textColor: .primary, action: { _, _ in
-                astraToast(context: context, strings.visualCheckExplanation(style: style, isOwn: isOwn))
+                astraShowCheckCard(context: context, style: style, isOwn: isOwn)
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
@@ -1067,18 +1076,18 @@ func infoItems(
                 }))
             }
         }
-        var rows: [(id: String, name: String, text: String)] = []
+        var rows: [(award: AstraVisualAward?, name: String, text: String)] = []
         for award in AstraVisualAward.allCases {
             if let value = drawn.awards?[award.rawValue] {
-                rows.append((award.rawValue, strings.awardName(award), strings.awardValue(award, value)))
+                rows.append((award, strings.awardName(award), strings.awardValue(award, value)))
             }
         }
         if let tag = drawn.tag {
-            rows.append(("tag", strings.ownProfileTag, tag))
+            rows.append((nil, strings.ownProfileTag, tag))
         }
         for row in rows {
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.award.\(row.id)", label: AstraOwnProfile.showsMark(isOwn: isOwn) ? strings.visualAwardLabel(row.name) : row.name, text: "\(row.text)\(AstraOwnProfile.markSuffix(isOwn: isOwn))", textColor: .primary, action: { _, _ in
-                astraToast(context: context, strings.visualAwardExplanation(isOwn: isOwn))
+            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.award.\(row.award?.rawValue ?? "tag")", label: AstraOwnProfile.showsMark(isOwn: isOwn) ? strings.visualAwardLabel(row.name) : row.name, text: "\(row.text)\(AstraOwnProfile.markSuffix(isOwn: isOwn))", textColor: .primary, action: { _, _ in
+                astraShowAwardCard(context: context, award: row.award, value: row.text, isOwn: isOwn)
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))

@@ -201,7 +201,7 @@ final class AstraGiftSheetController: UIViewController, UITextFieldDelegate {
             self.stack.addArrangedSubview(infoContainer)
             self.stack.setCustomSpacing(20.0, after: infoContainer)
         }
-        self.stack.addArrangedSubview(self.label(self.text("Звёзды AstraGram, настоящие не тратятся", "AstraGram stars: real ones are not spent"), font: Font.regular(13.0), color: theme.list.freeTextColor))
+        self.stack.addArrangedSubview(self.label(self.text("Звёзды AstraGram", "AstraGram Stars"), font: Font.regular(13.0), color: theme.list.freeTextColor))
     }
 
     private func label(_ text: String, font: UIFont, color: UIColor) -> UILabel {

@@ -70,8 +70,9 @@ public struct AstraStrings {
     public var ghostScheduleHint: String { t("Режим призрака сам включится в начале этого времени, а в конце вернутся ваши прежние настройки.", "Ghost mode turns on at the start of this time; at the end your previous settings come back.") }
     public var ghostPlusFooter: String { t("В чатах-исключениях прочтение и «печатает» отправляются как обычно («печатает» — только если «в сети» не скрыто).", "In exception chats, read receipts and typing are sent as usual (typing only while your online status is not hidden).") }
     public var onlineAlerts: String { t("Уведомлять, когда в сети", "Notify When Online") }
-    public var onlineAlertsFooter: String { t("Уведомление, когда выбранный человек появляется в сети. Работает, только если он сам показывает вам своё время: кто его скрыл, о том уведомлений не будет.", "A notification when a chosen person comes online. Works only for people who show you their last seen: those who hide it are never reported.") }
+    public var onlineAlertsFooter: String { t("Уведомление, когда выбранный человек появляется в сети. Работает, только если он сам показывает вам своё время: кто его скрыл, о том уведомлений не будет. Пока приложение под код-паролем, имя не показывается.", "A notification when a chosen person comes online. Works only for people who show you their last seen: those who hide it are never reported. While the app is behind the passcode, the name is not shown.") }
     public var onlineAlertBody: String { t("в сети", "is online") }
+    public var onlineAlertHiddenBody: String { t("Кто-то из выбранных людей в сети", "Someone you chose is online") }
     public var activityStats: String { t("Моя активность", "My Activity") }
     public var activityStatsFooter: String { t("Сколько вы были в AstraGram и сколько сообщений отправили за неделю. Считается только на этом устройстве.", "How long you were in AstraGram and how many messages you sent this week. Counted on this device only.") }
     public var keptMediaLimit: String { t("Место для медиа удалённых", "Space for Deleted Media") }
@@ -538,16 +539,13 @@ public struct AstraStrings {
     public var ownProfileUsernamesHint: String { t("До 5 через пробел, от 4 символов: латиница, цифры и _. Свободные увидят и другие пользователи AstraGram, с пометкой. Занятые кем-то видны только вам. Пустое поле уберёт их.", "Up to 5 separated by spaces, from 4 characters: Latin letters, digits and _. Other AstraGram users see the free ones too, marked. The ones somebody has are visible only to you. An empty field takes them off.") }
     public func ownProfileUsernamesTaken(_ names: String) -> String { t("Видно только вам, потому что имя занято или его не удалось проверить: \(names)", "Visible only to you, as the name is taken or could not be checked: \(names)") }
     public var ownProfileCheckAdded: String { t("Галочка в профиле. У себя вы видите синюю, другие пользователи AstraGram видят фиолетовую с пометкой ✎", "The check mark is on your profile. You see a blue one, other AstraGram users a purple one marked ✎") }
-    public func visualCheckExplanation(style: AstraCheckStyle?, isOwn: Bool) -> String {
+    /// For somebody else's profile: one's own is `cardOwnCheck`.
+    public func visualCheckExplanation(style: AstraCheckStyle?) -> String {
         if let style {
             let name = self.checkStyleName(style)
-            return isOwn
-                ? t("Значок «\(name)» вы поставили сами в AstraGram. Telegram аккаунт не подтверждал.", "You added the \(name) badge yourself in AstraGram. Telegram has not verified the account.")
-                : t("Значок AstraGram «\(name)»: человек поставил его себе сам. Telegram аккаунт не подтверждал.", "The AstraGram \(name) badge was added by the person themselves. Telegram has not verified the account.")
+            return t("Значок AstraGram «\(name)»: человек поставил его себе сам. Telegram аккаунт не подтверждал.", "The AstraGram \(name) badge was added by the person themselves. Telegram has not verified the account.")
         }
-        return isOwn
-            ? t("Эту галочку вы поставили сами в AstraGram. Telegram аккаунт не подтверждал.", "You added this check mark yourself in AstraGram. Telegram has not verified the account.")
-            : t("Галочка AstraGram: человек поставил её себе сам. Telegram аккаунт не подтверждал.", "An AstraGram check mark the person added themselves. Telegram has not verified the account.")
+        return t("Галочка AstraGram: человек поставил её себе сам. Telegram аккаунт не подтверждал.", "An AstraGram check mark the person added themselves. Telegram has not verified the account.")
     }
     public var visualWord: String { "AstraGram" }
     public func checkStyleName(_ style: AstraCheckStyle?) -> String {
@@ -577,7 +575,7 @@ public struct AstraStrings {
     public var visualBadgeLabel: String { t("Значок AstraGram", "AstraGram badge") }
     public func visualBadgeText(_ style: AstraCheckStyle, isOwn: Bool) -> String {
         let name = self.checkStyleName(style)
-        return isOwn ? t("\(name), вы поставили его сами", "\(name), set by you") : t("\(name), человек поставил его сам", "\(name), set by the person themselves")
+        return isOwn ? name : t("\(name), человек поставил его сам", "\(name), set by the person themselves")
     }
     public var ownProfileProgress: String { t("Прогресс рейтинга", "Rating Progress") }
     public var ownProfileProgressHint: String { t("Очки и сколько нужно до следующего уровня, например 62711/90000. Видно только вам. Пустое поле вернёт обычный прогресс.", "The points and what the next level takes, such as 62711/90000. Only you see it. An empty field brings the usual progress back.") }
@@ -684,7 +682,9 @@ public struct AstraStrings {
     public var moneyNoOperations: String { t("Операций пока нет.", "No transactions yet.") }
     public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки AstraGram.", "Your number and upgraded AstraGram gifts will be here.") }
     public var moneyFooter: String { t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram.") }
-    public func moneyWaiting(_ amount: String) -> String { t("Вам отправили \(amount). Они появятся на балансе, когда вы его пополните.", "You were sent \(amount). It joins the balance once you add funds.") }
+    public var moneyMayNotReachTitle: String { t("Gram могут не дойти", "The Gram may not arrive") }
+    public func moneyMayNotReachText(name: String) -> String { t("AstraGram не видит, что \(name) им пользуется. В обычном Telegram придёт только текст, без карточки и без Gram на балансе. Они появятся, если открыть этот аккаунт в новой версии AstraGram с подключённым сервером.", "AstraGram does not see \(name) using it. Telegram's own app gets only a text, with no card and no Gram on a balance. They appear once this account is opened in a new version of AstraGram with the server connected.") }
+    public var moneySendAnyway: String { t("Всё равно отправить", "Send Anyway") }
     public var moneyTopUpHint: String { t("Сколько Gram добавить. Баланс виден в вашем профиле, другие пользователи AstraGram увидят его с пометкой.", "How many Gram to add. The balance shows on your profile; other AstraGram users see it marked.") }
     public func moneySendHint(_ balance: String) -> String { t("Доступно \(balance). В чат уйдёт карточка перевода с подписью AstraGram.", "\(balance) available. The chat gets a transfer card with AstraGram's name.") }
     public var moneyEmpty: String { t("Сначала пополните баланс", "Add funds first") }
@@ -694,24 +694,35 @@ public struct AstraStrings {
     public var moneyConnectTitle: String { t("Подключить сервер AstraGram?", "Connect the AstraGram server?") }
     public func moneyConnectText(bot: String, name: String) -> String { t("Перевод идёт через бота огоньков @\(bot) (без сообщений в его чат). Сервер получит ваш Telegram ID, ID \(name) и сумму.", "The transfer goes through the streak bot @\(bot) (with no message in its chat). The server gets your Telegram ID, \(name)'s ID and the amount.") }
     public var moneyConnect: String { t("Подключить", "Connect") }
+    // The cards of the operations, the usernames, the check mark and the awards.
+    var cardOperation: String { t("Операция", "Transaction") }
+    var cardService: String { t("Сервис", "Service") }
+    var cardOpenMoney: String { t("Открыть Money", "Open Money") }
+    /// On what somebody sent: always there.
+    var cardPlayGram: String { t("Это игровые Gram", "This is play Gram") }
+    var cardChange: String { t("Изменить", "Change") }
+    var cardOwnCheck: String { t("Показывается рядом с именем в вашем профиле AstraGram.", "Shown beside the name on your AstraGram profile.") }
+    var cardOwnAward: String { t("Показывается в вашем профиле AstraGram.", "Shown on your AstraGram profile.") }
+    public func cardOwnUsernameTitle(_ name: String) -> String { t("@\(name) — юзернейм в профиле", "@\(name) is a username in the profile of") }
+    public var cardOwnUsername: String { t("Показан в вашем профиле AstraGram.", "Shown on your AstraGram profile.") }
+    func cardStarsNeeded(_ stars: String) -> String { t("Не хватает звёзд: \(stars)", "\(stars) Stars Needed") }
+    func cardStarsNeededText(price: String, balance: String) -> String { t("Подарок стоит \(price) звёзд AstraGram, на балансе \(balance).", "The gift costs \(price) AstraGram Stars, the balance has \(balance).") }
     public var giftNumber: String { t("Номер подарка", "Gift Number") }
     public func giftNumberHint(balance: String) -> String { t("От 1 до 1 000 000. Цена в звёздах AstraGram: одна цифра 10 000, две 5 000, три 2 500, длиннее 500. У вас \(balance).", "From 1 to 1,000,000. In AstraGram Stars: one digit 10,000, two 5,000, three 2,500, longer 500. You have \(balance).") }
     public func giftNumberNotEnough(price: String, balance: String) -> String { t("Этот номер стоит \(price) звёзд AstraGram, у вас \(balance)", "This number costs \(price) AstraGram Stars, you have \(balance)") }
     public var giftNumberTaken: String { t("Этот номер уже занят, звёзды вернулись. Выберите другой", "This number is taken, the stars are back. Pick another") }
     public var giftNumberFailed: String { t("Не получилось, звёзды вернулись. Проверьте интернет и попробуйте ещё раз", "It didn't work, the stars are back. Check the connection and try again") }
     public func giftNumberDone(_ number: Int32) -> String { t("Теперь у подарка номер #\(number)", "The gift now has number #\(number)") }
-    public func visualWalletExplanation(isOwn: Bool) -> String {
-        return isOwn
-            ? t("Баланс AstraGram: вы поставили его сами, этих денег в кошельке нет.", "An AstraGram balance: you set it yourself, this money is not in the wallet.")
-            : t("Баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "An AstraGram balance the person set themselves: this money is not in the wallet.")
+    /// For somebody else's profile.
+    public var visualWalletExplanation: String {
+        return t("Баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "An AstraGram balance the person set themselves: this money is not in the wallet.")
     }
     /// On one's own card, where the mark is asked for (`AstraOwnProfile.showsMark`).
     public var visualWalletNotice: String { t("Баланс AstraGram \(AstraOwnProfile.mark)", "AstraGram balance \(AstraOwnProfile.mark)") }
     public var visualUsername: String { t("юзернейм", "username") }
-    public func visualUsernameExplanation(isOwn: Bool) -> String {
-        return isOwn
-            ? t("Этот юзернейм вы добавили сами в AstraGram. В Telegram он вам не принадлежит, и найти вас по нему нельзя.", "You added this username yourself in AstraGram. It is not yours on Telegram, and nobody can find you by it.")
-            : t("Юзернейм AstraGram: человек добавил его себе сам. В Telegram он ему не принадлежит.", "An AstraGram username the person added themselves. It is not theirs on Telegram.")
+    /// For somebody else's profile: one's own opens a card.
+    public var visualUsernameExplanation: String {
+        return t("Юзернейм AstraGram: человек добавил его себе сам. В Telegram он ему не принадлежит.", "An AstraGram username the person added themselves. It is not theirs on Telegram.")
     }
     public var ownProfileAwards: String { t("Награды", "Awards") }
     public var ownProfileAwardsText: String { t("Награды в профиле. Уровень бустов, место в аукционе и метку увидят и другие пользователи AstraGram, с пометкой ✎. Призы и доход видны только вам.", "Awards on your profile. Other AstraGram users see the boost level, the auction place and the tag too, marked ✎. Prizes and income are visible only to you.") }
@@ -753,10 +764,9 @@ public struct AstraStrings {
     public var ownProfileTag: String { t("Метка участника", "Member Tag") }
     public var ownProfileTagHint: String { t("До 16 символов. Увидят и другие пользователи AstraGram, с пометкой. Пустое поле уберёт метку.", "Up to 16 characters. Other AstraGram users see it too, marked. An empty field takes it off.") }
     public func visualAwardLabel(_ name: String) -> String { t("\(name) (AstraGram)", "\(name) (AstraGram)") }
-    public func visualAwardExplanation(isOwn: Bool) -> String {
-        return isOwn
-            ? t("Эту награду вы поставили сами в AstraGram, в Telegram её нет.", "You set this award yourself in AstraGram; it is not on Telegram.")
-            : t("Награда AstraGram: человек поставил её себе сам, в Telegram её нет.", "An AstraGram award the person set themselves; it is not on Telegram.")
+    /// For somebody else's profile: one's own is `cardOwnAward`.
+    public var visualAwardExplanation: String {
+        return t("Награда AstraGram: человек поставил её себе сам, в Telegram её нет.", "An AstraGram award the person set themselves; it is not on Telegram.")
     }
     public var ownProfileReset: String { t("Вернуть настоящие", "Bring Back the Real Ones") }
     public var ownProfileResetTitle: String { t("Вернуть настоящие значения?", "Bring back the real values?") }
@@ -765,7 +775,7 @@ public struct AstraStrings {
     public var ownProfileLocalHint: String { t("Видно только вам. Пустое поле вернёт настоящее значение.", "Only you see it. An empty field brings the real value back.") }
     public var ownProfileRatingHint: String { t("Уровень от 1 до 999. Его увидят и другие пользователи AstraGram, с пометкой ✎, если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "A level from 1 to 999. Other AstraGram users see it too, marked ✎, while the AstraGram server connection is on. An empty field brings the real one back.") }
     public var ownProfileBadValue: String { t("Такое значение не подходит", "This value does not fit") }
-    public func ownProfilePhoneTitle(_ phone: String) -> String { t("\(phone) — свой номер в профиле", "\(phone) is a number of your own in the profile of") }
+    public func ownProfilePhoneTitle(_ phone: String) -> String { t("\(phone) — номер в профиле", "\(phone) is the number in the profile of") }
     public func ownProfilePhoneText(price: String?) -> String {
         guard let price else {
             return self.ownProfilePhoneText
@@ -773,13 +783,15 @@ public struct AstraStrings {
         // "~" is drawn as the TON sign.
         return t("Цена: ~\(price). \(self.ownProfilePhoneText)", "Price: ~\(price). \(self.ownProfilePhoneText)")
     }
-    private var ownProfilePhoneText: String { t("Этот номер добавлен в AstraGram и виден только вам. К аккаунту Telegram он не привязан.", "This number was added in AstraGram and only you see it. It is not linked to the Telegram account.") }
-    public func ownProfileBalanceExplanation(real: String) -> String { t("Этот баланс вы поставили сами в AstraGram. Настоящий: \(real). Покупки в Telegram идут с настоящего, на звёзды AstraGram покупаются только подарки AstraGram.", "You set this balance yourself in AstraGram. The real one: \(real). Purchases on Telegram use the real one; AstraGram Stars buy only AstraGram gifts.") }
+    private var ownProfilePhoneText: String { t("Показан в вашем профиле AstraGram, виден только вам.", "Shown on your AstraGram profile, only to you.") }
+    public func ownProfileBalanceExplanation(real: String) -> String { t("С этого баланса покупаются подарки AstraGram. Покупки в Telegram идут с баланса Telegram: \(real).", "This balance buys AstraGram gifts. Purchases on Telegram use the Telegram balance: \(real).") }
+    /// Empty on one's own card, which then reads as Telegram's.
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {
+        if isOwn {
+            return ""
+        }
         let real = realLevel.map { t(" Уровень в Telegram: \($0).", " The level in Telegram: \($0).") } ?? ""
-        return (isOwn
-            ? t("Этот рейтинг вы поставили сами в AstraGram.", "You set this rating yourself in AstraGram.")
-            : t("Этот рейтинг человек поставил себе сам в AstraGram, он не от Telegram.", "This person set the rating themselves in AstraGram, it is not Telegram's.")) + real
+        return t("Этот рейтинг человек поставил себе сам в AstraGram, он не от Telegram.", "This person set the rating themselves in AstraGram, it is not Telegram's.") + real
     }
 
     // Pin history

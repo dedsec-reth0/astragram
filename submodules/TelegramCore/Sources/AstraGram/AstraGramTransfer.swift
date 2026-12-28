@@ -53,9 +53,9 @@ public enum AstraGramTransfer {
     /// The line above the card, in place of Telegram's.
     public static func serviceText(amount: String, isIncoming: Bool, peerName: String, isRussian: Bool) -> String {
         if isRussian {
-            return isIncoming ? "\(peerName): вам \(amount) в AstraGram. Это игровые Gram" : "Вы отправили \(amount) в AstraGram. Это игровые Gram"
+            return isIncoming ? "\(peerName): вам \(amount) в AstraGram. Это игровые Gram" : "Вы отправили \(amount) в AstraGram"
         } else {
-            return isIncoming ? "\(peerName) sent you \(amount) in AstraGram. This is play Gram" : "You sent \(amount) in AstraGram. This is play Gram"
+            return isIncoming ? "\(peerName) sent you \(amount) in AstraGram. This is play Gram" : "You sent \(amount) in AstraGram"
         }
     }
 
@@ -170,7 +170,7 @@ public enum AstraGramTransfer {
         var incoming: [AstraIncomingGram] = []
         /// The newest transfer already counted. Stays when the user takes the balance off, so none is counted twice.
         var lastIncomingId: Int64 = 0
-        /// Received while the account shows no balance: added when the user sets one up here.
+        /// Received while the account had no balance, as versions up to 1.0.101 kept it: `settle` puts it on the balance.
         var waiting: Int64 = 0
     }
 
@@ -217,52 +217,67 @@ public enum AstraGramTransfer {
         return AstraGramTransfer.stored(accountPeerId).operations
     }
 
-    /// What was received while the account shows no balance.
-    public static func waiting(accountPeerId: PeerId) -> Int64 {
-        return AstraGramTransfer.stored(accountPeerId).waiting
+    /// Puts on the balance what older versions kept waiting for a first top-up. True when there was something.
+    @discardableResult
+    public static func settle(accountPeerId: PeerId) -> Bool {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        let waiting = stored.waiting
+        guard waiting > 0 else {
+            return false
+        }
+        stored.waiting = 0
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        AstraGramTransfer.addReceived(waiting, accountPeerId: accountPeerId)
+        return true
     }
 
-    /// Takes the server's list of transfers to the account (main queue). New ones raise the balance if the user has set
-    /// one; otherwise they wait, as nobody's profile starts to show a balance they did not ask for. True when the
-    /// balance changed.
+    /// Raises the balance by what others sent. A balance that starts so is the account's own to see (`isWalletPrivate`).
+    private static func addReceived(_ amount: Int64, accountPeerId: PeerId) {
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            if values.wallet == nil {
+                values.isWalletPrivate = true
+            }
+            values.wallet = AstraOwnProfile.addingGrams(values.wallet ?? 0, amount)
+        })
+    }
+
+    /// Takes the server's list of transfers to the account (main queue). New ones raise the balance, also of an account
+    /// that had none. True when the balance changed.
     public static func takeIncoming(_ transfers: [AstraIncomingGram], accountPeerId: PeerId) -> Bool {
+        let isSettled = AstraGramTransfer.settle(accountPeerId: accountPeerId)
         let transfers = transfers.filter { $0.id > 0 && $0.from > 0 && $0.amount > 0 && $0.amount <= AstraGramTransfer.maxAmount }.sorted(by: { $0.id > $1.id })
         let previous = AstraGramTransfer.stored(accountPeerId)
         // An answer older than one already taken.
         guard transfers != previous.incoming, (transfers.first?.id ?? 0) >= (previous.incoming.first?.id ?? 0) || transfers.isEmpty else {
-            return false
+            return isSettled
         }
         var stored = previous
         stored.incoming = transfers
         let new = transfers.filter { $0.id > previous.lastIncomingId }
-        let hasWallet = AstraOwnProfile.values(accountPeerId: accountPeerId).wallet != nil
         var sum: Int64 = 0
         for transfer in new.reversed() {
             stored.operations.insert(AstraGramOperation(kind: .received, amount: transfer.amount, date: transfer.date, user: transfer.from), at: 0)
             sum = AstraOwnProfile.addingGrams(sum, transfer.amount)
             stored.lastIncomingId = transfer.id
         }
-        if !hasWallet {
-            stored.waiting = AstraOwnProfile.addingGrams(stored.waiting, sum)
-        }
         AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
-        if sum > 0 && hasWallet {
-            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = AstraOwnProfile.addingGrams($0.wallet ?? 0, sum) })
-        } else if sum > 0 {
-            AstraOwnProfile.redraw()
+        if sum > 0 {
+            AstraGramTransfer.addReceived(sum, accountPeerId: accountPeerId)
         }
         AstraGiftMessage.noteConfirmed(accountPeerId: accountPeerId)
-        return sum > 0 && hasWallet
+        return sum > 0 || isSettled
     }
 
-    /// Adds `amount` to the balance, with what was waiting for one.
+    /// Adds `amount` to the balance, which others see from then on.
     public static func topUp(_ amount: Int64, date: Int32, accountPeerId: PeerId) {
+        AstraGramTransfer.settle(accountPeerId: accountPeerId)
         var stored = AstraGramTransfer.stored(accountPeerId)
-        let sum = AstraOwnProfile.addingGrams(amount, stored.waiting)
-        stored.waiting = 0
         stored.operations.insert(AstraGramOperation(kind: .topUp, amount: amount, date: date), at: 0)
         AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
-        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = AstraOwnProfile.addingGrams($0.wallet ?? 0, sum) })
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            values.wallet = AstraOwnProfile.addingGrams(values.wallet ?? 0, amount)
+            values.isWalletPrivate = nil
+        })
     }
 
     /// Takes `amount` off the balance before a transfer is sent; false when there is not enough.

@@ -210,8 +210,10 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
             switch component.initialData.subject {
             case .username:
                 iconAnimationName = "anim_collectible_username"
-            case .phoneNumber, .astraNumber:
+            case .phoneNumber:
                 iconAnimationName = "anim_collectible_generic"
+            case let .astraNumber(number):
+                iconAnimationName = number.isUsername ? "anim_collectible_username" : "anim_collectible_generic"
             }
             let iconSize = self.icon.update(
                 transition: transition,
@@ -430,8 +432,10 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
             
             // AstraGram: there is no sale to learn more about, so the button copies the number and the second one is left out.
             var astraNumber: String?
+            var buttonTitle = environment.strings.CollectibleItemInfo_ButtonOpenInfo
             if case let .astraNumber(number) = component.initialData.subject {
                 astraNumber = number.phoneNumber
+                buttonTitle = number.isUsername ? environment.strings.MyProfile_UsernameActionCopy : environment.strings.CollectibleItemInfo_ButtonCopyPhone
             }
             
             let buttonSize = self.button.update(
@@ -444,7 +448,7 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                         pressedColor: environment.theme.list.itemCheckColors.fillColor.withMultipliedAlpha(0.8)
                     ),
                     content: AnyComponentWithIdentity(id: AnyHashable(0 as Int), component: AnyComponent(
-                        Text(text: astraNumber == nil ? environment.strings.CollectibleItemInfo_ButtonOpenInfo : environment.strings.CollectibleItemInfo_ButtonCopyPhone, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor)
+                        Text(text: buttonTitle, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor)
                     )),
                     isEnabled: true,
                     displaysProgress: false,
@@ -462,7 +466,7 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                             UIPasteboard.general.string = number.phoneNumber
                             if let environment = self.environment {
                                 let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
-                                environment.controller()?.present(UndoOverlayController(presentationData: presentationData, content: .linkCopied(title: nil, text: environment.strings.Chat_ToastPhoneNumberCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                                environment.controller()?.present(UndoOverlayController(presentationData: presentationData, content: .linkCopied(title: nil, text: number.isUsername ? environment.strings.Conversation_UsernameCopied : environment.strings.Chat_ToastPhoneNumberCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
                             }
                         }
                         
@@ -699,9 +703,11 @@ public class CollectibleItemInfoScreen: ViewControllerComponentContainer {
             }
         }
         
-        /// AstraGram: a number the person made up for their own profile. It was never sold, so there is no sale to show.
+        /// AstraGram: a number or a username the person added to their own profile. It was never sold, so there is no sale to show.
         struct AstraNumber {
+            /// As it is shown: "+888 0000 0000", "@name".
             var phoneNumber: String
+            var isUsername: Bool
             var title: String
             var text: String
         }
@@ -723,7 +729,13 @@ public class CollectibleItemInfoScreen: ViewControllerComponentContainer {
         /// AstraGram: the card of a made-up number (AstraOwnProfile), with its own wording in place of the sale's.
         public init(peer: EnginePeer, astraPhoneNumber: String, title: String, text: String) {
             self.peer = peer
-            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: astraPhoneNumber, title: title, text: text))
+            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: astraPhoneNumber, isUsername: false, title: title, text: text))
+        }
+        
+        /// AstraGram: the same for a username added in AstraGram, without the "@".
+        public init(peer: EnginePeer, astraUsername: String, title: String, text: String) {
+            self.peer = peer
+            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: "@\(astraUsername)", isUsername: true, title: title, text: text))
         }
         
         public var collectibleItemInfo: TelegramCollectibleItemInfo {

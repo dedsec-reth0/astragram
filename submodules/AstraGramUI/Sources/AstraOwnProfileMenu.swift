@@ -181,15 +181,7 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
         let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
         switch row {
         case .stars:
-            astraOwnProfilePrompt(context: context, title: strings.ownProfileStars, message: strings.ownProfileLocalHint, value: values.stars.map { "\($0)" }, keyboardType: .numberPad, apply: { text in
-                guard let stars = AstraOwnProfile.parseStars(text) else {
-                    return false
-                }
-                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = stars })
-                return true
-            }, clear: {
-                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = nil })
-            })
+            astraEditOwnStars(context: context)
         case .grams:
             astraOwnProfilePrompt(context: context, title: strings.ownProfileGrams, message: strings.ownProfileLocalHint, value: values.nanograms.map { AstraOwnProfile.gramsText($0, decimalSeparator: decimalSeparator) }, keyboardType: .decimalPad, apply: { text in
                 guard let nanograms = AstraOwnProfile.parseGrams(text) else {
@@ -208,7 +200,10 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
                 guard let nanograms = AstraOwnProfile.parseGrams(text), nanograms > 0 else {
                     return false
                 }
-                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = nanograms })
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.wallet = nanograms
+                    $0.isWalletPrivate = nil
+                })
                 AstraVisualGifts.sendProfile(context: context)
                 return true
             }, clear: {
@@ -267,32 +262,9 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
         case .checkStyle:
             astraPickCheckStyle(context: context)
         case .phone:
-            astraOwnProfilePrompt(context: context, title: strings.ownProfilePhone, message: strings.ownProfileLocalHint, value: values.phone, keyboardType: .numbersAndPunctuation, apply: { text in
-                guard let phone = AstraOwnProfile.parsePhone(text) else {
-                    return false
-                }
-                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.phone = phone })
-                return true
-            }, clear: {
-                AstraOwnProfile.update(accountPeerId: accountPeerId, {
-                    $0.phone = nil
-                    $0.phonePrice = nil
-                })
-            })
+            astraEditOwnPhone(context: context)
         case .usernames:
-            astraOwnProfilePrompt(context: context, title: strings.ownProfileUsernames, message: strings.ownProfileUsernamesHint, value: values.usernames.map { $0.map { "@\($0)" }.joined(separator: " ") }, keyboardType: .asciiCapable, apply: { text in
-                guard let names = AstraOwnProfile.parseUsernames(text) else {
-                    return false
-                }
-                astraSetVisualUsernames(context: context, names: names)
-                return true
-            }, clear: {
-                AstraOwnProfile.update(accountPeerId: accountPeerId, {
-                    $0.usernames = nil
-                    $0.freeUsernames = nil
-                })
-                AstraVisualGifts.sendProfile(context: context)
-            })
+            astraEditOwnUsernames(context: context)
         case .awards:
             pushImpl?(astraVisualAwardsController(context: context))
         case .plugins:
@@ -376,8 +348,63 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
     return controller
 }
 
+/// Asks for the Stars balance; Telegram opens its purchase screen in the same places.
+func astraEditOwnStars(context: AccountContext) {
+    let accountPeerId = context.account.peerId
+    let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+    astraOwnProfilePrompt(context: context, title: strings.ownProfileStars, message: strings.ownProfileLocalHint, value: values.stars.map { "\($0)" }, keyboardType: .numberPad, apply: { text in
+        guard let stars = AstraOwnProfile.parseStars(text) else {
+            return false
+        }
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = stars })
+        return true
+    }, clear: {
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = nil })
+    })
+}
+
+/// Asks for the number on the own profile, as Telegram's "Change Number".
+public func astraEditOwnPhone(context: AccountContext) {
+    let accountPeerId = context.account.peerId
+    let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+    astraOwnProfilePrompt(context: context, title: strings.ownProfilePhone, message: strings.ownProfileLocalHint, value: values.phone, keyboardType: .numbersAndPunctuation, apply: { text in
+        guard let phone = AstraOwnProfile.parsePhone(text) else {
+            return false
+        }
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.phone = phone })
+        return true
+    }, clear: {
+        AstraOwnProfile.update(accountPeerId: accountPeerId, {
+            $0.phone = nil
+            $0.phonePrice = nil
+        })
+    })
+}
+
+/// Asks for the added usernames, as Telegram's "Edit Username".
+public func astraEditOwnUsernames(context: AccountContext) {
+    let accountPeerId = context.account.peerId
+    let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+    astraOwnProfilePrompt(context: context, title: strings.ownProfileUsernames, message: strings.ownProfileUsernamesHint, value: values.usernames.map { $0.map { "@\($0)" }.joined(separator: " ") }, keyboardType: .asciiCapable, apply: { text in
+        guard let names = AstraOwnProfile.parseUsernames(text) else {
+            return false
+        }
+        astraSetVisualUsernames(context: context, names: names)
+        return true
+    }, clear: {
+        AstraOwnProfile.update(accountPeerId: accountPeerId, {
+            $0.usernames = nil
+            $0.freeUsernames = nil
+        })
+        AstraVisualGifts.sendProfile(context: context)
+    })
+}
+
 /// The signs that can stand beside the name in place of the check mark.
-private func astraPickCheckStyle(context: AccountContext) {
+func astraPickCheckStyle(context: AccountContext) {
     let accountPeerId = context.account.peerId
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = AstraStrings(presentationData.strings)
@@ -446,33 +473,11 @@ private func astraSetOwnChannel(context: AccountContext, name: String) {
     })
 }
 
-/// The awards Telegram gives, each a number of the user's own (`AstraVisualAward`), and a member tag.
-private func astraVisualAwardsController(context: AccountContext) -> ViewController {
+/// Asks for an award's number, or for the member tag (`award` is nil).
+func astraEditOwnAward(context: AccountContext, award: AstraVisualAward?) {
     let accountPeerId = context.account.peerId
-    func set(_ award: AstraVisualAward, _ value: Int64?) {
-        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
-            var awards = values.awards ?? [:]
-            awards[award.rawValue] = value
-            values.awards = awards.isEmpty ? nil : awards
-        })
-        if award.isShared {
-            AstraVisualGifts.sendProfile(context: context)
-        }
-    }
-    let arguments = AstraOwnProfileArguments(context: context, openAward: { award in
-        let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
-        let value = AstraOwnProfile.values(accountPeerId: accountPeerId).awards?[award.rawValue]
-        astraOwnProfilePrompt(context: context, title: strings.awardName(award), message: strings.ownProfileAwardHint(award), value: value.map { "\($0)" }, keyboardType: .numberPad, apply: { text in
-            guard let number = AstraOwnProfile.parseAward(text, award) else {
-                return false
-            }
-            set(award, number)
-            return true
-        }, clear: {
-            set(award, nil)
-        })
-    }, openTag: {
-        let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    guard let award else {
         astraOwnProfilePrompt(context: context, title: strings.ownProfileTag, message: strings.ownProfileTagHint, value: AstraOwnProfile.values(accountPeerId: accountPeerId).tag, keyboardType: .default, apply: { text in
             guard let tag = AstraOwnProfile.parseTag(text) else {
                 return false
@@ -484,6 +489,36 @@ private func astraVisualAwardsController(context: AccountContext) -> ViewControl
             AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.tag = nil })
             AstraVisualGifts.sendProfile(context: context)
         })
+        return
+    }
+    func set(_ value: Int64?) {
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            var awards = values.awards ?? [:]
+            awards[award.rawValue] = value
+            values.awards = awards.isEmpty ? nil : awards
+        })
+        if award.isShared {
+            AstraVisualGifts.sendProfile(context: context)
+        }
+    }
+    let value = AstraOwnProfile.values(accountPeerId: accountPeerId).awards?[award.rawValue]
+    astraOwnProfilePrompt(context: context, title: strings.awardName(award), message: strings.ownProfileAwardHint(award), value: value.map { "\($0)" }, keyboardType: .numberPad, apply: { text in
+        guard let number = AstraOwnProfile.parseAward(text, award) else {
+            return false
+        }
+        set(number)
+        return true
+    }, clear: {
+        set(nil)
+    })
+}
+
+/// The awards Telegram gives, each a number of the user's own (`AstraVisualAward`), and a member tag.
+private func astraVisualAwardsController(context: AccountContext) -> ViewController {
+    let arguments = AstraOwnProfileArguments(context: context, openAward: { award in
+        astraEditOwnAward(context: context, award: award)
+    }, openTag: {
+        astraEditOwnAward(context: context, award: nil)
     })
     return astraOwnProfileListController(context: context, arguments: arguments, title: { $0.ownProfileAwards }, entries: { values, presentationData in
         let strings = AstraStrings(presentationData.strings)
@@ -632,6 +667,7 @@ public func astraWithdrawVisualGrams(context: AccountContext) {
         values.nanograms = 0
         values.withdrawnNanograms = AstraOwnProfile.addingGrams(values.withdrawnNanograms ?? 0, amount)
         values.wallet = AstraOwnProfile.addingGrams(values.wallet ?? 0, amount)
+        values.isWalletPrivate = nil
     })
     AstraVisualGifts.sendProfile(context: context)
     AstraHaptics.success()

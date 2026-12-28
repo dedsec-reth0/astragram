@@ -422,6 +422,14 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await gifts('C', { gifts: [], check: [] });
 
   // 9h2c. Play Gram: the server says who sent it, to its recipient only.
+  // Before that: only somebody who shows AstraGram to everyone is said to have it.
+  q('DELETE FROM badges WHERE tg_id = 200');
+  for (const table of ['custom_profile', 'custom_rating', 'premium_look']) q(`DELETE FROM ${table} WHERE tg_id = 200`);
+  check('gram: recipient not seen', (await gifts('A', { gramTo: 200, check: [] })).body.gramReaches, false);
+  q('INSERT INTO badges (tg_id, updated_at) VALUES (200, ?)', [Math.floor(Date.now() / 1000)]);
+  check('gram: recipient seen', (await gifts('A', { gramTo: 200, check: [] })).body.gramReaches, true);
+  q('DELETE FROM badges WHERE tg_id = 200');
+  check('gram: not asked', (await gifts('A', { check: [] })).body.gramReaches, undefined);
   r = await gifts('A', { gram: { to: 200, amount: '8555000000000' }, check: [] });
   const gramId = r.body.gram;
   check('gram sent', [r.status, gramId > 0, r.body.gramIn], [200, true, []]);

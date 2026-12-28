@@ -558,6 +558,12 @@ public func passcodeOptionsController(context: AccountContext, focusOnItemTag: P
                     }
                     DispatchQueue.global(qos: .userInitiated).async {
                         let result = Result { try PasscodeCredentialStore.shared.disablePasscode(session: session) }
+                        // AstraGram: the second passcode goes with it, and nothing would show its list any more.
+                        if case .success = result {
+                            DispatchQueue.main.async {
+                                AstraHiddenChats.removeSecondPasscodeChats()
+                            }
+                        }
                         let _ = (context.sharedContext.accountManager.transaction { transaction -> PostboxAccessChallengeData in
                             transaction.getAccessChallengeData()
                         } |> deliverOnMainQueue).start(next: { challenge in
