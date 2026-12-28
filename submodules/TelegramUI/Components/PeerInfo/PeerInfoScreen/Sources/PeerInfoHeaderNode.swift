@@ -1696,7 +1696,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             break
         }
         if let isOwn = self.astraVisualCheckIsOwn {
-            titleAccessibilityText += ", \(AstraStrings(presentationData.strings).visualCheckExplanation(style: self.astraCheckStyle, isOwn: isOwn))"
+            // AstraGram: VoiceOver explains somebody else's check mark; one's own is named, as its card does.
+            let astraStrings = AstraStrings(presentationData.strings)
+            titleAccessibilityText += ", \(isOwn ? astraStrings.checkStyleName(self.astraCheckStyle) : astraStrings.visualCheckExplanation(style: self.astraCheckStyle))"
         }
         
         if threadData == nil, let colors = astraPlusLook?.name {
@@ -3018,7 +3020,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             if let balanceView = balance.view {
                 balanceView.isAccessibilityElement = true
-                balanceView.accessibilityLabel = presentationData.strings.Wallet_Send_Balance(formattedBalance).string + (self.astraVisualWallet != nil ? ". \(astraStrings.visualWalletExplanation(isOwn: astraIsOwn))" : "")
+                balanceView.accessibilityLabel = presentationData.strings.Wallet_Send_Balance(formattedBalance).string + (self.astraVisualWallet != nil && !astraIsOwn ? ". \(astraStrings.visualWalletExplanation)" : "")
                 balanceView.accessibilityTraits = .button
                 if balanceView.superview == nil {
                     // Newly loaded balance fades in at its final position.
