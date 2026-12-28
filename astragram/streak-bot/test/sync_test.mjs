@@ -49,6 +49,8 @@ const sent = [];
 let nextMessageId = 1000;
 // A chat whose copyMessage answers 429 (Telegram's rate limit), for the broadcast drain.
 let rateLimitedChat = null;
+// The bot's Stars history (getStarTransactions), oldest first.
+let starHistory = [];
 globalThis.fetch = async (url, init) => {
   if (url.startsWith('https://api.github.com/')) {
     const week = new Date(Date.now() - 86400000).toISOString(), old = '2025-01-01T00:00:00Z';
@@ -61,6 +63,7 @@ globalThis.fetch = async (url, init) => {
   const body = JSON.parse(init.body);
   if (url.endsWith('/getChat')) return { json: async () => ({ ok: true, result: { id: body.chat_id, first_name: 'Из', last_name: 'Телеграма', username: 'tg' + body.chat_id } }) };
   sent.push({ method: url.split('/').pop(), ...body });
+  if (url.endsWith('/getStarTransactions')) return { json: async () => ({ ok: true, result: { transactions: starHistory.slice(body.offset, body.offset + body.limit) } }) };
   if (url.endsWith('/createInvoiceLink')) return { json: async () => ({ ok: true, result: 'https://t.me/$invoice' }) };
   if (url.endsWith('/createForumTopic')) return { json: async () => ({ ok: true, result: { message_thread_id: 500 + sent.length } }) };
   if (url.endsWith('/copyMessage') && body.chat_id === rateLimitedChat) return { json: async () => ({ ok: false, error_code: 429 }) };
@@ -1161,6 +1164,148 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await clean();
   check('cleanup: and loses them after 90 days', q('SELECT id FROM visual_gift_received ORDER BY id').map((x) => x.id), [1, 4]);
   check('cleanup: and its look', q('SELECT tg_id FROM premium_look').map((x) => x.tg_id), [500]);
+  }
+
+  // 20. AstraGram Plus.
+  {
+  const hashOf = (token) => call({ op: 'sha256', bytes: Array.from(new TextEncoder().encode(token)) });
+  const seconds = () => Math.floor(Date.now() / 1000);
+  q('DELETE FROM owners'); q('DELETE FROM kv'); q('DELETE FROM bot_bans'); q('DELETE FROM check_budget');
+  for (const [k, id] of [['A', 100], ['C', 200]]) q('INSERT INTO owners (token_hash, tg_id, name, created_at) VALUES (?, ?, ?, ?)', [hashOf(TOKENS[k]), id, k, seconds()]);
+  const plus = (device, body) => post('/api/plus', body, { authorization: 'Bearer ' + TOKENS[device] });
+  const person = (id) => ({ id, first_name: 'P' + id, language_code: 'ru' });
+  const pre = async (id, payload, stars) => {
+    sent.length = 0;
+    await worker.fetch({ url: 'https://bot.example/tg', method: 'POST', headers: { get: () => WEBHOOK }, json: async () => ({ pre_checkout_query: { id: 'q', from: person(id), currency: 'XTR', total_amount: stars, invoice_payload: payload } }) }, env);
+    return sent.find((m) => m.method === 'answerPreCheckoutQuery').ok;
+  };
+  const pay = (id, payload, stars, charge, extra = {}) => update({ message_id: 900, date: seconds(), from: person(id), chat: { id, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: stars, invoice_payload: payload, telegram_payment_charge_id: charge, ...extra } });
+  const state = async (d) => (await plus(d, {})).body;
+  const seen = async (d, id) => (await post('/api/gifts', { check: [id] }, { authorization: 'Bearer ' + TOKENS[d] })).body;
+  const kvOff = async (on) => update({ message_id: 905, from: admin, chat: { id: admin.id, type: 'private' }, text: on ? '/plus on' : '/plus off' });
+  const month = (n) => ({ subscription_expiration_date: seconds() + n * 86400, is_recurring: true, is_first_recurring: true });
+
+  check('plus: off by default', [(await state('A')).sales, (await state('A')).active, (await plus('A', { buy: 'month' })).status, await pre(100, 'plus:month:100', 100)], [false, false, 409, false]);
+  check('plus: the admin can try it', await pre(admin.id, 'plus:month:100', 100), true);
+  check('plus: no look without it', (await plus('A', { look: { badge: 'plus' } })).status, 403);
+  sent.length = 0;
+  await update({ message_id: 901, from: person(100), chat: { id: 100, type: 'private' }, text: '/plus on' });
+  check('plus: the app offers nothing yet', (await seen('A', 200)).plusOffered, false);
+  check('plus: only the admin turns it on', (await state('A')).sales, false);
+  await update({ message_id: 902, from: admin, chat: { id: admin.id, type: 'private' }, text: '/plus on' });
+  r = await state('A');
+  check('plus: on, early price, one of the first', [r.sales, r.prices, r.first], [true, { month: 100, forever: 250, foreverLater: 500, early: 50 }, true]);
+  sent.length = 0;
+  r = await plus('A', { buy: 'month' });
+  const invoice = sent.find((m) => m.method === 'createInvoiceLink');
+  check('plus: a monthly invoice', [r.body.link, invoice.payload, invoice.subscription_period, invoice.currency], ['https://t.me/$invoice', 'plus:month:100', 2592000, 'XTR']);
+  check('plus: wrong price refused', [await pre(100, 'plus:month:1', 1), await pre(100, 'plus:month:100', 1), await pre(100, 'plus:forever:500', 500), await pre(100, 'plus:month:100', 100)], [false, false, false, true]);
+
+  await pay(100, 'plus:month:100', 100, 'c1', month(30));
+  await pay(100, 'plus:month:100', 100, 'c1', month(30));
+  r = await state('A');
+  check('plus: a month, the repeated update counted once', [r.active, r.forever, r.renews, r.refund, q('SELECT COUNT(*) AS c FROM plus_payments')[0].c], [true, false, true, 100, 1]);
+  check('plus: a second subscription refused, forever allowed', [await pre(100, 'plus:month:100', 100), await pre(100, 'plus:forever:250', 250)], [false, true]);
+  q('UPDATE plus_payments SET expires_at = ?', [seconds() + 60]); q('UPDATE plus SET until = ?', [seconds() + 60]);
+  await kvOff(false);
+  check('plus: the renewal passes with sales off', [await pre(100, 'plus:month:100', 100), await pre(200, 'plus:month:100', 100)], [true, false]);
+  await kvOff(true);
+  sent.length = 0;
+  await pay(100, 'plus:month:100', 100, 'c2', { ...month(30), is_first_recurring: false });
+  check('plus: renewed quietly', [(await state('A')).until > seconds() + 29 * 86400, sent.some((m) => m.chat_id === 100)], [true, false]);
+
+  check('plus: look and number', [(await plus('A', { look: { name: [255, 65280], badge: 'plus', frame: 'Bad Name', x: 1 }, number: 777 })).body.look, (await state('A')).number], [{ name: [255, 65280], badge: 'plus' }, 777]);
+  r = await seen('C', 100);
+  check('plus: others see it', [r.plus[100], r.first], [{ name: [255, 65280], badge: 'plus', number: 777 }, [100, 200]]);
+
+  await pay(200, 'plus:forever:250', 250, 'f1');
+  check('plus: a taken number refused', [(await plus('C', { number: 777 })).status, (await plus('C', { number: 0 })).status, (await plus('C', { number: 778 })).status], [409, 400, 200]);
+  r = await state('C');
+  check('plus: forever', [r.active, r.forever, r.until, r.prices.early], [true, true, 0, 49]);
+  check('plus: forever needs nothing more', [await pre(200, 'plus:month:100', 100), await pre(200, 'plus:forever:250', 250)], [false, false]);
+
+  // Forever over a month: the month's renewal is stopped by its first charge.
+  sent.length = 0;
+  await pay(100, 'plus:forever:250', 250, 'f2');
+  const edit = sent.find((m) => m.method === 'editUserStarSubscription');
+  check('plus: the month is not charged again', [edit && edit.telegram_payment_charge_id, edit && edit.is_canceled, (await state('A')).renews], ['c1', true, false]);
+  sent.length = 0;
+  r = (await plus('A', { refund: true })).body;
+  check('plus: refund gives the month back', [sent.find((m) => m.method === 'refundStarPayment').telegram_payment_charge_id, r.active, r.forever, r.refund], ['f2', true, false, 0]);
+  check('plus: one refund per account', (await plus('A', { refund: true })).status, 409);
+
+  // Ended: hidden at once, the number kept for a month, then free.
+  q('UPDATE plus_payments SET expires_at = ? WHERE tg_id = 100', [seconds() - 2 * 86400]); q('UPDATE plus SET until = ? WHERE tg_id = 100', [seconds() - 2 * 86400]);
+  check('plus: ended, seen by nobody', [(await seen('C', 100)).plus[100], (await state('A')).active, (await state('A')).number], [undefined, false, 777]);
+  let work;
+  const cron = async (minute) => { await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 0, minute) }, env, { waitUntil: (p) => { work = p; } }); await work; };
+  await cron(8);
+  check('plus: the number waits', q('SELECT number FROM plus WHERE tg_id = 100')[0].number, 777);
+  q('UPDATE plus SET until = ? WHERE tg_id = 100', [seconds() - 40 * 86400]);
+  await cron(8);
+  check('plus: then it is free', q('SELECT number FROM plus WHERE tg_id = 100')[0].number, null);
+
+  // The Stars history: a lost payment, a refund made elsewhere, an earlier donation; a later one gives nothing.
+  const launch = Number(q("SELECT value FROM kv WHERE key = 'plus_launch'")[0].value);
+  const from = (id, payload) => ({ type: 'user', user: { id }, transaction_type: 'invoice_payment', invoice_payload: payload });
+  starHistory = [
+    { id: 'd1', amount: 50, date: launch - 100, source: from(301, 'donate:50') },
+    { id: 'lost', amount: 250, date: seconds(), source: from(302, 'plus:forever:250') },
+    { id: 'f1', amount: 250, date: seconds(), source: from(200, 'plus:forever:250') },
+    { id: 'f1', amount: 250, date: seconds(), receiver: { type: 'user', user: { id: 200 } } },
+    { id: 'd2', amount: 50, date: launch + 100, source: from(303, 'donate:50') },
+  ];
+  await cron(9);
+  await cron(9);
+  check('plus: history', q('SELECT tg_id, forever FROM plus WHERE tg_id IN (200, 301, 302, 303) ORDER BY tg_id').map((x) => [x.tg_id, x.forever]), [[200, 0], [301, 1], [302, 1]]);
+
+  // Showing gifts to others: free until it starts, then with Plus only. The owner, the admin and the giver still see them.
+  q('INSERT INTO owners (token_hash, tg_id, name, created_at) VALUES (?, ?, ?, ?)', [hashOf(TOKENS.B), admin.id, 'B', seconds()]);
+  q('DELETE FROM visual_gift_received'); q('DELETE FROM visual_gifts');
+  q("INSERT INTO visual_gift_received (id, to_id, from_id, gift_id, created_at) VALUES (1, 200, 100, '5', 1), (2, 200, 9, '6', 1)");
+  q("INSERT INTO visual_gifts (tg_id, gifts, updated_at) VALUES (200, '[\"7\"]', ?), (301, '[\"8\"]', ?)", [seconds(), seconds()]);
+  q("INSERT INTO visual_gift_worn (tg_id, ref, updated_at) VALUES (200, 'o7', 1)");
+  const gifts = async (d, id) => { const b = await seen(d, id); return [b.users[id] || [], (b.received[id] || []).map((x) => x.id).sort(), Boolean(b.worn[id])]; };
+  const command = (text) => update({ message_id: 906, from: admin, chat: { id: admin.id, type: 'private' }, text });
+  check('gifts: free at first', await gifts('A', 200), [['7'], [1, 2], true]);
+  await command('/plus gifts on');
+  check('gifts: and during the notice', await gifts('A', 200), [['7'], [1, 2], true]);
+  await command('/plus gifts now');
+  check('gifts: without Plus the worn one, and what I gave', await gifts('A', 200), [['7'], [1], true]);
+  q("INSERT INTO visual_gift_meta (tg_id, ref, pinned_at) VALUES (200, 'r2', 5)");
+  check('gifts: a pinned one first', await gifts('A', 200), [[], [1, 2], false]);
+  q('UPDATE visual_gift_received SET from_id = 9');
+  check('gifts: one in all', await gifts('A', 200), [[], [2], false]);
+  check('gifts: the admin sees all', await gifts('B', 200), [['7'], [1, 2], true]);
+  check('gifts: with Plus everyone does', (await gifts('A', 301))[0], ['8']);
+  const own = (await post('/api/gifts', {}, { authorization: 'Bearer ' + TOKENS.C })).body;
+  check('gifts: the owner sees their own', [own.mine, own.mineReceived.length], [['7'], 2]);
+  await command('/plus gifts off');
+  check('gifts: free again', await gifts('A', 200), [['7'], [1, 2], true]);
+
+  // A payment whose write fails is asked for again.
+  const batchless = env.DB.prepare;
+  env.DB.prepare = (sql) => { if (/plus_payments/.test(sql)) throw new Error('down'); return batchless(sql); };
+  const failed = await pay(304, 'plus:forever:250', 250, 'f4');
+  env.DB.prepare = batchless;
+  check('plus: a failed write is retried', [failed.status, (await pay(304, 'plus:forever:250', 250, 'f4')).status, q('SELECT forever FROM plus WHERE tg_id = 304')[0].forever], [500, 200, 1]);
+
+  // Deleting the data hides it and keeps what was paid.
+  await pay(200, 'plus:forever:250', 250, 'f5');
+  await plus('C', { look: { badge: 'plus' }, number: 5 });
+  await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
+  check('plus: deleted', q('SELECT COUNT(*) AS c FROM plus WHERE tg_id = 200')[0].c, 0);
+  q('DELETE FROM revoked_tokens');
+  q('INSERT INTO owners (token_hash, tg_id, name, created_at) VALUES (?, 200, ?, ?)', [hashOf(TOKENS.C), 'C', seconds()]);
+  r = await state('C');
+  check('plus: restored on coming back', [r.forever, r.look, r.number], [true, null, 0]);
+
+  sent.length = 0;
+  await update({ message_id: 903, from: person(305), chat: { id: 305, type: 'private' }, text: '/plus' });
+  check('plus: the bot sells both', sent.find((m) => m.method === 'sendMessage').reply_markup.inline_keyboard.length, 2);
+  sent.length = 0;
+  await update({ message_id: 904, from: person(305), chat: { id: 305, type: 'private' }, text: '/terms' });
+  check('plus: terms', /Условия AstraGram Plus/.test(sent[0].text), true);
   }
 
   print(failures ? `${failures} FAILED` : 'all passed');

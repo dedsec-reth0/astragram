@@ -602,6 +602,10 @@ public enum AstraStreakBot {
         var ratings: [Int64: Int32]?
         /// What the account and the people asked about drew on their profiles (nil from a server before it).
         var profiles: [Int64: AstraSharedProfile]?
+        /// The AstraGram Plus looks of the account and of the people asked about (nil from a server before Plus).
+        var plus: [Int64: AstraPlusLook]?
+        /// Whether the account's settings show Plus; nil when another account's token asked, or from an older server.
+        var plusOffered: Bool?
         /// This account's own connection asked, so what goes only with it (the look, the rating) was taken.
         var isOwn = false
         /// Which of the people asked about show the AstraGram badge (nil: this account does not show its own, or an
@@ -899,6 +903,19 @@ public enum AstraStreakBot {
                 result.premiumLooks = premiumLooks
                 result.ratings = ratings
                 result.profiles = profiles
+                if let value = object["plus"] as? [String: Any] {
+                    var looks: [Int64: AstraPlusLook] = [:]
+                    for (user, item) in value {
+                        if let user = Int64(user), let item = item as? [String: Any] {
+                            looks[user] = AstraStreakBot.plusLook(item, number: int64(item["number"]))
+                        }
+                    }
+                    for user in ids(object["first"]) {
+                        looks[user, default: AstraPlusLook()].isFirst = true
+                    }
+                    result.plus = looks
+                }
+                result.plusOffered = isOwn ? object["plusOffered"] as? Bool : nil
                 result.isOwn = isOwn
                 result.badges = (object["badges"] as? [Any]).map { Set($0.compactMap(int64)) }
                 result.upgraded = look((object["upgraded"] as? [String: Any])?["u"])
@@ -920,6 +937,11 @@ public enum AstraStreakBot {
             })
         }
         attempt(0)
+    }
+
+    static func plusLook(_ item: [String: Any], number: Int64?) -> AstraPlusLook {
+        let name = (item["name"] as? [NSNumber])?.map { Int32(clamping: $0.int64Value) }
+        return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
     }
 
     struct SyncResult {

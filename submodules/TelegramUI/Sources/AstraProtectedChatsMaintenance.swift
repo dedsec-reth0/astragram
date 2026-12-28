@@ -33,7 +33,7 @@ final class AstraProtectedChatsMaintenance {
         })
         |> mapToSignal { accounts -> Signal<[AccountState], NoError> in
             return combineLatest(accounts.map { account -> Signal<AccountState, NoError> in
-                return combineLatest(AstraHiddenChats.changes(accountPeerId: account.peerId.toInt64()), lockedChats)
+                return combineLatest(AstraHiddenChats.changesByAnyPasscode(accountPeerId: account.peerId.toInt64()), lockedChats)
                 |> mapToSignal { hidden, locked -> Signal<AccountState, NoError> in
                     let groupIds = Set(hidden + locked).map { EnginePeer.Id($0) }.filter { $0.namespace == Namespaces.Peer.CloudGroup }
                     let accountPeerId = account.peerId.toInt64()

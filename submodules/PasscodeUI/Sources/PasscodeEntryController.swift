@@ -239,6 +239,8 @@ public final class PasscodeEntryController: ViewController {
         let challenge = self.challengeData
         let scope = self.authenticationScope
         let lifetime = self.authenticationLifetime
+        // AstraGram: the second passcode opens the app and the share extension, but nothing asked for inside the app.
+        let allowsSecondPasscode = scope == .appUnlock && ((self.completed == nil && self.authenticated == nil) || !self.applicationBindings.isMainApp)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result: Result<PasscodeSession, Error> = Result {
                 switch challenge {
@@ -249,7 +251,7 @@ public final class PasscodeEntryController: ViewController {
                 case .none, .secured: break
                 }
                 let reference = passcodeCredentialReference(from: challenge)
-                return try PasscodeCredentialStore.shared.verify(code, reference: reference, scope: scope, lifetime: lifetime)
+                return try PasscodeCredentialStore.shared.verify(code, reference: reference, scope: scope, lifetime: lifetime, allowsSecondPasscode: allowsSecondPasscode)
             }
             DispatchQueue.main.async {
                 guard let self, self.authenticationLifecycle.acceptsResult(generation: generation) else {
@@ -263,9 +265,26 @@ public final class PasscodeEntryController: ViewController {
                     if self.authenticated != nil {
                         self.finishAuthentication(.success(session))
                     } else {
+                        let isSecondPasscode = session.isSecondPasscode
                         session.invalidate()
                         if self.completed != nil {
+                            if isSecondPasscode {
+                                AstraHiddenChats.setSecondPasscodeActive(true)
+                            }
                             self.finishAuthentication(.success(nil))
+                        } else if AstraHiddenChats.isSecondPasscodeActive != isSecondPasscode {
+                            AstraHiddenChats.setSecondPasscodeActive(isSecondPasscode)
+                            // The chat list drops or brings back the chats behind this screen, before it goes away.
+                            self.checkingCode = true
+                            self.controllerNode.isUserInteractionEnabled = false
+                            Queue.mainQueue().after(0.5, { [weak self] in
+                                guard let self, self.authenticationLifecycle.acceptsResult(generation: generation) else {
+                                    return
+                                }
+                                self.checkingCode = false
+                                self.controllerNode.isUserInteractionEnabled = true
+                                self.appLockContext.unlock()
+                            })
                         } else {
                             self.appLockContext.unlock()
                         }
@@ -571,6 +590,15 @@ public final class PasscodeEntryController: ViewController {
     }
 }
 
+/// AstraGram: with a second passcode, Face ID would open every chat to whoever holds the phone up to its owner's face. So
+/// it opens the app only where the second passcode opened it before.
+public func astraAppUnlockAllowsBiometrics() -> Bool {
+    if AstraHiddenChats.isSecondPasscodeActive {
+        return true
+    }
+    return !((try? PasscodeCredentialStore.shared.hasSecondPasscode()) ?? true)
+}
+
 // Ordinary app/Share authorization stays separate from the settings-session flow.
 public func passcodeEntryController(
     context: AccountContext,
@@ -621,7 +649,7 @@ public func passcodeEntryController(
             #if targetEnvironment(simulator)
             biometrics = .enabled(nil)
             #else
-            if let passcodeSettings = passcodeSettings, passcodeSettings.enableBiometrics {
+            if let passcodeSettings = passcodeSettings, passcodeSettings.enableBiometrics, applicationBindings.isMainApp || astraAppUnlockAllowsBiometrics() {
                 biometrics = .enabled(applicationBindings.isMainApp ? passcodeSettings.biometricsDomainState : passcodeSettings.shareBiometricsDomainState)
             } else {
                 biometrics = .none

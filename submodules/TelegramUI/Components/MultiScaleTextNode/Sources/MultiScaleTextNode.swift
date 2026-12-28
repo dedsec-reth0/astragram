@@ -67,6 +67,9 @@ public final class MultiScaleTextNode: ASDisplayNode {
         }
     }
     
+    /// AstraGram: colours the text's characters, over the states' colour. The tint multiplies them.
+    public var textTransform: ((NSMutableAttributedString) -> Void)?
+    
     public init(stateKeys: [AnyHashable]) {
         self.stateNodes = Dictionary(stateKeys.map { ($0, MultiScaleTextStateNode()) }, uniquingKeysWith: { lhs, _ in lhs })
         
@@ -107,6 +110,7 @@ public final class MultiScaleTextNode: ASDisplayNode {
                         .foregroundColor: state.attributes.color
                     ], range: NSRange(location: 0, length: stateAttributedText.length))
                 }
+                self.textTransform?(stateAttributedText)
                 node.tintTextNode.attributedText = stateAttributedText
                 node.noTintTextNode.attributedText = NSAttributedString(attributedString: stateAttributedText)
                 if let shadowColor = state.attributes.shadowColor {

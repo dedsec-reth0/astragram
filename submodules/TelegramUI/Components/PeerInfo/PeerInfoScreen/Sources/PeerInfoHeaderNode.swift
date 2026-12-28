@@ -649,6 +649,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.avatarListNode.avatarContainerNode.containerNode.isHidden = false
             self.editingContentNode.avatarNode.isHidden = false
         }
+        self.astraPlusFrameView?.isHidden = self.avatarListNode.avatarContainerNode.containerNode.isHidden
         self.avatarListNode.listContainerNode.updateEntryIsHidden(entry: entry)
     }
         
@@ -661,9 +662,18 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         case emojiStatus(PeerEmojiStatus)
         /// AstraGram: the user uses AstraGram.
         case astraGram
+        /// AstraGram: the person has AstraGram Plus.
+        case astraPlus
         /// AstraGram: a check mark the person added themselves (AstraOwnProfile).
         case astraVisualCheck(isOwn: Bool)
     }
+
+    /// AstraGram: the AstraGram Plus look of the profile's user, its ring round the avatar and the badge drawn last.
+    private var astraPlusLook: AstraPlusLook?
+    fileprivate var astraPlusFrameView: AstraPlusFrameView?
+    /// How much of the ring the scrolling leaves: it is gone before the avatar flows into the Dynamic Island.
+    fileprivate var astraPlusFrameVisibility: CGFloat = 1.0
+    private var astraPlusBadge: (name: [Int32]?, image: UIImage)?
 
     /// AstraGram: the wallet balance shown is a visual one.
     private(set) var astraVisualWallet: Int64?
@@ -751,6 +761,16 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let actionButtonKeys: [PeerInfoHeaderButtonKey] = (self.isSettings || self.isMyProfile) ? [] : peerInfoHeaderActionButtons(peer: peer, isSecretChat: isSecretChat, isContact: isContact)
         let buttonKeys: [PeerInfoHeaderButtonKey] = (self.isSettings || self.isMyProfile) ? [] : peerInfoHeaderButtons(peer: peer, cachedData: cachedData, isOpenedFromChat: self.isInUserChat, isExpanded: true, videoCallsEnabled: width > 320.0 && self.videoCallsEnabled, isSecretChat: isSecretChat, isContact: isContact, threadInfo: threadData?.info)
         
+        // AstraGram: the look of AstraGram Plus. One's own shows where one's own profile is drawn, not in Saved Messages.
+        let astraPlusLook = peer.flatMap { peer -> AstraPlusLook? in
+            if peer.isScam || peer.isFake || (peer.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile) {
+                return nil
+            }
+            return AstraPlus.look(peerId: peer.id, accountPeerId: self.context.account.peerId)
+        }
+        self.astraPlusLook = astraPlusLook
+        let astraPlusStatus = astraPlusLook?.backgroundStyle.map { astraPlusCoverStatus($0, peer: peer) }
+        
         var backgroundCoverSubject: PeerInfoCoverComponent.Subject?
         var backgroundCoverAnimateIn = false
         var backgroundDefaultHeight: CGFloat = 254.0
@@ -778,6 +798,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         } else {
             backgroundCoverSubject = nil
         }
+        // AstraGram: a Plus background comes before the profile's own.
+        if let astraPlusStatus {
+            backgroundCoverSubject = .status(astraPlusStatus)
+            hasBackground = true
+        }
         // AstraGram: a touched bubble's gift lends the cover its pattern (the profile's colors kept).
         if let astraBubbleTint = self.astraBubbleTint, !self.isSettings {
             backgroundCoverSubject = .status(astraBubbleTint)
@@ -788,7 +813,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.astraCurrentPeer = peer
         var astraSurface: UIColor?
         if !self.isSettings {
-            if let status = peer?.emojiStatus, case let .starGift(_, _, _, _, _, _, outerColor, _, _) = status.content {
+            if let status = astraPlusStatus ?? peer?.emojiStatus, case let .starGift(_, _, _, _, _, _, outerColor, _, _) = status.content {
                 astraSurface = UIColor(rgb: UInt32(bitPattern: outerColor))
             } else if let profileColor = peer?.effectiveProfileColor {
                 astraSurface = self.context.peerNameColors.getProfile(profileColor, dark: presentationData.theme.overallDarkAppearance).main
@@ -862,6 +887,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             if peer.astraUsesAstraGram && !peer.isScam && !peer.isFake {
                 credibilityIcon = .astraGram
             }
+            // AstraGram: the Plus badge says that too.
+            if astraPlusLook?.hasBadge == true {
+                credibilityIcon = .astraPlus
+            }
             if peer.isVerified {
                 credibilityIcon = .verified
             } else if astraDrawn.isChecked && !peer.isScam && !peer.isFake && (!astraIsOwn || self.isSettings || self.isMyProfile) {
@@ -902,11 +931,13 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let avatarFrame = CGRect(origin: CGPoint(x: hasStrip ? bandCenteredOrigin(width: avatarSize, margin: 16.0) : floor((width - avatarSize) / 2.0), y: statusBarHeight + 22.0), size: CGSize(width: avatarSize, height: avatarSize))
         
-        let regularNavigationContentsAccentColor: UIColor = peer?.effectiveProfileColor != nil ? .white : presentationData.theme.list.itemAccentColor
+        // AstraGram: a Plus background needs white texts, as a profile color does.
+        let astraHasCover = peer?.effectiveProfileColor != nil || astraPlusStatus != nil
+        let regularNavigationContentsAccentColor: UIColor = astraHasCover ? .white : presentationData.theme.list.itemAccentColor
         let collapsedHeaderNavigationContentsAccentColor: UIColor = astraBarColor != nil ? .white : presentationData.theme.list.itemAccentColor
         let expandedAvatarNavigationContentsAccentColor: UIColor = .white
         
-        let regularNavigationContentsPrimaryColor: UIColor = peer?.effectiveProfileColor != nil ? .white : presentationData.theme.list.itemPrimaryTextColor
+        let regularNavigationContentsPrimaryColor: UIColor = astraHasCover ? .white : presentationData.theme.list.itemPrimaryTextColor
         let collapsedHeaderNavigationContentsPrimaryColor: UIColor = astraBarColor != nil ? .white : presentationData.theme.list.itemPrimaryTextColor
         let expandedAvatarNavigationContentsPrimaryColor: UIColor = .white
         
@@ -918,14 +949,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let collapsedHeaderButtonBackgroundColor: UIColor = .clear
         let expandedAvatarHeaderButtonBackgroundColor: UIColor = UIColor(white: 0.0, alpha: 0.5)
         
-        let regularContentButtonForegroundColor: UIColor = peer?.effectiveProfileColor != nil ? UIColor.white : presentationData.theme.list.itemAccentColor
+        let regularContentButtonForegroundColor: UIColor = astraHasCover ? UIColor.white : presentationData.theme.list.itemAccentColor
         let collapsedHeaderContentButtonForegroundColor = presentationData.theme.list.itemAccentColor
         let expandedAvatarContentButtonForegroundColor: UIColor = .white
         
         var hasCoverColor = false
         let regularNavigationContentsSecondaryColor: UIColor
         // AstraGram: a touched gift bubble's colors stand in for the worn gift's.
-        let astraColorStatus = self.isSettings ? peer?.emojiStatus : (self.astraBubbleTint ?? peer?.emojiStatus)
+        let astraColorStatus = self.isSettings ? (astraPlusStatus ?? peer?.emojiStatus) : (self.astraBubbleTint ?? astraPlusStatus ?? peer?.emojiStatus)
         if let emojiStatus = astraColorStatus, case let .starGift(_, _, _, _, _, innerColor, outerColor, _, _) = emojiStatus.content {
             let mainColor = UIColor(rgb: UInt32(bitPattern: innerColor))
             let secondaryColor = UIColor(rgb: UInt32(bitPattern: outerColor))
@@ -1172,6 +1203,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 emojiRegularStatusContent = .astraGram
                 emojiExpandedStatusContent = .astraGram
                 emojiStatusSize = CGSize(width: 26.0, height: 26.0)
+            case .astraPlus:
+                let image = self.astraPlusBadgeImage(name: astraPlusLook?.name)
+                emojiRegularStatusContent = .image(image: image, tintColor: nil)
+                emojiExpandedStatusContent = .image(image: image, tintColor: nil)
+                emojiStatusSize = CGSize(width: 26.0, height: 26.0)
             case let .astraVisualCheck(isOwn):
                 (emojiRegularStatusContent, emojiExpandedStatusContent) = self.astraVisualCheckContent(isOwn: isOwn, theme: presentationData.theme, accentColor: navigationContentsAccentColor)
             case .verified:
@@ -1205,6 +1241,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         }
                         if case .premium = strongSelf.currentCredibilityIcon {
                             strongSelf.displayPremiumIntro?(strongSelf.titleCredibilityIconView, currentEmojiStatus, strongSelf.emojiStatusFileAndPackTitle.get(), false)
+                        } else if case .astraPlus = strongSelf.currentCredibilityIcon {
+                            strongSelf.astraOpenPlus()
                         } else {
                             strongSelf.astraExplainVisualCheck()
                         }
@@ -1229,6 +1267,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         }
                         if case .premium = strongSelf.currentCredibilityIcon {
                             strongSelf.displayPremiumIntro?(strongSelf.titleExpandedCredibilityIconView, currentEmojiStatus, strongSelf.emojiStatusFileAndPackTitle.get(), true)
+                        } else if case .astraPlus = strongSelf.currentCredibilityIcon {
+                            strongSelf.astraOpenPlus()
                         } else {
                             strongSelf.astraExplainVisualCheck()
                         }
@@ -1240,6 +1280,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             
             self.credibilityIconSize = iconSize
             self.titleExpandedCredibilityIconSize = expandedIconSize
+            for view in [self.titleCredibilityIconView, self.titleExpandedCredibilityIconView] {
+                astraUpdatePlusBadgeMotion(view.layer, isOn: credibilityIcon == .astraPlus)
+            }
         }
         
         do {
@@ -1407,7 +1450,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.expansionGlassTint = navigationContentsCanBeExpanded ? nil : headerButtonBackgroundColor
         self.updateNavigationGlass?(navigationContentsCanBeExpanded ? .plain : .tinted(headerButtonBackgroundColor), navigationTransition)
         
-        self.titleNode.updateTintColor(color: navigationContentsPrimaryColor, transition: navigationTransition)
+        if astraPlusLook?.name != nil {
+            // The name has its own colours, which the tint multiplies: kept on a dark background, deeper on a light one.
+            var brightness: CGFloat = 0.0
+            navigationContentsPrimaryColor.getHue(nil, saturation: nil, brightness: &brightness, alpha: nil)
+            self.titleNode.updateTintColor(color: brightness > 0.5 ? .white : UIColor(white: 0.68, alpha: 1.0), transition: navigationTransition)
+        } else {
+            self.titleNode.updateTintColor(color: navigationContentsPrimaryColor, transition: navigationTransition)
+        }
         self.subtitleNode.updateTintColor(color: navigationContentsSecondaryColor, transition: navigationTransition)
         self.panelSubtitleNode.updateTintColor(color: navigationContentsSecondaryColor, transition: navigationTransition)
         var titleBrightness: CGFloat = 0.0
@@ -1640,11 +1690,21 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             titleAccessibilityText += ", \(presentationData.strings.Message_ScamAccount)"
         case .astraGram:
             titleAccessibilityText += ", AstraGram"
+        case .astraPlus:
+            titleAccessibilityText += ", AstraGram Plus"
         case .none, .emojiStatus, .astraVisualCheck:
             break
         }
         if let isOwn = self.astraVisualCheckIsOwn {
             titleAccessibilityText += ", \(AstraStrings(presentationData.strings).visualCheckExplanation(style: self.astraCheckStyle, isOwn: isOwn))"
+        }
+        
+        if threadData == nil, let colors = astraPlusLook?.name {
+            self.titleNode.textTransform = { text in
+                astraApplyPlusColors(colors, to: text)
+            }
+        } else {
+            self.titleNode.textTransform = nil
         }
         
         let titleNodeLayout = self.titleNode.updateLayout(attributedText: NSAttributedString(string: titleStringText), accessibilityText: titleAccessibilityText, states: [
@@ -2207,6 +2267,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             transition.updateSublayerTransformScale(node: self.avatarListNode.avatarContainerNode, scale: avatarScale)
             transition.updateSublayerTransformScale(node: self.avatarOverlayNode, scale: avatarScale)
         }
+        self.astraUpdatePlusFrame(avatarSize: avatarSize, scale: avatarScale, contentOffset: contentOffset, transition: transition)
         
         if let avatarStoryView = self.avatarListNode.avatarContainerNode.avatarStoryView?.view {
             transition.updateAlpha(layer: avatarStoryView.layer, alpha: 1.0)
@@ -3314,6 +3375,55 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         return image
     }
 
+    /// One image for the same colours, so the icon is not drawn again at every layout.
+    private func astraPlusBadgeImage(name: [Int32]?) -> UIImage {
+        if let badge = self.astraPlusBadge, badge.name == name {
+            return badge.image
+        }
+        let image = AstraGramUI.astraPlusBadgeImage(name: name)
+        self.astraPlusBadge = (name, image)
+        return image
+    }
+
+    private func astraOpenPlus() {
+        astraOpenPlusMark(context: self.context, push: { [weak self] controller in
+            self?.controller?.push(controller)
+        })
+    }
+
+    /// AstraGram Plus's frame stands round the avatar, under the music's ring, which takes its place while music plays.
+    /// It is not inside the avatar's container, whose Dynamic Island mask is as wide as the avatar and would cut the ring off.
+    private func astraUpdatePlusFrame(avatarSize: CGFloat, scale: CGFloat, contentOffset: CGFloat, transition: ContainedViewLayoutTransition) {
+        guard let style = self.astraPlusLook?.frameStyle else {
+            self.astraPlusFrameView?.removeFromSuperview()
+            self.astraPlusFrameView = nil
+            return
+        }
+        let host = self.avatarListNode.view
+        let view: AstraPlusFrameView
+        var transition = transition
+        if let current = self.astraPlusFrameView {
+            view = current
+        } else {
+            view = AstraPlusFrameView(frame: CGRect())
+            self.astraPlusFrameView = view
+            transition = .immediate
+        }
+        if view.superview !== host {
+            host.insertSubview(view, at: 0)
+        }
+        // The host is a point at the avatar's centre.
+        let side = avatarSize + AstraPlusFrameView.outset * 2.0
+        if view.bounds.width != side {
+            view.bounds = CGRect(origin: CGPoint(), size: CGSize(width: side, height: side))
+            view.center = CGPoint()
+        }
+        view.update(style: style)
+        transition.updateTransformScale(layer: view.layer, scale: scale)
+        self.astraPlusFrameVisibility = max(0.0, min(1.0, 1.0 - contentOffset / 24.0))
+        transition.updateAlpha(layer: view.layer, alpha: self.isAvatarExpanded ? 0.0 : (1.0 - self.astraMusicMoodAmount) * self.astraPlusFrameVisibility)
+    }
+
     private func astraExplainVisualCheck() {
         guard let isOwn = self.astraVisualCheckIsOwn, let strings = self.presentationData?.strings else {
             return
@@ -3395,7 +3505,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         if !(self.state?.isEditing ?? false) {
             switch self.currentCredibilityIcon {
-            case .premium, .astraVisualCheck:
+            case .premium, .astraVisualCheck, .astraPlus:
                 let iconFrame = self.titleCredibilityIconView.convert(self.titleCredibilityIconView.bounds, to: self.view)
                 let expandedIconFrame = self.titleExpandedCredibilityIconView.convert(self.titleExpandedCredibilityIconView.bounds, to: self.view)
                 if expandedIconFrame.contains(point) && self.isAvatarExpanded {
@@ -3604,7 +3714,8 @@ extension PeerInfoHeaderNode {
             return Int32(bitPattern: color.rgb)
         }
         if let peer = self.astraCurrentPeer {
-            if let status = peer.emojiStatus, case let .starGift(_, _, _, _, _, innerColor, outerColor, patternColor, textColor) = status.content {
+            let plusStatus = self.isSettings ? nil : self.astraPlusLook?.backgroundStyle.map { astraPlusCoverStatus($0, peer: peer) }
+            if let status = plusStatus ?? peer.emojiStatus, case let .starGift(_, _, _, _, _, innerColor, outerColor, patternColor, textColor) = status.content {
                 colors = (innerColor, outerColor, patternColor, textColor)
             } else if let profileColor = peer.effectiveProfileColor {
                 let profile = self.context.peerNameColors.getProfile(profileColor, dark: self.presentationData?.theme.overallDarkAppearance ?? true)
@@ -3783,6 +3894,7 @@ extension PeerInfoHeaderNode {
             ring.path = UIBezierPath(ovalIn: CGRect(origin: .zero, size: bounds.size)).cgPath
         }
         ring.opacity = self.isAvatarExpanded ? 0.0 : Float(amount)
+        self.astraPlusFrameView?.layer.opacity = self.isAvatarExpanded ? 0.0 : Float((1.0 - amount) * self.astraPlusFrameVisibility)
         CATransaction.commit()
     }
 
@@ -3996,4 +4108,19 @@ private final class AstraMusicMoodTarget: NSObject {
             link.invalidate()
         }
     }
+}
+
+/// AstraGram: a Plus background as a worn gift's colours, which the cover, the buttons and the texts already follow. The
+/// pattern stays the one the person has.
+private func astraPlusCoverStatus(_ background: AstraPlusBackground, peer: EnginePeer?) -> PeerEmojiStatus {
+    var patternFileId = peer?.profileBackgroundEmojiId ?? 0
+    if let status = peer?.emojiStatus, case let .starGift(_, _, _, _, wornPatternFileId, _, _, _, _) = status.content {
+        patternFileId = wornPatternFileId
+    }
+    func value(_ color: UIColor) -> Int32 {
+        return Int32(bitPattern: color.rgb)
+    }
+    let inner = UIColor(rgb: background.colors.inner)
+    let outer = UIColor(rgb: background.colors.outer)
+    return PeerEmojiStatus(content: .starGift(id: 0, fileId: 0, title: "", slug: "", patternFileId: patternFileId, innerColor: value(inner), outerColor: value(outer), patternColor: value(outer.withMultipliedBrightnessBy(0.6)), textColor: value(.white)), expirationDate: nil)
 }

@@ -212,7 +212,8 @@ private func manageableSpotlightContacts(appBasePath: String, accounts: Signal<[
                 ),
                 recentApps,
                 // AstraGram: a chat hidden with Face ID leaves the system search too.
-                AstraHiddenChats.changes(accountPeerId: account.peerId.toInt64())
+                // The second passcode's chats are never in it: the system search asks for no passcode of ours.
+                AstraHiddenChats.changesByAnyPasscode(accountPeerId: account.peerId.toInt64())
             )
             |> map { view, recentApps, hiddenPeerIds -> [EnginePeer.Id: SpotlightIndexStorageItem] in
                 var result: [EnginePeer.Id: SpotlightIndexStorageItem] = [:]

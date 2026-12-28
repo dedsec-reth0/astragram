@@ -11,6 +11,7 @@ import UndoUI
 import BuildConfig
 import UniformTypeIdentifiers
 import AppBundle
+import PasscodeCore
 
 /// Sections of Telegram's own settings that the AstraGram screen links to.
 public enum AstraLinkedTelegramSettings {
@@ -169,6 +170,7 @@ public enum AstraGramSettingsPage: Equatable {
 /// What a row of the main page opens.
 private enum AstraGramSettingsRootTarget: Equatable {
     case page(AstraGramSettingsPage)
+    case plus
     case streaks
     case giftShop
     case plugins
@@ -220,6 +222,7 @@ enum AstraGramSettingsIcons {
     static let chats = bundled("Chat", UIColor(rgb: 0x0A84FF))
     static let notifications = bundled("Notifications", UIColor(rgb: 0xFF453A))
     static let streaks = symbol("flame.fill", UIColor(rgb: 0xFF6A00))
+    static let plus = symbol("sparkles", UIColor(rgb: 0xB07BFF))
     static let giftShop = symbol("gift.fill", UIColor(rgb: 0xFF2D55))
     static let tools = bundled("AITools", UIColor(rgb: 0xAF52DE))
     static let plugins = bundled("Bot", UIColor(rgb: 0x00C7BE))
@@ -369,7 +372,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
             40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 215, 179, 180, 181, 182, 183, 45, 46, 47, 208,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
-            130, 139, 195, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
+            130, 139, 195, 217, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
             110, 184, 185, 111, 121, 112, 113, 114, 115, 202, 119, 120, 142, 213, 214, 122, 123, 124, 116, 117, 118, 199, 200
         ]
         var order: [Int32: Int] = [:]
@@ -509,6 +512,8 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 switch target {
                 case let .page(page):
                     arguments.openPage(page)
+                case .plus:
+                    arguments.openTool(.plus)
                 case .streaks:
                     arguments.openTool(.streaks)
                 case .giftShop:
@@ -533,7 +538,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .bulkSave, .installation:
+            case .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .installation:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -591,9 +596,11 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case chatListTitle
     case lockedChats
     case hiddenChats
+    case secondPasscode
     case securityCheck
     case telegramPrivacy
     case clearBadge
+    case plus
     case streaks
     case giftShop
     case feedback
@@ -610,7 +617,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
 }
 
 /// The main page: one row per part, grouped like Telegram's Settings.
-private func astraGramSettingsRootEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsRootEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool) -> [AstraGramSettingsEntry] {
     var entries: [AstraGramSettingsEntry] = []
     let ghostLabel = settings.isGhostModeFullyEnabled ? strings.valueOn : (settings.isGhostModePartiallyEnabled ? strings.valuePartial : strings.valueOff)
     let deletedLabel = statistics.flatMap { $0.deletedCount > 0 ? "\($0.deletedCount)" : nil } ?? ""
@@ -625,6 +632,10 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     entries.append(.rootRow(id: 1011, section: .rootLook, icon: AstraGramSettingsIcons.chats, title: strings.pageChats, label: "", target: .page(.chats)))
     entries.append(.rootRow(id: 1012, section: .rootLook, icon: AstraGramSettingsIcons.notifications, title: strings.pageNotifications, label: settings.backgroundNotifications ? strings.valueOn : strings.valueOff, target: .page(.notifications)))
 
+    // Hidden until the server says there is something to buy.
+    if offersPlus {
+        entries.append(.rootRow(id: 1019, section: .rootExtras, icon: AstraGramSettingsIcons.plus, title: strings.plus, label: "", target: .plus))
+    }
     entries.append(.rootRow(id: 1020, section: .rootExtras, icon: AstraGramSettingsIcons.streaks, title: strings.pageStreaks, label: "", target: .streaks))
     entries.append(.rootRow(id: 1021, section: .rootExtras, icon: AstraGramSettingsIcons.giftShop, title: strings.pageGiftShop, label: "", target: .giftShop))
     entries.append(.rootRow(id: 1022, section: .rootExtras, icon: AstraGramSettingsIcons.tools, title: strings.pageTools, label: "", target: .page(.tools)))
@@ -641,9 +652,9 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     return entries
 }
 
-private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool) -> [AstraGramSettingsEntry] {
     if page == .root {
-        return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics)
+        return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics, offersPlus: offersPlus)
     }
     // A part's page: the rows of its sections. The Plugins and Streaks rows are on the main page.
     return astraGramAllSettingsEntries(strings: strings, settings: settings, statistics: statistics).filter { entry in
@@ -838,7 +849,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 68, section: .notifications, title: strings.keepAliveInBackground, value: settings.keepAliveInBackground, enabled: settings.backgroundNotifications, keyPath: \.keepAliveInBackground))
     entries.append(.flag(id: 205, section: .notifications, title: strings.quietMentionsAndPins, value: settings.quietMentionsAndPins, enabled: true, keyPath: \.quietMentionsAndPins))
     entries.append(.footer(id: 69, section: .notifications, text: strings.backgroundNotificationsFooter))
-    entries.append(.button(id: 190, section: .onlineAlerts, title: strings.onlineAlerts, label: settings.onlineAlertPeerIds.isEmpty ? "" : "\(settings.onlineAlertPeerIds.count)", kind: .onlineAlerts))
+    let onlineAlertCount = settings.onlineAlertPeerIds.filter { !AstraHiddenChats.isConcealed($0) }.count
+    entries.append(.button(id: 190, section: .onlineAlerts, title: strings.onlineAlerts, label: onlineAlertCount == 0 ? "" : "\(onlineAlertCount)", kind: .onlineAlerts))
     entries.append(.footer(id: 191, section: .onlineAlerts, text: strings.onlineAlertsFooter))
 
     entries.append(.translatorHeader(strings.translatorHeader))
@@ -875,8 +887,14 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     // The look: every part has its own switch.
     entries.append(.header(id: 130, section: .security, text: strings.securityHeader))
     entries.append(.button(id: 139, section: .security, title: strings.securityCheck, label: "", kind: .securityCheck))
-    entries.append(.button(id: 195, section: .securityLock, title: strings.hiddenChats, label: AstraHiddenChats.all.isEmpty ? strings.lockedChatsNone : "\(AstraHiddenChats.all.count)", kind: .hiddenChats))
-    entries.append(.button(id: 134, section: .securityLock, title: strings.lockedChats, label: settings.lockedChats.isEmpty ? strings.lockedChatsNone : "\(settings.lockedChats.count)", kind: .lockedChats))
+    entries.append(.button(id: 195, section: .securityLock, title: strings.hiddenChats, label: AstraHiddenChats.listed.isEmpty ? strings.lockedChatsNone : "\(AstraHiddenChats.listed.count)", kind: .hiddenChats))
+    // Opened with the second passcode, the app does not tell that there is one.
+    if !AstraHiddenChats.isSecondPasscodeActive {
+        let isOn = (try? PasscodeCredentialStore.shared.hasSecondPasscode()) ?? false
+        entries.append(.button(id: 217, section: .securityLock, title: strings.secondPasscode, label: isOn ? strings.secondPasscodeOn : strings.secondPasscodeOff, kind: .secondPasscode))
+    }
+    let lockedChatCount = settings.lockedChats.filter { !AstraHiddenChats.isConcealed($0) }.count
+    entries.append(.button(id: 134, section: .securityLock, title: strings.lockedChats, label: lockedChatCount == 0 ? strings.lockedChatsNone : "\(lockedChatCount)", kind: .lockedChats))
     entries.append(.flag(id: 133, section: .securityLock, title: strings.biometricForAstraGram, value: settings.biometricForAstraGram, enabled: true, keyPath: \.biometricForAstraGram))
     entries.append(.flag(id: 131, section: .securityLock, title: strings.hideInAppSwitcher, value: settings.hideInAppSwitcher, enabled: true, keyPath: \.hideInAppSwitcher))
     entries.append(.flag(id: 132, section: .securityInput, title: strings.blockThirdPartyKeyboards, value: settings.blockThirdPartyKeyboards, enabled: true, keyPath: \.blockThirdPartyKeyboards))
@@ -1078,7 +1096,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 let controller = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(context: context, mode: .chatSelection(ContactMultiselectionControllerMode.ChatSelection(
                     title: isAlerts ? strings.onlineAlerts : strings.ghostExceptions,
                     searchPlaceholder: presentationData.strings.Common_Search,
-                    selectedChats: Set(current.map { EnginePeer.Id($0) }),
+                    selectedChats: Set(current.filter { !AstraHiddenChats.isConcealed($0) }.map { EnginePeer.Id($0) }),
                     additionalCategories: nil,
                     chatListFilters: nil,
                     onlyUsers: isAlerts,
@@ -1092,7 +1110,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 |> take(1)
                 |> deliverOnMainQueue).start(next: { [weak controller] result in
                     if case let .result(peerIds, _) = result {
-                        var ids: [Int64] = []
+                        // Not shown in the picker, so still chosen.
+                        var ids: [Int64] = current.filter { AstraHiddenChats.isConcealed($0) }
                         for peerId in peerIds {
                             if case let .peer(id) = peerId, id != context.account.peerId {
                                 ids.append(id.toInt64())
@@ -1331,7 +1350,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     guard success else {
                         return
                     }
-                    let selected = Set(AstraGramSettings.current.lockedChats.map { EnginePeer.Id($0) })
+                    let selected = Set(AstraGramSettings.current.lockedChats.filter { !AstraHiddenChats.isConcealed($0) }.map { EnginePeer.Id($0) })
                     let controller = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(context: context, mode: .chatSelection(ContactMultiselectionControllerMode.ChatSelection(
                         title: strings.lockedChats,
                         searchPlaceholder: presentationData.strings.Common_Search,
@@ -1349,7 +1368,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     |> take(1)
                     |> deliverOnMainQueue).start(next: { [weak controller] result in
                         if case let .result(peerIds, _) = result {
-                            var ids: [Int64] = []
+                            // Not shown in the picker, so still locked.
+                            var ids: [Int64] = AstraGramSettings.current.lockedChats.filter { AstraHiddenChats.isConcealed($0) }
                             for peerId in peerIds {
                                 if case let .peer(id) = peerId {
                                     ids.append(id.toInt64())
@@ -1378,6 +1398,12 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     AstraChatLock.hiddenListUnlocked = true
                     pushControllerImpl?(astraHiddenChatsController(context: context))
                 })
+            case .secondPasscode:
+                astraOpenSecondPasscode(context: context, push: { c in
+                    pushControllerImpl?(c)
+                }, present: { c in
+                    presentControllerImpl?(c)
+                })
             case .restartApp:
                 AstraAppRestart.perform(title: strings.restartNotificationTitle, text: strings.restartNotificationText, confirmWithoutNotification: { close in
                     presentControllerImpl?(textAlertController(context: context, title: strings.restartApp, text: strings.restartWithoutNotification, actions: [
@@ -1389,6 +1415,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 pushControllerImpl?(astraPinHistoryController(context: context))
             case .streaks:
                 pushControllerImpl?(astraStreaksListController(context: context))
+            case .plus:
+                pushControllerImpl?(astraPlusController(context: context))
             case .giftShop:
                 astraOpenGiftShop(context: context)
             case .feedback:
@@ -1461,7 +1489,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
         AstraGramSettings.signal,
         statistics,
         AstraPluginManager.shared.plugins,
-        combineLatest(AstraHiddenChats.changes, AstraBookmarks.signal),
+        combineLatest(AstraHiddenChats.changes, AstraHiddenChats.listedChanges, AstraBookmarks.signal, .single(Void()) |> then(PasscodeCredentialStore.shared.changes), Signal<Void, NoError>.single(Void()) |> then(AstraOwnProfile.changes)),
         hiddenMessageCount.get()
     )
     |> map { presentationData, settings, statistics, _, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
@@ -1490,7 +1518,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             title = strings.pageAbout
         }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics), style: .blocks, animateChanges: true)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId)), style: .blocks, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 

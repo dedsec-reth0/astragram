@@ -1496,6 +1496,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             AstraSecurityRuntime.closeOpenScreens = { [weak self] in
                 self?.contextValue?.rootController.popToRoot(animated: false)
             }
+            AstraSecurityRuntime.closeEverything = { [weak self] in
+                guard let self else {
+                    return
+                }
+                // A voice message or a song names its chat in the player's bar.
+                for type in [MediaManagerPlayerType.voice, .music, .file] {
+                    sharedContext.mediaManager.setPlaylist(nil, type: type, control: .playback(.pause))
+                }
+                guard let rootController = self.contextValue?.rootController else {
+                    return
+                }
+                rootController.popToRoot(animated: false)
+                // Galleries, alerts and menus are presented over the navigation.
+                for controller in rootController.globalOverlayControllers + rootController.overlayControllers {
+                    controller.dismiss()
+                }
+            }
             // The dictation's speech models follow the accounts' stored lists (messages.getTranscriptionModels).
             ChatInputDictationModels.bind(sharedContext: sharedContext)
             #if DEBUG

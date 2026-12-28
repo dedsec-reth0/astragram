@@ -434,6 +434,19 @@ public struct AstraStrings {
     public var hiddenChatsNeedsPasscode: String { t("Сначала установите код-пароль в настройках устройства. Он понадобится для доступа к скрытым чатам.", "Set a passcode in your device settings first. You’ll need it to access hidden chats.") }
     public var unhideChat: String { t("Показать чат", "Unhide Chat") }
     public var unhideChatConfirm: String { t("Вернуть чат в список и поиск? Уведомления снова будут зависеть от настроек чата.", "Show this chat in the list and search again? Its usual notification settings will apply.") }
+    public var secondPasscode: String { t("Второй код-пароль", "Second Passcode") }
+    public var secondPasscodeOn: String { t("вкл", "On") }
+    public var secondPasscodeOff: String { t("выкл", "Off") }
+    public var secondPasscodeNeedsMain: String { t("Сначала включите обычный код-пароль: Настройки → Конфиденциальность → «Код-пароль».", "Turn on the ordinary passcode first: Settings → Privacy and Security → Passcode.") }
+    public var secondPasscodeChange: String { t("Изменить второй код", "Change Second Passcode") }
+    public var secondPasscodeNote: String { t("Введите его на экране блокировки вместо обычного, и AstraGram откроется без выбранных чатов. Вернуть их может только обычный код.", "Enter it on the lock screen instead of the ordinary one, and AstraGram opens without the chosen chats. Only the ordinary passcode brings them back.") }
+    public var secondPasscodeChats: String { t("Скрываемые чаты", "Chats to Hide") }
+    public var secondPasscodeChatsNote: String { t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных. Виджет, Siri и поиск iPhone не показывают эти чаты никогда.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too. The widget, Siri and iPhone search never show these chats.") }
+    public var secondPasscodeRules: String { t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, Face ID не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду Face ID работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает iPhone.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, Face ID does not open AstraGram, as it would show every chat. After the second passcode is entered, Face ID works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: iPhone displays it.") }
+    public var secondPasscodeSame: String { t("Второй код совпадает с обычным. Придумайте другой.", "The second passcode is the same as the ordinary one. Choose another.") }
+    public var secondPasscodeFailed: String { t("Не получилось сохранить. Попробуйте ещё раз.", "Could not save. Please try again.") }
+    public var secondPasscodeTurnOff: String { t("Выключить второй код", "Turn Off Second Passcode") }
+    public var secondPasscodeTurnOffText: String { t("Список скрываемых чатов очистится во всех аккаунтах. Сами чаты останутся.", "The list of chats to hide is cleared in every account. The chats themselves stay.") }
     public var hiddenChatsEdit: String { t("Изменить список", "Edit list") }
     public var lockedChatsNone: String { t("Нет", "None") }
     public var lockedChatsReason: String { t("Изменить список защищённых чатов", "Change the list of locked chats") }
@@ -574,6 +587,93 @@ public struct AstraStrings {
     public var ownProfilePhonePrice: String { t("Цена номера", "Number Price") }
     public var ownProfileGiftPrice: String { t("Цена подарка", "Gift Price") }
     public var ownProfilePriceHint: String { t("Сколько TON, например 4100. Видно только вам, с подписью AstraGram. Пустое поле уберёт цену.", "How many TON, such as 4100. Only you see it, with AstraGram's name. An empty field takes the price off.") }
+    // AstraGram Plus.
+    public var plus: String { "AstraGram Plus" }
+    public var plusAbout: String { t("Оформление профиля, которое видят все с AstraGram. В обычном Telegram его не видно. Попробуйте ниже, как это выглядит: до покупки видите только вы.", "A profile look everyone with AstraGram sees. It does not show in the regular Telegram app. Try it below: until you buy it, only you see it.") }
+    public var plusActiveForever: String { t("У вас Plus навсегда. Спасибо! Оформление видят все с AstraGram.", "You have Plus forever. Thank you! Everyone with AstraGram sees your look.") }
+    public func plusActiveUntil(_ date: String, renews: Bool) -> String {
+        return renews ? t("Plus включён, следующее списание \(date). Оформление видят все с AstraGram.", "Plus is on, the next payment is on \(date). Everyone with AstraGram sees your look.") : t("Plus включён до \(date), продление отключено.", "Plus is on until \(date), renewal is off.")
+    }
+    public func plusMonth(_ stars: Int) -> String { t("Месяц · \(stars) ⭐️", "Month · \(stars) ⭐️") }
+    public func plusForever(_ stars: Int) -> String { t("Навсегда · \(stars) ⭐️", "Forever · \(stars) ⭐️") }
+    public func plusEarly(price: Int, later: Int, left: Int) -> String { t("«Навсегда» стоит \(price) ⭐️ для первых 50 покупателей, потом \(later) ⭐️. Осталось мест: \(left).", "\"Forever\" is \(price) ⭐️ for the first 50 buyers, then \(later) ⭐️. Places left: \(left).") }
+    public var plusPaymentHint: String { t("Оплата звёздами Telegram. Месяц продлевается сам каждые 30 дней, отключить можно здесь. В первые 3 дня звёзды можно вернуть, один раз на аккаунт.", "Paid in Telegram Stars. The month renews every 30 days until you turn it off here. In the first 3 days you can take the Stars back, once per account.") }
+    public var plusLookHeader: String { t("ОФОРМЛЕНИЕ", "LOOK") }
+    public var plusBadge: String { t("Значок Plus", "Plus Badge") }
+    public var plusName: String { t("Цвета имени", "Name Colors") }
+    public var plusFrame: String { t("Рамка аватарки", "Avatar Frame") }
+    public var plusBackground: String { t("Фон профиля", "Profile Background") }
+    public var plusNumber: String { t("Номер AstraGram", "AstraGram Number") }
+    public var plusNumberHint: String { t("Личный номер от 1 до 999999, один на всех. Его видно в вашем профиле. Это номер AstraGram, а не телефон и не номер Telegram.", "Your personal number from 1 to 999999, nobody else has it. It shows on your profile. It is an AstraGram number, not a phone or a Telegram number.") }
+    public var plusNumberCopied: String { t("Номер AstraGram скопирован", "AstraGram number copied") }
+    public var plusNumberTaken: String { t("Этот номер уже занят", "This number is taken") }
+    public var plusNumberNeeds: String { t("Номер можно выбрать с AstraGram Plus", "You can pick a number with AstraGram Plus") }
+    public var plusNone: String { t("Нет", "None") }
+    public var plusOwnColors: String { t("Свои", "Custom") }
+    public func plusFrameName(_ frame: AstraPlusFrame) -> String {
+        switch frame {
+        case .gold:
+            return t("Золото", "Gold")
+        case .neon:
+            return t("Неон", "Neon")
+        case .ice:
+            return t("Лёд", "Ice")
+        case .fire:
+            return t("Огонь", "Fire")
+        case .rainbow:
+            return t("Радуга", "Rainbow")
+        }
+    }
+    public func plusBackgroundName(_ background: AstraPlusBackground) -> String {
+        switch background {
+        case .sunset:
+            return t("Закат", "Sunset")
+        case .ocean:
+            return t("Океан", "Ocean")
+        case .aurora:
+            return t("Сияние", "Aurora")
+        case .night:
+            return t("Ночь", "Night")
+        case .rose:
+            return t("Роза", "Rose")
+        }
+    }
+    public func plusNameColors(_ colors: AstraPlusNameColors) -> String {
+        switch colors {
+        case .gold:
+            return t("Золото", "Gold")
+        case .candy:
+            return t("Конфета", "Candy")
+        case .sea:
+            return t("Море", "Sea")
+        case .fire:
+            return t("Огонь", "Fire")
+        case .mint:
+            return t("Мята", "Mint")
+        case .rainbow:
+            return t("Радуга", "Rainbow")
+        }
+    }
+    public var plusGiftsActive: String { t("С Plus другие видят все ваши подарки AstraGram.", "With Plus others see all your AstraGram gifts.") }
+    public func plusGifts(from date: String) -> String { t("С \(date) без Plus другие видят один ваш подарок AstraGram: первый закреплённый. С Plus видят все. Сами вы видите свои подарки всегда.", "From \(date) others see one of your AstraGram gifts without Plus: the first pinned one. With Plus they see all. You always see your own gifts.") }
+    public var plusOthersFree: String { t("Все остальные функции AstraGram бесплатны.", "Every other AstraGram feature is free.") }
+    public var plusTerms: String { t("Условия", "Terms") }
+    public var plusCancel: String { t("Отключить продление", "Turn Renewal Off") }
+    public var plusCancelText: String { t("Plus будет работать до конца оплаченного месяца.", "Plus works until the end of the paid month.") }
+    public var plusCanceled: String { t("Продление отключено", "Renewal is off") }
+    public func plusRefund(_ stars: Int) -> String { t("Вернуть \(stars) ⭐️", "Refund \(stars) ⭐️") }
+    public var plusRefundText: String { t("Звёзды вернутся вам. Вернуть самому можно один раз на аккаунт.", "The Stars come back to you. You can do this once per account.") }
+    public var plusRefunded: String { t("Звёзды вернулись вам", "The Stars are back with you") }
+    public var plusBought: String { t("AstraGram Plus включён!", "AstraGram Plus is on!") }
+    public var plusFailed: String { t("Не получилось. Проверьте интернет и попробуйте ещё раз", "Couldn't do it. Check the connection and try again") }
+    public var plusLoading: String { t("Загрузка…", "Loading…") }
+    public var plusNotOnSale: String { t("AstraGram Plus сейчас не продаётся.", "AstraGram Plus is not on sale now.") }
+    public func plusConnectText(bot: String) -> String { t("Plus работает через сервер AstraGram, бота @\(bot) (без сообщений в его чат). Сервер получит ваш Telegram ID, имя и username.", "Plus runs on the AstraGram server, the bot @\(bot) (with no message in its chat). The server gets your Telegram ID, name and username.") }
+    public var plusHas: String { t("У этого человека AstraGram Plus", "This person has AstraGram Plus") }
+    public var plusFirstLabel: String { "AstraGram" }
+    public var plusFirst: String { t("Один из первых", "One of the First") }
+    public var plusFirstText: String { t("Этот аккаунт пользовался AstraGram ещё до запуска Plus. Купить эту надпись нельзя", "This account used AstraGram before Plus was launched. This can't be bought") }
+
     // The Money screen.
     public var money: String { "Money" }
     public var moneyTopUp: String { t("Пополнить", "Add Funds") }

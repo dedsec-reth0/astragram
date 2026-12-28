@@ -92,14 +92,14 @@ public func astraHiddenChatsController(context: AccountContext) -> ViewControlle
             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
             TextAlertAction(type: .defaultAction, title: strings.unhideChat, action: {
                 guard AstraChatLock.hiddenListUnlocked else { return }
-                AstraHiddenChats.set(AstraHiddenChats.all.filter { $0 != peer.id.toInt64() })
+                AstraHiddenChats.set(AstraHiddenChats.listed.filter { $0 != peer.id.toInt64() })
             })
         ]))
     }, edit: {
         guard AstraChatLock.hiddenListUnlocked else { return }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let strings = AstraStrings(presentationData.strings)
-        let selected = Set(AstraHiddenChats.all.map { EnginePeer.Id($0) })
+        let selected = Set(AstraHiddenChats.listed.map { EnginePeer.Id($0) })
         let controller = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(context: context, mode: .chatSelection(ContactMultiselectionControllerMode.ChatSelection(
             title: strings.hiddenChats,
             searchPlaceholder: presentationData.strings.Common_Search,
@@ -165,7 +165,7 @@ public func astraHiddenChatsController(context: AccountContext) -> ViewControlle
 /// The hidden chats as peers, read again when the list of hidden chats changes.
 private enum AstraHiddenChatsStore {
     static func signal(context: AccountContext) -> Signal<[EnginePeer], NoError> {
-        return AstraHiddenChats.changes
+        return AstraHiddenChats.listedChanges
         |> mapToSignal { ids -> Signal<[EnginePeer], NoError> in
             if ids.isEmpty {
                 return .single([])

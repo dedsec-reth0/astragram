@@ -63,7 +63,7 @@ final class PasscodeSetupControllerNode: ASDisplayNode {
     
     private var validLayout: (ContainerViewLayout, CGFloat)?
     
-    init(presentationData: PresentationData, mode: PasscodeSetupControllerMode, useCustomNumericKeyboard: Bool) {
+    init(presentationData: PresentationData, mode: PasscodeSetupControllerMode, useCustomNumericKeyboard: Bool, allowsTypeSelection: Bool = true) {
         self.presentationData = presentationData
         self.mode = mode
         self.useCustomNumericKeyboard = useCustomNumericKeyboard
@@ -109,7 +109,9 @@ final class PasscodeSetupControllerNode: ASDisplayNode {
         self.wrapperNode.addSubnode(self.titleNode)
         self.wrapperNode.addSubnode(self.subtitleNode)
         self.wrapperNode.addSubnode(self.inputFieldNode)
-        self.wrapperNode.addSubnode(self.modeButtonNode)
+        if allowsTypeSelection {
+            self.wrapperNode.addSubnode(self.modeButtonNode)
+        }
         
         let text: String
         switch self.mode {

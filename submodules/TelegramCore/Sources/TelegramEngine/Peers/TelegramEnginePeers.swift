@@ -886,14 +886,17 @@ public extension TelegramEngine {
         }
 
         public func notificationExceptionsList() -> Signal<NotificationExceptionsList, NoError> {
+            let accountPeerId = self.account.peerId.toInt64()
             return combineLatest(
                 _internal_notificationExceptionsList(accountPeerId: self.account.peerId, postbox: self.account.postbox, network: self.account.network, isStories: false),
                 _internal_notificationExceptionsList(accountPeerId: self.account.peerId, postbox: self.account.postbox, network: self.account.network, isStories: true)
             )
             |> map { lhs, rhs in
+                // AstraGram: the list names chats that the second passcode hides.
+                let concealed = AstraHiddenChats.concealed(accountPeerId: accountPeerId)
                 return NotificationExceptionsList(
-                    peers: lhs.peers.merging(rhs.peers, uniquingKeysWith: { a, _ in a }),
-                    settings: lhs.settings.merging(rhs.settings, uniquingKeysWith: { a, _ in a })
+                    peers: lhs.peers.merging(rhs.peers, uniquingKeysWith: { a, _ in a }).filter { !concealed.contains($0.key.toInt64()) },
+                    settings: lhs.settings.merging(rhs.settings, uniquingKeysWith: { a, _ in a }).filter { !concealed.contains($0.key.toInt64()) }
                 )
             }
         }

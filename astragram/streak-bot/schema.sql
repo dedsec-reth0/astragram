@@ -311,3 +311,34 @@ CREATE TABLE IF NOT EXISTS notify_pending (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (owner_id, friend_id)
 );
+
+-- AstraGram Plus: what an account may use. Worked out from plus_payments (recomputePlus), never written by hand. `look`
+-- is what the owner chose (JSON; empty: shown to nobody), `number` the AstraGram number, one owner each.
+CREATE TABLE IF NOT EXISTS plus (
+  tg_id INTEGER PRIMARY KEY,
+  forever INTEGER NOT NULL DEFAULT 0,
+  until INTEGER NOT NULL DEFAULT 0,
+  number INTEGER UNIQUE,
+  look TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
+-- What was paid for Plus with Telegram Stars, one row per charge. kind: month | forever | gift (given by the admin or
+-- for an earlier donation, 0 stars). Outlives "delete my data": a refund and restoring a purchase need the charge ID.
+CREATE TABLE IF NOT EXISTS plus_payments (
+  charge_id TEXT PRIMARY KEY,
+  tg_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  stars INTEGER NOT NULL,
+  first INTEGER NOT NULL DEFAULT 1,       -- 1: a purchase, 0: Telegram's automatic renewal
+  expires_at INTEGER NOT NULL DEFAULT 0,  -- a month's end
+  created_at INTEGER NOT NULL,
+  refunded INTEGER NOT NULL DEFAULT 0,    -- 1: refunded by us or by Telegram, 2: by the buyer's own request
+  canceled INTEGER NOT NULL DEFAULT 0     -- 1: we turned this subscription's renewal off
+);
+CREATE INDEX IF NOT EXISTS plus_payments_user ON plus_payments(tg_id);
+
+-- Accounts connected before Plus went on sale: they get the "one of the first" badge. Filled once, by /plus on.
+CREATE TABLE IF NOT EXISTS plus_first (
+  tg_id INTEGER PRIMARY KEY
+);

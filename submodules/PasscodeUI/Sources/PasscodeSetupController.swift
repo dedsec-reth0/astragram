@@ -47,6 +47,7 @@ public final class PasscodeSetupController: ViewController {
     private let preferredModalWidth: CGFloat?
     private let useCustomNumericKeyboard: Bool
     private let allowFourDigitPasscode: Bool
+    private let allowsTypeSelection: Bool
     private weak var passcodeModeContextController: ContextController?
     
     public var complete: ((String, Bool) -> Void)?
@@ -57,7 +58,7 @@ public final class PasscodeSetupController: ViewController {
     private var cooldownTimer: SwiftSignalKit.Timer?
     private var isLeavingNavigation = false
     private var authenticationFailed = false
-    var setupCancelled: (() -> Void)?
+    public var setupCancelled: (() -> Void)?
     var setupDisposable: Disposable?
     
     private let hapticFeedback = HapticFeedback()
@@ -66,18 +67,22 @@ public final class PasscodeSetupController: ViewController {
     
     private var nextAction: UIBarButtonItem?
     
-    public init(context: AccountContext, mode: PasscodeSetupControllerMode, authenticationScope: PasscodeSession.Scope = .settings, preferredModalWidth: CGFloat? = nil, useCustomNumericKeyboard: Bool = true, allowFourDigitPasscode: Bool = true) {
+    public init(context: AccountContext, mode: PasscodeSetupControllerMode, authenticationScope: PasscodeSession.Scope = .settings, preferredModalWidth: CGFloat? = nil, useCustomNumericKeyboard: Bool = true, allowFourDigitPasscode: Bool = true, allowsTypeSelection: Bool = true) {
         self.context = context
         self.mode = mode
         self.preferredModalWidth = preferredModalWidth
         self.useCustomNumericKeyboard = useCustomNumericKeyboard
         self.allowFourDigitPasscode = allowFourDigitPasscode
+        self.allowsTypeSelection = allowsTypeSelection
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         if case let .entry(challenge) = mode {
             let reference = passcodeCredentialReference(from: challenge)
             self.authentication = SettingsPasscodeAuthentication(
                 isMainApp: context.sharedContext.applicationBindings.isMainApp,
-                verify: { try PasscodeCredentialStore.shared.verify($0, reference: reference, scope: authenticationScope) },
+                verify: {
+                    // AstraGram: after the second passcode opened the app, it opens the passcode settings as well.
+                    return try PasscodeCredentialStore.shared.verify($0, reference: reference, scope: authenticationScope, allowsSecondPasscode: AstraHiddenChats.isSecondPasscodeActive)
+                },
                 cooldownRemaining: { try PasscodeCredentialStore.shared.cooldownRemaining() }
             )
         } else {
@@ -120,7 +125,7 @@ public final class PasscodeSetupController: ViewController {
     }
 
     override public func loadDisplayNode() {
-        self.displayNode = PasscodeSetupControllerNode(presentationData: self.presentationData, mode: self.mode, useCustomNumericKeyboard: self.useCustomNumericKeyboard)
+        self.displayNode = PasscodeSetupControllerNode(presentationData: self.presentationData, mode: self.mode, useCustomNumericKeyboard: self.useCustomNumericKeyboard, allowsTypeSelection: self.allowsTypeSelection)
         self.displayNodeDidLoad()
         
         
@@ -145,6 +150,11 @@ public final class PasscodeSetupController: ViewController {
         }
         self.controllerNode.checkPasscode = { [weak self] passcode in
             self?.authentication?.submit(passcode)
+        }
+        // Opened for a second passcode, the screen starts with the main one's kind, not with digits. Elsewhere the button
+        // comes with the choice of the kind.
+        if case .setup(_, .alphanumeric) = self.mode {
+            self.navigationItem.rightBarButtonItem = self.nextAction
         }
         if let authentication {
             if case let .entry(challenge) = self.mode, challenge.passcodeKind == .alphanumeric {
@@ -331,7 +341,7 @@ public final class PasscodeSetupController: ViewController {
        self.controllerNode.activateNext()
     }
 
-    fileprivate func updateSetupInputEnabled(_ enabled: Bool) {
+    public func updateSetupInputEnabled(_ enabled: Bool) {
         self.view.isUserInteractionEnabled = enabled
         self.controllerNode.updateInputEnabled(enabled)
     }
@@ -350,7 +360,18 @@ public func applicationPasscodeSetupController(
     cancelled: (() -> Void)? = nil,
     completion: @escaping (PasscodeCredentialReference) -> Void
 ) -> ViewController {
-    let controller = PasscodeSetupController(context: context, mode: .setup(change: change, .digits6), preferredModalWidth: preferredModalWidth, useCustomNumericKeyboard: useCustomNumericKeyboard, allowFourDigitPasscode: allowFourDigitPasscode)
+    // AstraGram: opened with the second passcode, this changes that one, which has to stay of the main one's kind: the
+    // screen offers no other, as saving it would only fail.
+    var type: PasscodeEntryFieldType = .digits6
+    let changesSecondPasscode = authorizationSession?.isSecondPasscode ?? false
+    if changesSecondPasscode, let kind = (try? PasscodeCredentialStore.shared.protectionSettings())?.passcode?.kind {
+        switch kind {
+        case .digits4: type = .digits4
+        case .digits6: type = .digits6
+        case .alphanumeric: type = .alphanumeric
+        }
+    }
+    let controller = PasscodeSetupController(context: context, mode: .setup(change: change, type), preferredModalWidth: preferredModalWidth, useCustomNumericKeyboard: useCustomNumericKeyboard, allowFourDigitPasscode: allowFourDigitPasscode, allowsTypeSelection: !changesSecondPasscode)
     let lifecycle = PasscodeSetupSessionState(authorizationSession: authorizationSession, ownsAuthorizationSession: ownsAuthorizationSession)
     var savingTask: Task<Void, Never>?
     controller.setupCancelled = {
@@ -385,6 +406,7 @@ public func applicationPasscodeSetupController(
         let generation = lifecycle.generation
         controller.updateSetupInputEnabled(false)
         savingTask = Task.detached(priority: .userInitiated) { [weak controller] in
+            let hadSecondPasscode = (try? PasscodeCredentialStore.shared.hasSecondPasscode()) ?? false
             let result = Result { () -> (PasscodeCredentialReference, PasscodeSession?) in
                 guard !Task.isCancelled else { throw PasscodeError.cancelled }
                 let kind: PasscodeKind = numerical ? (code.count == 6 ? .digits6 : .digits4) : .alphanumeric
@@ -409,6 +431,17 @@ public func applicationPasscodeSetupController(
                     guard lifecycle.complete(generation: generation, session: session) else { return }
                     if let session { settingsSessionCompleted?(session) }
                     completion(reference)
+                    // AstraGram: a passcode of another kind takes the second one off, which must not go unnoticed.
+                    if hadSecondPasscode, (try? PasscodeCredentialStore.shared.hasSecondPasscode()) == false {
+                        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                        let isRussian = AstraInterfaceLanguage.isRussian
+                        context.sharedContext.presentGlobalController(textAlertController(
+                            context: context,
+                            title: isRussian ? "Второй код-пароль выключен" : "Second Passcode Is Off",
+                            text: isRussian ? "Он должен быть того же вида, что и основной. Задайте его заново: AstraGram → Безопасность → «Второй код-пароль»." : "It has to be of the same kind as the main one. Set it again in AstraGram → Security → Second Passcode.",
+                            actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]
+                        ), nil)
+                    }
                 })
             case let .failure(error):
                 DispatchQueue.main.async { [weak controller] in
