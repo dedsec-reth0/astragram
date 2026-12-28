@@ -389,6 +389,12 @@ private final class PasscodeOptionsScreenModel {
             let accountManager = self.context.sharedContext.accountManager
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let result = Result { try PasscodeCredentialStore.shared.disablePasscode(session: session) }
+                // AstraGram: the second passcode goes with it, and nothing would show its list any more.
+                if case .success = result {
+                    DispatchQueue.main.async {
+                        AstraHiddenChats.removeSecondPasscodeChats()
+                    }
+                }
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.sessionState.accepts(operation: operation), self.isControllerAvailable else {
                         return
