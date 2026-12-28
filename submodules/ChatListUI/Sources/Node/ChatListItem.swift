@@ -4099,6 +4099,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     let textString = NSAttributedString(string: string, font: Font.bold(10.0), textColor: .black, paragraphAlignment: .center)
                     let stringRect = textString.boundingRect(with: CGSize(width: 100.0, height: 16.0), options: .usesLineFragmentOrigin, context: nil)
                     titleIconsWidth += floor(stringRect.width) + 11.0
+                case .image:
+                    // AstraGram: its badges are wider than the check mark; a long name ran them into the date.
+                    titleIconsWidth += 18.0
                 default:
                     titleIconsWidth += 8.0
                 }
