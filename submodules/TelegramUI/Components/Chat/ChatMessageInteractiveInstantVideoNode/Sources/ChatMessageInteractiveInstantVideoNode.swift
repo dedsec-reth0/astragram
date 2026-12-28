@@ -2034,11 +2034,13 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
                 
-                if LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) {
+                // AstraGram: with real Premium Telegram's server first, and the device writes what it can't.
+                let deviceIsSpare = LocalMessageTranscription.deviceIsSpare(context: item.context, message: EngineMessage(item.message))
+                if deviceIsSpare || LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) {
                     // On the device with tinyasr, never the server (the user, 2026-11-24; a secret chat always): a message the device doesn't
                     // write keeps why, which the bubble says. The job outlives this node (the bubble's file node asking
                     // for the same message joins it).
-                    self.transcribeDisposable = (LocalMessageTranscription.shared.transcribe(context: item.context, message: EngineMessage(item.message))
+                    self.transcribeDisposable = ((deviceIsSpare ? LocalMessageTranscription.shared.transcribeOnServer(context: item.context, message: EngineMessage(item.message)) : LocalMessageTranscription.shared.transcribe(context: item.context, message: EngineMessage(item.message)))
                     |> deliverOnMainQueue).startStrict(next: { [weak self] outcome in
                         guard let strongSelf = self else {
                             return
