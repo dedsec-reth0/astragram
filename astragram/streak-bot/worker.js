@@ -830,7 +830,9 @@ async function handleGifts(request, env) {
   // GIFTS_PER_DAY limits it, and an app that spent the budget on its launches can still give.
   const givesTo = body.send && typeof body.send === 'object' ? int(body.send.to, 1, Number.MAX_SAFE_INTEGER, 0) : 0;
   const isGiftOnly = givesTo > 0 && check.length === 1 && check[0] === givesTo;
-  if (!isGiftOnly && !(await takeCheckBudget(env, owner.tg_id, check.length, t))) return json({ error: 'too often' }, 429);
+  // Someone about to send play Gram asks whether AstraGram is seen at the recipient's. Counted like any checked ID.
+  const gramTo = int(body.gramTo, 1, Number.MAX_SAFE_INTEGER, 0);
+  if (!isGiftOnly && !(await takeCheckBudget(env, owner.tg_id, check.length + (gramTo ? 1 : 0), t))) return json({ error: 'too often' }, 429);
   if (Array.isArray(body.gifts)) {
     // Gift IDs are 64-bit; they travel as decimal strings. A number past 2^53 has already been rounded by JSON.parse, so it
     // is dropped rather than stored as some other gift.
@@ -1102,6 +1104,11 @@ async function handleGifts(request, env) {
     // When showing gifts to others starts to need Plus (/plus gifts; empty: it does not), and whether Plus is on sale.
     plusKeys: [env.DB.prepare("SELECT key, value FROM kv WHERE key IN ('plus_gifts', 'plus_sales')")],
     badges: badgeStatements(env, check, t),
+    // Only what this person shows to everyone (the badge, a drawn profile, a rating, a look): somebody connected who
+    // shows none of it is not given away, the app then says that it cannot tell.
+    gramTo: gramTo ? [env.DB.prepare(`SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM badges WHERE tg_id = ?1 AND updated_at >= ?2)
+      OR EXISTS (SELECT 1 FROM custom_profile WHERE tg_id = ?1) OR EXISTS (SELECT 1 FROM custom_rating WHERE tg_id = ?1)
+      OR EXISTS (SELECT 1 FROM premium_look WHERE tg_id = ?1)`).bind(gramTo, t - BADGE_DAYS * 86400)] : [],
   };
   const batch = await env.DB.batch(Object.values(groups).flat());
   const rowsOf = {};
@@ -1267,6 +1274,7 @@ async function handleGifts(request, env) {
   if (crafted) reply.crafted = crafted;
   if (transferred !== null) reply.transferred = transferred;
   if (gram !== null) reply.gram = gram;
+  if (gramTo) reply.gramReaches = rowsOf.gramTo.length > 0;
   if (takenBack !== null) reply.takenBack = takenBack;
   return json(reply);
 }

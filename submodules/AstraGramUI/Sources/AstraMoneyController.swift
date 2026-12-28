@@ -145,7 +145,9 @@ private func astraAskGramAmount(context: AccountContext, balance: Int64, to peer
         return astraGramText(amount, presentationData: presentationData)
     }, send: { amount in
         astraConnectForGram(context: context, name: peer.compactDisplayTitle, connected: {
-            astraSendGram(context: context, amount: amount, to: peer)
+            astraCheckGramRecipient(context: context, peer: peer, confirmed: {
+                astraSendGram(context: context, amount: amount, to: peer)
+            })
         })
     }))
 }
@@ -181,6 +183,25 @@ private func astraConnectForGram(context: AccountContext, name: String, connecte
         }))
         alert.astraFollowTheme(context)
         astraTopViewController()?.present(alert, animated: true)
+    })
+}
+
+/// Says before anything is sent that AstraGram is not seen at the recipient's: Telegram's own app shows only a text.
+private func astraCheckGramRecipient(context: AccountContext, peer: EnginePeer, confirmed: @escaping () -> Void) {
+    AstraVisualGifts.gramReaches(context: context, peerId: peer.id, completion: { reaches in
+        // Without an answer the transfer itself fails and says so.
+        guard reaches == false, let top = astraTopViewController() else {
+            confirmed()
+            return
+        }
+        let strings = astraMoneyStrings(context)
+        let alert = UIAlertController(title: strings.moneyMayNotReachTitle, message: strings.moneyMayNotReachText(name: peer.compactDisplayTitle), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: strings.moneySendAnyway, style: .default, handler: { _ in
+            confirmed()
+        }))
+        alert.astraFollowTheme(context)
+        top.present(alert, animated: true)
     })
 }
 
@@ -392,13 +413,8 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
             }
         }
         // On one's own balance nothing has to be explained; Gram from somebody else always says what it is.
-        var footer = operations.contains(where: { $0.kind == .received }) ? strings.moneyFooter : ""
-        let waiting = AstraGramTransfer.waiting(accountPeerId: accountPeerId)
-        if waiting > 0 {
-            footer = strings.moneyWaiting(astraGramText(waiting, presentationData: presentationData)) + "\n\n" + strings.moneyFooter
-        }
-        if !footer.isEmpty {
-            entries.append(.footer(text: footer))
+        if operations.contains(where: { $0.kind == .received }) {
+            entries.append(.footer(text: strings.moneyFooter))
         }
 
         let listPresentationData = ItemListPresentationData(presentationData)

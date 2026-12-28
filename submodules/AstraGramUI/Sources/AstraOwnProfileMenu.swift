@@ -200,7 +200,10 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
                 guard let nanograms = AstraOwnProfile.parseGrams(text), nanograms > 0 else {
                     return false
                 }
-                AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = nanograms })
+                AstraOwnProfile.update(accountPeerId: accountPeerId, {
+                    $0.wallet = nanograms
+                    $0.isWalletPrivate = nil
+                })
                 AstraVisualGifts.sendProfile(context: context)
                 return true
             }, clear: {
@@ -664,6 +667,7 @@ public func astraWithdrawVisualGrams(context: AccountContext) {
         values.nanograms = 0
         values.withdrawnNanograms = AstraOwnProfile.addingGrams(values.withdrawnNanograms ?? 0, amount)
         values.wallet = AstraOwnProfile.addingGrams(values.wallet ?? 0, amount)
+        values.isWalletPrivate = nil
     })
     AstraVisualGifts.sendProfile(context: context)
     AstraHaptics.success()
