@@ -151,8 +151,8 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 
     private func updateHeader() {
         self.headerLabel.text = self.text(
-            "Настоящие звёзды не тратятся, подарки видят только в AstraGram",
-            "No real Stars are spent, and only AstraGram shows the gifts"
+            "Подарки видны в AstraGram",
+            "The gifts show in AstraGram"
         )
     }
 

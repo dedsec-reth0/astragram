@@ -1403,6 +1403,17 @@ private func astraOpenVisualGiftScreen(context: AccountContext, peerId: EnginePe
     push(controller)
 }
 
+/// AstraGram: one's own AstraGram gift from the Money screen opens the gift's screen, as from the profile.
+public func astraOpenOwnGift(context: AccountContext, ref: String, push: @escaping (ViewController) -> Void) {
+    let peerId = context.account.peerId
+    let _ = (astraGiftItem(context: context, peerId: peerId, ref: ref)
+    |> deliverOnMainQueue).start(next: { item in
+        if let item {
+            astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
+        }
+    })
+}
+
 /// AstraGram: a tap on an AstraGram gift worn beside a name opens the gift's screen. Such a gift has no page on t.me: its
 /// slug is empty. Nothing opens when this account does not know the gift.
 public func astraOpenWornGift(context: AccountContext, peerId: EnginePeer.Id, push: @escaping (ViewController) -> Void) {
