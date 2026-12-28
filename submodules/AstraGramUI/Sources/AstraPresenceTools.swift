@@ -199,7 +199,14 @@ public enum AstraOnlineAlerts {
             "accountPeerId": accountPeerId,
             "peerId": peerId
         ]
-        let request = UNNotificationRequest(identifier: "astragram.online.\(peer.id.toInt64()).\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        let identifier = "astragram.online.\(peerId).\(Int(Date().timeIntervalSince1970))"
+        let shownContent = AstraNotificationPhoto.add(to: content, context: context, sender: peer, conversationId: peer.id, groupTitle: nil)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: shownContent, trigger: nil)) { error in
+            // iOS can reject the photo; the notification matters more.
+            if error != nil && !shownContent.attachments.isEmpty {
+                shownContent.attachments = []
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: shownContent, trigger: nil))
+            }
+        }
     }
 }
