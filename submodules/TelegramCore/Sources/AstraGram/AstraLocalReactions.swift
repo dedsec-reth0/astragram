@@ -24,7 +24,7 @@ enum AstraLocalReactions {
         guard let accountPeerId = attribute.accountPeerId else {
             return false
         }
-        return AstraLocalPremium.applies(to: accountPeerId) && !AstraLocalPremium.isPremiumOnServer(isPremium: true, accountPeerId: accountPeerId)
+        return AstraLocalPremium.keepsLocal(accountPeerId: accountPeerId)
     }
 
     /// Whether the server takes `reactions` only from Premium.

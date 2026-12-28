@@ -18,6 +18,14 @@ func _internal_requestUpdateTodoMessageItems(account: Account, messageId: Messag
         if messageId.peerId.namespace == Namespaces.Peer.CloudChannel, let cachedChannelData = transaction.getPeerCachedData(peerId: messageId.peerId) as? CachedChannelData, let sendAsPeerId = cachedChannelData.sendAsPeerId {
             completedBy = sendAsPeerId
         }
+        // AstraGram: a checklist kept on this device is checked off here.
+        let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
+        if AstraLocalContent.updateTodo(transaction: transaction, messageId: messageId, { todo in
+            let kept = todo.completions.filter { !incompletedIds.contains($0.id) && !completedIds.contains($0.id) }
+            return todo.withUpdated(completions: kept + completedIds.map { TelegramMediaTodo.Completion(id: $0, date: timestamp, completedBy: completedBy) })
+        }) {
+            return .complete()
+        }
         transaction.updateMessage(messageId, update: { currentMessage in
             let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
             var media: [Media] = []
@@ -54,6 +62,14 @@ func _internal_appendTodoMessageItems(account: Account, messageId: MessageId, it
     return account.postbox.transaction { transaction -> Signal<Never, AppendTodoMessageError> in
         guard let peer = transaction.getPeer(messageId.peerId), let inputPeer = apiInputPeer(peer) else {
             return .complete()
+        }
+        // AstraGram: the server has this checklist as a list, which is edited.
+        if let todo = AstraLocalContent.localTodo(transaction: transaction, messageId: messageId) {
+            return _internal_requestEditMessage(account: account, messageId: messageId, text: "", media: .update(.standalone(media: todo.withUpdated(items: todo.items + items))), entities: nil, richText: nil, inlineStickers: [:], webpagePreviewAttribute: nil, disableUrlPreview: true, scheduleInfoAttribute: nil, invertMediaAttribute: nil)
+            |> mapError { _ -> AppendTodoMessageError in
+                return .generic
+            }
+            |> ignoreValues
         }
         transaction.updateMessage(messageId, update: { currentMessage in
             let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)

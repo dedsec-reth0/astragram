@@ -42,6 +42,40 @@ func requestEditMessage(accountPeerId: PeerId, postbox: Postbox, network: Networ
             return edited ? .single(.done(true)) : .fail(.generic)
         }
     }
+    // AstraGram: the Premium emoji and checklists of an account with Local Premium only are kept on this device, the
+    // server gets the form it takes.
+    return postbox.transaction { transaction -> AstraLocalContent.Edit? in
+        return AstraLocalContent.beginEdit(transaction: transaction, accountPeerId: accountPeerId, messageId: messageId, text: text, media: media, entities: entities)
+    }
+    |> castError(RequestEditMessageError.self)
+    |> mapToSignal { edit -> Signal<RequestEditMessageResult, RequestEditMessageError> in
+        let request = requestEditMessageWithReupload(accountPeerId: accountPeerId, postbox: postbox, network: network, stateManager: stateManager, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, mediaReferenceRevalidationContext: mediaReferenceRevalidationContext, messageId: messageId, text: edit?.text ?? text, media: edit?.media ?? media, entities: edit != nil ? edit?.entities : entities, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, disableUrlPreview: disableUrlPreview, scheduleInfoAttribute: scheduleInfoAttribute, invertMediaAttribute: invertMediaAttribute)
+        guard edit != nil else {
+            return request
+        }
+        let end: (Bool) -> Signal<Never, RequestEditMessageError> = { unchanged in
+            return postbox.transaction { transaction -> Void in
+                AstraLocalContent.endEdit(transaction: transaction, messageId: messageId, unchanged: unchanged)
+            }
+            |> castError(RequestEditMessageError.self)
+            |> ignoreValues
+        }
+        return request
+        |> mapToSignal { result -> Signal<RequestEditMessageResult, RequestEditMessageError> in
+            if case let .done(changed) = result {
+                return (end(!changed) |> map { _ -> RequestEditMessageResult in })
+                |> then(.single(result))
+            }
+            return .single(result)
+        }
+        |> `catch` { error -> Signal<RequestEditMessageResult, RequestEditMessageError> in
+            return (end(false) |> map { _ -> RequestEditMessageResult in })
+            |> then(.fail(error))
+        }
+    }
+}
+
+private func requestEditMessageWithReupload(accountPeerId: PeerId, postbox: Postbox, network: Network, stateManager: AccountStateManager, transformOutgoingMessageMedia: TransformOutgoingMessageMedia?, messageMediaPreuploadManager: MessageMediaPreuploadManager, mediaReferenceRevalidationContext: MediaReferenceRevalidationContext, messageId: MessageId, text: String, media: RequestEditMessageMedia, entities: TextEntitiesMessageAttribute?, richText: RichTextMessageAttribute?, inlineStickers: [MediaId: Media], webpagePreviewAttribute: WebpagePreviewMessageAttribute?, disableUrlPreview: Bool, scheduleInfoAttribute: OutgoingScheduleInfoMessageAttribute?, invertMediaAttribute: InvertMediaMessageAttribute?) -> Signal<RequestEditMessageResult, RequestEditMessageError> {
     return requestEditMessageInternal(accountPeerId: accountPeerId, postbox: postbox, network: network, stateManager: stateManager, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, mediaReferenceRevalidationContext: mediaReferenceRevalidationContext, messageId: messageId, text: text, media: media, entities: entities, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertMediaAttribute, disableUrlPreview: disableUrlPreview, scheduleInfoAttribute: scheduleInfoAttribute, forceReupload: false)
     |> `catch` { error -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
         if case .invalidReference = error {
@@ -309,7 +343,7 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
                                                     updatedMedia = previousMessage.media
                                                 }
 
-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+                                                return .update(AstraLocalContent.version(of: message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia), over: { previousMessage }))
                                             })
                                         }
                                     case .updateNewMessage(let data):
@@ -337,7 +371,7 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
                                                     updatedMedia = previousMessage.media
                                                 }
 
-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+                                                return .update(AstraLocalContent.version(of: message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia), over: { previousMessage }))
                                             })
                                         }
                                     case .updateEditChannelMessage(let data):
@@ -365,7 +399,7 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
                                                     updatedMedia = previousMessage.media
                                                 }
 
-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+                                                return .update(AstraLocalContent.version(of: message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia), over: { previousMessage }))
                                             })
                                         }
                                     case .updateNewChannelMessage(let data):
@@ -393,7 +427,7 @@ private func requestEditMessageInternal(accountPeerId: PeerId, postbox: Postbox,
                                                     updatedMedia = previousMessage.media
                                                 }
                                                 
-                                                return .update(message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia))
+                                                return .update(AstraLocalContent.version(of: message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedMedia(updatedMedia), over: { previousMessage }))
                                             })
                                         }
                                     default:
