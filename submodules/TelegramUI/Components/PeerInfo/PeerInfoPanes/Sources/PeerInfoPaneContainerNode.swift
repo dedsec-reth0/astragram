@@ -757,6 +757,11 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
     }
     
     private let initialPaneKey: PeerInfoPaneKey?
+    /// AstraGram: the tab the profile was asked to open on never came (a link to a gift collection of someone who shows no
+    /// gifts), so it opens on its first tab. Waiting for it forever kept the profile from being shown and the screen
+    /// under it from taking touches.
+    private var astraInitialPaneIsMissing = false
+    private var astraAwaitsInitialPane = false
     
     public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?, peerId: EnginePeer.Id, chatLocation: ChatLocation, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, isMediaOnly: Bool, initialPaneKey: PeerInfoPaneKey?, initialStoryFolderId: Int64?, initialGiftCollectionId: Int64?, switchToMediaTarget: PeerInfoSwitchToMediaTarget?) {
         self.context = context
@@ -1100,6 +1105,21 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
         }
     }
 
+    /// AstraGram: the tabs come as the profile loads, so the missing one gets a moment.
+    private func astraAwaitInitialPane(_ key: PeerInfoPaneKey) {
+        guard !self.astraAwaitsInitialPane else {
+            return
+        }
+        self.astraAwaitsInitialPane = true
+        Queue.mainQueue().after(2.0) { [weak self] in
+            guard let self, self.currentPaneKey == nil, let (size, sideInset, topInset, bottomInset, deviceMetrics, visibleHeight, expansionFraction, presentationData, data, areTabsHidden, disableTabSwitching, navigationHeight) = self.currentParams, !(data?.availablePanes ?? []).contains(key) else {
+                return
+            }
+            self.astraInitialPaneIsMissing = true
+            self.update(size: size, sideInset: sideInset, topInset: topInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, expansionFraction: expansionFraction, presentationData: presentationData, data: data, areTabsHidden: areTabsHidden, disableTabSwitching: disableTabSwitching, navigationHeight: navigationHeight, transition: .immediate)
+        }
+    }
+
     public func update(size: CGSize, sideInset: CGFloat, topInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, expansionFraction: CGFloat, presentationData: PresentationData, data: PeerInfoScreenData?, areTabsHidden: Bool, disableTabSwitching: Bool, navigationHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         let previousAvailablePanes = self.currentAvailablePanes
         let availablePanes = data?.availablePanes ?? []
@@ -1134,7 +1154,10 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                 self.pendingSwitchToPaneKey = nil
             }
         } else if self.currentPaneKey == nil {
-            self.pendingSwitchToPaneKey = self.initialPaneKey ?? availablePanes.first
+            self.pendingSwitchToPaneKey = (self.astraInitialPaneIsMissing ? nil : self.initialPaneKey) ?? availablePanes.first
+            if data != nil, !self.astraInitialPaneIsMissing, let initialPaneKey = self.initialPaneKey, !availablePanes.contains(initialPaneKey) {
+                self.astraAwaitInitialPane(initialPaneKey)
+            }
         }
         
         let currentIndex: Int?

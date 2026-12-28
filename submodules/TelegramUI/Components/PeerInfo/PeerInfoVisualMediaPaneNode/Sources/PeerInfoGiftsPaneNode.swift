@@ -1082,7 +1082,14 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }, open: { [weak self] item in
             self?.giftsListView.astraOpenVisualGift(item)
         })
-        var items: [ContextMenuItem] = (action?.menu ?? []).map { item in
+        // Telegram pins gifts only in the whole list, not inside a collection.
+        let pinTitles = [presentationData.strings.PeerInfo_Gifts_Context_Pin, presentationData.strings.PeerInfo_Gifts_Context_Unpin]
+        var isCollection = false
+        if case .collection = self.currentCollection {
+            isCollection = true
+        }
+        let menu = (action?.menu ?? []).filter { !isCollection || !pinTitles.contains($0.title) }
+        var items: [ContextMenuItem] = menu.map { item in
             return .action(ContextMenuActionItem(text: item.title, textColor: item.isDestructive ? .destructive : .primary, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: item.icon), color: item.isDestructive ? theme.contextMenu.destructiveColor : theme.contextMenu.primaryColor)
             }, action: { c, _ in
@@ -1097,20 +1104,14 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }
         if self.peerId == self.context.account.peerId {
             // Where Telegram's menu has them: collections on top, the order after pinning.
-            var canReorder = false
-            if case .collection = self.currentCollection {
-                canReorder = true
-            } else {
-                canReorder = gift.pinnedToTop
-            }
-            if canReorder {
+            if isCollection || gift.pinnedToTop {
                 items.insert(.action(ContextMenuActionItem(text: presentationData.strings.PeerInfo_Gifts_Context_Reorder, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReorderItems"), color: theme.contextMenu.primaryColor)
                 }, action: { [weak self] c, _ in
                     c?.dismiss(completion: {
                         self?.beginReordering()
                     })
-                })), at: min(1, items.count))
+                })), at: isCollection ? 0 : min(1, items.count))
             }
             items.insert(.separator, at: 0)
             items.insert(self.addToCollectionItem(gift: gift, presentationData: presentationData), at: 0)
