@@ -186,6 +186,8 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
             if let previousEphemeralReplacement, !updated.contains(where: { $0 is EphemeralReplacementMessageAttribute }) {
                 updated.append(previousEphemeralReplacement)
             }
+            // AstraGram: reactions and tags kept on this device outlive the server's copy of the message.
+            AstraLocalReactions.keep(previous: previous, in: &updated)
         },
         decodeMessageThreadInfo: { entry in
             guard let data = entry.get(MessageHistoryThreadData.self) else {
