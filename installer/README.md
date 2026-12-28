@@ -7,6 +7,7 @@ A small Windows and Mac program that puts AstraGram on an iPhone with a free App
   so installing over it with the same Apple ID keeps the chats. With another Apple ID the program stops and asks.
 - **Renew.** With 5 days left it sends the iPhone a new provisioning profile (`src/renew.rs`). AstraGram is not
   reinstalled. The iPhone has to be reachable by cable or on the same Wi-Fi, and the computer has to be on.
+  The cable is needed once, to trust the computer; installs and updates then work over Wi-Fi too.
 - **Apple ID.** The password goes to Apple only, and into the system keychain when renewal is on. Nothing is sent to us.
   A volunteers' "anisette" server supplies the data that makes the computer look like a Mac. It never sees the Apple ID.
 

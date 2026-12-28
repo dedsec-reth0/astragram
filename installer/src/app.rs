@@ -127,12 +127,20 @@ fn answer_certificates(state: tauri::State<'_, State>, serials: Option<Vec<Strin
     }
 }
 
+/// The cable is needed once: iOS trusts a new computer only over it. Later installs and renewals go over Wi-Fi.
+async fn allow_wifi(udid: &str) {
+    if let Err(e) = phone::allow_wifi(udid).await {
+        tracing::warn!("Wi-Fi was not turned on: {}", e.details);
+    }
+}
+
 /// Installs or updates. The bundle ID and the App Group depend only on the Apple ID, so chats installed by AltStore or
 /// Xcode with the same one stay. With another one a second, empty AstraGram would appear, hence `allow_second`.
 #[tauri::command]
 async fn install_app(app: AppHandle, state: tauri::State<'_, State>, udid: String, allow_second: bool) -> Result<Installed> {
     step(&app, "trust", None);
     phone::ensure_trusted(&udid).await?;
+    allow_wifi(&udid).await;
 
     step(&app, "sign_in", None);
     let mut slot = state.session.lock().await;
@@ -163,11 +171,6 @@ async fn install_app(app: AppHandle, state: tauri::State<'_, State>, udid: Strin
 
     let after = phone::installed(&udid).await?.into_iter().find(|i| i.team == team.team_id);
     let after = after.ok_or_else(|| AppError::new("phone", "the iPhone does not list AstraGram after the install"))?;
-    if settings.auto_renew
-        && let Err(e) = phone::allow_wifi(&udid).await
-    {
-        tracing::warn!("Wi-Fi was not turned on: {}", e.details);
-    }
     *state.paused.lock().unwrap() = false;
     renew::remember(&app, &udid, &after)?;
     Ok(after)
