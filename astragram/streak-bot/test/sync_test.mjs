@@ -401,6 +401,36 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('A', { upgrade: { ref: 'o5170145012310081615', model: 'Silver', pattern: 'Star', backdrop: 'Black' }, check: [] });
   check('a non-admin cannot change an upgraded gift', r.body.upgraded.u.m, 'Gold');
 
+  // 9h2b. An upgraded gift's owner picks its number while no other gift of the kind has it, and the count skips it.
+  const goldRef = 'o5170145012310081615';
+  r = await gifts('A', { number: { ref: goldRef, n: 777 }, check: [] });
+  check('own number', [r.status, r.body.upgraded.u.n, r.body.upgraded.u.m, r.body.mineMeta['5170145012310081615'].u.n], [200, 777, 'Gold', 777]);
+  for (const bad of [{ ref: goldRef, n: 0 }, { ref: goldRef, n: 1000001 }, { ref: 'o999', n: 5 }, { ref: goldRef }]) {
+    check(`bad number ${JSON.stringify(bad)}`, (await gifts('A', { number: bad, check: [] })).status, 400);
+  }
+  await gifts('C', { gifts: ['5170145012310081615'], check: [] });
+  check('not before the upgrade', (await gifts('C', { number: { ref: goldRef, n: 5 }, check: [] })).status, 400);
+  q("UPDATE visual_gift_numbers SET next = 777 WHERE gift_id = '5170145012310081615'");
+  r = await gifts('C', { upgrade: { ref: goldRef, model: 'M', pattern: 'P', backdrop: 'B' }, check: [] });
+  check('the count skips a picked number', r.body.upgraded.u.n, 778);
+  r = await gifts('C', { number: { ref: goldRef, n: 777 }, check: [] });
+  check('a number somebody has is refused', [r.status, r.body.error], [409, 'number taken']);
+  check('one own number again is fine', (await gifts('A', { number: { ref: goldRef, n: 777 }, check: [] })).status, 200);
+  await gifts('C', { gifts: [], check: [] });
+
+  // 9h2c. Play Gram: the server says who sent it, to its recipient only.
+  r = await gifts('A', { gram: { to: 200, amount: '8555000000000' }, check: [] });
+  const gramId = r.body.gram;
+  check('gram sent', [r.status, gramId > 0, r.body.gramIn], [200, true, []]);
+  r = await gifts('C', { check: [] });
+  check('gram received', r.body.gramIn.map((x) => [x.id, x.from, x.amount]), [[gramId, 100, '8555000000000']]);
+  for (const bad of [{ to: 100, amount: '5' }, { to: 200, amount: '0' }, { to: 200, amount: 5 }, { to: 200, amount: '-5' }, { amount: '5' }, { to: 200, amount: '1234567890123456789' }]) {
+    check(`bad transfer ${JSON.stringify(bad)}`, (await gifts('A', { gram: bad, check: [] })).status, 400);
+  }
+  for (let i = 0; i < 29; i++) await gifts('A', { gram: { to: 201, amount: '1' }, check: [] });
+  check('gram: 30 a day', (await gifts('A', { gram: { to: 200, amount: '1' }, check: [] })).status, 429);
+  q("DELETE FROM gram_transfers WHERE to_id = 201");
+
   // 9h3. Crafting: the server rolls it, the gifts put in are used up, and only one's own upgraded gifts go in.
   await gifts('C', { gifts: ['11', '12', '13', '14'], check: [] });
   for (const id of ['11', '12', '13']) await gifts('C', { upgrade: { ref: `o${id}`, model: `M${id}`, pattern: 'P', backdrop: 'B' }, check: [] });
@@ -460,7 +490,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('rating taken off', r.body.ratings, {});
 
   // 9k. The rest drawn on one's own profile: seen by others, beside a rating, junk dropped, taken off.
-  const drawn = { wallet: '9999999990000000000'.slice(0, 18), check: true, names: ['astra_test'] };
+  const drawn = { wallet: '9999999990000000000'.slice(0, 18), check: true, style: 'crown', names: ['astra_test'] };
   r = await gifts('A', { rating: 9, profile: drawn, check: [] });
   check('own drawn profile comes back', r.body.profiles, { 100: drawn });
   check('and the rating beside it', r.body.ratings, { 100: 9 });
@@ -468,6 +498,10 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('others see the drawn profile', r.body.profiles, { 100: drawn });
   r = await gifts('A', { profile: { wallet: 5, check: 'yes', names: ['x', '1abc', 'good_name', 'good_name', 'bad name'] }, check: [] });
   check('junk in a drawn profile is dropped', r.body.profiles, { 100: { names: ['good_name'] } });
+  r = await gifts('A', { profile: { check: true, style: 'major' }, check: [] });
+  check('an unknown badge is the check mark', r.body.profiles, { 100: { check: true } });
+  r = await gifts('A', { profile: { style: 'star' }, check: [] });
+  check('no badge without the check mark', r.body.profiles, {});
   r = await gifts('A', { profile: { boost: 7, auction: 0, channel: 5000, premium: 12, tag: '  Очень   длинная метка участника ' }, check: [] });
   check('a level and a tag are kept, income is dropped', r.body.profiles, { 100: { boost: 7, tag: 'Очень длинная ме' } });
   for (const bad of [{}, [], 'x', { wallet: '0' }, { wallet: '-5' }, { names: [] }]) {
@@ -1013,6 +1047,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q("INSERT INTO feedback (kind, text, tg_id, verified, ip, app, created_at) VALUES ('bug', 'x', 200, 1, '1.1.1.1', '', 1)");
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
   check('delete: ok', [r.status, r.body.ok], [200, true]);
+  check('delete: transfers', q('SELECT COUNT(*) AS c FROM gram_transfers WHERE to_id = 200 OR from_id = 200')[0].c, 0);
   for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id'], ['custom_rating', 'tg_id'], ['custom_profile', 'tg_id']]) {
     check(`delete: ${table} cleared`, q(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = 200`)[0].c, 0);
   }

@@ -406,6 +406,8 @@ public struct AstraVisualGiftAction {
     public var upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
     /// Says on the gift's screen that the gift is visual, where the settings ask for the mark.
     public var note: String?
+    /// The price the user set for their own upgraded gift (it names AstraGram).
+    public var price: String?
 }
 
 public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void = { _ in }, open: @escaping (ProfileGiftsContext.State.StarGift) -> Void = { _ in }) -> AstraVisualGiftAction? {
@@ -437,6 +439,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             })
         })
         action.note = AstraOwnProfile.showsMark(isOwn: true) ? AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).visualGiftNote : nil
+        action.price = entry.meta.unique == nil ? nil : AstraOwnProfile.values(accountPeerId: accountPeerId).giftPrices?[entry.ref].map { astraPriceText(context: context, $0) }
         var menu: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
         menu.append((isWorn ? text("Снять", "Take Off") : text("Носить", "Wear"), isWorn ? "Premium/Collectible/Unwear" : "Premium/Collectible/Wear", false, later {
             astraWearVisualGift(context: context, entry: isWorn ? nil : entry)
@@ -479,6 +482,18 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                 astraTransferVisualGift(context: context, entry: current, push: push)
             }))
         }
+        let upgradedItems: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = [
+            (text("Выбрать номер", "Pick a Number"), "Chat/Context Menu/Edit", false, later {
+                astraPickGiftNumber(context: context, ref: entry.ref)
+            }),
+            (text("Цена в TON", "Price in TON"), "Chat/Context Menu/Ton", false, later {
+                astraAskGiftPrice(context: context, ref: entry.ref)
+            })
+        ]
+        let ordinaryCount = menu.count
+        if entry.meta.unique != nil {
+            menu.append(contentsOf: upgradedItems)
+        }
         menu.append((text("Убрать навсегда", "Remove for Good"), "Chat/Context Menu/Delete", true, later {
             let alert = UIAlertController(
                 title: text("Убрать подарок навсегда?", "Remove the gift for good?"),
@@ -501,7 +516,11 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             astraPresent(alert)
         }))
         action.menu = menu
-        action.menuAfterUpgrade = menu.filter { $0.icon != transferIcon }
+        var menuAfterUpgrade = menu
+        if entry.meta.unique == nil {
+            menuAfterUpgrade.insert(contentsOf: upgradedItems, at: ordinaryCount)
+        }
+        action.menuAfterUpgrade = menuAfterUpgrade.filter { $0.icon != transferIcon }
         let fromPeer = item.fromPeer
         action.upgrade = {
             return Signal { subscriber in

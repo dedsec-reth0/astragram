@@ -123,4 +123,18 @@ final class AstraGhostScheduleTests: XCTestCase {
         XCTAssertFalse(matches(account, account, 1000))
         XCTAssertFalse(matches(chat, chat, 1000))
     }
+
+    /// Media with a timer cannot be scheduled: it fails to send.
+    func testOnlyMediaWithATimerIsNotSentViaSchedule() {
+        func message(media: Bool, timer: Bool) -> EnqueueMessage {
+            let image = TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.LocalImage, id: 1), representations: [], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
+            let attributes: [MessageAttribute] = timer ? [AutoremoveTimeoutMessageAttribute(timeout: viewOnceTimeout, countdownBeginTime: nil)] : []
+            return .message(text: "", attributes: attributes, inlineStickers: [:], mediaReference: media ? .standalone(media: image) : nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+        }
+        XCTAssertFalse(astraHasMediaTimer([]))
+        XCTAssertFalse(astraHasMediaTimer([message(media: true, timer: false), message(media: false, timer: false)]))
+        XCTAssertFalse(astraHasMediaTimer([message(media: false, timer: true)]))
+        XCTAssertTrue(astraHasMediaTimer([message(media: true, timer: true)]))
+        XCTAssertTrue(astraHasMediaTimer([message(media: true, timer: false), message(media: true, timer: true)]))
+    }
 }

@@ -424,6 +424,7 @@ public final class AstraMessageStore {
             """)
         self.execute("CREATE INDEX IF NOT EXISTS edit_history_message ON edit_history(peer_id, namespace, message_id)")
         self.createStreakTables()
+        self.createHiddenEventsTable()
     }
 
     func execute(_ sql: String) {
@@ -451,7 +452,7 @@ public final class AstraMessageStore {
         return statement
     }
 
-    private func bind(_ statement: OpaquePointer, _ index: Int32, _ value: String?) {
+    func bind(_ statement: OpaquePointer, _ index: Int32, _ value: String?) {
         if let value = value {
             sqlite3_bind_text(statement, index, value, -1, SQLITE_TRANSIENT_VALUE)
         } else {
@@ -469,7 +470,7 @@ public final class AstraMessageStore {
         }
     }
 
-    private func bind(_ statement: OpaquePointer, _ index: Int32, _ value: Int64?) {
+    func bind(_ statement: OpaquePointer, _ index: Int32, _ value: Int64?) {
         if let value = value {
             sqlite3_bind_int64(statement, index, value)
         } else {
@@ -477,7 +478,7 @@ public final class AstraMessageStore {
         }
     }
 
-    private func columnString(_ statement: OpaquePointer, _ index: Int32) -> String? {
+    func columnString(_ statement: OpaquePointer, _ index: Int32) -> String? {
         guard let value = sqlite3_column_text(statement, index) else {
             return nil
         }
@@ -492,7 +493,7 @@ public final class AstraMessageStore {
         return Data(bytes: bytes, count: Int(count))
     }
 
-    private func columnOptionalInt64(_ statement: OpaquePointer, _ index: Int32) -> Int64? {
+    func columnOptionalInt64(_ statement: OpaquePointer, _ index: Int32) -> Int64? {
         if sqlite3_column_type(statement, index) == SQLITE_NULL {
             return nil
         }
@@ -814,6 +815,7 @@ public final class AstraMessageStore {
             let condition = AstraMessageStore.condition(exceptPeerIds: exceptPeerIds)
             self.deleteRecords(postbox: account.postbox, where: condition)
             self.execute("DELETE FROM edit_history WHERE \(condition)")
+            self.execute("DELETE FROM hidden_events WHERE \(condition)")
             let _ = self.previousTexts.swap([:])
             self.execute("VACUUM")
             self.changesPipe.putNext(Void())

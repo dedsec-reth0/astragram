@@ -1398,7 +1398,7 @@ private func astraOpenVisualGiftScreen(context: AccountContext, peerId: EnginePe
     let controller = GiftViewScreen(
         context: context,
         subject: .profileGift(peerId, item),
-        customAction: action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note) }
+        customAction: action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note, price: $0.price) }
     )
     push(controller)
 }

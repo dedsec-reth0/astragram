@@ -5859,6 +5859,17 @@ private final class GiftViewSheetContent: CombinedComponent {
                         )
                     ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)
                     
+                    if let price = (controller() as? GiftViewScreen)?.customAction?.price {
+                        // AstraGram: the price the user set for their own AstraGram gift; it names AstraGram itself.
+                        tableItems.insert(.init(
+                            id: "astraPrice",
+                            title: strings.Gift_Unique_Value,
+                            component: AnyComponent(
+                                MultilineTextComponent(text: .plain(NSAttributedString(string: price, font: tableFont, textColor: tableTextColor)))
+                            )
+                        ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)
+                    }
+                    
                     if let valueAmount = uniqueGift.valueAmount, let valueCurrency = uniqueGift.valueCurrency, !isDismantled {
                         tableItems.insert(.init(
                             id: "fiatValue",
@@ -7581,6 +7592,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         public let upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
         /// AstraGram: a line above the button that says the gift is visual (nil: none).
         public let note: String?
+        /// AstraGram: the price the user set for the gift, shown in its table (nil: none).
+        public let price: String?
         
         public struct MenuItem {
             public let title: String
@@ -7596,7 +7609,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             }
         }
         
-        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil) {
+        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil, price: String? = nil) {
+            self.price = price
             self.title = title
             self.action = action
             self.wear = wear

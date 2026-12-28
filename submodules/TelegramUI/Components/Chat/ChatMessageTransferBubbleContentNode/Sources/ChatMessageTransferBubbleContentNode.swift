@@ -1783,6 +1783,8 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
                     })
                 }
                 let isIncoming = engineMessage.effectivelyIncoming(item.context.account.peerId)
+                // AstraGram: a play Gram transfer: its own name in place of an address, no price in money.
+                let isAstraTransfer = peerAddress == AstraGramTransfer.address
                 // A top-up through an on-ramp provider arrives from the notifications peer: name the provider instead of an unknown sender.
                 let topUpProviderName: String? = item.message.id.peerId.isTelegramNotifications ? onrampProviderName.flatMap { $0.isEmpty ? nil : $0 } : nil
                 let caption = commentEncrypted ? "" : (comment ?? "")
@@ -1790,7 +1792,7 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
 
                 let fiatState = item.context.walletContext?.stateValue.fiat
                 let fiatValue: String?
-                if let fiatState, let rate = fiatState.selectedRate {
+                if let fiatState, let rate = fiatState.selectedRate, !isAstraTransfer {
                     fiatValue = formatTonFiatValue(
                         amount,
                         rate: rate.unitsPerGram,
@@ -1800,7 +1802,14 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
                 } else {
                     fiatValue = nil
                 }
-                let serviceText = walletTransferServiceMessageString(
+                let serviceText = isAstraTransfer ? astraTransferServiceMessageString(
+                    presentationData: (item.presentationData.theme.theme, item.presentationData.theme.wallpaper),
+                    strings: item.presentationData.strings,
+                    dateTimeFormat: item.presentationData.dateTimeFormat,
+                    message: engineMessage,
+                    isIncoming: isIncoming,
+                    amount: amount
+                ) : walletTransferServiceMessageString(
                     presentationData: (item.presentationData.theme.theme, item.presentationData.theme.wallpaper),
                     strings: item.presentationData.strings,
                     dateTimeFormat: item.presentationData.dateTimeFormat,
@@ -1901,11 +1910,13 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
                     addressGroups.append(String(peerAddress[addressIndex ..< endIndex]))
                     addressIndex = endIndex
                 }
+                let addressText = isAstraTransfer ? peerAddress : addressGroups.joined(separator: " ")
+                let addressFont = isAstraTransfer ? Font.semibold(13.0) : Font.with(size: 10.0, design: .monospace, weight: .medium)
                 let addressLayoutArguments = TextNodeLayoutArguments(
                     attributedString: NSAttributedString(
-                        string: addressGroups.joined(separator: " "),
-                        font: Font.with(size: 10.0, design: .monospace, weight: .medium),
-                        textColor: UIColor(rgb: 0x0036b2),
+                        string: addressText,
+                        font: addressFont,
+                        textColor: isAstraTransfer ? .white : UIColor(rgb: 0x0036b2),
                         paragraphAlignment: .center
                     ),
                     backgroundColor: nil,
@@ -1920,8 +1931,8 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
                 let (addressLayout, addressApply) = makeAddressLayout(addressLayoutArguments)
                 let whiteAddressLayoutArguments = addressLayoutArguments.withAttributedString(
                     NSAttributedString(
-                        string: addressGroups.joined(separator: " "),
-                        font: Font.with(size: 10.0, design: .monospace, weight: .medium),
+                        string: addressText,
+                        font: addressFont,
                         textColor: .white,
                         paragraphAlignment: .center
                     )
@@ -2123,7 +2134,7 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
                             origin: CGPoint(x: floorToScreenPixels((cardSize.width - addressLayout.size.width) * 0.5), y: 114.0),
                             size: addressLayout.size
                         )
-                        self.addressHighlightNode.frame = self.addressNode.frame.offsetBy(dx: 0.0, dy: 1.0)
+                        self.addressHighlightNode.frame = self.addressNode.frame.offsetBy(dx: 0.0, dy: isAstraTransfer ? 0.0 : 1.0)
                         self.addressShimmerMaskNode.frame = self.addressNode.frame
 
                         let ribbonSize = TransferCardRibbonGeometry.size
@@ -2377,6 +2388,26 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
         }
         return ChatMessageBubbleContentTapAction(content: .none)
     }
+}
+
+/// AstraGram: the line above the card of a play Gram transfer, which names no money.
+private func astraTransferServiceMessageString(
+    presentationData: (PresentationTheme, TelegramWallpaper),
+    strings: PresentationStrings,
+    dateTimeFormat: PresentationDateTimeFormat,
+    message: EngineMessage,
+    isIncoming: Bool,
+    amount: Int64
+) -> NSAttributedString {
+    let amountText = formatTonAmountText(
+        amount,
+        dateTimeFormat: dateTimeFormat,
+        maxDecimalPositions: 3,
+        formatString: strings.Currency_Grams
+    )
+    let peerName = (message.enginePeers[message.id.peerId] ?? message.author)?.compactDisplayTitle ?? ""
+    let text = AstraGramTransfer.serviceText(amount: amountText, isIncoming: isIncoming, peerName: peerName, isRussian: strings.baseLanguageCode.astraUsesRussianTexts)
+    return NSAttributedString(string: text, font: Font.regular(13.0), textColor: serviceMessageColorComponents(theme: presentationData.0, wallpaper: presentationData.1).primaryText)
 }
 
 private func walletTransferServiceMessageString(

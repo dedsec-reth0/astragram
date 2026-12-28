@@ -190,7 +190,7 @@ func infoItems(
             // AstraGram: the number the user made up (the triple tap menu) stands in for the real one, on this device only.
             items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: (customPhone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile) + AstraOwnProfile.markSuffix(isOwn: true), text: customPhone, textColor: .accent, action: { _, _ in
                 let strings = AstraStrings(presentationData.strings)
-                interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText)))
+                interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText(price: astraPhonePriceText(context: context)))))
             }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
@@ -1041,6 +1041,14 @@ func infoItems(
         let strings = AstraStrings(presentationData.strings)
         let drawn = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId)
         let isOwn = user.id == context.account.peerId
+        if drawn.isChecked, !user.isVerified, let style = drawn.checkStyle.flatMap(AstraCheckStyle.init(rawValue:)) {
+            // Who gave the badge, as Telegram says under a profile an organization verified.
+            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.checkStyle", label: strings.visualBadgeLabel, text: strings.visualBadgeText(style, isOwn: isOwn), textColor: .primary, action: { _, _ in
+                astraToast(context: context, strings.visualCheckExplanation(style: style, isOwn: isOwn))
+            }, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
         var rows: [(id: String, name: String, text: String)] = []
         for award in AstraVisualAward.allCases {
             if let value = drawn.awards?[award.rawValue] {

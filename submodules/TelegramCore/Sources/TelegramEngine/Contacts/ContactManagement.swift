@@ -98,6 +98,7 @@ func syncContactsOnce(network: Network, postbox: Postbox, accountPeerId: PeerId)
 
 func _internal_deleteContactPeerInteractively(account: Account, peerId: PeerId) -> Signal<Never, NoError> {
     return account.postbox.transaction { transaction -> Signal<Never, NoError> in
+        AstraHiddenEvents.noteContactsRemoved([peerId])
         if let peer = transaction.getPeer(peerId), let inputUser = apiInputUser(peer) {
             return account.network.request(Api.functions.contacts.deleteContacts(id: [inputUser]))
             |> map(Optional.init)
@@ -130,6 +131,7 @@ func _internal_deleteContactPeerInteractively(account: Account, peerId: PeerId) 
 
 func _internal_deleteContacts(account: Account, peerIds: [PeerId]) -> Signal<Never, NoError> {
     return account.postbox.transaction { transaction -> Signal<Never, NoError> in
+        AstraHiddenEvents.noteContactsRemoved(peerIds)
         let users = peerIds.compactMap { transaction.getPeer($0) }
         let inputUsers: [Api.InputUser] = users.compactMap { apiInputUser($0) }
         if !inputUsers.isEmpty {
@@ -163,6 +165,7 @@ func _internal_deleteContacts(account: Account, peerIds: [PeerId]) -> Signal<Nev
 
 func _internal_deleteAllContacts(account: Account) -> Signal<Never, NoError> {
     return account.postbox.transaction { transaction -> [Api.InputUser] in
+        AstraHiddenEvents.noteContactsRemoved(Array(transaction.getContactPeerIds()))
         return transaction.getContactPeerIds().compactMap(transaction.getPeer).compactMap({ apiInputUser($0) }).compactMap({ $0 })
     }
     |> mapToSignal { users -> Signal<Never, NoError> in

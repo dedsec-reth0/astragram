@@ -163,10 +163,35 @@ public enum AstraGiftMessage {
         return isConfirmed
     }
 
+    /// The first call for a message asks the server for what was sent to the account (`checks`); the later ones do nothing.
+    static func askOnce(_ id: MessageId, accountPeerId: PeerId) {
+        var needsCheck = false
+        let _ = AstraGiftMessage.confirmed.modify { all in
+            var all = all
+            needsCheck = all[accountPeerId, default: Confirmed()].asked.insert(id).inserted
+            if needsCheck {
+                all[accountPeerId]?.isCheckMissed = true
+            }
+            return all
+        }
+        if needsCheck {
+            AstraGiftMessage.checksPipe.putNext(accountPeerId)
+        }
+    }
+
+    /// The account's messages waiting for a confirmation are drawn again.
+    static func noteConfirmed(accountPeerId: PeerId) {
+        AstraGiftMessage.confirmedPipe.putNext(accountPeerId)
+    }
+
     /// A visual gift message as a gift action (for drawing it as a gift card); nil for any other message.
     /// The text alone proves nothing, anyone can paste it: an incoming message is drawn so only when the server confirms
     /// that its author gave the gift. The author's own copy always is.
+    /// A play Gram transfer is drawn here too (`AstraGramTransfer`).
     public static func displayed(_ message: Message, accountPeerId: PeerId) -> Message? {
+        if let transfer = AstraGramTransfer.displayed(message, accountPeerId: accountPeerId) {
+            return transfer
+        }
         guard message.media.isEmpty, !message.text.isEmpty, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
             return nil
         }
@@ -220,8 +245,8 @@ public enum AstraGiftMessage {
         return AstraGiftMessage.displayedIds.with { $0.contains(id) }
     }
 
-    /// Whether a message is a visual gift message (drawn as a gift card).
+    /// Whether a message is a visual gift message (drawn as a gift card) or a play Gram transfer.
     public static func isGiftMessage(_ message: Message) -> Bool {
-        return message.media.isEmpty && AstraGiftMessage.giftId(in: message.text) != nil
+        return message.media.isEmpty && (AstraGiftMessage.giftId(in: message.text) != nil || AstraGramTransfer.reference(in: message.text) != nil)
     }
 }

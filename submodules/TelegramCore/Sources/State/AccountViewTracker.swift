@@ -225,6 +225,8 @@ func _internal_refreshMessageReactions(account: Account, peerId: PeerId, message
                         switch update {
                         case let .updateMessageReactions(updateMessageReactionsData):
                             let (peer, msgId, reactions) = (updateMessageReactionsData.peer, updateMessageReactionsData.msgId, updateMessageReactionsData.reactions)
+                            // AstraGram: a reaction taken back is remembered here too: the server does not send every one as an update.
+                            AstraHiddenEvents.recordReactionChange(transaction: transaction, mediaBox: account.postbox.mediaBox, accountPeerId: account.peerId, id: MessageId(peerId: peer.peerId, namespace: Namespaces.Message.Cloud, id: msgId), updated: ReactionsMessageAttribute(apiReactions: reactions))
                             transaction.updateMessage(MessageId(peerId: peer.peerId, namespace: Namespaces.Message.Cloud, id: msgId), update: { currentMessage in
                                 var updatedReactions = ReactionsMessageAttribute(apiReactions: reactions)
                                 

@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS custom_rating (
   updated_at INTEGER NOT NULL
 );
 
--- What else an AstraGram user drew on their own profile (JSON: wallet, check, names): other AstraGram apps show it as
+-- What else an AstraGram user drew on their own profile (JSON: wallet, check, style, names): other AstraGram apps show it as
 -- visual, never as Telegram's.
 CREATE TABLE IF NOT EXISTS custom_profile (
   tg_id INTEGER PRIMARY KEY,
@@ -208,6 +208,18 @@ CREATE TABLE IF NOT EXISTS visual_gift_sends (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS visual_gift_sends_from ON visual_gift_sends(from_id, created_at);
+
+-- AstraGram's play Gram one user sent another (no money: only the balance their apps draw). amount is in nanograms, as
+-- a decimal string (it passes 2^53). The recipient's app draws a transfer's card only when it is here. Kept a year.
+CREATE TABLE IF NOT EXISTS gram_transfers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  to_id INTEGER NOT NULL,
+  from_id INTEGER NOT NULL,
+  amount TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gram_transfers_to ON gram_transfers(to_id, id);
+CREATE INDEX IF NOT EXISTS gram_transfers_from ON gram_transfers(from_id, created_at);
 
 -- How many IDs each account asked about this hour in the badge's and the visual gifts' `check` (CHECK_IDS_PER_HOUR),
 -- so nobody can sweep ID ranges to collect every AstraGram user. period is the hour (unix time / 3600).

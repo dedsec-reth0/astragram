@@ -496,10 +496,10 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
     if !hideAllAdditionalInfo && !isMessageOptions && item.additionalContent == nil {
         if let index = result.firstIndex(where: { $0.1 == ChatMessageTextBubbleContentNode.self || $0.1 == ChatMessageRichDataBubbleContentNode.self }) {
             let entry = result[index]
-            if astraPreviousText(context: item.context, message: entry.0) != nil {
+            if astraPreviousText(context: item.context, message: entry.0, reveal: item.associatedData.astraReveal) != nil {
                 result.insert((entry.0, AstraPreviousTextBubbleContentNode.self, entry.2, BubbleItemAttributes(isAttachment: false, neighborType: .text, neighborSpacing: .default)), at: index)
             }
-        } else if case let .message(message, _, _, itemAttributes, _) = item.content, message.text.isEmpty, !isAction, !hasSeparateCommentsButton, result.last?.1 == ChatMessageMediaBubbleContentNode.self, astraPreviousText(context: item.context, message: message) != nil {
+        } else if case let .message(message, _, _, itemAttributes, _) = item.content, message.text.isEmpty, !isAction, !hasSeparateCommentsButton, result.last?.1 == ChatMessageMediaBubbleContentNode.self, astraPreviousText(context: item.context, message: message, reveal: item.associatedData.astraReveal) != nil {
             result.append((message, AstraPreviousTextBubbleContentNode.self, itemAttributes, BubbleItemAttributes(isAttachment: false, neighborType: .text, neighborSpacing: .default)))
             needReactions = false
         }
@@ -4511,7 +4511,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         strongSelf.mainContextSourceNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
         strongSelf.mainContextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
         // AstraGram: deleted messages kept in the chat are drawn half transparent, to stand out at a glance.
-        strongSelf.mainContextSourceNode.contentNode.alpha = (AstraGramSettings.current.dimDeletedMessages && item.message.astraDeletedAt != nil) ? 0.5 : 1.0
+        item.associatedData.astraApplyContentAlpha(to: strongSelf.mainContextSourceNode.contentNode, context: item.context, messages: item.content.map { $0.0 })
         strongSelf.contentContainersWrapperNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
         
         strongSelf.appliedItem = item

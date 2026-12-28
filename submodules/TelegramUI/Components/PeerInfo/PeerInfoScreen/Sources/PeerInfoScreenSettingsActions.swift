@@ -434,7 +434,7 @@ extension PeerInfoScreenNode {
 
 extension PeerInfoScreenNode {
     /// AstraGram: the account's own visual balance, as Telegram shows a wallet's: the card with the person's gifts. Its
-    /// button opens the real wallet, or the Gram screen while Telegram has not given the account one.
+    /// button opens AstraGram's Money screen; the real wallet has its own row in Settings.
     func astraOpenOwnVisualWallet(balance: Int64, peer: EnginePeer, sourceView: UIView?) {
         guard let controller = self.controller else {
             return
@@ -445,11 +445,7 @@ extension PeerInfoScreenNode {
             guard let self else {
                 return
             }
-            if WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable {
-                peerWalletScreen.openScreen(self.context.sharedContext.makeWalletScreen(context: self.context))
-            } else if let tonContext = self.controller?.tonContext ?? self.context.tonContext {
-                peerWalletScreen.openScreen(self.context.sharedContext.makeStarsTransactionsScreen(context: self.context, starsContext: tonContext))
-            }
+            peerWalletScreen.openScreen(astraMoneyController(context: self.context))
         }))
     }
 }

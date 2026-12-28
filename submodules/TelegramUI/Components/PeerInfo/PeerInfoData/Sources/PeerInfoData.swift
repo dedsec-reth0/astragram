@@ -790,7 +790,27 @@ private func peerInfoPersonalOrLinkedChannel(context: AccountContext, peerId: En
         return .single(.known(nil))
     }
     
-    return personalChannel
+    // AstraGram: the channel the user put on their own profile stands in for Telegram's, on this device only.
+    let shownChannel: Signal<TelegramEngine.EngineData.Item.Peer.PersonalChannel.Result, NoError>
+    if peerId == context.account.peerId {
+        let ownChannelId = Signal<Void, NoError>.single(Void())
+        |> then(AstraOwnProfile.changes)
+        |> map { _ -> EnginePeer.Id? in
+            return AstraOwnProfile.channelId(accountPeerId: peerId)
+        }
+        |> distinctUntilChanged
+        shownChannel = combineLatest(personalChannel, ownChannelId)
+        |> map { personalChannel, ownChannelId -> TelegramEngine.EngineData.Item.Peer.PersonalChannel.Result in
+            guard let ownChannelId else {
+                return personalChannel
+            }
+            return .known(TelegramPersonalChannel(peerId: ownChannelId, subscriberCount: nil, topMessageId: nil))
+        }
+    } else {
+        shownChannel = personalChannel
+    }
+    
+    return shownChannel
     |> distinctUntilChanged
     |> mapToSignal { personalChannel -> Signal<PeerInfoPersonalChannelData?, NoError> in
         guard case let .known(personalChannelValue) = personalChannel, let personalChannelValue else {

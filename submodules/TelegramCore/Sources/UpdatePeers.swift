@@ -142,8 +142,10 @@ func shouldKeepUserStoriesInFeed(peerId: PeerId, isContactOrMember: Bool) -> Boo
 func updatePeers(transaction: Transaction, accountPeerId: PeerId, peers: AccumulatedPeers) {
     var parsedPeers: [Peer] = []
     for (_, user) in peers.users {
-        if let telegramUser = TelegramUser.merge(transaction.getPeer(user.peerId) as? TelegramUser, rhs: user) {
+        let previousUser = transaction.getPeer(user.peerId) as? TelegramUser
+        if let telegramUser = TelegramUser.merge(previousUser, rhs: user) {
             parsedPeers.append(telegramUser)
+            AstraHiddenEvents.recordProfileChange(transaction: transaction, accountPeerId: accountPeerId, previous: previousUser, updated: telegramUser, user: user)
             switch user {
             case let .user(userData):
                 let (flags, flags2, storiesMaxId) = (userData.flags, userData.flags2, userData.storiesMaxId)

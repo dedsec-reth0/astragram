@@ -9,9 +9,10 @@ import ChatMessageBubbleContentNode
 import ChatMessageItemCommon
 import ChatMessageAttachedContentNode
 
-/// AstraGram: the text someone else's message had before its last edit, when "Old Text Above Edited" is on.
-public func astraPreviousText(context: AccountContext, message: EngineRawMessage) -> AstraPreviousMessageText? {
-    guard AstraGramSettings.current.showPreviousText, message.effectivelyIncoming(context.account.peerId) else {
+/// AstraGram: the text someone else's message had before its last edit, when "Old Text Above Edited" is on or the chat
+/// shows what it hides.
+public func astraPreviousText(context: AccountContext, message: EngineRawMessage, reveal: Bool) -> AstraPreviousMessageText? {
+    guard reveal || AstraGramSettings.current.showPreviousText, message.effectivelyIncoming(context.account.peerId) else {
         return nil
     }
     return AstraMessageStore.forAccount(context.account).previousText(message: message)
@@ -44,7 +45,7 @@ public final class AstraPreviousTextBubbleContentNode: ChatMessageBubbleContentN
         let contentNodeLayout = self.contentNode.asyncLayout()
         
         return { [weak self] item, layoutConstants, preparePosition, _, constrainedSize, _ in
-            let previous = astraPreviousText(context: item.context, message: item.message)
+            let previous = astraPreviousText(context: item.context, message: item.message, reveal: item.associatedData.astraReveal)
             let title = item.presentationData.strings.baseLanguageCode.astraUsesRussianTexts ? "Было" : "Before"
             
             let (initialWidth, continueLayout) = contentNodeLayout(item.presentationData, item.controllerInteraction.automaticMediaDownloadSettings, item.associatedData, item.attributes, item.context, item.controllerInteraction, item.message, item.read, item.chatLocation, title, nil, nil, previous?.text ?? "", previous?.entities, nil, nil, nil, nil, true, layoutConstants, preparePosition, constrainedSize, item.controllerInteraction.presentationContext.animationCache, item.controllerInteraction.presentationContext.animationRenderer)

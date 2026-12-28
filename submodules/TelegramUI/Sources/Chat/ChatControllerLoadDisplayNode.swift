@@ -5144,6 +5144,8 @@ extension ChatControllerImpl {
     }
     
     func setupChatHistoryNode(historyNode: ChatHistoryListNodeImpl) {
+        // AstraGram: another history (a tag's, a topic's) starts as an ordinary one.
+        self.astraEndReveal()
         historyNode.feedRecommendationVisit = self.feedRecommendationVisit
         self.historyStateDisposable?.dispose()
         self.historyStateDisposable = historyNode.historyState.get().startStrict(next: { [weak self] state in
@@ -5311,6 +5313,8 @@ extension ChatControllerImpl {
                             )
                             strongSelf.chatDisplayNode.overlayTitleActivities = titleActivities
                             strongSelf.chatDisplayNode.updateCompanionTypingTargets()
+                            
+                            strongSelf.astraUpdateUnsent(peerId: peerId, activities: activities)
                             
                             strongSelf.peerInputActivitiesPromise.set(.single(activities))
                             

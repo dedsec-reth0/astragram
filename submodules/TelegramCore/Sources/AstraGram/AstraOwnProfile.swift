@@ -34,6 +34,40 @@ public enum AstraVisualAward: String, CaseIterable {
     }
 }
 
+/// What stands beside the name in place of the check mark: AstraGram's own signs, none of them another organization's.
+public enum AstraCheckStyle: String, CaseIterable {
+    case star
+    case crown
+    case heart
+    case bolt
+    case flame
+    case diamond
+    case moon
+    case music
+
+    /// The system symbol drawn on the badge.
+    public var symbolName: String {
+        switch self {
+        case .star:
+            return "star.fill"
+        case .crown:
+            return "crown.fill"
+        case .heart:
+            return "heart.fill"
+        case .bolt:
+            return "bolt.fill"
+        case .flame:
+            return "flame.fill"
+        case .diamond:
+            return "suit.diamond.fill"
+        case .moon:
+            return "moon.fill"
+        case .music:
+            return "music.note"
+        }
+    }
+}
+
 /// What the user set for their own profile in the menu a triple tap on their name opens. Nil: Telegram's own value.
 public struct AstraOwnProfileValues: Codable, Equatable {
     /// The Stars balance shown in Settings.
@@ -58,6 +92,18 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     public var awards: [String: Int64]?
     /// A member tag, as groups give; others see it too.
     public var tag: String?
+    /// The sign drawn in place of the check mark (`AstraCheckStyle.rawValue`; nil: the check mark). Others see it too.
+    public var checkStyle: String?
+    /// The points shown on the made-up rating, and those the next level takes: both or neither.
+    public var ratingPoints: Int64?
+    public var ratingNext: Int64?
+    /// A channel shown on the own profile (`PeerId.toInt64()`), and its name for the menu.
+    public var channelId: Int64?
+    public var channelName: String?
+    /// The price shown on the made-up number, in nanotons.
+    public var phonePrice: Int64?
+    /// The prices shown on the own upgraded AstraGram gifts, in nanotons, by the gift's ref.
+    public var giftPrices: [String: Int64]?
 
     public init(stars: Int64? = nil, nanograms: Int64? = nil, rating: Int32? = nil, phone: String? = nil) {
         self.stars = stars
@@ -74,7 +120,7 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     public var shared: AstraSharedProfile {
         let names = (self.usernames ?? []).filter { self.freeUsernames?.contains($0) == true }
         let awards = (self.awards ?? [:]).filter { AstraVisualAward(rawValue: $0.key)?.isShared == true }
-        return AstraSharedProfile(wallet: self.wallet, isChecked: self.isChecked == true, usernames: names, awards: awards, tag: self.tag)
+        return AstraSharedProfile(wallet: self.wallet.flatMap { $0 > 0 ? $0 : nil }, isChecked: self.isChecked == true, usernames: names, awards: awards, tag: self.tag, checkStyle: self.checkStyle)
     }
 }
 
@@ -86,10 +132,13 @@ public struct AstraSharedProfile: Codable, Equatable {
     /// By `AstraVisualAward.rawValue`; nil when there are none.
     public var awards: [String: Int64]?
     public var tag: String?
+    /// The sign in place of the check mark (`AstraCheckStyle.rawValue`); nil without one.
+    public var checkStyle: String?
 
-    public init(wallet: Int64? = nil, isChecked: Bool = false, usernames: [String] = [], awards: [String: Int64] = [:], tag: String? = nil) {
+    public init(wallet: Int64? = nil, isChecked: Bool = false, usernames: [String] = [], awards: [String: Int64] = [:], tag: String? = nil, checkStyle: String? = nil) {
         self.wallet = wallet
         self.isChecked = isChecked
+        self.checkStyle = isChecked ? checkStyle : nil
         self.usernames = usernames
         self.awards = awards.isEmpty ? nil : awards
         self.tag = tag
@@ -121,7 +170,7 @@ public enum AstraOwnProfile {
         return AstraOwnProfile.showsMark(isOwn: isOwn) ? " \(AstraOwnProfile.mark)" : ""
     }
 
-    /// The screens that show made-up values draw them again (the mark's settings changed).
+    /// The screens that show made-up values draw them again (the mark's settings, or what the Money screen lists, changed).
     static func redraw() {
         AstraOwnProfile.changesPipe.putNext(Void())
     }
@@ -217,14 +266,36 @@ public enum AstraOwnProfile {
     }
 
     /// What Telegram's rating card needs around a made-up level: points inside that level. Telegram does not publish the
-    /// points each level takes, so these are only a picture.
-    public static func starRating(level: Int32) -> TelegramStarRating {
+    /// points each level takes, so these are only a picture. `progress` is the user's own ("62711 of 90000").
+    public static func starRating(level: Int32, progress: (points: Int64, next: Int64)? = nil) -> TelegramStarRating {
+        if let progress {
+            return TelegramStarRating(level: level, currentLevelStars: 0, stars: progress.points, nextLevelStars: progress.next)
+        }
         func points(_ level: Int64) -> Int64 {
             return 500 * level * (level - 1)
         }
         let current = points(Int64(level))
         let next = points(Int64(level) + 1)
         return TelegramStarRating(level: level, currentLevelStars: current, stars: current + (next - current) * 2 / 5, nextLevelStars: next)
+    }
+
+    /// The user's own progress of the made-up rating; nil without one.
+    public static func ratingProgress(accountPeerId: PeerId) -> (points: Int64, next: Int64)? {
+        let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
+        guard values.rating != nil, let points = values.ratingPoints, let next = values.ratingNext, points >= 0, next > points else {
+            return nil
+        }
+        return (points, next)
+    }
+
+    /// The channel the user put on the own profile; nil without one.
+    public static func channelId(accountPeerId: PeerId) -> PeerId? {
+        return AstraOwnProfile.values(accountPeerId: accountPeerId).channelId.map { PeerId($0) }
+    }
+
+    /// A made-up price as it is shown: always with AstraGram's name, so nobody can pass it for a real offer.
+    public static func priceText(_ nanotons: Int64, groupingSeparator: String, decimalSeparator: String) -> String {
+        return "\(AstraOwnProfile.groupedGramsText(nanotons, groupingSeparator: groupingSeparator, decimalSeparator: decimalSeparator)) TON · AstraGram"
     }
 
     // MARK: The rating on the server
@@ -316,6 +387,7 @@ public enum AstraOwnProfile {
         }
         profile.awards = awards.isEmpty ? nil : awards
         profile.tag = profile.tag.flatMap { AstraOwnProfile.parseTag($0) }
+        profile.checkStyle = profile.isChecked ? profile.checkStyle.flatMap { AstraCheckStyle(rawValue: $0)?.rawValue } : nil
         return profile.isEmpty ? nil : profile
     }
 
@@ -344,7 +416,7 @@ public enum AstraOwnProfile {
     public static func drawn(peerId: PeerId, accountPeerId: PeerId) -> AstraSharedProfile {
         if peerId == accountPeerId {
             let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
-            return AstraSharedProfile(wallet: values.wallet, isChecked: values.isChecked == true, usernames: values.usernames ?? [], awards: values.awards ?? [:], tag: values.tag)
+            return AstraSharedProfile(wallet: values.wallet, isChecked: values.isChecked == true, usernames: values.usernames ?? [], awards: values.awards ?? [:], tag: values.tag, checkStyle: values.checkStyle)
         }
         guard peerId.namespace == Namespaces.Peer.CloudUser else {
             return AstraSharedProfile()
@@ -458,6 +530,28 @@ public enum AstraOwnProfile {
         return whole * AstraOwnProfile.nanogramsPerGram + fraction
     }
 
+    /// `input`, what a keypad has typed so far ("." before the fraction), with one more key: a digit or any separator. A
+    /// key that would make it something `parseGrams` cannot read changes nothing.
+    public static func gramsInput(_ input: String, adding key: String) -> String {
+        guard AstraOwnProfile.digits(key) != nil else {
+            return input.contains(".") ? input : (input.isEmpty ? "0" : input) + "."
+        }
+        let updated = input == "0" ? key : input + key
+        return AstraOwnProfile.parseGrams(updated) == nil ? input : updated
+    }
+
+    /// The sum of what `gramsInput` has typed so far; an unfinished "5." is 5.
+    public static func typedGrams(_ input: String) -> Int64 {
+        return AstraOwnProfile.parseGrams(input.hasSuffix(".") ? String(input.dropLast()) : input) ?? 0
+    }
+
+    /// The same as it is shown while typed: "8 555,50", and 0 for nothing.
+    public static func gramsInputText(_ input: String, groupingSeparator: String, decimalSeparator: String) -> String {
+        let parts = input.components(separatedBy: ".")
+        let whole = AstraOwnProfile.groupedGramsText((AstraOwnProfile.digits(parts[0]) ?? 0) * AstraOwnProfile.nanogramsPerGram, groupingSeparator: groupingSeparator, decimalSeparator: decimalSeparator)
+        return parts.count == 2 ? whole + decimalSeparator + parts[1] : whole
+    }
+
     /// `nanograms` as `parseGrams` reads it back.
     public static func gramsText(_ nanograms: Int64, decimalSeparator: String = ".") -> String {
         let whole = nanograms / AstraOwnProfile.nanogramsPerGram
@@ -466,6 +560,70 @@ public enum AstraOwnProfile {
             fraction.removeLast()
         }
         return fraction.isEmpty ? "\(whole)" : "\(whole)\(decimalSeparator)\(fraction)"
+    }
+
+    /// The same with the whole part in groups of three: "8 555.5".
+    public static func groupedGramsText(_ nanograms: Int64, groupingSeparator: String, decimalSeparator: String) -> String {
+        let text = AstraOwnProfile.gramsText(nanograms)
+        let parts = text.components(separatedBy: ".")
+        var whole = ""
+        for (index, digit) in parts[0].enumerated() {
+            if index > 0 && (parts[0].count - index) % 3 == 0 {
+                whole += groupingSeparator
+            }
+            whole.append(digit)
+        }
+        return parts.count == 2 ? "\(whole)\(decimalSeparator)\(parts[1])" : whole
+    }
+
+    /// Points of a rating and those the next level takes, as "62711/90000"; nil when they do not fit each other.
+    public static func parseProgress(_ text: String) -> (points: Int64, next: Int64)? {
+        let parts = text.replacingOccurrences(of: "\\", with: "/").components(separatedBy: "/")
+        guard parts.count == 2, let points = AstraOwnProfile.parseStars(parts[0]), let next = AstraOwnProfile.parseStars(parts[1]), next > points else {
+            return nil
+        }
+        return (points, next)
+    }
+
+    /// A channel's username from "@name", "name" or a t.me link.
+    public static func parseChannel(_ text: String) -> String? {
+        var name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["https://", "http://"] where name.lowercased().hasPrefix(prefix) {
+            name = String(name.dropFirst(prefix.count))
+        }
+        for prefix in ["t.me/", "telegram.me/"] where name.lowercased().hasPrefix(prefix) {
+            name = String(name.dropFirst(prefix.count))
+        }
+        if name.hasPrefix("@") {
+            name = String(name.dropFirst())
+        }
+        name = name.components(separatedBy: CharacterSet(charactersIn: "/?")).first ?? ""
+        return AstraOwnProfile.isUsername(name) ? name : nil
+    }
+
+    /// The number a user picks for an upgraded AstraGram gift: "777" or "#777".
+    public static let maxGiftNumber: Int32 = 1_000_000
+
+    public static func parseGiftNumber(_ text: String) -> Int32? {
+        let compact = AstraOwnProfile.compact(text)
+        guard let value = AstraOwnProfile.digits(compact.hasPrefix("#") ? String(compact.dropFirst()) : compact), value >= 1, value <= Int64(AstraOwnProfile.maxGiftNumber) else {
+            return nil
+        }
+        return Int32(value)
+    }
+
+    /// What a picked number costs in AstraGram Stars: the shorter, the more.
+    public static func giftNumberPrice(_ number: Int32) -> Int64 {
+        switch number {
+        case ..<10:
+            return 10_000
+        case ..<100:
+            return 5_000
+        case ..<1000:
+            return 2_500
+        default:
+            return 500
+        }
     }
 
     /// Telegram's rule for a username, collectible ones (from 4 characters) included.

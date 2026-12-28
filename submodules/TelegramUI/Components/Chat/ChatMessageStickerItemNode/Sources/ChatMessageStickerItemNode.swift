@@ -1218,7 +1218,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
                     strongSelf.contextSourceNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.contextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     // AstraGram: deleted messages kept in the chat are half transparent, as in ChatMessageBubbleItemNode.
-                    strongSelf.contextSourceNode.contentNode.alpha = (AstraGramSettings.current.dimDeletedMessages && item.message.astraDeletedAt != nil) ? 0.5 : 1.0
+                    item.associatedData.astraApplyContentAlpha(to: strongSelf.contextSourceNode.contentNode, context: item.context, messages: [item.message])
                     strongSelf.contextSourceNode.contentRect = strongSelf.imageNode.frame
                     strongSelf.containerNode.targetNodeForActivationProgressContentRect = strongSelf.contextSourceNode.contentRect
                     

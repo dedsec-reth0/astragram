@@ -251,7 +251,7 @@ public enum AstraVisualGifts {
     /// A gift message came whose gift this account does not know of yet: the server is asked for the account's gifts
     /// (nobody else's), or a real gift would show as text until the next half-hourly refresh. Many such messages at once
     /// (someone pasting them) make one request in 15 seconds.
-    private static func checkGiftCards(context: AccountContext) {
+    static func checkGiftCards(context: AccountContext) {
         let accountPeerId = context.account.peerId
         guard AstraStreakBot.isLinked(accountPeerId: accountPeerId), AstraVisualGifts.cardChecks.insert(accountPeerId).inserted else {
             return
@@ -587,6 +587,9 @@ public enum AstraVisualGifts {
             }
             AstraVisualGifts.applyWorn(context: context)
         }
+        if let gramIn = result.gramIn, AstraGramTransfer.takeIncoming(gramIn, accountPeerId: accountPeerId) {
+            AstraVisualGifts.sendProfile(context: context)
+        }
         if replaceLooks, let premiumLooks = result.premiumLooks {
             let _ = AstraPremiumLooks.update(premiumLooks, account: context.account).start()
         }
@@ -670,6 +673,44 @@ public enum AstraVisualGifts {
     private static func currentMeta(context: AccountContext, entry: Entry) -> AstraGiftMeta {
         let accountPeerId = context.account.peerId
         return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == entry.ref })?.meta ?? entry.meta
+    }
+
+    /// Gives one of the account's upgraded gifts the number the user picked; `.pinLimit`: another gift of the kind has it.
+    static func setNumber(context: AccountContext, entry: Entry, number: Int32, completion: @escaping (ChangeResult) -> Void) {
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.number = (ref: entry.ref, n: number)
+        AstraVisualGifts.change(context: context, change, completion: { result, answer in
+            guard case .done = result else {
+                completion(result)
+                return
+            }
+            // A server before this feature answers without the new look.
+            guard let look = answer?.upgraded, look.number == number else {
+                completion(.failed)
+                return
+            }
+            AstraVisualGifts.updateMetaLocally(accountPeerId: context.account.peerId, entry: entry, { meta in
+                meta.unique = look
+            })
+            completion(.done)
+        })
+    }
+
+    /// Sends play Gram to `to`; the server's ID of the transfer when it was made.
+    static func sendGram(context: AccountContext, to: EnginePeer.Id, amount: Int64, completion: @escaping (Int64?, ChangeResult) -> Void) {
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.gram = (to: to.id._internalGetInt64Value(), amount: amount)
+        AstraVisualGifts.change(context: context, change, completion: { result, answer in
+            guard case .done = result, let id = answer?.gram else {
+                if case .done = result {
+                    completion(nil, .failed)
+                } else {
+                    completion(nil, result)
+                }
+                return
+            }
+            completion(id, .done)
+        })
     }
 
     /// Pins a gift to the top of the account's profile, or unpins it.
