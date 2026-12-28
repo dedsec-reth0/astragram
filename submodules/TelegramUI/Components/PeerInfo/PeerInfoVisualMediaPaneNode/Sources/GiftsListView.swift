@@ -115,6 +115,7 @@ final class GiftsListView: UIView {
     }
     
     private(set) var pinnedReferences: [StarGiftReference] = []
+    private var astraAddedReferences = Set<StarGiftReference>()
     private var isReordering: Bool = false
     private var reorderingItem: (id: AnyHashable, initialPosition: CGPoint, position: CGPoint)?
     private var reorderedReferences: [StarGiftReference]? {
@@ -158,7 +159,7 @@ final class GiftsListView: UIView {
         self.dataDisposable = combineLatest(
             queue: Queue.mainQueue(),
             // AstraGram: the profile's visual gifts from AstraGram's gift shop come after the real ones.
-            astraVisualGiftsState(context: context, peerId: peerId, state: profileGifts.state),
+            astraVisualGiftsState(context: context, peerId: peerId, collectionId: profileGifts.collectionId, state: profileGifts.state),
             self.reorderedReferencesPromise.get()
         ).startStrict(next: { [weak self] state, reorderedReferences in
             guard let self else {
@@ -175,7 +176,7 @@ final class GiftsListView: UIView {
                     
                     var seenIds = Set<StarGiftReference>()
                     for reference in reorderedReferences {
-                        if let index = stateItems.firstIndex(where: { $0.reference == reference }) {
+                        if let index = stateItems.firstIndex(where: { $0.astraOrderReference == reference }) {
                             seenIds.insert(reference)
                             var item = stateItems[index]
                             if self.reorderedPinnedReferences?.contains(reference) == true, !item.pinnedToTop {
@@ -186,7 +187,7 @@ final class GiftsListView: UIView {
                     }
                     
                     for item in stateItems {
-                        if let reference = item.reference, !seenIds.contains(reference) {
+                        if let reference = item.astraOrderReference, !seenIds.contains(reference) {
                             var item = item
                             if self.reorderedPinnedReferences?.contains(reference) == true, !item.pinnedToTop {
                                 item = item.withPinnedToTop(true)
@@ -201,6 +202,11 @@ final class GiftsListView: UIView {
             } else {
                 self.starsProducts = state.filteredGifts
                 self.pinnedReferences = Array(state.gifts.filter { $0.pinnedToTop }.compactMap { $0.reference })
+            }
+            
+            // AstraGram: which of its gifts the collection being filled has already.
+            if let ignoreCollection = self.ignoreCollection {
+                self.astraAddedReferences = Set(state.gifts.filter { $0.astraIsVisual && AstraVisualGifts.isInCollection(accountPeerId: self.context.account.peerId, item: $0, collectionId: ignoreCollection) }.compactMap { $0.astraOrderReference })
             }
             
             self.resultsAreEmpty = state.filter == .All && state.gifts.isEmpty && state.dataState != .loading
@@ -308,7 +314,7 @@ final class GiftsListView: UIView {
         
     func item(at point: CGPoint) -> (AnyHashable, ComponentView<Empty>)? {
         for (id, visibleItem) in self.starsItems {
-            if let view = visibleItem.1.view, view.frame.contains(point), let reference = visibleItem.0, self.isCollection || self.pinnedReferences.contains(reference) {
+            if let view = visibleItem.1.view, view.frame.contains(point), let reference = visibleItem.0, self.isCollection || self.pinnedReferences.contains(reference) || self.starsProducts?.contains(where: { $0.astraIsVisual && $0.pinnedToTop && $0.astraOrderReference == reference }) == true {
                 return (id, visibleItem.1)
             }
         }
@@ -348,15 +354,28 @@ final class GiftsListView: UIView {
                             orderedReferences.append(reference)
                         }
                     }
-                    let _ = self.giftsCollections?.reorderGifts(id: collectionId, gifts: orderedReferences).start()
+                    // AstraGram: its gifts have an order of their own, on this device.
+                    let astraGifts = starsProducts.filter { $0.astraIsVisual }
+                    if !astraGifts.isEmpty {
+                        AstraVisualGifts.setCollectionOrder(accountPeerId: self.context.account.peerId, items: astraGifts, collectionId: collectionId)
+                    }
+                    if !orderedReferences.isEmpty {
+                        let _ = self.giftsCollections?.reorderGifts(id: collectionId, gifts: orderedReferences).start()
+                    }
                 } else {
                     var pinnedReferences: [StarGiftReference] = []
-                    for gift in starsProducts.prefix(self.maxPinnedCount) {
+                    // AstraGram: its pinned gifts come first and do not count among Telegram's.
+                    for gift in starsProducts.filter({ !$0.astraIsVisual }).prefix(self.maxPinnedCount) {
                         if gift.pinnedToTop, let reference = gift.reference {
                             pinnedReferences.append(reference)
                         }
                     }
-                    self.profileGifts.updatePinnedToTopStarGifts(references: pinnedReferences)
+                    if !pinnedReferences.isEmpty {
+                        self.profileGifts.updatePinnedToTopStarGifts(references: pinnedReferences)
+                    }
+                    if self.peerId == self.context.account.peerId {
+                        astraOrderPinnedVisualGifts(context: self.context, items: starsProducts.filter { $0.astraIsVisual && $0.pinnedToTop })
+                    }
                 }
                 
                 Queue.mainQueue().after(1.0) {
@@ -401,7 +420,7 @@ final class GiftsListView: UIView {
                         continue
                     }
                     if let view = visibleItem.1.view, view.frame.contains(targetPosition), let reorderItemReference = self.starsItems[id]?.0 {
-                        if let targetIndex = starsProducts.firstIndex(where: { $0.reference == visibleItem.0 }) {
+                        if let targetIndex = starsProducts.firstIndex(where: { $0.astraOrderReference == visibleItem.0 }) {
                             self.reorderIfPossible(reference: reorderItemReference, toIndex: targetIndex)
                         }
                         break
@@ -419,20 +438,18 @@ final class GiftsListView: UIView {
         if let items = self.starsProducts {
             var toIndex = toIndex
             
-            let maxPinnedIndex: Int?
-            if self.isCollection {
-                maxPinnedIndex = items.count - 1
-            } else {
-                maxPinnedIndex = items.lastIndex(where: { $0.pinnedToTop })
-            }
-            if let maxPinnedIndex {
-                toIndex = min(toIndex, maxPinnedIndex)
-            } else {
+            // AstraGram: a gift moves among its own kind: AstraGram's come first, and each kind keeps its order apart.
+            guard let isVisual = items.first(where: { $0.astraOrderReference == reference })?.astraIsVisual else {
                 return
             }
+            let allowed = items.indices.filter { items[$0].astraIsVisual == isVisual && (self.isCollection || items[$0].pinnedToTop) }
+            guard let minIndex = allowed.first, let maxIndex = allowed.last else {
+                return
+            }
+            toIndex = max(minIndex, min(toIndex, maxIndex))
             
             var ids = items.compactMap { item -> StarGiftReference? in
-                return item.reference
+                return item.astraOrderReference
             }
             
             if let fromIndex = ids.firstIndex(of: reference) {
@@ -539,7 +556,7 @@ final class GiftsListView: UIView {
                 case let .unique(gift):
                     info = "u_\(gift.id)"
                 }
-                let stableId = product.reference?.stringValue ?? "\(index)"
+                let stableId = product.astraOrderReference?.stringValue ?? "\(index)"
                 let id = "\(stableId)_\(info)"
                 let itemId = AnyHashable(id)
                 validIds.append(itemId)
@@ -550,7 +567,7 @@ final class GiftsListView: UIView {
                     visibleItem = current
                 } else {
                     visibleItem = ComponentView()
-                    self.starsItems[itemId] = (product.reference, visibleItem)
+                    self.starsItems[itemId] = (product.astraOrderReference, visibleItem)
                     itemTransition = .immediate
                 }
                 
@@ -608,10 +625,13 @@ final class GiftsListView: UIView {
                     ribbonColor = .purple
                 }
                 
-                let itemReferenceId = product.reference?.stringValue ?? ""
+                let itemReferenceId = product.astraOrderReference?.stringValue ?? ""
                 
                 var isAdded = false
                 if let ignoreCollection = self.ignoreCollection, let collectionIds = product.collectionIds, collectionIds.contains(ignoreCollection) {
+                    isAdded = true
+                }
+                if product.astraIsVisual, let reference = product.astraOrderReference, self.astraAddedReferences.contains(reference) {
                     isAdded = true
                 }
                 
@@ -658,6 +678,10 @@ final class GiftsListView: UIView {
                                     }
                                     self.selectionUpdated()
                                     self.updateScrolling(transition: .easeInOut(duration: 0.25))
+                                } else if self.isReordering, product.astraIsVisual {
+                                    if case .unique = product.gift, !product.pinnedToTop, !self.isCollection {
+                                        astraPinVisualGift(context: self.context, item: product)
+                                    }
                                 } else if self.isReordering {
                                     if case .unique = product.gift, !product.pinnedToTop, let reference = product.reference, let items = self.starsProducts {
                                         if self.pinnedReferences.count >= self.maxPinnedCount {
@@ -678,7 +702,7 @@ final class GiftsListView: UIView {
                                                 reorderedReferences = current
                                             } else {
                                                 let ids = items.compactMap { item -> StarGiftReference? in
-                                                    return item.reference
+                                                    return item.astraOrderReference
                                                 }
                                                 reorderedReferences = ids
                                             }
@@ -1165,6 +1189,27 @@ final class GiftsListView: UIView {
         self.presentationDataPromise.set(.single(presentationData))
         
         return self.updateScrolling(topInset: self.topInset ?? 0.0, visibleBounds: visibleBounds, transition: ComponentTransition(transition))
+    }
+}
+
+private extension ProfileGiftsContext.State.StarGift {
+    /// AstraGram: what the grid tells its items apart by. An AstraGram gift has no reference on Telegram; this one never
+    /// leaves the grid.
+    var astraOrderReference: StarGiftReference? {
+        if let reference = self.reference {
+            return reference
+        }
+        guard self.astraIsVisual else {
+            return nil
+        }
+        let giftId: Int64
+        switch self.gift {
+        case let .generic(gift):
+            giftId = gift.id
+        case let .unique(gift):
+            giftId = gift.giftId
+        }
+        return .slug(slug: "astra_\(giftId)_\(self.date)_\(self.fromPeer?.id.toInt64() ?? 0)")
     }
 }
 

@@ -842,6 +842,24 @@ private func astraChangeFailed(context: AccountContext, _ result: AstraVisualGif
     }
 }
 
+/// Pins one of the account's own gifts, tapped while the gifts are being put in order.
+public func astraPinVisualGift(context: AccountContext, item: ProfileGiftsContext.State.StarGift) {
+    let accountPeerId = context.account.peerId
+    guard let entry = AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: accountPeerId, item: item), !entry.meta.isPinned, !entry.meta.isHidden else {
+        return
+    }
+    AstraVisualGifts.setPinned(context: context, entry: entry, pinned: true, completion: { result in
+        astraChangeFailed(context: context, result, isRussian: context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts)
+    })
+}
+
+/// Puts the account's pinned gifts in the order of `items`.
+public func astraOrderPinnedVisualGifts(context: AccountContext, items: [ProfileGiftsContext.State.StarGift]) {
+    AstraVisualGifts.setPinnedOrder(context: context, items: items, completion: { result in
+        astraChangeFailed(context: context, result, isRussian: context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts)
+    })
+}
+
 private func astraWearVisualGift(context: AccountContext, entry: AstraVisualGifts.Entry?) {
     let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
     AstraVisualGifts.wear(context: context, entry: entry, completion: { result in

@@ -641,6 +641,8 @@ public enum AstraStreakBot {
         var hide: [Int64] = []
         /// Pins or hides gifts on the profile, by ref.
         var meta: [(ref: String, pinned: Bool?, hidden: Bool?)] = []
+        /// The pinned gifts in their new order, by ref.
+        var pinOrder: [String] = []
         /// Upgrades a gift to the look given (names from Telegram's list for the gift).
         var upgrade: (ref: String, model: String, pattern: String, backdrop: String)?
         /// The admin's own number for the upgrade.
@@ -667,7 +669,7 @@ public enum AstraStreakBot {
         var profile: AstraSharedProfile?
 
         var changesOwnData: Bool {
-            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.takeBack != nil || self.wear != nil || self.number != nil || self.gram != nil
+            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || !self.pinOrder.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.takeBack != nil || self.wear != nil || self.number != nil || self.gram != nil
         }
     }
 
@@ -719,6 +721,9 @@ public enum AstraStreakBot {
                 }
                 return value
             }
+        }
+        if !change.pinOrder.isEmpty {
+            body["pinOrder"] = change.pinOrder
         }
         if let upgrade = change.upgrade {
             var value: [String: Any] = ["ref": upgrade.ref, "model": upgrade.model, "pattern": upgrade.pattern, "backdrop": upgrade.backdrop]

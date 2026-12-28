@@ -397,6 +397,17 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('and reaches the other profile', r.body.mineReceived.some((g) => g.id === r.body.mineReceived[0].id && g.gift === '9' && g.from === 200), true);
   r = await gifts('A', { wear: null, meta: [{ ref: 'o5170145012310081615', pinned: false }], check: [] });
   check('unpinned', r.body.mineMeta['5170145012310081615'], undefined);
+  // The pinned gifts in a new order; a gift that is not pinned stays so.
+  const own1 = 'o5170145012310081615', own2 = 'o6028601630662853006';
+  await gifts('A', { meta: [{ ref: own2, hidden: false, pinned: true }], check: [] });
+  await gifts('A', { pinOrder: [own2, own1, 'bad'], check: [] });
+  check('ordering does not pin', q(`SELECT ref FROM visual_gift_meta WHERE tg_id = 100 AND pinned_at > 0`).map((x) => x.ref), [own2]);
+  await gifts('A', { meta: [{ ref: own1, pinned: true }], check: [] });
+  await gifts('A', { pinOrder: [own1, own2], check: [] });
+  check('pins in the order asked for', q(`SELECT ref FROM visual_gift_meta WHERE tg_id = 100 AND pinned_at > 0 ORDER BY pinned_at`).map((x) => x.ref), [own1, own2]);
+  await gifts('A', { pinOrder: [own2, own1], check: [] });
+  check('and the other way round', q(`SELECT ref FROM visual_gift_meta WHERE tg_id = 100 AND pinned_at > 0 ORDER BY pinned_at`).map((x) => x.ref), [own2, own1]);
+  await gifts('A', { meta: [{ ref: own1, pinned: false }, { ref: own2, pinned: false, hidden: true }], check: [] });
 
   // 9h2. Only the admin may set the number (or change an upgraded gift); anyone else gets the next number.
   r = await gifts('A', { upgrade: { ref: 'o5170145012310081615', model: 'Gold', pattern: 'Star', backdrop: 'Black', number: 7 }, check: [] });

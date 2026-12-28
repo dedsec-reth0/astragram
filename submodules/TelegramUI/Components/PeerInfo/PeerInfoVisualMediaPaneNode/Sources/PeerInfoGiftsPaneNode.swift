@@ -268,11 +268,12 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             guard let self, let value else {
                 return
             }
-            let _ = self.profileGiftsCollections.createCollection(title: value, starGifts: gifts).start(next: { [weak self] collection in
+            let _ = self.profileGiftsCollections.createCollection(title: value, starGifts: gifts.filter { !$0.astraIsVisual }).start(next: { [weak self] collection in
                 guard let self else {
                     return
                 }
                 if let collection {
+                    self.astraAddToCollection(id: collection.id, gifts: gifts)
                     self.setCurrentCollection(collection: .collection(collection.id))
                     
                     if let tabSelectorView = self.tabSelector.view as? TabSelectorComponent.View {
@@ -296,6 +297,9 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
                 .init(title: presentationData.strings.PeerInfo_Gifts_RemoveCollectionAction, type: .defaultDestructive, action: { [weak self] in
                     self?.setCurrentCollection(collection: .all)
                     let _ = self?.profileGiftsCollections.deleteCollection(id: id).start()
+                    if let self, self.peerId == self.context.account.peerId {
+                        AstraVisualGifts.removeCollection(accountPeerId: self.peerId, collectionId: id)
+                    }
                     
                     if let tabSelectorView = self?.tabSelector.view as? TabSelectorComponent.View {
                         tabSelectorView.scrollToStart()
@@ -320,9 +324,21 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             guard let self else {
                 return
             }
-            let _ = self.profileGiftsCollections.addGifts(id: id, gifts: gifts).start()
+            self.astraAddToCollection(id: id, gifts: gifts)
+            let telegramGifts = gifts.filter { !$0.astraIsVisual }
+            if !telegramGifts.isEmpty {
+                let _ = self.profileGiftsCollections.addGifts(id: id, gifts: telegramGifts).start()
+            }
         })
         self.parentController?.push(screen)
+    }
+    
+    /// AstraGram: its gifts are not on Telegram's servers, so the collection keeps them on this device.
+    private func astraAddToCollection(id: Int32, gifts: [ProfileGiftsContext.State.StarGift]) {
+        let astraGifts = gifts.filter { $0.astraIsVisual }
+        if self.peerId == self.context.account.peerId, !astraGifts.isEmpty {
+            AstraVisualGifts.setInCollection(accountPeerId: self.peerId, items: astraGifts, collectionId: id, added: true)
+        }
     }
     
     public func renameCollection(id: Int32) {
@@ -1066,7 +1082,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }, open: { [weak self] item in
             self?.giftsListView.astraOpenVisualGift(item)
         })
-        let items: [ContextMenuItem] = (action?.menu ?? []).map { item in
+        var items: [ContextMenuItem] = (action?.menu ?? []).map { item in
             return .action(ContextMenuActionItem(text: item.title, textColor: item.isDestructive ? .destructive : .primary, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: item.icon), color: item.isDestructive ? theme.contextMenu.destructiveColor : theme.contextMenu.primaryColor)
             }, action: { c, _ in
@@ -1079,6 +1095,26 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             gesture.cancel()
             return
         }
+        if self.peerId == self.context.account.peerId {
+            // Where Telegram's menu has them: collections on top, the order after pinning.
+            var canReorder = false
+            if case .collection = self.currentCollection {
+                canReorder = true
+            } else {
+                canReorder = gift.pinnedToTop
+            }
+            if canReorder {
+                items.insert(.action(ContextMenuActionItem(text: presentationData.strings.PeerInfo_Gifts_Context_Reorder, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReorderItems"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] c, _ in
+                    c?.dismiss(completion: {
+                        self?.beginReordering()
+                    })
+                })), at: min(1, items.count))
+            }
+            items.insert(.separator, at: 0)
+            items.insert(self.addToCollectionItem(gift: gift, presentationData: presentationData), at: 0)
+        }
         let contextController = makeContextController(
             context: self.context,
             presentationData: presentationData,
@@ -1086,6 +1122,115 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             items: .single(ContextController.Items(content: .list(items))), gesture: gesture
         )
         self.parentController?.presentInGlobalOverlay(contextController)
+    }
+    
+    /// The "Add to Collection" item with its list, for Telegram's gifts and AstraGram's own.
+    private func addToCollectionItem(gift: ProfileGiftsContext.State.StarGift, presentationData: PresentationData) -> ContextMenuItem {
+        let strings = presentationData.strings
+        return .action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_Context_AddToCollection, textLayout: .twoLinesMax, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Peer Info/Gifts/AddToCollection"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, f in
+            var subItems: [ContextMenuItem] = []
+            
+            subItems.append(.action(ContextMenuActionItem(text: strings.Common_Back, textColor: .primary, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
+            }, iconSource: nil, iconPosition: .left, action: { c, _ in
+                c?.popItems()
+            })))
+            
+            subItems.append(.separator)
+            
+            subItems.append(.action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_Context_NewCollection, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Peer Info/Gifts/AddCollection"), color: theme.contextMenu.primaryColor) }, iconPosition: .left, action: { [weak self] c, f in
+                f(.default)
+                
+                self?.createCollection(gifts: [gift])
+            })))
+            
+            var entityFiles: [Int64: TelegramMediaFile] = [:]
+            
+            if let collections = self?.collections {
+                for collection in collections {
+                    if let file = collection.icon {
+                        entityFiles[file.fileId.id] = file
+                    }
+                }
+                
+                for collection in collections {
+                    let title: String
+                    var entities: [MessageTextEntity] = []
+                    if let icon = collection.icon {
+                        title = "#   \(collection.title)"
+                        entities = [
+                            MessageTextEntity(
+                                range: 0..<1,
+                                type: .CustomEmoji(stickerPack: nil, fileId: icon.fileId.id)
+                            )
+                        ]
+                    } else {
+                        title = collection.title
+                    }
+                    
+                    let isAdded = gift.astraIsVisual ? (self.flatMap { AstraVisualGifts.isInCollection(accountPeerId: $0.context.account.peerId, item: gift, collectionId: collection.id) } ?? false) : (gift.collectionIds?.contains(collection.id) ?? false)
+                    
+                    subItems.append(.action(ContextMenuActionItem(text: title, entities: entities, entityFiles: entityFiles, enableEntityAnimations: false, icon: { theme in
+                        return entities.isEmpty ? generateTintedImage(image: UIImage(bundleImageName: isAdded && gift.astraIsVisual ? "Chat/Context Menu/Check" : "Peer Info/Gifts/Collection"), color: theme.contextMenu.primaryColor) : (isAdded ? generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.contextMenu.primaryColor) : UIImage())
+                    }, iconPosition: collection.icon == nil ? .left : .right, action: { [weak self] _, f in
+                        f(.default)
+                        
+                        guard let self else {
+                            return
+                        }
+                        
+                        if gift.astraIsVisual {
+                            AstraVisualGifts.setInCollection(accountPeerId: self.context.account.peerId, items: [gift], collectionId: collection.id, added: !isAdded)
+                        } else if isAdded, let giftReference = gift.reference {
+                            let _ = self.profileGiftsCollections.removeGifts(id: collection.id, gifts: [giftReference]).start()
+                        } else {
+                            let _ = self.profileGiftsCollections.addGifts(id: collection.id, gifts: [gift]).start()
+                        }
+                        
+                        var giftFile: TelegramMediaFile?
+                        var giftTitle: String?
+                        switch gift.gift {
+                        case let .generic(gift):
+                            giftFile = gift.file
+                        case let .unique(uniqueGift):
+                            giftTitle = uniqueGift.title + " #\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: presentationData.dateTimeFormat))"
+                            for attribute in uniqueGift.attributes {
+                                if case let .model(_, file, _, _) = attribute {
+                                    giftFile = file
+                                }
+                            }
+                        }
+                        
+                        if let giftFile {
+                            let text: String
+                            if let giftTitle {
+                                if isAdded {
+                                    text = presentationData.strings.PeerInfo_Gifts_RemovedFromCollectionUnique(giftTitle, collection.title).string
+                                } else {
+                                    text = presentationData.strings.PeerInfo_Gifts_AddedToCollectionUnique(giftTitle, collection.title).string
+                                }
+                            } else {
+                                if isAdded {
+                                    text = presentationData.strings.PeerInfo_Gifts_RemovedFromCollection(collection.title).string
+                                } else {
+                                    text = presentationData.strings.PeerInfo_Gifts_AddedToCollection(collection.title).string
+                                }
+                            }
+                            
+                            let undoController = UndoOverlayController(
+                                presentationData: presentationData,
+                                content: .sticker(context: self.context, file: giftFile, loop: false, title: nil, text: text, undoText: nil, customAction: nil),
+                                elevatedLayout: true,
+                                action: { _ in return true }
+                            )
+                            self.parentController?.present(undoController, in: .current)
+                        }
+                    })))
+                }
+            }
+            
+            c?.pushItems(items: .single(ContextController.Items(content: .list(subItems))))
+        }))
     }
     
     private func contextAction(gift: ProfileGiftsContext.State.StarGift, view: UIView, gesture: ContextGesture) {
@@ -1127,108 +1272,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         
         var items: [ContextMenuItem] = []
         if canManage {
-            items.append(.action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_Context_AddToCollection, textLayout: .twoLinesMax, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Peer Info/Gifts/AddToCollection"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, f in
-                var subItems: [ContextMenuItem] = []
-                
-                subItems.append(.action(ContextMenuActionItem(text: strings.Common_Back, textColor: .primary, icon: { theme in
-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
-                }, iconSource: nil, iconPosition: .left, action: { c, _ in
-                    c?.popItems()
-                })))
-                
-                subItems.append(.separator)
-                
-                subItems.append(.action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_Context_NewCollection, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Peer Info/Gifts/AddCollection"), color: theme.contextMenu.primaryColor) }, iconPosition: .left, action: { [weak self] c, f in
-                    f(.default)
-                    
-                    self?.createCollection(gifts: [gift])
-                })))
-                
-                var entityFiles: [Int64: TelegramMediaFile] = [:]
-                
-                if let collections = self?.collections {
-                    for collection in collections {
-                        if let file = collection.icon {
-                            entityFiles[file.fileId.id] = file
-                        }
-                    }
-                    
-                    for collection in collections {
-                        let title: String
-                        var entities: [MessageTextEntity] = []
-                        if let icon = collection.icon {
-                            title = "#   \(collection.title)"
-                            entities = [
-                                MessageTextEntity(
-                                    range: 0..<1,
-                                    type: .CustomEmoji(stickerPack: nil, fileId: icon.fileId.id)
-                                )
-                            ]
-                        } else {
-                            title = collection.title
-                        }
-                        
-                        let isAdded = gift.collectionIds?.contains(collection.id) ?? false
-                        
-                        subItems.append(.action(ContextMenuActionItem(text: title, entities: entities, entityFiles: entityFiles, enableEntityAnimations: false, icon: { theme in
-                            return entities.isEmpty ? generateTintedImage(image: UIImage(bundleImageName: "Peer Info/Gifts/Collection"), color: theme.contextMenu.primaryColor) : (isAdded ? generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.contextMenu.primaryColor) : UIImage())
-                        }, iconPosition: collection.icon == nil ? .left : .right, action: { [weak self] _, f in
-                            f(.default)
-                            
-                            guard let self else {
-                                return
-                            }
-                            
-                            if isAdded, let giftReference = gift.reference {
-                                let _ = self.profileGiftsCollections.removeGifts(id: collection.id, gifts: [giftReference]).start()
-                            } else {
-                                let _ = self.profileGiftsCollections.addGifts(id: collection.id, gifts: [gift]).start()
-                            }
-                            
-                            var giftFile: TelegramMediaFile?
-                            var giftTitle: String?
-                            switch gift.gift {
-                            case let .generic(gift):
-                                giftFile = gift.file
-                            case let .unique(uniqueGift):
-                                giftTitle = uniqueGift.title + " #\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: currentParams.presentationData.dateTimeFormat))"
-                                for attribute in uniqueGift.attributes {
-                                    if case let .model(_, file, _, _) = attribute {
-                                        giftFile = file
-                                    }
-                                }
-                            }
-                            
-                            if let giftFile {
-                                let text: String
-                                if let giftTitle {
-                                    if isAdded {
-                                        text = currentParams.presentationData.strings.PeerInfo_Gifts_RemovedFromCollectionUnique(giftTitle, collection.title).string
-                                    } else {
-                                        text = currentParams.presentationData.strings.PeerInfo_Gifts_AddedToCollectionUnique(giftTitle, collection.title).string
-                                    }
-                                } else {
-                                    if isAdded {
-                                        text = currentParams.presentationData.strings.PeerInfo_Gifts_RemovedFromCollection(collection.title).string
-                                    } else {
-                                        text = currentParams.presentationData.strings.PeerInfo_Gifts_AddedToCollection(collection.title).string
-                                    }
-                                }
-                                
-                                let undoController = UndoOverlayController(
-                                    presentationData: currentParams.presentationData,
-                                    content: .sticker(context: self.context, file: giftFile, loop: false, title: nil, text: text, undoText: nil, customAction: nil),
-                                    elevatedLayout: true,
-                                    action: { _ in return true }
-                                )
-                                self.parentController?.present(undoController, in: .current)
-                            }
-                        })))
-                    }
-                }
-                
-                c?.pushItems(items: .single(ContextController.Items(content: .list(subItems))))
-            })))
+            items.append(self.addToCollectionItem(gift: gift, presentationData: presentationData))
             items.append(.separator)
         }
         
