@@ -12,6 +12,7 @@ import ComponentFlow
 import ButtonComponent
 import MultilineTextComponent
 import TelegramStringFormatting
+import EmojiStatusComponent
 
 /// What the server says about the account's Plus (`/api/plus`).
 private struct AstraPlusState: Equatable {
@@ -231,8 +232,8 @@ private final class AstraPlusModel {
             return
         }
         self.isUploading = true
-        AstraStreakBot.uploadPlusMedia(media, file: AstraPlusMediaStore.url(id: media.id, kind: media.kind), accountPeerId: self.context.account.peerId, completion: { object, status in
-            Queue.mainQueue().async { [weak self] in
+        AstraStreakBot.uploadPlusMedia(media, file: AstraPlusMediaStore.url(id: media.id, kind: media.kind), accountPeerId: self.context.account.peerId, completion: { [weak self] object, status in
+            Queue.mainQueue().async {
                 guard let self else {
                     return
                 }
