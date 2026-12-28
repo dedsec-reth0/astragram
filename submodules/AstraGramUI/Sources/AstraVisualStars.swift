@@ -80,7 +80,12 @@ enum AstraVisualStars {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
         alert.addAction(UIAlertAction(title: strings.moneyTopUp, style: .default, handler: { [weak top] _ in
-            top?.dismiss(animated: true, completion: {
+            // AstraGram: the gift's sheet lies over the shop; both go, or the question for the number stays under the shop.
+            var lowest: UIViewController? = top
+            while let below = lowest?.presentingViewController as? UINavigationController, below.viewControllers.first is AstraGiftShopController {
+                lowest = below
+            }
+            lowest?.presentingViewController?.dismiss(animated: true, completion: {
                 astraEditOwnStars(context: context)
             })
         }))
