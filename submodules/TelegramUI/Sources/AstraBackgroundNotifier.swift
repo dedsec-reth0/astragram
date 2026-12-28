@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import BackgroundTasks
 import UserNotifications
-import Intents
 import SwiftSignalKit
 import Postbox
 import TelegramCore
@@ -10,6 +9,7 @@ import AccountContext
 import TelegramPresentationData
 import TelegramStringFormatting
 import ConvertOpusToAAC
+import AstraGramUI
 
 /// AstraGram: notifications without push.
 ///
@@ -196,9 +196,8 @@ final class AstraBackgroundNotifier {
                 userInfo["threadId"] = threadId
             }
             content.userInfo = userInfo
-            // The sender's photo instead of the app icon (iOS communication notifications), unless the notification
-            // must not say who wrote.
-            let shownContent = hidePreview ? content : AstraStringsCompat.withSender(content, context: context, message: message, chatTitle: chatTitle, body: body, presentationData: presentationData)
+            // The sender's photo, unless the notification must not say who wrote.
+            let shownContent = hidePreview ? content : AstraStringsCompat.withSender(content, context: context, message: message, chatTitle: chatTitle)
             // The identifier has Telegram's "m<peer>:<namespace>:<id>" form, so ClearNotificationsManager recognizes it and
             // takes the notification down when the chat is read; the account suffix keeps the accounts' notifications apart.
             let identifier = "m\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)_astra\(context.account.id.int64)"
@@ -301,10 +300,11 @@ final class AstraBackgroundNotifier {
             content.sound = current.quiet ? nil : .default
             if !current.displayContents {
                 content.body = AstraStringsCompat.isRussian(context.sharedContext.currentPresentationData.with { $0 }) ? "Новое сообщение" : "New message"
+                content.attachments = []
             } else if let preview, current.message.allowsAstraMediaExport,
                       !current.message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }),
                       current.message.media.contains(where: { ($0 as? TelegramMediaFile)?.resource.id == file.resource.id }) {
-                content.attachments = [preview]
+                content.attachments = [preview] + content.attachments
             }
             Self.post(identifier: identifier, content: content, tempFile: tempFile)
         })
@@ -372,13 +372,8 @@ private enum AstraStringsCompat {  // also holds the notification sender helpers
         return code.hasPrefix("ru") || code.hasPrefix("uk") || code.hasPrefix("be")
     }
 
-    /// iOS 15 communication notification: the author's photo (or iOS's initials) in place of the app icon, which stays
-    /// as a small badge. Needs the communication-notifications entitlement, which a re-signing tool may drop; then iOS
-    /// throws and the notification stays as it was.
-    static func withSender(_ content: UNMutableNotificationContent, context: AccountContext, message: Message, chatTitle: String, body: String, presentationData: PresentationData) -> UNMutableNotificationContent {
-        guard #available(iOS 15.0, *) else {
-            return content
-        }
+    /// The notification with the photo of whoever wrote.
+    static func withSender(_ content: UNMutableNotificationContent, context: AccountContext, message: Message, chatTitle: String) -> UNMutableNotificationContent {
         let chatPeer = message.peers[message.id.peerId]
         let isPrivate = message.id.peerId.namespace == Namespaces.Peer.CloudUser
         let isChannel = (chatPeer as? TelegramChannel).flatMap { channel -> Bool in
@@ -389,61 +384,6 @@ private enum AstraStringsCompat {  // also holds the notification sender helpers
         guard let senderPeer = (isPrivate || isChannel) ? chatPeer : (message.author ?? chatPeer) else {
             return content
         }
-        let senderName = EnginePeer(senderPeer).displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
-        var nameComponents = PersonNameComponents()
-        nameComponents.nickname = senderName
-        let image = Self.avatarImage(peer: senderPeer, resources: context.engine.resources)
-        let sender = INPerson(
-            personHandle: INPersonHandle(value: "\(senderPeer.id.toInt64())", type: .unknown),
-            nameComponents: nameComponents,
-            displayName: senderName,
-            image: image,
-            contactIdentifier: nil,
-            customIdentifier: "\(senderPeer.id.toInt64())",
-            isMe: false,
-            suggestionType: .none
-        )
-        let me = INPerson(personHandle: INPersonHandle(value: "0", type: .unknown), nameComponents: nil, displayName: nil, image: nil, contactIdentifier: nil, customIdentifier: nil, isMe: true, suggestionType: .none)
-        let isGroup = !isPrivate && !isChannel
-        let intent = INSendMessageIntent(
-            recipients: isGroup ? [me, sender] : [me],
-            outgoingMessageType: .outgoingMessageText,
-            content: body,
-            speakableGroupName: isGroup ? INSpeakableString(spokenPhrase: chatTitle) : nil,
-            conversationIdentifier: "\(message.id.peerId.toInt64())",
-            serviceName: nil,
-            sender: sender,
-            attachments: nil
-        )
-        if let image {
-            intent.setImage(image, forParameterNamed: \.sender)
-        }
-        let interaction = INInteraction(intent: intent, response: nil)
-        interaction.direction = .incoming
-        interaction.donate(completion: nil)
-        guard let updated = try? content.updating(from: intent), let mutable = updated.mutableCopy() as? UNMutableNotificationContent else {
-            return content
-        }
-        return mutable
-    }
-
-    /// The peer's small profile photo when it is already downloaded, cut into a circle; nil lets iOS draw initials.
-    static func avatarImage(peer: Peer, resources: TelegramEngine.Resources) -> INImage? {
-        guard let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource,
-              let path = resources.completedResourcePath(id: EngineMediaResource.Id(resource.id)),
-              let source = UIImage(contentsOfFile: path) else {
-            return nil
-        }
-        let size = CGSize(width: 96.0, height: 96.0)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        let rounded = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).addClip()
-            source.draw(in: CGRect(origin: .zero, size: size))
-        }
-        guard let data = rounded.pngData() else {
-            return nil
-        }
-        return INImage(imageData: data)
+        return AstraNotificationPhoto.add(to: content, context: context, sender: EnginePeer(senderPeer), conversationId: message.id.peerId, groupTitle: isPrivate || isChannel ? nil : chatTitle)
     }
 }
