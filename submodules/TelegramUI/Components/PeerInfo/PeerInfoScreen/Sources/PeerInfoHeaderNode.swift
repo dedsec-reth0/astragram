@@ -2019,8 +2019,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var nextIconX: CGFloat = titleSize.width
         var nextExpandedIconX: CGFloat = titleExpandedSize.width
         
-        // AstraGram's round marks fill their box: in the middle of the line they stand above the letters' middle. A point
-        // lower they are within a point of the middle of both capitals and signs like "∅". The emoji status beside such a
+        // AstraGram's round marks fill their box: in the middle of the line they stand above the letters' middle. A little over
+        // a point lower they are within a point of the middle of both capitals and signs like "∅". The emoji status beside such a
         // mark goes with it, else the two would not be level.
         let astraIsRoundMark: (CredibilityIcon) -> Bool = { icon in
             switch icon {
@@ -2030,7 +2030,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 return false
             }
         }
-        let astraMarkOffset: CGFloat = astraIsRoundMark(credibilityIcon) || astraIsRoundMark(verifiedIcon) ? 1.0 : 0.0
+        let astraMarkOffset: CGFloat = astraIsRoundMark(credibilityIcon) || astraIsRoundMark(verifiedIcon) ? 1.0 + UIScreenPixel : 0.0
 
         if let statusIconSize = self.statusIconSize, let titleExpandedStatusIconSize = self.titleExpandedStatusIconSize, statusIconSize.width > 0.0 {
             let offset = (statusIconSize.width + 4.0) / 2.0

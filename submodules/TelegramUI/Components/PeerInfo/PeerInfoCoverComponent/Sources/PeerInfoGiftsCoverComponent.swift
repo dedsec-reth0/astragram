@@ -1080,7 +1080,8 @@ extension PeerInfoGiftsCoverComponent.View {
         }
         let itemSize = CGSize(width: AstraGiftBubblesView.radius * 2.0, height: AstraGiftBubblesView.radius * 2.0)
         let layoutKey = "\(availableSize.width) \(component.defaultHeight) \(self.astraBubbleItems.count) \(component.sideInsets.stripLeft) \(component.sideInsets.stripRight)"
-        if layoutKey != self.astraBubbleLayoutKey && !self.astraBubbleItems.isEmpty {
+        // Under an expanded photo the avatar has no size and no place would be found: wait until it folds.
+        if layoutKey != self.astraBubbleLayoutKey && !self.astraBubbleItems.isEmpty && component.avatarSize.width > 1.0 {
             self.astraBubbleLayoutKey = layoutKey
             var excludeRects: [CGRect] = []
             if component.statusBarHeight > 0.0 {
