@@ -30,7 +30,8 @@ final class MessageGapFillerTests: XCTestCase {
     }
 
     func testTheSpeechLeftOutIsWritten() {
-        let samples = self.audio(duration: 12.0, loud: [0.5 ..< 11.5])
+        // Quiet for more than a tenth of it: `SpeechTrim` takes the 10th-percentile level for silence.
+        let samples = self.audio(duration: 13.0, loud: [0.5 ..< 11.5])
         let words = [self.word("Сначала", 0.5, 1.5), self.word("говорили", 1.5, 3.0), self.word("закончили.", 9.0, 11.5)]
         var pieces: [Int] = []
         let result = MessageGapFiller.fill(words: words, samples: samples, sampleRate: MessageGapFillerTests.rate, decode: { piece, _ in
