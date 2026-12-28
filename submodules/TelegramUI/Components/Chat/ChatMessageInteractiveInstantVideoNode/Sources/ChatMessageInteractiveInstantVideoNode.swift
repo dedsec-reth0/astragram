@@ -2025,8 +2025,12 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             }
         }
         
+        // AstraGram: starting expands a text that is there already, at once when the list lays out in place. The switch
+        // below would then take it for an open one and close it, and a message made anew showed nothing until a second tap.
+        var didBeginTranscription = false
         if shouldBeginTranscription {
             if self.transcribeDisposable == nil {
+                didBeginTranscription = true
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
                 
@@ -2069,7 +2073,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             }
         }
         
-        if shouldExpandNow {
+        if shouldExpandNow && !didBeginTranscription {
             switch self.audioTranscriptionState {
             case .expanded:
                 self.audioTranscriptionState = .collapsed
