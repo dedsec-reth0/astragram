@@ -77,6 +77,15 @@ fn saved_password(email: &str) -> Result<String> {
     }
 }
 
+fn anisette(server: &str, storage: Box<dyn SideloadingStorage>) -> Result<RemoteV3AnisetteProvider> {
+    // The values iloader 2.4.8 signs in with since Apple began to refuse older ones on 25 December 2026.
+    let client = AnisetteClientInfo {
+        client_info: "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".to_string(),
+        user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
+    };
+    Ok(RemoteV3AnisetteProvider::new(server, storage, "0".to_string())?.set_client_info_override(Some(client)))
+}
+
 /// `interactive` is false in the background, where nobody is there to type a code.
 async fn sign_in_through(app: &AppHandle, server: &str, email: &str, password: &str, interactive: bool) -> Result<Session> {
     let ask_code = {
@@ -99,12 +108,7 @@ async fn sign_in_through(app: &AppHandle, server: &str, email: &str, password: &
         }
     };
 
-    // The values iloader 2.4.8 signs in with since Apple began to refuse older ones on 25 December 2026.
-    let client = AnisetteClientInfo {
-        client_info: "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".to_string(),
-        user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
-    };
-    let anisette = RemoteV3AnisetteProvider::new(server, storage(), "0".to_string())?.set_client_info_override(Some(client));
+    let anisette = anisette(server, storage())?;
     let mut account = AppleAccount::builder(email).anisette_provider(anisette).login(password, Box::new(ask_code)).await?;
     let developer = DeveloperSession::from_account(&mut account).await?;
 
@@ -171,4 +175,31 @@ pub async fn session<'a>(app: &AppHandle, slot: &'a mut Option<Session>, email: 
         *slot = Some(sign_in(app, email, &password, interactive).await?);
     }
     slot.as_mut().ok_or_else(|| AppError::new("not_signed_in", "no session"))
+}
+
+#[cfg(test)]
+mod tests {
+    use isideload::util::storage::InMemoryStorage;
+
+    use super::*;
+
+    /// Asks the real Apple about an account that does not exist. If it answers -20970, it refuses the program itself,
+    /// and nobody can sign in, whatever their password. Run it with `cargo test -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "talks to Apple"]
+    async fn apple_talks_to_this_program() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let mut kinds = vec![];
+        for server in ANISETTE_SERVERS {
+            let provider = anisette(server, Box::new(InMemoryStorage::new())).unwrap();
+            let answer = AppleAccount::builder("no-such-account-7f3k9q2x@example.com")
+                .anisette_provider(provider)
+                .login("not-a-password", |_| async { Ok(TwoFactorCallbackResponse::Abort) })
+                .await;
+            let error = AppError::from(answer.err().expect("the account does not exist"));
+            println!("{server}: {} {}", error.kind, error.details);
+            kinds.push(error.kind);
+        }
+        assert!(kinds.iter().any(|k| matches!(*k, "wrong_password" | "auth")), "{kinds:?}");
+    }
 }

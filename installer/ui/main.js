@@ -53,9 +53,10 @@ function draw() {
   drawPhones();
   const installed = phone() && app(phone().udid);
   $("install").textContent = installed ? t.update : t.install;
-  $("install").disabled = state.busy || !phone() || !email;
-  $("renew").hidden = !installed;
-  $("renew").disabled = state.busy || !email;
+  $("install").hidden = !email;
+  $("install").disabled = state.busy || !phone();
+  $("renew").hidden = !email || !installed;
+  $("renew").disabled = state.busy;
 }
 
 function showStep(name, percent) {

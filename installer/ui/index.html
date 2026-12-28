@@ -33,7 +33,7 @@
       <input id="password" type="password" autocomplete="off" required>
       <label class="check" for="auto-renew"><input id="auto-renew" type="checkbox" checked><span data-t="autoRenew"></span></label>
       <p class="hint" data-t="passwordHint"></p>
-      <button id="sign-in-button" class="secondary" data-t="signIn"></button>
+      <button id="sign-in-button" class="primary" data-t="signIn"></button>
     </form>
   </section>
 </main>
@@ -54,8 +54,8 @@
     <h2 data-t="codeTitle"></h2>
     <p id="code-text"></p>
     <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-labelledby="code-text">
-    <div id="numbers"></div>
     <button id="code-send" class="primary" data-t="continue"></button>
+    <div id="numbers"></div>
     <button id="code-cancel" class="link" type="button" data-t="cancel"></button>
   </form>
 </dialog>
@@ -64,7 +64,7 @@
   <h2 data-t="certificatesTitle"></h2>
   <p data-t="certificatesText"></p>
   <div id="certificates"></div>
-  <button id="certificates-cancel" class="link" data-t="cancel"></button>
+  <button id="certificates-cancel" class="link" autofocus data-t="cancel"></button>
 </dialog>
 
 <dialog id="team-dialog">
