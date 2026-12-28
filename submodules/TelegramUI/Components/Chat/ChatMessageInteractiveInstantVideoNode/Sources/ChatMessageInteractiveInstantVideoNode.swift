@@ -136,6 +136,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             }
         }
     }
+    private let astraLostMediaCheck = AstraLostMediaCheck()
     private let playbackStatusDisposable = MetaDisposable()
     private let playerStatusDisposable = MetaDisposable()
     private let fetchedThumbnailDisposable = MetaDisposable()
@@ -1449,6 +1450,10 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             streamingState = .customIcon(viewOnceIconImage)
         }
         
+        if self.astraMediaIsLost(), let icon = AstraLostMediaLook.icon {
+            state = .customIcon(icon)
+        }
+        
         if item.presentationData.isPreview {
             state = .play
         }
@@ -1689,6 +1694,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
     }
     
     private func activateVideoPlayback() {
+        if self.astraExplainLostMedia() {
+            return
+        }
         guard let item = self.item, self.shouldOpen() else {
             return
         }
@@ -1744,7 +1752,34 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
         return super.hitTest(point, with: event)
     }
     
+    /// AstraGram: an opened view-once round video that neither the server nor this device has.
+    private func astraMediaIsLost() -> Bool {
+        guard let item = self.item, let status = self.status else {
+            return false
+        }
+        var isLocal = false
+        if case .Local = status.fetchStatus {
+            isLocal = true
+        }
+        return self.astraLostMediaCheck.isLost(message: item.message, account: item.context.account, isLocal: isLocal, updated: { [weak self] in
+            self?.updateStatus()
+        })
+    }
+    
+    /// Says so instead of a download that never ends; false when the file can still be had.
+    private func astraExplainLostMedia() -> Bool {
+        guard let item = self.item, self.astraMediaIsLost() else {
+            return false
+        }
+        let russian = item.presentationData.strings.baseLanguageCode.astraUsesRussianTexts
+        item.context.sharedContext.mainWindow?.presentNative(AstraLostMediaLook.alert(kind: .roundVideo, russian: russian))
+        return true
+    }
+    
     private func progressPressed() {
+        if self.astraExplainLostMedia() {
+            return
+        }
         guard let item = self.item, let file = self.media else {
             return
         }

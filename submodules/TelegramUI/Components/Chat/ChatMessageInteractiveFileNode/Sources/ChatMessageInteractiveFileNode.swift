@@ -161,6 +161,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     private var streamingStatusNode: SemanticStatusNode?
     private var tapRecognizer: UITapGestureRecognizer?
     
+    private let astraLostMediaCheck = AstraLostMediaCheck()
     private let statusDisposable = MetaDisposable()
     private let playbackStatusDisposable = MetaDisposable()
     private let playbackStatus = Promise<MediaPlayerStatus>()
@@ -348,7 +349,34 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         self.tapRecognizer = tapRecognizer
     }
     
+    /// AstraGram: an opened view-once voice message that neither the server nor this device has.
+    private func astraMediaIsLost() -> Bool {
+        guard let context = self.context, let message = self.message, let resourceStatus = self.resourceStatus else {
+            return false
+        }
+        var isLocal = false
+        if case .Local = resourceStatus.fetchStatus {
+            isLocal = true
+        }
+        return self.astraLostMediaCheck.isLost(message: message, account: context.account, isLocal: isLocal, updated: { [weak self] in
+            self?.updateStatus(animated: true)
+        })
+    }
+    
+    /// Says so instead of a download that never ends; false when the file can still be had.
+    private func astraExplainLostMedia() -> Bool {
+        guard let context = self.context, self.astraMediaIsLost() else {
+            return false
+        }
+        let russian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+        context.sharedContext.mainWindow?.presentNative(AstraLostMediaLook.alert(kind: self.file?.isInstantVideo == true ? .roundVideo : .voice, russian: russian))
+        return true
+    }
+    
     @objc private func cacheProgressPressed() {
+        if self.astraExplainLostMedia() {
+            return
+        }
         guard let resourceStatus = self.resourceStatus else {
             return
         }
@@ -367,6 +395,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     }
     
     @objc private func progressPressed() {
+        if self.astraExplainLostMedia() {
+            return
+        }
         if let _ = self.arguments?.attributes.updatingMedia {
             if let message = self.message {
                 self.context?.account.pendingUpdateMessageManager.cancel(messageId: message.id)
@@ -1958,6 +1989,11 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
             } else {
                 streamingState = .none
             }
+        }
+        
+        if self.astraMediaIsLost(), let icon = AstraLostMediaLook.icon {
+            state = .customIcon(icon)
+            streamingState = .none
         }
         
         if isSending {

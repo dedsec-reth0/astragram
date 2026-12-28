@@ -46,6 +46,53 @@ final class AstraViewOnceTests: StateSyncTestCase {
         XCTAssertEqual(message?.containsSecretMedia, true)
     }
 
+    /// `check` asks for message 10 of a chat whose view-once photo is not on this device; the server answers `media`.
+    private func isLost(_ peerId: PeerId, media: Api.MessageMedia?, line: UInt = #line) throws -> Bool {
+        let accountPeerId = StateSyncFixture.accountPeerId
+        UserDefaults.standard.removeObject(forKey: "astragram.lostMedia.\(accountPeerId.toInt64())")
+        self.fixture.seedAccount(state: self.state(pts: 100))
+        let _ = self.seedUserChat(peerId.id._internalGetInt64Value())
+        self.storeViewOncePhoto(peerId)
+        let message = try XCTUnwrap(self.fixture.message(self.messageId(peerId, 10)), line: line)
+        XCTAssertTrue(AstraLostMedia.isCandidate(message), line: line)
+        let answer = StateSyncApi.messages(media.map { media in
+            [StateSyncApi.privateMessage(id: 10, peerUserId: peerId.id._internalGetInt64Value(), fromUserId: peerId.id._internalGetInt64Value(), date: self.baseDate + 10, text: "", media: media)]
+        } ?? [])
+        self.server.always(getMessages, { _ in .result(answer) })
+
+        let result = Atomic<Bool?>(value: nil)
+        let done = self.expectation(description: "checked")
+        let disposable = AstraLostMedia.check(message, network: self.network, mediaBox: self.fixture.postbox.mediaBox, accountPeerId: accountPeerId).start(next: { value in
+            let _ = result.swap(value)
+            done.fulfill()
+        })
+        self.wait(for: [done], timeout: 10.0)
+        disposable.dispose()
+        let isLost = try XCTUnwrap(result.with { $0 }, line: line)
+        XCTAssertEqual(AstraLostMedia.isLost(message.id, accountPeerId: accountPeerId), isLost, line: line)
+        // The chat keeps the message as it was.
+        XCTAssertTrue(self.fixture.message(self.messageId(peerId, 10))?.media.first is TelegramMediaImage, line: line)
+        return isLost
+    }
+
+    // Each test has a user of its own: the marks outlive a test.
+    private func user(_ id: Int64) -> PeerId {
+        return StateSyncFixture.userPeerId(id)
+    }
+
+    func testMediaTheServerNoLongerHasIsLost() throws {
+        XCTAssertTrue(try self.isLost(self.user(501), media: .messageMediaPhoto(.init(flags: 1 << 2, photo: nil, ttlSeconds: viewOnceTimeout, video: nil))))
+    }
+
+    func testMediaTheServerStillHasIsNotLost() throws {
+        let photo = Api.Photo.photo(.init(flags: 0, id: 77, accessHash: 1, fileReference: Buffer(data: Data([1])), date: self.baseDate, sizes: [.photoSize(.init(type: "y", w: 640, h: 480, size: 21))], videoSizes: nil, dcId: 2))
+        XCTAssertFalse(try self.isLost(self.user(502), media: .messageMediaPhoto(.init(flags: 1 << 0 | 1 << 2, photo: photo, ttlSeconds: viewOnceTimeout, video: nil))))
+    }
+
+    func testAnAnswerWithoutTheMessageMarksNothing() throws {
+        XCTAssertFalse(try self.isLost(self.user(503), media: nil))
+    }
+
     func testExpiredMediaStillExpiresOverOrdinaryMessages() {
         self.fixture.seedAccount(state: self.state(pts: 100))
         let peerId = self.seedUserChat(500)

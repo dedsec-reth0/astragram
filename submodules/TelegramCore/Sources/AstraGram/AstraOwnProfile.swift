@@ -530,6 +530,28 @@ public enum AstraOwnProfile {
         return whole * AstraOwnProfile.nanogramsPerGram + fraction
     }
 
+    /// `input`, what a keypad has typed so far ("." before the fraction), with one more key: a digit or any separator. A
+    /// key that would make it something `parseGrams` cannot read changes nothing.
+    public static func gramsInput(_ input: String, adding key: String) -> String {
+        guard AstraOwnProfile.digits(key) != nil else {
+            return input.contains(".") ? input : (input.isEmpty ? "0" : input) + "."
+        }
+        let updated = input == "0" ? key : input + key
+        return AstraOwnProfile.parseGrams(updated) == nil ? input : updated
+    }
+
+    /// The sum of what `gramsInput` has typed so far; an unfinished "5." is 5.
+    public static func typedGrams(_ input: String) -> Int64 {
+        return AstraOwnProfile.parseGrams(input.hasSuffix(".") ? String(input.dropLast()) : input) ?? 0
+    }
+
+    /// The same as it is shown while typed: "8 555,50", and 0 for nothing.
+    public static func gramsInputText(_ input: String, groupingSeparator: String, decimalSeparator: String) -> String {
+        let parts = input.components(separatedBy: ".")
+        let whole = AstraOwnProfile.groupedGramsText((AstraOwnProfile.digits(parts[0]) ?? 0) * AstraOwnProfile.nanogramsPerGram, groupingSeparator: groupingSeparator, decimalSeparator: decimalSeparator)
+        return parts.count == 2 ? whole + decimalSeparator + parts[1] : whole
+    }
+
     /// `nanograms` as `parseGrams` reads it back.
     public static func gramsText(_ nanograms: Int64, decimalSeparator: String = ".") -> String {
         let whole = nanograms / AstraOwnProfile.nanogramsPerGram
