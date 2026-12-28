@@ -80,6 +80,12 @@ final class LocalTranscriptionMarkTests: XCTestCase {
         XCTAssertFalse(LocalTranscriptionMark(onDevice: false, version: nil).isOutdated)
         let old = try JSONDecoder().decode(LocalTranscriptionMark.self, from: Data(#"{"onDevice":true}"#.utf8))
         XCTAssertTrue(old.isOutdated)
+        // The same from the store, as an older app wrote it.
+        struct OldMark: Codable {
+            var onDevice: Bool
+        }
+        let stored = try XCTUnwrap(EngineCodableEntry(OldMark(onDevice: true)))
+        XCTAssertEqual(stored.get(LocalTranscriptionMark.self), LocalTranscriptionMark(onDevice: true, version: nil))
         func remakes(deviceRuns: Bool = true, failed: Bool = false, isOutdated: Bool = true) -> Bool {
             return LocalTranscriptionWay.remakes(madeOnDevice: true, switchSaysDevice: true, deviceRuns: deviceRuns, fitsOnDevice: true, failedOnDeviceBefore: failed, isOutdated: isOutdated, serverAllowed: false)
         }

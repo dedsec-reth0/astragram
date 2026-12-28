@@ -9,18 +9,18 @@ import TelegramCore
 public struct LocalTranscriptionMark: Codable, Equatable {
     /// AstraGram: what the device's transcriber writes now. 2: the speech left out is heard again (`MessageGapFiller`), and
     /// the person's languages count.
-    public static let currentVersion = 2
+    public static let currentVersion: Int32 = 2
 
     public var onDevice: Bool
-    /// The transcriber's version that wrote the text; none before 2.
-    public var version: Int?
+    /// The transcriber's version that wrote the text; none before 2. Postbox's coder keeps no plain `Int`.
+    public var version: Int32?
 
     /// Written by an older transcriber: opening the message writes it anew.
     public var isOutdated: Bool {
         return self.onDevice && (self.version ?? 1) < LocalTranscriptionMark.currentVersion
     }
 
-    public init(onDevice: Bool = true, version: Int? = LocalTranscriptionMark.currentVersion) {
+    public init(onDevice: Bool = true, version: Int32? = LocalTranscriptionMark.currentVersion) {
         self.onDevice = onDevice
         self.version = version
     }
