@@ -33,6 +33,7 @@ final class AstraLocalBusinessTests: XCTestCase {
         let hadLocalPremium = self.hadLocalPremium
         AstraGramSettings.update { $0.localPremium = hadLocalPremium }
         AstraLocalBusiness.forget(accountPeerId: self.accountPeerId)
+        AstraLocalAutoReplies.forget(accountPeerId: self.accountPeerId)
         if let postbox = self.postbox {
             let _ = try self.value(postbox.transaction { _ in })
             let _ = try self.value(postbox.mediaBox.storageBox.all())
@@ -180,5 +181,117 @@ final class AstraLocalBusinessTests: XCTestCase {
         XCTAssertTrue(message.attributes.contains(where: { $0 is OutgoingQuickReplyMessageAttribute }))
         let id = self.accountPeerId
         XCTAssertTrue(try self.value(self.postbox.transaction { AstraLocalBusiness.updateLink(transaction: $0, accountPeerId: id, url: nil, message: "", entities: [], title: nil) == nil }))
+    }
+
+    // MARK: Greeting and away messages
+
+    private let clientPeerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(987654413))
+    private let now: Int32 = 1_798_000_000
+
+    private func recipients(_ categories: TelegramBusinessRecipients.Categories = [], exclude: Bool = true) -> TelegramBusinessRecipients {
+        return TelegramBusinessRecipients(categories: categories, additionalPeers: [], excludePeers: [], exclude: exclude)
+    }
+
+    /// What is answered to a message of `clientPeerId`, with a greeting and an away message set up.
+    private func replies(premium: Bool = false, isBot: Bool = false, sendWhenOffline: Bool = false, age: Int32 = 5, before: Int32? = nil, answered: Bool = false, inForeground: Bool = true) throws -> [AstraLocalAutoReplies.Reply] {
+        AstraLocalAutoReplies.forget(accountPeerId: self.accountPeerId)
+        AstraGramSettings.update { $0.localPremium = true }
+        try self.storeAccount(premium: premium)
+        let id = self.accountPeerId
+        let clientId = self.clientPeerId
+        let first = AstraLocalQuickReplies.firstId
+        AstraLocalBusiness.keep(TelegramBusinessGreetingMessage(shortcutId: first, recipients: self.recipients(), inactivityDays: 7), field: .greeting, accountPeerId: id)
+        AstraLocalBusiness.keep(TelegramBusinessAwayMessage(shortcutId: first + 1, recipients: self.recipients(), schedule: .always, sendWhenOffline: sendWhenOffline), field: .away, accountPeerId: id)
+
+        let client = TelegramUser(id: clientId, accessHash: nil, firstName: "Client", lastName: nil, username: nil, phone: nil, photo: [], botInfo: isBot ? BotUserInfo(flags: [], inlinePlaceholder: nil) : nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+        func message(_ messageId: Int32, _ timestamp: Int32, incoming: Bool) -> StoreMessage {
+            return StoreMessage(id: MessageId(peerId: clientId, namespace: Namespaces.Message.Cloud, id: messageId), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: timestamp, flags: incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: incoming ? clientId : id, text: "Hi", attributes: [], media: [])
+        }
+        var messages = [message(10, self.now - age, incoming: true)]
+        if let before {
+            messages.append(message(9, self.now - before, incoming: true))
+        }
+        if answered {
+            messages.append(message(11, self.now - 1, incoming: false))
+        }
+        let now = self.now
+        return try self.value(self.postbox.transaction { transaction in
+            transaction.updatePeersInternal([client], update: { _, updated in updated })
+            transaction.clearHistory(clientId, threadId: nil, minTimestamp: nil, maxTimestamp: nil, namespaces: .all, forEachMedia: nil)
+            let _ = transaction.addMessages(messages, location: .Random)
+            return AstraLocalAutoReplies.replies(transaction: transaction, accountPeerId: id, id: MessageId(peerId: clientId, namespace: Namespaces.Message.Cloud, id: 10), timestamp: now, inForeground: inForeground)
+        })
+    }
+
+    func testMessagesAreAnswered() throws {
+        let day: Int32 = 24 * 60 * 60
+        XCTAssertEqual(try self.replies().map(\.kind), [.greeting, .away])
+        XCTAssertEqual(try self.replies(before: 8 * day).map(\.kind), [.greeting, .away])
+        XCTAssertEqual(try self.replies(before: 2 * day).map(\.kind), [.away], "the chat was not quiet for 7 days")
+        XCTAssertEqual(try self.replies(age: 3600).map(\.kind), [.greeting], "\"I am away\" is old news by now")
+        XCTAssertEqual(try self.replies(age: 2 * day), [])
+        XCTAssertEqual(try self.replies(answered: true), [])
+        XCTAssertEqual(try self.replies(sendWhenOffline: true).map(\.kind), [.greeting])
+        XCTAssertEqual(try self.replies(sendWhenOffline: true, inForeground: false).map(\.kind), [.greeting, .away])
+        XCTAssertEqual(try self.replies(isBot: true), [])
+    }
+
+    func testRealPremiumIsAnsweredByTheServerOnly() throws {
+        XCTAssertEqual(try self.replies(premium: true), [])
+        AstraGramSettings.update { $0.localPremium = false }
+        try self.storeAccount(premium: false)
+        let id = self.accountPeerId
+        let clientId = self.clientPeerId
+        let now = self.now
+        XCTAssertEqual(try self.value(self.postbox.transaction { AstraLocalAutoReplies.replies(transaction: $0, accountPeerId: id, id: MessageId(peerId: clientId, namespace: Namespaces.Message.Cloud, id: 10), timestamp: now, inForeground: true) }), [])
+    }
+
+    func testChatIsAnsweredOnce() throws {
+        let replies = try self.replies()
+        let _ = try self.settle([self.quickReply("Hello", shortcut: "hello"), self.quickReply("Away", shortcut: "away")])
+        let id = self.accountPeerId
+        let now = self.now
+        let again = try self.value(self.postbox.transaction { transaction -> [AstraLocalAutoReplies.Reply] in
+            for reply in replies {
+                XCTAssertFalse(AstraLocalAutoReplies.take(transaction: transaction, accountPeerId: id, reply: reply, timestamp: now).isEmpty)
+            }
+            return AstraLocalAutoReplies.replies(transaction: transaction, accountPeerId: id, id: replies[0].messageId, timestamp: now + 5, inForeground: true)
+        })
+        XCTAssertEqual(again, [])
+    }
+
+    func testServersHistoryHasTheLastWord() {
+        let reply = AstraLocalAutoReplies.Reply(kind: .greeting, shortcutId: AstraLocalQuickReplies.firstId, messageId: MessageId(peerId: self.clientPeerId, namespace: Namespaces.Message.Cloud, id: 10), quietSince: 1000, recipients: self.recipients(.newChats, exclude: false), isContact: false)
+        XCTAssertTrue(reply.isAllowed(previousTimestamp: nil))
+        XCTAssertFalse(reply.isAllowed(previousTimestamp: 2000), "an old friend whose history is not loaded here")
+        XCTAssertFalse(reply.isAllowed(previousTimestamp: 500), "quiet, but not a new chat")
+    }
+
+    func testRecipients() {
+        func includes(_ recipients: TelegramBusinessRecipients, isContact: Bool, isNewChat: Bool) -> Bool {
+            return AstraLocalAutoReplies.includes(recipients, peerId: self.clientPeerId, isContact: isContact, isNewChat: isNewChat)
+        }
+        XCTAssertTrue(includes(self.recipients(), isContact: true, isNewChat: false))
+        XCTAssertFalse(includes(self.recipients(.contacts), isContact: true, isNewChat: false))
+        XCTAssertTrue(includes(self.recipients(.contacts), isContact: false, isNewChat: true))
+        XCTAssertFalse(includes(self.recipients(exclude: false), isContact: true, isNewChat: true))
+        XCTAssertTrue(includes(TelegramBusinessRecipients(categories: [], additionalPeers: [self.clientPeerId], excludePeers: [], exclude: false), isContact: false, isNewChat: false))
+    }
+
+    func testAwayFollowsTheSchedule() {
+        typealias Interval = TelegramBusinessHours.WorkingTimeInterval
+        let day = 24 * 60
+        // Monday 9-18, and Sunday 22:00 to Monday 02:00.
+        let hours = TelegramBusinessHours(timezoneId: "Europe/Paris", weeklyTimeIntervals: [Interval(startMinute: 9 * 60, endMinute: 18 * 60), Interval(startMinute: 6 * day + 22 * 60, endMinute: 7 * day + 2 * 60)])
+        let monday: Int32 = 1_798_412_400 // 2026-12-28 00:00 in Paris
+        XCTAssertTrue(AstraLocalAutoReplies.isOpen(hours, at: monday + 10 * 3600))
+        XCTAssertFalse(AstraLocalAutoReplies.isOpen(hours, at: monday + 18 * 3600))
+        XCTAssertTrue(AstraLocalAutoReplies.isOpen(hours, at: monday + 1 * 3600))
+        XCTAssertFalse(AstraLocalAutoReplies.isOpen(hours, at: monday + 3 * 3600))
+        XCTAssertFalse(AstraLocalAutoReplies.isAway(.outsideWorkingHours, hours: hours, at: monday + 10 * 3600))
+        XCTAssertTrue(AstraLocalAutoReplies.isAway(.outsideWorkingHours, hours: hours, at: monday + 20 * 3600))
+        XCTAssertFalse(AstraLocalAutoReplies.isAway(.outsideWorkingHours, hours: nil, at: monday))
+        XCTAssertTrue(AstraLocalAutoReplies.isAway(.custom(beginTimestamp: monday, endTimestamp: monday + 60), hours: nil, at: monday))
+        XCTAssertFalse(AstraLocalAutoReplies.isAway(.custom(beginTimestamp: monday, endTimestamp: monday + 60), hours: nil, at: monday + 60))
     }
 }

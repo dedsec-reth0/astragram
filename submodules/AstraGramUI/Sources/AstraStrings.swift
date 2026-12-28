@@ -237,7 +237,7 @@ public struct AstraStrings {
     public var registrationDate: String { t("Регистрация", "Registered") }
     public var localPremium: String { t("Локальный Premium", "Local Premium") }
     public var showRegistrationDate: String { t("Дата регистрации", "Registration Date") }
-    public var localPremiumFooter: String { t("Открывает функции Premium и Telegram для бизнеса. Они работают на этом устройстве: другим эмодзи придут обычными, список дел придёт текстом. Если у аккаунта есть настоящий Premium, переключатель ничего не меняет.", "Unlocks Premium features and Telegram Business. They work on this device: others get ordinary emoji and checklists as text. If the account has real Premium, the switch changes nothing.") }
+    public var localPremiumFooter: String { t("Открывает функции Premium и Telegram для бизнеса. Они работают на этом устройстве: другим эмодзи придут обычными, список дел придёт текстом. Приветствие и «нет на месте» уходят, пока AstraGram работает. Если у аккаунта есть настоящий Premium, переключатель ничего не меняет.", "Unlocks Premium features and Telegram Business. They work on this device: others get ordinary emoji and checklists as text. Greeting and away messages are sent while AstraGram is running. If the account has real Premium, the switch changes nothing.") }
     public var hiddenMenus: String { t("Скрытые меню Telegram", "Hidden Telegram Menus") }
     var hiddenMenuNewProfile: String { t("Новый экран профиля", "New Profile Screen") }
     var hiddenMenuNewSettings: String { t("Новый экран настроек", "New Settings Screen") }
