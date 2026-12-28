@@ -649,6 +649,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.avatarListNode.avatarContainerNode.containerNode.isHidden = false
             self.editingContentNode.avatarNode.isHidden = false
         }
+        self.astraPlusFrameView?.isHidden = self.avatarListNode.avatarContainerNode.containerNode.isHidden
         self.avatarListNode.listContainerNode.updateEntryIsHidden(entry: entry)
     }
         
@@ -670,6 +671,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     /// AstraGram: the AstraGram Plus look of the profile's user, its ring round the avatar and the badge drawn last.
     private var astraPlusLook: AstraPlusLook?
     fileprivate var astraPlusFrameView: AstraPlusFrameView?
+    /// How much of the ring the scrolling leaves: it is gone before the avatar flows into the Dynamic Island.
+    fileprivate var astraPlusFrameVisibility: CGFloat = 1.0
     private var astraPlusBadge: (name: [Int32]?, image: UIImage)?
 
     /// AstraGram: the wallet balance shown is a visual one.
@@ -1703,7 +1706,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         } else {
             self.titleNode.textTransform = nil
         }
-        self.astraUpdatePlusFrame(transition: transition)
         
         let titleNodeLayout = self.titleNode.updateLayout(attributedText: NSAttributedString(string: titleStringText), accessibilityText: titleAccessibilityText, states: [
             TitleNodeStateRegular: MultiScaleTextState(attributes: titleAttributes, constrainedSize: titleConstrainedSize),
@@ -2265,6 +2267,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             transition.updateSublayerTransformScale(node: self.avatarListNode.avatarContainerNode, scale: avatarScale)
             transition.updateSublayerTransformScale(node: self.avatarOverlayNode, scale: avatarScale)
         }
+        self.astraUpdatePlusFrame(avatarSize: avatarSize, scale: avatarScale, contentOffset: contentOffset, transition: transition)
         
         if let avatarStoryView = self.avatarListNode.avatarContainerNode.avatarStoryView?.view {
             transition.updateAlpha(layer: avatarStoryView.layer, alpha: 1.0)
@@ -3389,13 +3392,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     }
 
     /// AstraGram Plus's frame stands round the avatar, under the music's ring, which takes its place while music plays.
-    private func astraUpdatePlusFrame(transition: ContainedViewLayoutTransition) {
+    /// It is not inside the avatar's container, whose Dynamic Island mask is as wide as the avatar and would cut the ring off.
+    private func astraUpdatePlusFrame(avatarSize: CGFloat, scale: CGFloat, contentOffset: CGFloat, transition: ContainedViewLayoutTransition) {
         guard let style = self.astraPlusLook?.frameStyle else {
             self.astraPlusFrameView?.removeFromSuperview()
             self.astraPlusFrameView = nil
             return
         }
-        let host = self.avatarListNode.avatarContainerNode.containerNode.view
+        let host = self.avatarListNode.view
         let view: AstraPlusFrameView
         var transition = transition
         if let current = self.astraPlusFrameView {
@@ -3408,12 +3412,16 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         if view.superview !== host {
             host.insertSubview(view, at: 0)
         }
-        let frame = CGRect(origin: CGPoint(), size: CGSize(width: self.avatarSize ?? 100.0, height: self.avatarSize ?? 100.0)).insetBy(dx: -AstraPlusFrameView.outset, dy: -AstraPlusFrameView.outset)
-        if view.frame != frame {
-            view.frame = frame
+        // The host is a point at the avatar's centre.
+        let side = avatarSize + AstraPlusFrameView.outset * 2.0
+        if view.bounds.width != side {
+            view.bounds = CGRect(origin: CGPoint(), size: CGSize(width: side, height: side))
+            view.center = CGPoint()
         }
         view.update(style: style)
-        transition.updateAlpha(layer: view.layer, alpha: self.isAvatarExpanded ? 0.0 : 1.0 - self.astraMusicMoodAmount)
+        transition.updateTransformScale(layer: view.layer, scale: scale)
+        self.astraPlusFrameVisibility = max(0.0, min(1.0, 1.0 - contentOffset / 24.0))
+        transition.updateAlpha(layer: view.layer, alpha: self.isAvatarExpanded ? 0.0 : (1.0 - self.astraMusicMoodAmount) * self.astraPlusFrameVisibility)
     }
 
     private func astraExplainVisualCheck() {
@@ -3886,7 +3894,7 @@ extension PeerInfoHeaderNode {
             ring.path = UIBezierPath(ovalIn: CGRect(origin: .zero, size: bounds.size)).cgPath
         }
         ring.opacity = self.isAvatarExpanded ? 0.0 : Float(amount)
-        self.astraPlusFrameView?.layer.opacity = self.isAvatarExpanded ? 0.0 : Float(1.0 - amount)
+        self.astraPlusFrameView?.layer.opacity = self.isAvatarExpanded ? 0.0 : Float((1.0 - amount) * self.astraPlusFrameVisibility)
         CATransaction.commit()
     }
 

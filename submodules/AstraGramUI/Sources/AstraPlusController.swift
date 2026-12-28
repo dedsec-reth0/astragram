@@ -823,6 +823,9 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         let buttonSpacing: CGFloat = 10.0
         let buttonWidth = floor((width - buttonSpacing * CGFloat(item.buttons.count - 1)) / CGFloat(item.buttons.count))
         let y = AstraPlusPreviewItemNode.topInset + AstraPlusPreviewItemNode.cardHeight + AstraPlusPreviewItemNode.spacing
+        // One size for both titles, smaller where a narrow screen would cut the price off.
+        let titleWidth = item.buttons.map { NSAttributedString(string: $0.title, font: Font.semibold(15.0)).size().width }.max() ?? 0.0
+        let titleFont = Font.semibold(min(15.0, floor(15.0 * (buttonWidth - 20.0) / max(1.0, titleWidth) * 2.0) / 2.0))
         for (index, button) in item.buttons.enumerated() {
             // "Forever" is the main one.
             let isProminent = button.kind == "forever" || item.buttons.count == 1
@@ -840,8 +843,9 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
                 ),
                 content: AnyComponentWithIdentity(
                     id: AnyHashable(button.title),
-                    component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: button.title, font: Font.semibold(15.0), textColor: foreground))))
+                    component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: button.title, font: titleFont, textColor: foreground))))
                 ),
+                contentInsets: UIEdgeInsets(),
                 action: {
                     buy(button.kind)
                 }
