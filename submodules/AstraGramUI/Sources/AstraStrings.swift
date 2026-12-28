@@ -680,13 +680,13 @@ public struct AstraStrings {
     public var moneyOperations: String { t("Операции", "Transactions") }
     public var moneyCollectibles: String { t("Коллекционное", "Collectibles") }
     public var moneyNoOperations: String { t("Операций пока нет.", "No transactions yet.") }
-    public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки AstraGram.", "Your number and upgraded AstraGram gifts will be here.") }
+    public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки.", "Your number and upgraded gifts will be here.") }
     public var moneyFooter: String { t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram.") }
     public var moneyMayNotReachTitle: String { t("Gram могут не дойти", "The Gram may not arrive") }
     public func moneyMayNotReachText(name: String) -> String { t("AstraGram не видит, что \(name) им пользуется. В обычном Telegram придёт только текст, без карточки и без Gram на балансе. Они появятся, если открыть этот аккаунт в новой версии AstraGram с подключённым сервером.", "AstraGram does not see \(name) using it. Telegram's own app gets only a text, with no card and no Gram on a balance. They appear once this account is opened in a new version of AstraGram with the server connected.") }
     public var moneySendAnyway: String { t("Всё равно отправить", "Send Anyway") }
-    public var moneyTopUpHint: String { t("Сколько Gram добавить. Баланс виден в вашем профиле, другие пользователи AstraGram увидят его с пометкой.", "How many Gram to add. The balance shows on your profile; other AstraGram users see it marked.") }
-    public func moneySendHint(_ balance: String) -> String { t("Доступно \(balance). В чат уйдёт карточка перевода с подписью AstraGram.", "\(balance) available. The chat gets a transfer card with AstraGram's name.") }
+    public var moneyTopUpHint: String { t("Сколько Gram добавить.", "How many Gram to add.") }
+    public func moneySendHint(_ balance: String) -> String { t("Доступно \(balance).", "\(balance) available.") }
     public var moneyEmpty: String { t("Сначала пополните баланс", "Add funds first") }
     public var moneyNotEnough: String { t("На балансе столько нет", "The balance does not have that much") }
     public var moneyFailed: String { t("Не получилось отправить, Gram вернулись на баланс. Проверьте интернет и попробуйте ещё раз", "Couldn't send, the Gram is back on the balance. Check the connection and try again") }
@@ -697,9 +697,8 @@ public struct AstraStrings {
     public var moneyQrCode: String { t("QR-код профиля", "Profile QR Code") }
     public var moneyQrCodeText: String { t("Покажите код, и вас откроют в Telegram, чтобы написать или отправить Gram.", "Show the code, and it opens you in Telegram to write or to send Gram.") }
     // The history of the AstraGram Stars.
-    public var starsHistory: String { t("История звёзд AstraGram", "AstraGram Stars History") }
-    var starsHistoryEmpty: String { t("Операций пока нет. Здесь появятся пополнения и покупки за звёзды AstraGram.", "No transactions yet. Top-ups and what you buy with AstraGram Stars will be here.") }
-    var starsOfAstraGram: String { t("Звёзды AstraGram", "AstraGram Stars") }
+    public var starsHistory: String { t("История звёзд", "Stars History") }
+    var starsHistoryEmpty: String { t("Операций пока нет. Здесь появятся пополнения и покупки за звёзды.", "No transactions yet. Top-ups and what you buy with Stars will be here.") }
     var starsGift: String { t("Подарок", "Gift") }
     func starsOperation(_ kind: AstraStarsOperation.Kind) -> String {
         switch kind {
@@ -720,8 +719,6 @@ public struct AstraStrings {
     // What an upgraded gift can do besides.
     var giftNotReady: String { t("Не получилось загрузить подарок. Проверьте интернет и попробуйте ещё раз", "Couldn't load the gift. Check the connection and try again") }
     func giftShareText(_ gift: String) -> String { t("🎁 Мой подарок в AstraGram: \(gift)\nЭто подарок приложения AstraGram, его видно там в моём профиле", "🎁 My gift in AstraGram: \(gift)\nIt is a gift of the AstraGram app, shown there on my profile") }
-    /// `menu` is Telegram's name of the item that opens a chat's themes.
-    func giftThemeDone(menu: String) -> String { t("Тема стоит только у вас. Убрать её: профиль собеседника → «…» → «\(menu)»", "Only you see this theme. To take it off: their profile → “…” → “\(menu)”") }
     // The cards of the operations, the usernames, the check mark and the awards.
     var cardOperation: String { t("Операция", "Transaction") }
     var cardService: String { t("Сервис", "Service") }
@@ -729,15 +726,15 @@ public struct AstraStrings {
     /// On what somebody sent: always there.
     var cardPlayGram: String { t("Это игровые Gram", "This is play Gram") }
     var cardChange: String { t("Изменить", "Change") }
-    var cardOwnCheck: String { t("Показывается рядом с именем в вашем профиле AstraGram.", "Shown beside the name on your AstraGram profile.") }
-    var cardOwnAward: String { t("Показывается в вашем профиле AstraGram.", "Shown on your AstraGram profile.") }
+    var cardOwnCheck: String { t("Показывается рядом с именем в вашем профиле.", "Shown beside the name on your profile.") }
+    var cardOwnAward: String { t("Показывается в вашем профиле.", "Shown on your profile.") }
     public func cardOwnUsernameTitle(_ name: String) -> String { t("@\(name) — юзернейм в профиле", "@\(name) is a username in the profile of") }
-    public var cardOwnUsername: String { t("Показан в вашем профиле AstraGram.", "Shown on your AstraGram profile.") }
+    public var cardOwnUsername: String { t("Показан в вашем профиле.", "Shown on your profile.") }
     func cardStarsNeeded(_ stars: String) -> String { t("Не хватает звёзд: \(stars)", "\(stars) Stars Needed") }
-    func cardStarsNeededText(price: String, balance: String) -> String { t("Подарок стоит \(price) звёзд AstraGram, на балансе \(balance).", "The gift costs \(price) AstraGram Stars, the balance has \(balance).") }
+    func cardStarsNeededText(price: String, balance: String) -> String { t("Подарок стоит \(price) звёзд, на балансе \(balance).", "The gift costs \(price) Stars, the balance has \(balance).") }
     public var giftNumber: String { t("Номер подарка", "Gift Number") }
-    public func giftNumberHint(balance: String) -> String { t("От 1 до 1 000 000. Цена в звёздах AstraGram: одна цифра 10 000, две 5 000, три 2 500, длиннее 500. У вас \(balance).", "From 1 to 1,000,000. In AstraGram Stars: one digit 10,000, two 5,000, three 2,500, longer 500. You have \(balance).") }
-    public func giftNumberNotEnough(price: String, balance: String) -> String { t("Этот номер стоит \(price) звёзд AstraGram, у вас \(balance)", "This number costs \(price) AstraGram Stars, you have \(balance)") }
+    public func giftNumberHint(balance: String) -> String { t("От 1 до 1 000 000. Цена в звёздах: одна цифра 10 000, две 5 000, три 2 500, длиннее 500. У вас \(balance).", "From 1 to 1,000,000. In Stars: one digit 10,000, two 5,000, three 2,500, longer 500. You have \(balance).") }
+    public func giftNumberNotEnough(price: String, balance: String) -> String { t("Этот номер стоит \(price) звёзд, у вас \(balance)", "This number costs \(price) Stars, you have \(balance)") }
     public var giftNumberTaken: String { t("Этот номер уже занят, звёзды вернулись. Выберите другой", "This number is taken, the stars are back. Pick another") }
     public var giftNumberFailed: String { t("Не получилось, звёзды вернулись. Проверьте интернет и попробуйте ещё раз", "It didn't work, the stars are back. Check the connection and try again") }
     public func giftNumberDone(_ number: Int32) -> String { t("Теперь у подарка номер #\(number)", "The gift now has number #\(number)") }
@@ -811,7 +808,7 @@ public struct AstraStrings {
         // "~" is drawn as the TON sign.
         return t("Цена: ~\(price). \(self.ownProfilePhoneText)", "Price: ~\(price). \(self.ownProfilePhoneText)")
     }
-    private var ownProfilePhoneText: String { t("Показан в вашем профиле AstraGram, виден только вам.", "Shown on your AstraGram profile, only to you.") }
+    private var ownProfilePhoneText: String { t("Показан в вашем профиле.", "Shown on your profile.") }
     public func ownProfileBalanceExplanation(real: String) -> String { t("С этого баланса покупаются подарки AstraGram. Покупки в Telegram идут с баланса Telegram: \(real).", "This balance buys AstraGram gifts. Purchases on Telegram use the Telegram balance: \(real).") }
     /// Empty on one's own card, which then reads as Telegram's.
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {

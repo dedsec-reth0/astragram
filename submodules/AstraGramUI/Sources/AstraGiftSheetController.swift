@@ -43,7 +43,7 @@ func astraVisualStarsBarItem(context: AccountContext, theme: PresentationTheme) 
     let button = UIButton(configuration: configuration)
     button.isUserInteractionEnabled = false
     button.accessibilityTraits = .staticText
-    button.accessibilityLabel = isRussian ? "Звёзды AstraGram: \(number)" : "AstraGram stars: \(number)"
+    button.accessibilityLabel = isRussian ? "Звёзды: \(number)" : "Stars: \(number)"
     return UIBarButtonItem(customView: button)
 }
 
@@ -201,7 +201,6 @@ final class AstraGiftSheetController: UIViewController, UITextFieldDelegate {
             self.stack.addArrangedSubview(infoContainer)
             self.stack.setCustomSpacing(20.0, after: infoContainer)
         }
-        self.stack.addArrangedSubview(self.label(self.text("Звёзды AstraGram", "AstraGram Stars"), font: Font.regular(13.0), color: theme.list.freeTextColor))
     }
 
     private func label(_ text: String, font: UIFont, color: UIColor) -> UILabel {
