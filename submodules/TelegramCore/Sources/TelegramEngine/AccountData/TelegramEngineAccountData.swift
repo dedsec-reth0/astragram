@@ -255,7 +255,8 @@ public extension TelegramEngine {
                 })
             }
             |> ignoreValues
-            |> then(remoteApply)
+            // AstraGram: with Local Premium it is kept on this device.
+            |> then(AstraLocalBusiness.apply(businessHours, field: .hours, account: self.account, remote: remoteApply))
         }
         
         public func updateAccountBusinessLocation(businessLocation: TelegramBusinessLocation?) -> Signal<Never, NoError> {
@@ -288,7 +289,8 @@ public extension TelegramEngine {
                 })
             }
             |> ignoreValues
-            |> then(remoteApply)
+            // AstraGram: with Local Premium it is kept on this device.
+            |> then(AstraLocalBusiness.apply(businessLocation, field: .location, account: self.account, remote: remoteApply))
         }
         
         public func shortcutMessageList(onlyRemote: Bool) -> Signal<ShortcutMessageList, NoError> {

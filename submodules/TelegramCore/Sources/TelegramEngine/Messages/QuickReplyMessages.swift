@@ -182,8 +182,14 @@ func _internal_keepShortcutMessagesUpdated(account: Account) -> Signal<Never, No
                         }
                     }
                     
+                    // AstraGram: the quick replies kept on this device are not the server's to remove.
+                    state.shortcuts.append(contentsOf: previousShortcuts.filter { AstraLocalQuickReplies.isLocal($0.id) })
+                    
                     if previousShortcuts != state.shortcuts {
                         for shortcut in previousShortcuts {
+                            if AstraLocalQuickReplies.isLocal(shortcut.id) {
+                                continue
+                            }
                             if let topMessageId = topMessageIds[shortcut.id] {
                                 //TODO:remove earlier
                                 let _ = topMessageId
@@ -241,7 +247,19 @@ func _internal_shortcutMessageList(account: Account, onlyRemote: Bool) -> Signal
     }
         
     return combineLatest(queue: .mainQueue(),
-        _internal_quickReplyMessageShortcutsState(account: account) |> distinctUntilChanged,
+        _internal_quickReplyMessageShortcutsState(account: account) |> distinctUntilChanged |> mapToSignal { state -> Signal<QuickReplyMessageShortcutsState?, NoError> in
+            // AstraGram: the quick replies kept on this device are not the server's, and with real Premium only the
+            // server's are shown.
+            guard var state, state.shortcuts.contains(where: { AstraLocalQuickReplies.isLocal($0.id) }) else {
+                return .single(state)
+            }
+            return account.postbox.transaction { transaction -> QuickReplyMessageShortcutsState? in
+                if onlyRemote || !AstraLocalBusiness.isLocal(transaction: transaction, accountPeerId: account.peerId) {
+                    state.shortcuts.removeAll(where: { AstraLocalQuickReplies.isLocal($0.id) })
+                }
+                return state
+            }
+        },
         pendingShortcuts
     )
     |> mapToSignal { state, pendingShortcuts -> Signal<ShortcutMessageList, NoError> in
@@ -311,7 +329,8 @@ func _internal_shortcutMessageList(account: Account, onlyRemote: Bool) -> Signal
 }
 
 func _internal_editMessageShortcut(account: Account, id: Int32, shortcut: String) -> Signal<Never, NoError> {
-    let remoteApply = account.network.request(Api.functions.messages.editQuickReplyShortcut(shortcutId: id, shortcut: shortcut))
+    // AstraGram: the server does not know a quick reply kept on this device.
+    let remoteApply: Signal<Never, NoError> = AstraLocalQuickReplies.isLocal(id) ? .complete() : account.network.request(Api.functions.messages.editQuickReplyShortcut(shortcutId: id, shortcut: shortcut))
     |> `catch` { _ -> Signal<Api.Bool, NoError> in
         return .single(.boolFalse)
     }
@@ -349,7 +368,9 @@ func _internal_deleteMessageShortcuts(account: Account, ids: [Int32]) -> Signal<
 }
 
 func _internal_reorderMessageShortcuts(account: Account, ids: [Int32], localCompletion: @escaping () -> Void) -> Signal<Never, NoError> {
-    let remoteApply = account.network.request(Api.functions.messages.reorderQuickReplies(order: ids))
+    // AstraGram: only the server's quick replies have an order there.
+    let remoteIds = ids.filter { !AstraLocalQuickReplies.isLocal($0) }
+    let remoteApply: Signal<Never, NoError> = remoteIds.isEmpty ? .complete() : account.network.request(Api.functions.messages.reorderQuickReplies(order: remoteIds))
     |> `catch` { _ -> Signal<Api.Bool, NoError> in
         return .single(.boolFalse)
     }
@@ -383,6 +404,16 @@ func _internal_reorderMessageShortcuts(account: Account, ids: [Int32], localComp
 }
 
 func _internal_sendMessageShortcut(account: Account, peerId: PeerId, id: Int32) -> Signal<Never, NoError> {
+    // AstraGram: the server has no quick reply kept on this device, so its messages are sent as new ones.
+    if AstraLocalQuickReplies.isLocal(id) {
+        return account.postbox.transaction { transaction -> [EnqueueMessage] in
+            return AstraLocalQuickReplies.messagesToSend(transaction: transaction, accountPeerId: account.peerId, shortcutId: id)
+        }
+        |> mapToSignal { messages -> Signal<Never, NoError> in
+            return enqueueMessages(account: account, peerId: peerId, messages: messages)
+            |> ignoreValues
+        }
+    }
     return account.postbox.transaction { transaction -> Peer? in
         return transaction.getPeer(peerId)
     }
@@ -987,7 +1018,8 @@ func _internal_updateBusinessGreetingMessage(account: Account, greetingMessage: 
         })
     }
     |> ignoreValues
-    |> then(remoteApply)
+    // AstraGram: with Local Premium it is kept on this device.
+    |> then(AstraLocalBusiness.apply(greetingMessage, field: .greeting, account: account, remote: remoteApply))
 }
 
 func _internal_updateBusinessAwayMessage(account: Account, awayMessage: TelegramBusinessAwayMessage?) -> Signal<Never, NoError> {
@@ -1045,7 +1077,8 @@ func _internal_updateBusinessAwayMessage(account: Account, awayMessage: Telegram
         })
     }
     |> ignoreValues
-    |> then(remoteApply)
+    // AstraGram: with Local Premium it is kept on this device.
+    |> then(AstraLocalBusiness.apply(awayMessage, field: .away, account: account, remote: remoteApply))
 }
 
 func _internal_updateBusinessIntro(account: Account, intro: TelegramBusinessIntro?) -> Signal<Never, NoError> {
@@ -1078,7 +1111,8 @@ func _internal_updateBusinessIntro(account: Account, intro: TelegramBusinessIntr
         })
     }
     |> ignoreValues
-    |> then(remoteApply)
+    // AstraGram: with Local Premium it is kept on this device.
+    |> then(AstraLocalBusiness.apply(intro, field: .intro, account: account, remote: remoteApply))
 }
 
 public final class TelegramAccountConnectedBot: Codable, Equatable {
@@ -1288,7 +1322,8 @@ public func _internal_setAccountConnectedBot(account: Account, bot: TelegramAcco
         })
     }
     |> ignoreValues
-    |> then(remoteApply)
+    // AstraGram: with Local Premium it is kept on this device.
+    |> then(AstraLocalBusiness.apply(bot, field: .connectedBot, account: account, remote: remoteApply))
 }
 
 func _internal_updatePersonalChannel(account: Account, personalChannel: TelegramPersonalChannel?) -> Signal<Never, NoError> {

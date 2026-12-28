@@ -471,6 +471,10 @@ final class HistoryViewStateValidationContexts {
                 guard let threadId else {
                     return
                 }
+                // AstraGram: the server does not have a quick reply kept on this device, and would have it removed.
+                if AstraLocalQuickReplies.isLocal(Int32(clamping: threadId)) {
+                    return
+                }
                 
                 let timestamp = self.network.context.globalTime()
                 if let previousTimestamp = self.previousPeerValidationTimestamps[peerId], timestamp < previousTimestamp + 60  {

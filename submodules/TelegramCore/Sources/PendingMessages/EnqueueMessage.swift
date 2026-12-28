@@ -1600,6 +1600,8 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                 }
             }
             
+            // AstraGram: with Local Premium quick replies are kept on this device.
+            storeMessages = AstraLocalQuickReplies.settled(transaction: transaction, accountPeerId: account.peerId, messages: storeMessages)
             let globallyUniqueIdToMessageId = transaction.addMessages(storeMessages, location: .Random)
             for globallyUniqueId in globallyUniqueIds {
                 messageIds.append(globallyUniqueIdToMessageId[globallyUniqueId])
