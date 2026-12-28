@@ -487,7 +487,9 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
             rows.append(AstraCard.Row(id: "peer", title: title, value: .text("ID \(operation.user ?? 0)")))
         }
     }
-    rows.append(AstraCard.Row(id: "service", title: strings.cardService, value: .text("AstraGram")))
+    if operation.kind == .received {
+        rows.append(AstraCard.Row(id: "service", title: strings.cardService, value: .text("AstraGram")))
+    }
     rows.append(AstraCard.Row(id: "date", title: presentationData.strings.Wallet_Transaction_Date, value: .text(astraCardDate(operation.date, presentationData: presentationData))))
     let button: AstraCard.Action
     if fromChat {

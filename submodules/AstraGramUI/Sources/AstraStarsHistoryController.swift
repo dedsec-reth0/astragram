@@ -95,12 +95,10 @@ private func astraShowStarsOperation(context: AccountContext, operation: AstraSt
             rows.append(AstraCard.Row(id: "peer", title: title, value: .text("ID \(user)")))
         }
     }
-    rows.append(AstraCard.Row(id: "service", title: strings.cardService, value: .text("AstraGram")))
     rows.append(AstraCard.Row(id: "date", title: presentationData.strings.Wallet_Transaction_Date, value: .text(astraStarsDate(operation, presentationData: presentationData))))
     astraShowCard(context: context, AstraCard(
         header: .icon(name: "Premium/Stars/StarLarge", color: UIColor(rgb: 0xffb200)),
         title: astraStarsText(operation),
-        subtitle: strings.starsOfAstraGram,
         rows: rows,
         button: AstraCard.Action(title: presentationData.strings.Common_OK, run: {})
     ))

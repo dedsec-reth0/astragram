@@ -157,10 +157,6 @@ func astraSetGiftTheme(context: AccountContext, ref: String, push: @escaping (Vi
                     context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
                 }
                 AstraHaptics.success()
-                Queue.mainQueue().after(0.6, {
-                    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
-                    astraToast(context: context, AstraStrings(strings).giftThemeDone(menu: strings.UserInfo_ChangeWallpaper))
-                })
             })
         }
         push(picker)

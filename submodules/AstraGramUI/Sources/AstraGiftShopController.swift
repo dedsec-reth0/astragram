@@ -24,7 +24,6 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
     private var ownedDisposable: Disposable?
     private var balanceDisposable: Disposable?
     private var collectionView: UICollectionView!
-    private let headerLabel = UILabel()
     private let emptyLabel = UILabel()
     /// Buying a gift for this person instead of the account itself.
     private let giftTo: EnginePeer?
@@ -63,11 +62,6 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         // The theme's accent color, not UIKit's blue (gray with Monochrome).
         self.navigationItem.leftBarButtonItem?.tintColor = theme.list.itemAccentColor
 
-        self.headerLabel.numberOfLines = 0
-        self.headerLabel.font = UIFont.systemFont(ofSize: 13.0)
-        self.headerLabel.textColor = theme.list.freeTextColor
-        self.headerLabel.translatesAutoresizingMaskIntoConstraints = false
-        self.view.addSubview(self.headerLabel)
 
         let layout = UICollectionViewFlowLayout()
         layout.minimumInteritemSpacing = 10.0
@@ -90,17 +84,13 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
         self.view.addSubview(self.emptyLabel)
 
         NSLayoutConstraint.activate([
-            self.headerLabel.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 10.0),
-            self.headerLabel.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 20.0),
-            self.headerLabel.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -20.0),
-            self.collectionView.topAnchor.constraint(equalTo: self.headerLabel.bottomAnchor, constant: 6.0),
+            self.collectionView.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 10.0),
             self.collectionView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
             self.collectionView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
             self.collectionView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
             self.emptyLabel.centerXAnchor.constraint(equalTo: self.view.centerXAnchor),
             self.emptyLabel.centerYAnchor.constraint(equalTo: self.view.centerYAnchor)
         ])
-        self.updateHeader()
         self.updateBalance()
         self.balanceDisposable = (AstraOwnProfile.changes
         |> deliverOnMainQueue).start(next: { [weak self] _ in
@@ -147,13 +137,6 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
 
     private func updateBalance() {
         self.navigationItem.rightBarButtonItem = astraVisualStarsBarItem(context: self.context, theme: self.presentationData.theme)
-    }
-
-    private func updateHeader() {
-        self.headerLabel.text = self.text(
-            "Подарки видны в AstraGram",
-            "The gifts show in AstraGram"
-        )
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -276,7 +259,7 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
         case .given:
             astraNoteStars(.given, gift.price, user: peer.id, gift: gift.title, accountPeerId: accountPeerId)
             AstraHaptics.success()
-            text = isRussian ? "Подарок для \(name) уже в профиле: его видят пользователи AstraGram" : "The gift is on \(name)'s profile: AstraGram users see it"
+            text = isRussian ? "Подарок для \(name) уже в профиле" : "The gift is on \(name)'s profile"
         case .limit:
             text = isRussian ? "Сейчас подарить нельзя: можно до 20 подарков в день, до 10 одному человеку и до 100 в одном профиле" : "Can't give it now: up to 20 gifts a day, 10 to one person and 100 on one profile"
         case .failed:
@@ -325,7 +308,7 @@ public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: Engine
                 return
             }
             if AstraStreakBot.isLinked(accountPeerId: peerId) {
-                astraToast(context: context, isRussian ? "Подарок в вашем профиле: его видят пользователи AstraGram" : "The gift is on your profile: AstraGram users see it")
+                astraToast(context: context, isRussian ? "Подарок в вашем профиле" : "The gift is on your profile")
             } else {
                 astraToast(context: context, isRussian ? "Подарок в вашем профиле. Другие увидят его, когда вы включите подключение к серверу AstraGram" : "The gift is on your profile. Others see it once the AstraGram server connection is on")
             }
@@ -619,7 +602,7 @@ private func astraTakeBackVisualGift(context: AccountContext, peerId: EnginePeer
         astraConfirm(
             context: context,
             title: isRussian ? "Забрать подарок?" : "Take the gift back?",
-            text: isRussian ? "Подарок исчезнет из профиля \(name), а звёзды AstraGram вернутся вам. Сообщение о подарке останется в чате." : "The gift leaves \(name)'s profile, and its AstraGram Stars come back to you. The message about it stays in the chat.",
+            text: isRussian ? "Подарок исчезнет из профиля \(name), а звёзды вернутся вам. Сообщение о подарке останется в чате." : "The gift leaves \(name)'s profile, and its Stars come back to you. The message about it stays in the chat.",
             action: isRussian ? "Забрать" : "Take Back",
             confirmed: {
                 AstraVisualGifts.takeBack(context: context, peerId: peerId, received: received, completion: { result in
@@ -627,7 +610,7 @@ private func astraTakeBackVisualGift(context: AccountContext, peerId: EnginePeer
                     switch result {
                     case .taken:
                         AstraHaptics.success()
-                        text = isRussian ? "Подарок забран, звёзды AstraGram вернулись" : "The gift is taken back, and its AstraGram Stars are yours again"
+                        text = isRussian ? "Подарок забран, звёзды вернулись" : "The gift is taken back, and its Stars are yours again"
                     case .upgraded:
                         text = isRussian ? "Этот подарок уже улучшили: забрать его нельзя" : "The gift has been upgraded: it can't be taken back"
                     case .gone:
