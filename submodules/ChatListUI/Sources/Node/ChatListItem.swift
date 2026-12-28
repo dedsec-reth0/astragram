@@ -3744,10 +3744,15 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         if case let .channel(channel) = itemPeer.peer, channel.flags.contains(.isMonoforum) {
                             titleBadgeText = item.presentationData.strings.ChatList_MonoforumLabel
                         }
-                        titleAttributedString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)
+                        var nameString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)
+                        // AstraGram: the name's Plus colours.
+                        if let mainPeer = itemPeer.chatMainPeer, mainPeer.id != item.context.account.peerId, textColor === theme.titleColor {
+                            nameString = astraPlusTitle(nameString, peer: mainPeer, accountPeerId: item.context.account.peerId, isDark: item.presentationData.theme.overallDarkAppearance)
+                        }
+                        titleAttributedString = nameString
                         // AstraGram: the streak (огонёк) beside the name.
                         if let mainPeerId = itemPeer.chatMainPeer?.id, mainPeerId.namespace == Namespaces.Peer.CloudUser, let streak = AstraStreak.cached(accountPeerId: item.context.account.peerId, peerId: mainPeerId), streak.displayCount > 0 {
-                            let titleWithStreak = NSMutableAttributedString(attributedString: NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor))
+                            let titleWithStreak = NSMutableAttributedString(attributedString: nameString)
                             let streakColor = streak.restorableDay != nil ? theme.messageTextColor : UIColor(rgb: 0xFF7A1A)
                             titleWithStreak.append(NSAttributedString(string: " 🔥\(streak.displayCount)", font: titleFont, textColor: streakColor))
                             titleAttributedString = titleWithStreak
@@ -4003,9 +4008,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 currentCredibilityIconContent = .premium(color: item.presentationData.theme.list.itemAccentColor)
                             }
                             
-                            // AstraGram: the badge of a user who uses AstraGram, in place of the Premium star.
-                            if peer.astraUsesAstraGram && !peer.isScam && !peer.isFake {
-                                currentCredibilityIconContent = .astraGram
+                            // AstraGram: the badge of a user who uses AstraGram, or their Plus badge, in place of the Premium star.
+                            if let mark = EmojiStatusComponent.Content.astraMark(peer: peer, accountPeerId: item.context.account.peerId) {
+                                currentCredibilityIconContent = mark
                             }
                             if peer.isVerified {
                                 currentCredibilityIconContent = .verified(fillColor: item.presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: item.presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .compact)
@@ -4040,9 +4045,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         currentCredibilityIconContent = .premium(color: item.presentationData.theme.list.itemAccentColor)
                     }
                     
-                    // AstraGram: the badge of a user who uses AstraGram, in place of the Premium star.
-                    if peer.astraUsesAstraGram && !peer.isScam && !peer.isFake {
-                        currentCredibilityIconContent = .astraGram
+                    // AstraGram: the badge of a user who uses AstraGram, or their Plus badge, in place of the Premium star.
+                    if let mark = EmojiStatusComponent.Content.astraMark(peer: peer, accountPeerId: item.context.account.peerId) {
+                        currentCredibilityIconContent = mark
                     }
                     if peer.isVerified {
                         currentCredibilityIconContent = .verified(fillColor: item.presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: item.presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .compact)

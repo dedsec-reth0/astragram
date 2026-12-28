@@ -986,8 +986,8 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                     }
                     
                     // AstraGram: the badge of a user who uses AstraGram, in place of the Premium star.
-                    if peer.astraUsesAstraGram && !peer.isScam && !peer.isFake {
-                        credibilityStatusIcon = .astraGram
+                    if let mark = EmojiStatusComponent.Content.astraMark(peer: peer, accountPeerId: item.context.account.peerId, showsOwn: true) {
+                        credibilityStatusIcon = mark
                     }
                     if peer.isVerified {
                         credibilityStatusIcon = .verified(fillColor: item.presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: item.presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .compact)
@@ -1087,6 +1087,10 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                             titleAttributedString = NSAttributedString(string: lastName, font: titleBoldFont, textColor: textColor)
                         } else {
                             titleAttributedString = NSAttributedString(string: item.presentationData.strings.User_DeletedAccount, font: titleBoldFont, textColor: textColor)
+                        }
+                        // AstraGram: the name's Plus colours. One's own row may say "Saved Messages".
+                        if let title = titleAttributedString, peer.id != item.context.account.peerId || item.peerMode == .memberList {
+                            titleAttributedString = astraPlusTitle(title, peer: peer, accountPeerId: item.context.account.peerId, isDark: item.presentationData.theme.overallDarkAppearance)
                         }
                     } else if case let .legacyGroup(group) = peer {
                         titleAttributedString = NSAttributedString(string: group.title, font: titleBoldFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor)
