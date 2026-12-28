@@ -95,6 +95,7 @@ final class WidgetDataContext {
     private var disposable: Disposable?
     private var widgetPresentationDataDisposable: Disposable?
     private var notificationPresentationDataDisposable: Disposable?
+    private var hiddenChatsDisposable: Disposable?
     
     init(basePath: String, inForeground: Signal<Bool, NoError>, activeAccounts: Signal<[Account], NoError>, presentationData: Signal<PresentationData, NoError>, appLockContext: AppLockContextImpl) {
         self.reloadManager = WidgetReloadManager(inForeground: inForeground)
@@ -258,6 +259,18 @@ final class WidgetDataContext {
             self?.reloadManager.requestReload()
         })
         
+        // AstraGram: the widget leaves hidden chats out, but only when it is drawn again.
+        self.hiddenChatsDisposable = (activeAccounts
+        |> map { accounts in accounts.map { $0.peerId.toInt64() } }
+        |> distinctUntilChanged
+        |> mapToSignal { accountPeerIds -> Signal<[[Int64]], NoError> in
+            return combineLatest(accountPeerIds.map { AstraHiddenChats.changesByAnyPasscode(accountPeerId: $0) })
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.reloadManager.requestReload()
+        })
+        
         self.widgetPresentationDataDisposable = (presentationData
         |> map { presentationData -> WidgetPresentationData in
             return WidgetPresentationData(
@@ -327,5 +340,6 @@ final class WidgetDataContext {
         self.disposable?.dispose()
         self.widgetPresentationDataDisposable?.dispose()
         self.notificationPresentationDataDisposable?.dispose()
+        self.hiddenChatsDisposable?.dispose()
     }
 }

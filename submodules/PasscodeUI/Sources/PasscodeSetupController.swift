@@ -151,6 +151,11 @@ public final class PasscodeSetupController: ViewController {
         self.controllerNode.checkPasscode = { [weak self] passcode in
             self?.authentication?.submit(passcode)
         }
+        // Opened for a second passcode, the screen starts with the main one's kind, not with digits. Elsewhere the button
+        // comes with the choice of the kind.
+        if case .setup(_, .alphanumeric) = self.mode {
+            self.navigationItem.rightBarButtonItem = self.nextAction
+        }
         if let authentication {
             if case let .entry(challenge) = self.mode, challenge.passcodeKind == .alphanumeric {
                 self.navigationItem.rightBarButtonItem = self.nextAction
