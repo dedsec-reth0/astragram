@@ -79,6 +79,8 @@ final class AstraGramTransferTests: XCTestCase {
             for isIncoming in [true, false] {
                 XCTAssertTrue(AstraGramTransfer.serviceText(amount: "5 Gram", isIncoming: isIncoming, peerName: "Ann", isRussian: isRussian).contains("AstraGram"))
             }
+            // Whoever got it did not set it up: they are always told what it is.
+            XCTAssertTrue(AstraGramTransfer.serviceText(amount: "5 Gram", isIncoming: true, peerName: "Ann", isRussian: isRussian).contains(isRussian ? "игровые" : "play"))
         }
     }
 }

@@ -3425,10 +3425,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     }
 
     private func astraExplainVisualCheck() {
-        guard let isOwn = self.astraVisualCheckIsOwn, let strings = self.presentationData?.strings else {
+        guard let isOwn = self.astraVisualCheckIsOwn else {
             return
         }
-        astraToast(context: self.context, AstraStrings(strings).visualCheckExplanation(style: self.astraCheckStyle, isOwn: isOwn))
+        astraShowCheckCard(context: self.context, style: self.astraCheckStyle, isOwn: isOwn)
     }
 
     private func walletBalanceCutoutIcon(color: UIColor) -> UIImage? {

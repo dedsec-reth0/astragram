@@ -142,7 +142,8 @@ private final class SheetContent: Component {
                 descriptionTextString = component.astraNote ?? environment.strings.ProfileLevelInfo_OtherDescription(component.peer.compactDisplayTitle).string
             }
             if component.peer.id == component.context.account.peerId, let astraNote = component.astraNote {
-                secondaryDescriptionTextString = astraNote
+                // Empty: the user's own rating needs no words, and Telegram's about the pending points are not about it.
+                secondaryDescriptionTextString = astraNote.isEmpty ? nil : astraNote
             }
             
             var titleItems: [AnimatedTextComponent.Item] = []

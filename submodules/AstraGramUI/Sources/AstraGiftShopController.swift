@@ -7,6 +7,7 @@ import TelegramPresentationData
 import AccountContext
 import ComponentFlow
 import GiftItemComponent
+import PresentationDataUtils
 import UndoUI
 
 /// AstraGram: the gift shop. Every gift Telegram sells (sold-out ones included) in a grid, for the made-up Stars the user
@@ -421,6 +422,8 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         func text(_ ru: String, _ en: String) -> String {
             return isRussian ? ru : en
         }
+        // Telegram's own words, icons and order wherever its menu has the same item.
+        let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
         // After the gift's screen has gone.
         let later: (@escaping () -> Void) -> () -> Void = { f in
             return {
@@ -432,7 +435,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         }, isWorn: isWorn, setHidden: { hidden in
             AstraVisualGifts.setHidden(context: context, entry: entry, hidden: hidden, completion: { result in
                 if case .done = result {
-                    astraToast(context: context, hidden ? text("Подарок скрыт: его видите только вы", "The gift is hidden: only you see it") : text("Подарок снова виден в профиле", "The gift shows on your profile again"))
+                    astraGiftToast(context: context, item: item, hidden ? strings.Gift_Hidden_NewText : strings.Gift_Displayed_NewText)
                 } else {
                     astraChangeFailed(context: context, result, isRussian: isRussian)
                 }
@@ -441,17 +444,21 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         action.note = AstraOwnProfile.showsMark(isOwn: true) ? AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).visualGiftNote : nil
         action.price = entry.meta.unique == nil ? nil : AstraOwnProfile.values(accountPeerId: accountPeerId).giftPrices?[entry.ref].map { astraPriceText(context: context, $0) }
         var menu: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
-        menu.append((isWorn ? text("Снять", "Take Off") : text("Носить", "Wear"), isWorn ? "Premium/Collectible/Unwear" : "Premium/Collectible/Wear", false, later {
-            astraWearVisualGift(context: context, entry: isWorn ? nil : entry)
-        }))
         if !entry.meta.isHidden {
-            menu.append((entry.meta.isPinned ? text("Открепить", "Unpin") : text("Закрепить", "Pin"), entry.meta.isPinned ? "Chat/Context Menu/Unpin" : "Chat/Context Menu/Pin", false, later {
+            menu.append((entry.meta.isPinned ? strings.PeerInfo_Gifts_Context_Unpin : strings.PeerInfo_Gifts_Context_Pin, entry.meta.isPinned ? "Chat/Context Menu/Unpin" : "Chat/Context Menu/Pin", false, later {
                 AstraVisualGifts.setPinned(context: context, entry: entry, pinned: !entry.meta.isPinned, completion: { result in
-                    astraChangeFailed(context: context, result, isRussian: isRussian)
+                    if case .done = result {
+                        astraPinToast(context: context, item: item, isPinned: !entry.meta.isPinned)
+                    } else {
+                        astraChangeFailed(context: context, result, isRussian: isRussian)
+                    }
                 })
             }))
         }
-        menu.append((entry.meta.isHidden ? text("Показать в профиле", "Show on Profile") : text("Скрыть из профиля", "Hide from Profile"), entry.meta.isHidden ? "Peer Info/ShowIcon" : "Peer Info/HideIcon", false, later {
+        menu.append((isWorn ? text("Снять", "Take Off") : strings.PeerInfo_Gifts_Context_Wear, isWorn ? "Premium/Collectible/Unwear" : "Peer Info/WearIcon", false, later {
+            astraWearVisualGift(context: context, entry: isWorn ? nil : entry)
+        }))
+        menu.append((entry.meta.isHidden ? strings.PeerInfo_Gifts_Context_Show : strings.PeerInfo_Gifts_Context_Hide, entry.meta.isHidden ? "Peer Info/ShowIcon" : "Peer Info/HideIcon", false, later {
             action.setHidden?(!entry.meta.isHidden)
         }))
         // The admin picks the upgrade's model, pattern, backdrop and number by hand.
@@ -460,7 +467,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                 astraAdminUpgrade(context: context, entry: entry)
             }))
         }
-        menu.append((text("Скрафтить", "Craft"), "Premium/Collectible/Wear", false, later {
+        menu.append((strings.Gift_View_Context_Craft, "Premium/Craft/Craft", false, later {
             // The gift as it is now: the screen keeps this menu after an upgrade.
             let current = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == entry.ref }) ?? entry
             guard current.meta.unique != nil else {
@@ -470,9 +477,9 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             astraCraftVisualGift(context: context, entry: current, push: push)
         }))
         // Only an ordinary gift is given: whoever has it upgrades it.
-        let transferIcon = "Chat/Context Menu/Replace"
+        let transferIcon = "Peer Info/TransferIcon"
         if entry.meta.unique == nil {
-            menu.append((text("Передать", "Transfer"), transferIcon, false, later {
+            menu.append((strings.PeerInfo_Gifts_Context_Transfer, transferIcon, false, later {
                 // The gift as it is now: the screen keeps this menu after an upgrade.
                 let current = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).first(where: { $0.ref == entry.ref }) ?? entry
                 guard current.meta.unique == nil else {
@@ -494,26 +501,21 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         if entry.meta.unique != nil {
             menu.append(contentsOf: upgradedItems)
         }
-        menu.append((text("Убрать навсегда", "Remove for Good"), "Chat/Context Menu/Delete", true, later {
-            let alert = UIAlertController(
-                title: text("Убрать подарок навсегда?", "Remove the gift for good?"),
-                message: text("Подарок исчезнет из профиля, вернуть его и звёзды будет нельзя. Чтобы его не видели другие, подарок можно скрыть.", "The gift leaves your profile, and neither it nor its stars can be brought back. To keep it from others, you can hide it instead."),
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: text("Отмена", "Cancel"), style: .cancel))
-            alert.addAction(UIAlertAction(title: text("Убрать", "Remove"), style: .destructive, handler: { _ in
+        menu.append((strings.Gift_View_Context_Delete, "Chat/Context Menu/Delete", true, later {
+            astraConfirm(context: context, title: strings.Gift_Delete_Title, text: strings.Gift_Delete_Text, action: strings.Common_Delete, confirmed: {
                 if let received = entry.received {
                     AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { removed in
-                        if !removed {
+                        if removed {
+                            astraGiftToast(context: context, item: item, strings.Gift_Delete_Success)
+                        } else {
                             astraChangeFailed(context: context, .failed, isRussian: isRussian)
                         }
                     })
                 } else {
                     AstraVisualGifts.removeMine(context: context, gift: entry.gift)
+                    astraGiftToast(context: context, item: item, strings.Gift_Delete_Success)
                 }
-            }))
-            alert.astraFollowTheme(context)
-            astraPresent(alert)
+            })
         }))
         action.menu = menu
         var menuAfterUpgrade = menu
@@ -606,31 +608,29 @@ private func astraTakeBackVisualGift(context: AccountContext, peerId: EnginePeer
     let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
     |> deliverOnMainQueue).start(next: { peer in
         let name = peer?.compactDisplayTitle ?? ""
-        let alert = UIAlertController(
+        astraConfirm(
+            context: context,
             title: isRussian ? "Забрать подарок?" : "Take the gift back?",
-            message: isRussian ? "Подарок исчезнет из профиля \(name), а звёзды AstraGram вернутся вам. Сообщение о подарке останется в чате." : "The gift leaves \(name)'s profile, and its AstraGram Stars come back to you. The message about it stays in the chat.",
-            preferredStyle: .alert
+            text: isRussian ? "Подарок исчезнет из профиля \(name), а звёзды AstraGram вернутся вам. Сообщение о подарке останется в чате." : "The gift leaves \(name)'s profile, and its AstraGram Stars come back to you. The message about it stays in the chat.",
+            action: isRussian ? "Забрать" : "Take Back",
+            confirmed: {
+                AstraVisualGifts.takeBack(context: context, peerId: peerId, received: received, completion: { result in
+                    let text: String
+                    switch result {
+                    case .taken:
+                        AstraHaptics.success()
+                        text = isRussian ? "Подарок забран, звёзды AstraGram вернулись" : "The gift is taken back, and its AstraGram Stars are yours again"
+                    case .upgraded:
+                        text = isRussian ? "Этот подарок уже улучшили: забрать его нельзя" : "The gift has been upgraded: it can't be taken back"
+                    case .gone:
+                        text = isRussian ? "Этого подарка в профиле уже нет" : "The gift is no longer on the profile"
+                    case .failed:
+                        text = isRussian ? "Не получилось забрать. Проверьте интернет и попробуйте ещё раз" : "Couldn't take it back. Check the connection and try again"
+                    }
+                    astraToast(context: context, text)
+                })
+            }
         )
-        alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: isRussian ? "Забрать" : "Take Back", style: .destructive, handler: { _ in
-            AstraVisualGifts.takeBack(context: context, peerId: peerId, received: received, completion: { result in
-                let text: String
-                switch result {
-                case .taken:
-                    AstraHaptics.success()
-                    text = isRussian ? "Подарок забран, звёзды AstraGram вернулись" : "The gift is taken back, and its AstraGram Stars are yours again"
-                case .upgraded:
-                    text = isRussian ? "Этот подарок уже улучшили: забрать его нельзя" : "The gift has been upgraded: it can't be taken back"
-                case .gone:
-                    text = isRussian ? "Этого подарка в профиле уже нет" : "The gift is no longer on the profile"
-                case .failed:
-                    text = isRussian ? "Не получилось забрать. Проверьте интернет и попробуйте ещё раз" : "Couldn't take it back. Check the connection and try again"
-                }
-                astraToast(context: context, text)
-            })
-        }))
-        alert.astraFollowTheme(context)
-        astraPresent(alert)
     })
 }
 
@@ -768,6 +768,53 @@ public func astraToast(context: AccountContext, _ text: String) {
     context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
 }
 
+/// Telegram's toast with the gift's animation.
+private func astraGiftToast(context: AccountContext, item: ProfileGiftsContext.State.StarGift, _ text: String) {
+    var file: TelegramMediaFile?
+    switch item.gift {
+    case let .generic(gift):
+        file = gift.file
+    case let .unique(gift):
+        for attribute in gift.attributes {
+            if case let .model(_, model, _, _) = attribute {
+                file = model
+            }
+        }
+    }
+    guard let file else {
+        astraToast(context: context, text)
+        return
+    }
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .sticker(context: context, file: file, loop: false, title: nil, text: text, undoText: nil, customAction: nil), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
+}
+
+/// Telegram's toast of a pinned or an unpinned gift.
+private func astraPinToast(context: AccountContext, item: ProfileGiftsContext.State.StarGift, isPinned: Bool) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = presentationData.strings
+    var title: String?
+    var text = strings.PeerInfo_Gifts_ToastUnpinned_Text
+    if isPinned {
+        title = strings.PeerInfo_Gifts_ToastPinned_Title
+        if case let .unique(gift) = item.gift {
+            title = strings.PeerInfo_Gifts_ToastPinned_TitleNew("\(gift.title) #\(gift.number)").string
+        }
+        text = strings.PeerInfo_Gifts_ToastPinned_Text
+    }
+    context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .universal(animation: isPinned ? "anim_toastpin" : "anim_toastunpin", scale: 0.06, colors: [:], title: title, text: text, customUndoText: nil, timeout: 5), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
+}
+
+/// Telegram's alert before something that cannot be undone.
+private func astraConfirm(context: AccountContext, title: String, text: String, action: String, confirmed: @escaping () -> Void) {
+    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+    let alert = textAlertController(context: context, title: title, text: text, actions: [
+        TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
+        TextAlertAction(type: .destructiveAction, title: action, action: confirmed)
+    ])
+    context.sharedContext.mainWindow?.present(alert, on: .root, blockInteraction: false, completion: {})
+}
+
 private func astraPresent(_ controller: UIViewController) {
     guard let top = astraTopViewController() else {
         return
@@ -808,16 +855,9 @@ private func astraWearVisualGift(context: AccountContext, entry: AstraVisualGift
         }
         AstraHaptics.success()
         // What people without AstraGram see is the account's own Telegram status, set apart from the gift.
-        let alert = UIAlertController(
-            title: isRussian ? "Подарок надет" : "Gift On",
-            message: isRussian
-                ? "Пользователи AstraGram видят этот подарок рядом с вашим именем. Остальные видят ваш обычный статус Telegram — его можно выбрать отдельно: нажмите на статус рядом со своим именем в профиле или в списке чатов."
-                : "AstraGram users see this gift beside your name. Everyone else sees your own Telegram status — pick it separately: tap the status beside your name on your profile or in the chat list.",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
-        alert.astraFollowTheme(context)
-        astraPresent(alert)
+        astraToast(context: context, isRussian
+            ? "Подарок теперь рядом с вашим именем. В обычном Telegram остаётся ваш прежний статус"
+            : "The gift is now beside your name. The regular Telegram app keeps showing your own status")
     })
 }
 

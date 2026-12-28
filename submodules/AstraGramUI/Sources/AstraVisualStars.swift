@@ -54,50 +54,53 @@ enum AstraVisualStars {
         return digits
     }
 
-    /// "1 250 звёзд", for the system's alerts, which draw no star; `cost` is what something costs ("стоит 21 звезду").
-    private static func text(_ stars: Int64, isRussian: Bool, cost: Bool = false) -> String {
-        guard isRussian else {
-            return "\(number(stars)) \(stars == 1 ? "star" : "stars")"
-        }
-        let word: String
-        if (11 ... 14).contains(stars % 100) {
-            word = "звёзд"
-        } else {
-            switch stars % 10 {
-            case 1:
-                word = cost ? "звезду" : "звезда"
-            case 2, 3, 4:
-                word = "звезды"
-            default:
-                word = "звёзд"
-            }
-        }
-        return "\(number(stars)) \(word)"
-    }
-
     /// Whether the balance covers `price`; when it does not, says so.
     static func covers(_ price: Int64, context: AccountContext) -> Bool {
         let balance = AstraVisualStars.balance(accountPeerId: context.account.peerId)
         if balance >= price {
             return true
         }
-        let isRussian = astraIsRussian(context)
-        let alert = UIAlertController(
-            title: isRussian ? "Не хватает звёзд" : "Not Enough Stars",
-            message: isRussian ? "Подарок стоит \(text(price, isRussian: true, cost: true)), у вас \(text(balance, isRussian: true)). Настоящие звёзды не тратятся." : "The gift costs \(text(price, isRussian: false)), you have \(text(balance, isRussian: false)). Real Stars are not spent.",
-            preferredStyle: .alert
-        )
-        // The balance is set in AstraGram's own settings only; nothing here opens a purchase or a top-up.
-        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let strings = AstraStrings(presentationData.strings)
+        let title = strings.cardStarsNeeded(number(price - balance))
+        let message = strings.cardStarsNeededText(price: number(price), balance: number(balance))
+        // Telegram opens its purchase here. This balance is not bought: adding to it asks for the number, as the settings do.
+        guard let top = astraGiftSheet() else {
+            astraShowCard(context: context, AstraCard(
+                header: .icon(name: "Premium/Stars/StarLarge", color: UIColor(rgb: 0xffb200)),
+                title: title,
+                text: message,
+                button: AstraCard.Action(title: strings.moneyTopUp, run: {
+                    astraEditOwnStars(context: context)
+                })
+            ))
+            return false
+        }
+        // A card shows under a sheet of UIKit's.
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: strings.moneyTopUp, style: .default, handler: { [weak top] _ in
+            top?.dismiss(animated: true, completion: {
+                astraEditOwnStars(context: context)
+            })
+        }))
         alert.astraFollowTheme(context)
-        astraTopViewController()?.present(alert, animated: true)
+        top.present(alert, animated: true)
         return false
     }
 }
 
+/// The gift shop or the gift's sheet, when one of them is on top.
+private func astraGiftSheet() -> UINavigationController? {
+    guard let top = astraTopViewController() as? UINavigationController, top.viewControllers.first is AstraGiftShopController || top.viewControllers.first is AstraGiftSheetController else {
+        return nil
+    }
+    return top
+}
+
 /// A toast, or an alert over a sheet of UIKit's (the gift shop, the gift's sheet): a toast shows under it.
 func astraSay(context: AccountContext, _ text: String) {
-    guard let top = astraTopViewController() as? UINavigationController, top.viewControllers.first is AstraGiftShopController || top.viewControllers.first is AstraGiftSheetController else {
+    guard let top = astraGiftSheet() else {
         astraToast(context: context, text)
         return
     }

@@ -53,9 +53,9 @@ public enum AstraGramTransfer {
     /// The line above the card, in place of Telegram's.
     public static func serviceText(amount: String, isIncoming: Bool, peerName: String, isRussian: Bool) -> String {
         if isRussian {
-            return isIncoming ? "\(peerName): вам \(amount) в AstraGram. Это игровые Gram" : "Вы отправили \(amount) в AstraGram. Это игровые Gram"
+            return isIncoming ? "\(peerName): вам \(amount) в AstraGram. Это игровые Gram" : "Вы отправили \(amount) в AstraGram"
         } else {
-            return isIncoming ? "\(peerName) sent you \(amount) in AstraGram. This is play Gram" : "You sent \(amount) in AstraGram. This is play Gram"
+            return isIncoming ? "\(peerName) sent you \(amount) in AstraGram. This is play Gram" : "You sent \(amount) in AstraGram"
         }
     }
 
