@@ -16,6 +16,8 @@ pub struct Settings {
     /// The phone whose signature is kept fresh.
     pub udid: Option<String>,
     pub auto_renew: bool,
+    /// The build this program put on that phone. Another one there came from AltStore, Xcode or the like.
+    pub installed_build: Option<u64>,
     /// When the signature ends, as last seen on the phone. Seconds since 1970.
     pub expires: Option<u64>,
     /// "ru" or "en", for the notifications, which the page does not write.

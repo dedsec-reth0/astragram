@@ -32,6 +32,10 @@ const TEXT = {
     teamText: "Если продолжить с этим, рядом появится вторая, пустая AstraGram. Чтобы сохранить чаты и удалённые сообщения, войди в тот Apple ID, с которым её ставили.",
     teamCancel: "Войти в другой Apple ID",
     teamSecond: "Поставить вторую",
+    updateTitle: "Заменить AstraGram на iPhone?",
+    updateText: (now, next) => `Сейчас стоит сборка ${now}, вместо неё встанет ${next}. Чаты останутся.`,
+    updateForeign: "Нынешнюю поставила другая программа, например AltStore или Xcode. После замены она больше не сможет продлевать AstraGram, это надо будет делать здесь. Если нужно только продлить подпись, отмени и нажми «Продлить подпись».",
+    updateGo: "Заменить",
     steps: {
       trust: "Нажми «Доверять» на iPhone, если он спросит",
       sign_in: "Вхожу в Apple ID",
@@ -107,6 +111,10 @@ const TEXT = {
     teamText: "Going on with this one adds a second, empty AstraGram. To keep your chats and deleted messages, sign in with the Apple ID it was installed with.",
     teamCancel: "Use the other Apple ID",
     teamSecond: "Install a second one",
+    updateTitle: "Replace AstraGram on the iPhone?",
+    updateText: (now, next) => `Build ${now} is there now, ${next} will take its place. Your chats stay.`,
+    updateForeign: "Another program, such as AltStore or Xcode, installed the current one. After this it can no longer renew AstraGram, and you will have to do it here. If you only want to renew the signature, cancel and use the renew button.",
+    updateGo: "Replace",
     steps: {
       trust: "Tap Trust on the iPhone if it asks",
       sign_in: "Signing in to your Apple ID",

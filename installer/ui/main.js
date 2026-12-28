@@ -57,6 +57,10 @@ function draw() {
   $("install").disabled = state.busy || !phone();
   $("renew").hidden = !email || !installed;
   $("renew").disabled = state.busy;
+  // With the newest build there already, the likely wish is to renew.
+  const newest = !!installed && installed.build >= (state.latest?.build ?? Infinity);
+  $("install").className = newest ? "secondary" : "primary";
+  $("renew").className = newest ? "primary" : "secondary";
 }
 
 function showStep(name, percent) {
@@ -93,12 +97,21 @@ async function work(first, action) {
     await action();
   } catch (e) {
     if (e?.kind === "other_team") $("team-dialog").showModal();
+    else if (e?.kind === "confirm_update") await askUpdate();
     else fail(e);
   }
   state.busy = false;
   $("progress").hidden = true;
   state.settings = await invoke("get_settings");
   draw();
+}
+
+async function askUpdate() {
+  await inspect(state.chosen);
+  const now = app(state.chosen)?.build;
+  $("update-text").textContent = t.updateText(now ?? "?", state.latest?.build ?? "?");
+  $("update-foreign").hidden = state.settings.udid === state.chosen && state.settings.installedBuild === now;
+  $("update-dialog").showModal();
 }
 
 async function inspect(udid) {
@@ -132,14 +145,16 @@ async function lookForPhones() {
   setTimeout(lookForPhones, 3000);
 }
 
-const install = (allowSecond) => work("trust", async () => {
+const install = (allowSecond, confirmed) => work("trust", async () => {
   const udid = state.chosen;
-  await invoke("install_app", { udid, allowSecond });
+  await invoke("install_app", { udid, allowSecond, confirmed });
   await inspect(udid);
   say(t.installed);
 });
 
-$("install").onclick = () => install(false);
+$("install").onclick = () => install(false, false);
+$("update-cancel").onclick = () => $("update-dialog").close();
+$("update-go").onclick = () => { $("update-dialog").close(); install(false, true); };
 $("renew").onclick = () => work("renew", async () => {
   const udid = state.chosen;
   const installed = await invoke("renew_now", { udid });
@@ -157,7 +172,7 @@ $("sign-in").onsubmit = (event) => {
 };
 $("sign-out").onclick = () => work("sign_in", () => invoke("sign_out"));
 $("team-cancel").onclick = () => { $("team-dialog").close(); work("sign_in", () => invoke("sign_out")); };
-$("team-second").onclick = () => { $("team-dialog").close(); install(true); };
+$("team-second").onclick = () => { $("team-dialog").close(); install(true, true); };
 
 function setLanguage(language) {
   state.settings.language = language;

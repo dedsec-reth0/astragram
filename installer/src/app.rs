@@ -136,18 +136,22 @@ async fn allow_wifi(udid: &str) {
 
 /// Installs or updates. The bundle ID and the App Group depend only on the Apple ID, so chats installed by AltStore or
 /// Xcode with the same one stay. With another one a second, empty AstraGram would appear, hence `allow_second`.
+/// Nothing is replaced before the person has said yes: `confirmed`.
 #[tauri::command]
-async fn install_app(app: AppHandle, state: tauri::State<'_, State>, udid: String, allow_second: bool) -> Result<Installed> {
+async fn install_app(app: AppHandle, state: tauri::State<'_, State>, udid: String, allow_second: bool, confirmed: bool) -> Result<Installed> {
     step(&app, "trust", None);
     phone::ensure_trusted(&udid).await?;
     allow_wifi(&udid).await;
+    let before = phone::installed(&udid).await?;
+    if !confirmed && !before.is_empty() {
+        return Err(AppError::new("confirm_update", "AstraGram is already on the iPhone"));
+    }
 
     step(&app, "sign_in", None);
     let mut slot = state.session.lock().await;
     let settings = settings::load(&app);
     let session = account::session(&app, &mut slot, settings.email.as_deref(), true).await?;
     let team = session.sideloader.get_team().await?;
-    let before = phone::installed(&udid).await?;
     if !allow_second && !before.is_empty() && before.iter().all(|i| i.team != team.team_id) {
         return Err(AppError::new("other_team", "installed with another Apple ID"));
     }
@@ -172,6 +176,7 @@ async fn install_app(app: AppHandle, state: tauri::State<'_, State>, udid: Strin
     let after = phone::installed(&udid).await?.into_iter().find(|i| i.team == team.team_id);
     let after = after.ok_or_else(|| AppError::new("phone", "the iPhone does not list AstraGram after the install"))?;
     *state.paused.lock().unwrap() = false;
+    settings::update(&app, |s| s.installed_build = Some(after.build))?;
     renew::remember(&app, &udid, &after)?;
     Ok(after)
 }
