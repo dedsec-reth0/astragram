@@ -181,6 +181,19 @@ enum ChatTitleCredibilityIcon: Equatable {
     case emojiStatus(PeerEmojiStatus)
     /// AstraGram: the user uses AstraGram.
     case astraGram
+    /// AstraGram: the user wears the Plus badge, in these colours.
+    case astraPlus([Int32]?)
+
+    /// AstraGram: the mark of the chat's user (see `EmojiStatusComponent.Content.astraMark`).
+    static func astraMark(peer: EnginePeer, accountPeerId: EnginePeer.Id) -> ChatTitleCredibilityIcon? {
+        if peer.isScam || peer.isFake {
+            return nil
+        }
+        if let look = AstraPlus.look(peerId: peer.id, accountPeerId: accountPeerId), look.hasBadge {
+            return .astraPlus(look.name)
+        }
+        return peer.astraUsesAstraGram ? .astraGram : nil
+    }
 }
 
 public final class ChatTitleView: UIView, NavigationBarTitleView {
@@ -326,8 +339,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                     }
                                     
                                     // AstraGram: the badge of a user who uses AstraGram, in place of the Premium star.
-                                    if peer.astraUsesAstraGram && !peer.isScam && !peer.isFake {
-                                        titleCredibilityIcon = .astraGram
+                                    if let mark = ChatTitleCredibilityIcon.astraMark(peer: EnginePeer(peer), accountPeerId: self.context.account.peerId) {
+                                        titleCredibilityIcon = mark
                                     }
                                     if peer.isVerified {
                                         titleCredibilityIcon = .verified
@@ -946,6 +959,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             titleCredibilityContent = .premium(color: self.theme.list.itemAccentColor)
         case .astraGram:
             titleCredibilityContent = .astraGram
+        case let .astraPlus(name):
+            titleCredibilityContent = .astraPlus(name: name)
         case .verified:
             titleCredibilityContent = .verified(fillColor: self.theme.list.itemCheckColors.fillColor, foregroundColor: self.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
         case .fake:
@@ -966,6 +981,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             titleVerifiedContent = .premium(color: self.theme.list.itemAccentColor)
         case .astraGram:
             titleVerifiedContent = .astraGram
+        case let .astraPlus(name):
+            titleVerifiedContent = .astraPlus(name: name)
         case .verified:
             titleVerifiedContent = .verified(fillColor: self.theme.list.itemCheckColors.fillColor, foregroundColor: self.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
         case .fake:

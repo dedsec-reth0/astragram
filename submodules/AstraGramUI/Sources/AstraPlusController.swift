@@ -12,6 +12,7 @@ import ComponentFlow
 import ButtonComponent
 import MultilineTextComponent
 import TelegramStringFormatting
+import EmojiStatusComponent
 
 /// What the server says about the account's Plus (`/api/plus`).
 private struct AstraPlusState: Equatable {
@@ -75,6 +76,9 @@ private final class AstraPlusModel {
 
     private var isSaving = false
     private var isSaveWaiting = false
+    /// A photo or clip only this device has so far.
+    private var ownMedia: AstraPlusMedia?
+    private var isUploading = false
     /// Ends the wait for a payment when another one starts or the screen goes.
     private var paymentWait = 0
     private var isBusy = false
@@ -93,7 +97,7 @@ private final class AstraPlusModel {
         self.isLinked = ValuePromise(AstraStreakBot.isLinked(accountPeerId: accountPeerId), ignoreRepeated: true)
     }
 
-    private static let showcase = AstraPlusLook(name: AstraPlusNameColors.candy.colors, badge: AstraPlus.badge, frame: AstraPlusFrame.neon.rawValue, background: AstraPlusBackground.night.rawValue)
+    private static let showcase = AstraPlusLook(name: AstraPlusNameColors.candy.colors, badge: AstraPlus.badge, frame: AstraPlusFrame.neon.rawValue, background: AstraPlusBackground.night.rawValue, effect: "stars")
 
     private var strings: AstraStrings {
         return AstraStrings(self.context.sharedContext.currentPresentationData.with { $0 }.strings)
@@ -129,6 +133,7 @@ private final class AstraPlusModel {
             self.draft.number = state.look.number
             self.draftPromise.set(self.draft)
             self.save()
+            self.upload()
         } else if wasActive == nil {
             var look = state.look
             look.isFirst = nil
@@ -160,9 +165,7 @@ private final class AstraPlusModel {
 
     func connect() {
         let strings = self.strings
-        let alert = UIAlertController(title: strings.moneyConnectTitle, message: strings.plusConnectText(bot: AstraStreakBot.username), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
-        alert.addAction(UIAlertAction(title: strings.moneyConnect, style: .default, handler: { [weak self] _ in
+        astraConfirm(context: self.context, title: strings.moneyConnectTitle, text: strings.plusConnectText(bot: AstraStreakBot.username), action: strings.moneyConnect, isDestructive: false, confirmed: { [weak self] in
             guard let self else {
                 return
             }
@@ -172,9 +175,7 @@ private final class AstraPlusModel {
                     self?.load()
                 })
             })
-        }))
-        alert.astraFollowTheme(self.context)
-        astraTopViewController()?.present(alert, animated: true)
+        })
     }
 
     // MARK: The look
@@ -185,12 +186,89 @@ private final class AstraPlusModel {
 
     /// Shows a change at once; with Plus others see it too.
     func change(_ f: (inout AstraPlusLook) -> Void) {
+        self.tryOn(f)
+        AstraHaptics.toggle()
+        self.saveIfActive()
+    }
+
+    /// Shows a change on this screen only, such as a colour still being picked.
+    func tryOn(_ f: (inout AstraPlusLook) -> Void) {
         f(&self.draft)
         self.draftPromise.set(self.draft)
-        AstraHaptics.toggle()
+    }
+
+    func saveIfActive() {
         if self.state?.isActive == true {
             self.save()
         }
+    }
+
+    /// A photo, GIF or video behind the profile. Without Plus it stays on this screen until Plus is bought.
+    func pickMedia() {
+        let context = self.context
+        astraPickPlusMedia(context: context, completion: { [weak self] asset in
+            astraToast(context: context, AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).plusMediaPreparing)
+            AstraPlusMediaMaker.make(asset: asset, completion: { [weak self] media in
+                guard let self else {
+                    return
+                }
+                guard let media else {
+                    astraToast(context: self.context, self.strings.plusMediaUnreadable)
+                    return
+                }
+                self.ownMedia = media
+                self.tryOn {
+                    $0.media = media
+                    $0.background = nil
+                    $0.tint = nil
+                }
+                self.upload()
+            })
+        })
+    }
+
+    private func upload() {
+        guard self.state?.isActive == true, !self.isUploading, let media = self.ownMedia, self.draft.media == media else {
+            return
+        }
+        self.isUploading = true
+        AstraStreakBot.uploadPlusMedia(media, file: AstraPlusMediaStore.url(id: media.id, kind: media.kind), accountPeerId: self.context.account.peerId, completion: { [weak self] object, status in
+            Queue.mainQueue().async {
+                guard let self else {
+                    return
+                }
+                self.isUploading = false
+                let isWanted = self.draft.media == media
+                if self.ownMedia == media {
+                    self.ownMedia = nil
+                }
+                if let state = object.flatMap(AstraPlusState.init), let uploaded = state.look.media {
+                    AstraPlusMediaStore.rename(media, to: uploaded)
+                    if isWanted {
+                        self.tryOn { $0.media = uploaded }
+                    }
+                    self.apply(state)
+                    if isWanted {
+                        AstraHaptics.success()
+                        astraToast(context: self.context, self.strings.plusMediaDone)
+                    }
+                } else if isWanted {
+                    self.tryOn {
+                        $0.media = self.state?.look.media
+                        $0.background = self.state?.look.background
+                        $0.tint = self.state?.look.tint
+                    }
+                    astraToast(context: self.context, status == 429 ? self.strings.plusMediaLimit : self.strings.plusFailed)
+                }
+                if let ownMedia = self.ownMedia, self.draft.media == ownMedia {
+                    // Another one was picked meanwhile.
+                    self.upload()
+                } else if !isWanted {
+                    // Something else took its place while it was on its way.
+                    self.save()
+                }
+            }
+        })
     }
 
     /// One save at a time, so an older look cannot land after a newer one.
@@ -207,7 +285,13 @@ private final class AstraPlusModel {
         look["badge"] = self.draft.badge
         look["frame"] = self.draft.frame
         look["background"] = self.draft.background
-        self.request(["look": look], completion: { [weak self] state, _, _ in
+        look["tint"] = self.draft.tint.map { NSNumber(value: $0) }
+        look["effect"] = self.draft.effect
+        var body: [String: Any] = ["look": look]
+        if self.draft.media == nil {
+            body["media"] = false
+        }
+        self.request(body, completion: { [weak self] state, _, _ in
             guard let self else {
                 return
             }
@@ -224,6 +308,11 @@ private final class AstraPlusModel {
                 // Back to what others really see.
                 if var look = self.state?.look {
                     look.isFirst = nil
+                    if let ownMedia = self.ownMedia, self.draft.media == ownMedia {
+                        look.media = ownMedia
+                        look.background = nil
+                        look.tint = nil
+                    }
                     self.draft = look
                     self.draftPromise.set(look)
                 }
@@ -322,9 +411,7 @@ private final class AstraPlusModel {
     }
 
     private func confirm(title: String, text: String, isDestructive: Bool, body: [String: Any], done: String) {
-        let alert = UIAlertController(title: title, message: text, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
-        alert.addAction(UIAlertAction(title: title, style: isDestructive ? .destructive : .default, handler: { [weak self] _ in
+        astraConfirm(context: self.context, title: title, text: text, action: title, isDestructive: isDestructive, confirmed: { [weak self] in
             guard let self, !self.isBusy else {
                 return
             }
@@ -341,9 +428,7 @@ private final class AstraPlusModel {
                     astraToast(context: self.context, self.strings.plusFailed)
                 }
             })
-        }))
-        alert.astraFollowTheme(self.context)
-        astraTopViewController()?.present(alert, animated: true)
+        })
     }
 
     func cancelRenewal() {
@@ -366,7 +451,14 @@ private enum AstraPlusRow: Int {
     case name
     case frame
     case background
+    case effect
     case number
+}
+
+extension AstraPlusRow: ItemListItemTag {
+    func isEqual(to other: ItemListItemTag) -> Bool {
+        return (other as? AstraPlusRow) == self
+    }
 }
 
 private enum AstraPlusCommand: Int {
@@ -459,34 +551,13 @@ private enum AstraPlusEntry: ItemListNodeEntry {
         case let .row(kind, title, value):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value, sectionId: self.section, style: .blocks, action: {
                 arguments.open(kind)
-            })
+            }, tag: kind)
         case let .command(kind, title):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: kind == .refund ? .destructive : .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.run(kind)
             })
         }
     }
-}
-
-/// Lists the choices of one part of the look; nil takes it off.
-private func astraPickPlus<T: Equatable>(context: AccountContext, title: String, choices: [T], current: T?, name: (T) -> String, set: @escaping (T?) -> Void) {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    let actionSheet = ActionSheetController(presentationData: presentationData)
-    var items: [ActionSheetItem] = [ActionSheetTextItem(title: title)]
-    var all: [T?] = choices
-    all.append(nil)
-    for choice in all {
-        items.append(ActionSheetButtonItem(title: choice.map(name) ?? AstraStrings(presentationData.strings).plusNone, font: choice == current ? .bold : .default, action: { [weak actionSheet] in
-            actionSheet?.dismissAnimated()
-            set(choice)
-        }))
-    }
-    actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
-        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, font: .bold, action: { [weak actionSheet] in
-            actionSheet?.dismissAnimated()
-        })
-    ])])
-    context.sharedContext.mainWindow?.present(actionSheet, on: .root, blockInteraction: false, completion: {})
 }
 
 private func astraFullName(_ peer: EnginePeer?) -> String {
@@ -504,25 +575,100 @@ private func astraPlusNameColors(_ look: AstraPlusLook) -> AstraPlusNameColors? 
 /// screen.
 public func astraPlusController(context: AccountContext) -> ViewController {
     let model = AstraPlusModel(context: context)
+    var findRow: ((AstraPlusRow) -> ItemListDisclosureItemNode?)?
 
     let arguments = AstraPlusArguments(context: context, buy: { kind in
         model.buy(kind)
     }, open: { row in
-        let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+        let presentationStrings = context.sharedContext.currentPresentationData.with { $0 }.strings
+        let strings = AstraStrings(presentationStrings)
+        let isRussian = presentationStrings.baseLanguageCode.astraUsesRussianTexts
         let look = model.currentDraft
+        func present(_ groups: [[AstraPlusMenuChoice]]) {
+            if let node = findRow?(row) {
+                astraPresentPlusMenu(context: context, from: node, groups: groups)
+            }
+        }
+        func none(_ isSelected: Bool, _ f: @escaping (inout AstraPlusLook) -> Void) -> [AstraPlusMenuChoice] {
+            return [AstraPlusMenuChoice(title: strings.plusNone, isSelected: isSelected, icon: astraPlusMenuCheck(isSelected), action: {
+                model.change(f)
+            })]
+        }
         switch row {
         case .name:
-            astraPickPlus(context: context, title: strings.plusName, choices: AstraPlusNameColors.allCases, current: astraPlusNameColors(look), name: strings.plusNameColors, set: { value in
-                model.change { $0.name = value?.colors }
-            })
+            let current = astraPlusNameColors(look)
+            let isOwn = look.name != nil && current == nil
+            present([
+                AstraPlusNameColors.allCases.map { style in
+                    return AstraPlusMenuChoice(title: strings.plusNameColors(style), isSelected: style == current, icon: astraPlusColorSample(style.colors.map { UIColor(rgb: UInt32(bitPattern: $0)) }, isSelected: style == current), action: {
+                        model.change { $0.name = style.colors }
+                    })
+                },
+                [AstraPlusMenuChoice(title: strings.plusOwnColor, isSelected: isOwn, icon: astraPlusMenuIcon(isOwn ? "Check" : "Palette"), action: {
+                    astraPickPlusColor(context: context, title: strings.plusName, current: look.name?.first.map { UInt32(bitPattern: $0) }, changed: { color in
+                        model.tryOn { $0.name = astraPlusOwnNameColors(color) }
+                    }, finished: {
+                        model.saveIfActive()
+                    })
+                })],
+                none(look.name == nil) { $0.name = nil }
+            ])
         case .frame:
-            astraPickPlus(context: context, title: strings.plusFrame, choices: AstraPlusFrame.allCases, current: look.frameStyle, name: strings.plusFrameName, set: { value in
-                model.change { $0.frame = value?.rawValue }
-            })
+            present([
+                AstraPlusFrame.allCases.map { style in
+                    return AstraPlusMenuChoice(title: strings.plusFrameName(style), isSelected: style == look.frameStyle, icon: astraPlusFrameSample(style, isSelected: style == look.frameStyle), action: {
+                        model.change { $0.frame = style.rawValue }
+                    })
+                },
+                none(look.frameStyle == nil) { $0.frame = nil }
+            ])
         case .background:
-            astraPickPlus(context: context, title: strings.plusBackground, choices: AstraPlusBackground.allCases, current: look.backgroundStyle, name: strings.plusBackgroundName, set: { value in
-                model.change { $0.background = value?.rawValue }
-            })
+            let current = look.media == nil && look.tint == nil ? look.backgroundStyle : nil
+            present([
+                [
+                    AstraPlusMenuChoice(title: strings.plusMedia, isSelected: look.media != nil, icon: astraPlusMenuIcon(look.media != nil ? "Check" : "Image"), action: {
+                        model.pickMedia()
+                    }),
+                    AstraPlusMenuChoice(title: strings.plusOwnColor, isSelected: look.media == nil && look.tint != nil, icon: astraPlusMenuIcon(look.media == nil && look.tint != nil ? "Check" : "Palette"), action: {
+                        astraPickPlusColor(context: context, title: strings.plusBackground, current: look.tint.map { UInt32(bitPattern: $0) }, changed: { color in
+                            model.tryOn {
+                                $0.tint = Int32(bitPattern: color)
+                                $0.background = nil
+                                $0.media = nil
+                            }
+                        }, finished: {
+                            model.saveIfActive()
+                        })
+                    })
+                ],
+                AstraPlusBackground.allCases.map { style in
+                    let colors = style.colors
+                    return AstraPlusMenuChoice(title: strings.plusBackgroundName(style), isSelected: style == current, icon: astraPlusColorSample([UIColor(rgb: colors.inner), UIColor(rgb: colors.outer)], isSelected: style == current), action: {
+                        model.change {
+                            $0.background = style.rawValue
+                            $0.tint = nil
+                            $0.media = nil
+                        }
+                    })
+                },
+                none(look.backgroundColors == nil) {
+                    $0.background = nil
+                    $0.tint = nil
+                    $0.media = nil
+                }
+            ])
+        case .effect:
+            let effects = AstraPlus.effects.compactMap { key in
+                return AstraScreenEffect(plusEffect: key).map { (key, $0) }
+            }
+            present([
+                effects.map { key, effect in
+                    return AstraPlusMenuChoice(title: effect.title(isRussian: isRussian), isSelected: key == look.effect, icon: astraPlusEffectSample(effect, isSelected: key == look.effect), action: {
+                        model.change { $0.effect = key }
+                    })
+                },
+                none(look.effect == nil) { $0.effect = nil }
+            ])
         case .number:
             model.pickNumber()
         }
@@ -578,6 +724,15 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             about += "\n\n" + strings.plusLoading
         }
 
+        let background: String
+        if let media = look.media {
+            background = media.kind == .photo ? strings.plusMediaPhoto : strings.plusMediaVideo
+        } else if look.tint != nil {
+            background = strings.plusOwnColor
+        } else {
+            background = look.backgroundStyle.map(strings.plusBackgroundName) ?? strings.plusNone
+        }
+
         var entries: [AstraPlusEntry] = [
             .preview(peer: peer, look: look, buttons: buttons),
             .about(text: about),
@@ -585,9 +740,10 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             .badge(title: strings.plusBadge, value: look.hasBadge),
             .row(kind: .name, title: strings.plusName, value: look.name == nil ? strings.plusNone : (astraPlusNameColors(look).map(strings.plusNameColors) ?? strings.plusOwnColors)),
             .row(kind: .frame, title: strings.plusFrame, value: look.frameStyle.map(strings.plusFrameName) ?? strings.plusNone),
-            .row(kind: .background, title: strings.plusBackground, value: look.backgroundStyle.map(strings.plusBackgroundName) ?? strings.plusNone),
+            .row(kind: .background, title: strings.plusBackground, value: background),
+            .row(kind: .effect, title: strings.plusEffect, value: look.effect.flatMap(AstraScreenEffect.init(plusEffect:))?.title(isRussian: presentationData.strings.baseLanguageCode.astraUsesRussianTexts) ?? strings.plusNone),
             .row(kind: .number, title: strings.plusNumber, value: look.number.map { "№\($0)" } ?? strings.plusNone),
-            .lookFooter(text: strings.plusNumberHint)
+            .lookFooter(text: strings.plusMediaHint + "\n\n" + strings.plusNumberHint)
         ]
         if !isLinked {
             entries.append(.command(kind: .connect, title: strings.moneyConnect))
@@ -619,6 +775,15 @@ public func astraPlusController(context: AccountContext) -> ViewController {
     let controller = ItemListController(context: context, state: signal)
     model.navigationController = { [weak controller] in
         return controller?.navigationController as? NavigationController
+    }
+    findRow = { [weak controller] row in
+        var found: ItemListDisclosureItemNode?
+        controller?.forEachItemNode { node in
+            if let node = node as? ItemListDisclosureItemNode, let tag = node.tag, tag.isEqual(to: row) {
+                found = node
+            }
+        }
+        return found
     }
     model.load()
     return controller
@@ -685,6 +850,7 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
     private struct Views {
         let card = UIView()
         let gradient = CAGradientLayer()
+        let scene = AstraPlusSceneView(frame: CGRect())
         let avatar = UIImageView()
         let frame = AstraPlusFrameView(frame: CGRect())
         let name = UILabel()
@@ -730,6 +896,7 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         views.gradient.startPoint = CGPoint(x: 0.5, y: 0.38)
         views.gradient.endPoint = CGPoint(x: 1.1, y: 1.25)
         views.card.layer.addSublayer(views.gradient)
+        views.card.addSubview(views.scene)
         views.card.addSubview(views.frame)
         views.card.addSubview(views.avatar)
         views.card.addSubview(views.name)
@@ -746,7 +913,7 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         let sideInset: CGFloat = 16.0
         let contentX = params.leftInset + sideInset
         let contentWidth = max(1.0, params.width - params.leftInset - params.rightInset - sideInset * 2.0)
-        let background = item.look.backgroundStyle
+        let background = item.look.backgroundColors
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -754,9 +921,11 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         views.card.backgroundColor = theme.list.itemBlocksBackgroundColor
         views.gradient.frame = views.card.bounds
         views.gradient.isHidden = background == nil
-        if let colors = background?.colors {
+        if let colors = background {
             views.gradient.colors = [UIColor(rgb: colors.inner).cgColor, UIColor(rgb: colors.outer).cgColor]
         }
+        views.scene.frame = views.card.bounds
+        views.scene.update(look: item.look, isOnDark: background != nil || theme.overallDarkAppearance)
         CATransaction.commit()
 
         let avatarSize = AstraPlusPreviewItemNode.avatarSize

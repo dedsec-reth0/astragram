@@ -671,6 +671,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     /// AstraGram: the AstraGram Plus look of the profile's user, its ring round the avatar and the badge drawn last.
     private var astraPlusLook: AstraPlusLook?
     fileprivate var astraPlusFrameView: AstraPlusFrameView?
+    /// Plus's photo or clip and its effect, over the cover.
+    private var astraPlusSceneView: AstraPlusSceneView?
+    /// The cover's size with the profile at rest: scrolled up, the scene goes with the content instead of shrinking.
+    private var astraPlusSceneSize = CGSize()
     /// How much of the ring the scrolling leaves: it is gone before the avatar flows into the Dynamic Island.
     fileprivate var astraPlusFrameVisibility: CGFloat = 1.0
     private var astraPlusBadge: (name: [Int32]?, image: UIImage)?
@@ -769,7 +773,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             return AstraPlus.look(peerId: peer.id, accountPeerId: self.context.account.peerId)
         }
         self.astraPlusLook = astraPlusLook
-        let astraPlusStatus = astraPlusLook?.backgroundStyle.map { astraPlusCoverStatus($0, peer: peer) }
+        let astraPlusStatus = astraPlusLook?.backgroundColors.map { astraPlusCoverStatus($0, peer: peer) }
         
         var backgroundCoverSubject: PeerInfoCoverComponent.Subject?
         var backgroundCoverAnimateIn = false
@@ -1204,7 +1208,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 emojiExpandedStatusContent = .astraGram
                 emojiStatusSize = CGSize(width: 26.0, height: 26.0)
             case .astraPlus:
-                let image = self.astraPlusBadgeImage(name: astraPlusLook?.name)
+                let image = self.astraCachedPlusBadge(name: astraPlusLook?.name)
                 emojiRegularStatusContent = .image(image: image, tintColor: nil)
                 emojiExpandedStatusContent = .image(image: image, tintColor: nil)
                 emojiStatusSize = CGSize(width: 26.0, height: 26.0)
@@ -2015,6 +2019,19 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var nextIconX: CGFloat = titleSize.width
         var nextExpandedIconX: CGFloat = titleExpandedSize.width
         
+        // AstraGram's round marks fill their box: in the middle of the line they stand above the letters' middle. A little over
+        // a point lower they are within a point of the middle of both capitals and signs like "∅". The emoji status beside such a
+        // mark goes with it, else the two would not be level.
+        let astraIsRoundMark: (CredibilityIcon) -> Bool = { icon in
+            switch icon {
+            case .astraPlus, .astraVisualCheck:
+                return true
+            default:
+                return false
+            }
+        }
+        let astraMarkOffset: CGFloat = astraIsRoundMark(credibilityIcon) || astraIsRoundMark(verifiedIcon) ? 1.0 + UIScreenPixel : 0.0
+
         if let statusIconSize = self.statusIconSize, let titleExpandedStatusIconSize = self.titleExpandedStatusIconSize, statusIconSize.width > 0.0 {
             let offset = (statusIconSize.width + 4.0) / 2.0
            
@@ -2022,7 +2039,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             let leftExpandedOffset: CGFloat = nextExpandedIconX + 4.0
             titleHorizontalOffset -= offset
             
-            transition.updateFrame(view: self.titleStatusIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - statusIconSize.height) / 2.0)), size: statusIconSize))
+            transition.updateFrame(view: self.titleStatusIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - statusIconSize.height) / 2.0) + astraMarkOffset), size: statusIconSize))
             transition.updateFrame(view: self.titleExpandedStatusIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedStatusIconSize.height) / 2.0) + 1.0), size: titleExpandedStatusIconSize))
             
             nextIconX += 4.0 + statusIconSize.width
@@ -2036,7 +2053,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             let leftExpandedOffset: CGFloat = nextExpandedIconX + 4.0
             titleHorizontalOffset -= offset
             
-            transition.updateFrame(view: self.titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - credibilityIconSize.height) / 2.0)), size: credibilityIconSize))
+            transition.updateFrame(view: self.titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - credibilityIconSize.height) / 2.0) + astraMarkOffset), size: credibilityIconSize))
             transition.updateFrame(view: self.titleExpandedCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedCredibilityIconSize.height) / 2.0) + 1.0), size: titleExpandedCredibilityIconSize))
             
             nextIconX += 4.0 + credibilityIconSize.width
@@ -2059,7 +2076,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 leftExpandedOffset = -titleExpandedVerifiedIconSize.width - 4.0
             }
            
-            transition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - verifiedIconSize.height) / 2.0)), size: verifiedIconSize))
+            transition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - verifiedIconSize.height) / 2.0) + astraMarkOffset), size: verifiedIconSize))
             transition.updateFrame(view: self.titleExpandedVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedVerifiedIconSize.height) / 2.0) + 1.0), size: titleExpandedVerifiedIconSize))
             
             if case .verified = verifiedIcon {
@@ -2803,6 +2820,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             } else {
                 transition.updateFrame(view: backgroundCoverView, frame: CGRect(origin: CGPoint(x: -bannerInset, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize))
             }
+            self.astraUpdatePlusScene(coverSize: backgroundCoverSize, bannerHeight: bannerFrame.height, x: -bannerInset, isAtRest: contentOffset == 0.0 && !self.isAvatarExpanded, above: backgroundCoverView, isOnDark: hasBackground || presentationData.theme.overallDarkAppearance, additive: additive, transition: transition)
             if backgroundCoverAnimateIn {
                 if !self.isAvatarExpanded {
                     backgroundCoverView.willAnimateIn()
@@ -2849,6 +2867,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     astraBubbleGifts: self.astraBubbleGiftsSignal(peerId: peer.id, giftsContext: profileGiftsContext),
                     // Two buttons on the right of the user's own screens, one on other profiles.
                     astraButtonWidths: (left: 62.0, right: self.isSettings || self.isMyProfile ? 138.0 : 76.0),
+                    // The bubbles go round Plus's frame, which grows with the avatar and fades as the page scrolls.
+                    astraFrameOutset: self.astraPlusLook?.frameStyle == nil || self.isAvatarExpanded ? 0.0 : AstraPlusFrameView.outset * avatarScale * self.astraPlusFrameVisibility,
+                    astraIsUnderAvatar: self.isSettings,
                     astraBubbleTouched: { [weak self] gift in
                         guard let self, !self.isSettings else {
                             return
@@ -3378,11 +3399,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     }
 
     /// One image for the same colours, so the icon is not drawn again at every layout.
-    private func astraPlusBadgeImage(name: [Int32]?) -> UIImage {
+    private func astraCachedPlusBadge(name: [Int32]?) -> UIImage {
         if let badge = self.astraPlusBadge, badge.name == name {
             return badge.image
         }
-        let image = AstraGramUI.astraPlusBadgeImage(name: name)
+        let image = astraPlusBadgeImage(name: name)
         self.astraPlusBadge = (name, image)
         return image
     }
@@ -3424,6 +3445,32 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         transition.updateTransformScale(layer: view.layer, scale: scale)
         self.astraPlusFrameVisibility = max(0.0, min(1.0, 1.0 - contentOffset / 24.0))
         transition.updateAlpha(layer: view.layer, alpha: self.isAvatarExpanded ? 0.0 : (1.0 - self.astraMusicMoodAmount) * self.astraPlusFrameVisibility)
+    }
+
+    private func astraUpdatePlusScene(coverSize: CGSize, bannerHeight: CGFloat, x: CGFloat, isAtRest: Bool, above coverView: UIView, isOnDark: Bool, additive: Bool, transition: ContainedViewLayoutTransition) {
+        guard let look = self.astraPlusLook, AstraPlusSceneView.isNeeded(for: look) else {
+            self.astraPlusSceneView?.removeFromSuperview()
+            self.astraPlusSceneView = nil
+            return
+        }
+        if isAtRest || self.astraPlusSceneSize.width != coverSize.width {
+            self.astraPlusSceneSize = coverSize
+        }
+        let size = CGSize(width: coverSize.width, height: max(coverSize.height, self.astraPlusSceneSize.height))
+        let frame = CGRect(origin: CGPoint(x: x, y: bannerHeight - size.height), size: size)
+        if let view = self.astraPlusSceneView {
+            view.update(look: look, isOnDark: isOnDark)
+            if additive {
+                transition.updateFrameAdditive(view: view, frame: frame)
+            } else {
+                transition.updateFrame(view: view, frame: frame)
+            }
+        } else {
+            let view = AstraPlusSceneView(frame: frame)
+            self.astraPlusSceneView = view
+            self.backgroundBannerView.insertSubview(view, aboveSubview: coverView)
+            view.update(look: look, isOnDark: isOnDark)
+        }
     }
 
     private func astraExplainVisualCheck() {
@@ -3716,7 +3763,7 @@ extension PeerInfoHeaderNode {
             return Int32(bitPattern: color.rgb)
         }
         if let peer = self.astraCurrentPeer {
-            let plusStatus = self.isSettings ? nil : self.astraPlusLook?.backgroundStyle.map { astraPlusCoverStatus($0, peer: peer) }
+            let plusStatus = self.isSettings ? nil : self.astraPlusLook?.backgroundColors.map { astraPlusCoverStatus($0, peer: peer) }
             if let status = plusStatus ?? peer.emojiStatus, case let .starGift(_, _, _, _, _, innerColor, outerColor, patternColor, textColor) = status.content {
                 colors = (innerColor, outerColor, patternColor, textColor)
             } else if let profileColor = peer.effectiveProfileColor {
@@ -4114,7 +4161,7 @@ private final class AstraMusicMoodTarget: NSObject {
 
 /// AstraGram: a Plus background as a worn gift's colours, which the cover, the buttons and the texts already follow. The
 /// pattern stays the one the person has.
-private func astraPlusCoverStatus(_ background: AstraPlusBackground, peer: EnginePeer?) -> PeerEmojiStatus {
+private func astraPlusCoverStatus(_ colors: (inner: UInt32, outer: UInt32), peer: EnginePeer?) -> PeerEmojiStatus {
     var patternFileId = peer?.profileBackgroundEmojiId ?? 0
     if let status = peer?.emojiStatus, case let .starGift(_, _, _, _, wornPatternFileId, _, _, _, _) = status.content {
         patternFileId = wornPatternFileId
@@ -4122,7 +4169,7 @@ private func astraPlusCoverStatus(_ background: AstraPlusBackground, peer: Engin
     func value(_ color: UIColor) -> Int32 {
         return Int32(bitPattern: color.rgb)
     }
-    let inner = UIColor(rgb: background.colors.inner)
-    let outer = UIColor(rgb: background.colors.outer)
+    let inner = UIColor(rgb: colors.inner)
+    let outer = UIColor(rgb: colors.outer)
     return PeerEmojiStatus(content: .starGift(id: 0, fileId: 0, title: "", slug: "", patternFileId: patternFileId, innerColor: value(inner), outerColor: value(outer), patternColor: value(outer.withMultipliedBrightnessBy(0.6)), textColor: value(.white)), expirationDate: nil)
 }

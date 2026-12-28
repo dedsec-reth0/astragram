@@ -782,8 +782,8 @@ public final class ChatTitleComponent: Component {
                             }
                             
                             // AstraGram: the badge of a user who uses AstraGram, in place of the Premium star.
-                            if peer.astraUsesAstraGram && !peer.isScam && !peer.isFake {
-                                titleCredibilityIcon = .astraGram
+                            if let mark = ChatTitleCredibilityIcon.astraMark(peer: EnginePeer(peer), accountPeerId: component.context.account.peerId) {
+                                titleCredibilityIcon = mark
                             }
                             if peer.isVerified {
                                 titleCredibilityIcon = .verified
@@ -1325,6 +1325,8 @@ public final class ChatTitleComponent: Component {
                     return .premium(color: component.theme.list.itemAccentColor)
                 case .astraGram:
                     return .astraGram
+                case let .astraPlus(name):
+                    return .astraPlus(name: name)
                 case .verified:
                     return .verified(fillColor: component.theme.list.itemCheckColors.fillColor, foregroundColor: component.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
                 case .fake:
