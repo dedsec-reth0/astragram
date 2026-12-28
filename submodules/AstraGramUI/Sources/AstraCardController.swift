@@ -518,6 +518,28 @@ public func astraOpenGramTransfer(context: AccountContext, amount: Int64, isInco
 
 // MARK: - The profile's values
 
+/// The own number was tapped among the collectibles of the Money screen.
+func astraShowPhoneCard(context: AccountContext) {
+    let values = AstraOwnProfile.values(accountPeerId: context.account.peerId)
+    guard let phone = values.phone else {
+        return
+    }
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    astraShowCard(context: context, AstraCard(
+        header: .icon(name: "Chat/Context Menu/Call", color: UIColor(rgb: 0x34c759)),
+        title: phone,
+        text: strings.ownProfilePhoneText(price: nil),
+        rows: values.phonePrice.map { [AstraCard.Row(id: "price", title: presentationData.strings.Gift_OnchainOffer_Sale_Price, value: .text(astraPriceText(context: context, $0)))] } ?? [],
+        button: AstraCard.Action(title: strings.ownProfilePhonePrice, run: {
+            astraAskPhonePrice(context: context)
+        }),
+        secondaryButton: AstraCard.Action(title: strings.cardChange, run: {
+            astraEditOwnPhone(context: context)
+        })
+    ))
+}
+
 /// The check mark or badge beside a name was tapped.
 public func astraShowCheckCard(context: AccountContext, style: AstraCheckStyle?, isOwn: Bool) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }

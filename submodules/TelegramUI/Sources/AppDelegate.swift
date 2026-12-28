@@ -36,6 +36,7 @@ import CrashReporting
 import BackgroundTasks
 import UIKitRuntimeUtils
 import AstraGramUI
+import PeerInfoVisualMediaPaneNode
 import PasscodeUI
 import AstraVoice
 import StoreKit
@@ -539,6 +540,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         // AstraGram: ghost mode on a schedule, and the time the app is open for the user's own activity statistics.
         AstraGhostSchedule.start()
         AstraOpenTimeTracker.start()
+        // AstraGram: the Money screen opens the user's own gifts on the gift's screen.
+        AstraGiftScreen.openOwn = astraOpenOwnGift
         // AstraGram look: the glass material and the springy presses, for the modules below the settings.
         AstraLook.glassMaterial = AstraGramSettings.current.glassMaterial
         AstraLook.springPresses = AstraGramSettings.current.springPresses

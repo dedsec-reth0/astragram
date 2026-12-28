@@ -247,13 +247,15 @@ private final class AstraMoneyArguments {
     let send: () -> Void
     let selectTab: (AstraMoneyTab) -> Void
     let openOperation: (AstraGramOperation, EnginePeer?) -> Void
+    let openGift: (String) -> Void
 
-    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openOperation: @escaping (AstraGramOperation, EnginePeer?) -> Void) {
+    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openOperation: @escaping (AstraGramOperation, EnginePeer?) -> Void, openGift: @escaping (String) -> Void) {
         self.context = context
         self.topUp = topUp
         self.send = send
         self.selectTab = selectTab
         self.openOperation = openOperation
+        self.openGift = openGift
     }
 }
 
@@ -307,18 +309,23 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
             })
         case let .phone(title, price):
             let context = arguments.context
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price ?? astraMoneyStrings(context).ownProfilePhonePrice, labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
-                astraAskPhonePrice(context: context)
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price ?? "", labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
+                astraShowPhoneCard(context: context)
             })
         case let .gift(_, ref, title, price):
-            let context = arguments.context
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price ?? astraMoneyStrings(context).ownProfileGiftPrice, labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
-                astraAskGiftPrice(context: context, ref: ref)
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price ?? "", labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
+                arguments.openGift(ref)
             })
         case let .empty(text), let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
     }
+}
+
+/// The gift's screen is in a module above this one, which puts itself here at launch.
+public enum AstraGiftScreen {
+    /// One's own gift by its `ref`; the last argument pushes the screen.
+    public static var openOwn: ((AccountContext, String, @escaping (ViewController) -> Void) -> Void)?
 }
 
 /// AstraGram: the Money screen: the play Gram balance as Telegram's wallet card, adding to it, sending it to people, its
@@ -336,6 +343,8 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
         tabPromise.set(tab)
     }, openOperation: { operation, peer in
         astraShowGramOperation(context: context, operation: operation, peer: peer, fromChat: false)
+    }, openGift: { ref in
+        AstraGiftScreen.openOwn?(context, ref, { pushImpl?($0) })
     })
 
     let operations = Signal<Void, NoError>.single(Void())

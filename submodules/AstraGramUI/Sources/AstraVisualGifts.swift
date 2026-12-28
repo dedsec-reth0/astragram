@@ -1912,8 +1912,15 @@ extension AstraVisualGifts {
 
 /// The visual gift `peerId` wears beside their name, as their profile lists it; nil when this account knows of none.
 public func astraWornGiftItem(context: AccountContext, peerId: EnginePeer.Id) -> Signal<ProfileGiftsContext.State.StarGift?, NoError> {
-    let accountPeerId = context.account.peerId
-    guard let worn = AstraVisualGifts.worn(accountPeerId: accountPeerId)[peerId.id._internalGetInt64Value()], let entry = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId).first(where: { $0.ref == worn.ref }) else {
+    guard let worn = AstraVisualGifts.worn(accountPeerId: context.account.peerId)[peerId.id._internalGetInt64Value()] else {
+        return .single(nil)
+    }
+    return astraGiftItem(context: context, peerId: peerId, ref: worn.ref)
+}
+
+/// An AstraGram gift of somebody's as Telegram's gift screen takes it; nil when this account does not know the gift.
+public func astraGiftItem(context: AccountContext, peerId: EnginePeer.Id, ref: String) -> Signal<ProfileGiftsContext.State.StarGift?, NoError> {
+    guard let entry = AstraVisualGifts.entries(accountPeerId: context.account.peerId, peerId: peerId).first(where: { $0.ref == ref }) else {
         return .single(nil)
     }
     let giver: Signal<EnginePeer?, NoError>
