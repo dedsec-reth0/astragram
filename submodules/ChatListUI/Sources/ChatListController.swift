@@ -147,6 +147,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     }
 
     private var badgeDisposable: Disposable?
+    private var astraPasscodeObserver: NSObjectProtocol?
     private var badgeIconDisposable: Disposable?
     
     private var didAppear = false
@@ -475,6 +476,17 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
         }
         
+        // AstraGram: the list keeps its rows in place when chats come back above them, so with the other passcode it starts
+        // from the top. The lock screen stays for 0.5 s after the change, and the list has its new rows before that.
+        self.astraPasscodeObserver = NotificationCenter.default.addObserver(forName: AstraHiddenChats.passcodeChangedNotification, object: nil, queue: .main, using: { [weak self] _ in
+            Queue.mainQueue().after(0.35, {
+                guard let self, self.isNodeLoaded else {
+                    return
+                }
+                self.chatListDisplayNode.mainContainerNode.scrollToTop(animated: false, adjustForTempInset: false)
+            })
+        })
+        
         self.scrollToTop = { [weak self] in
             if let strongSelf = self {
                 strongSelf.chatListDisplayNode.willScrollToTop()
@@ -669,6 +681,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         self.openMessageFromSearchDisposable.dispose()
         self.sideListTopicIconsDisposable?.dispose()
         self.badgeDisposable?.dispose()
+        if let astraPasscodeObserver = self.astraPasscodeObserver {
+            NotificationCenter.default.removeObserver(astraPasscodeObserver)
+        }
         self.badgeIconDisposable?.dispose()
         self.passcodeLockTooltipDisposable.dispose()
         self.inForegroundDisposable?.dispose()
