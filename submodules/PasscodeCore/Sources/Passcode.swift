@@ -411,9 +411,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
     private func save(_ record: Record, notify: Bool = true) throws {
         try self.storage.write(JSONEncoder().encode(record), account: "credential", biometric: false)
         if notify {
-            Queue.mainQueue().async {
-                self.changesPipe.putNext(())
-            }
+            self.notifyChanged()
         }
     }
 
@@ -580,8 +578,10 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         try self.storage.write(JSONEncoder().encode(second), account: Self.secondAccount, biometric: false)
     }
 
+    /// Always after the lock is released: `Queue.mainQueue().async` runs at once on the main thread, and a subscriber
+    /// that reads the store again would wait for the lock file forever.
     private func notifyChanged() {
-        Queue.mainQueue().async {
+        DispatchQueue.main.async {
             self.changesPipe.putNext(())
         }
     }

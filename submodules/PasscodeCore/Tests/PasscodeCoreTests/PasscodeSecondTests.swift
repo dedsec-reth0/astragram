@@ -98,4 +98,24 @@ final class PasscodeSecondTests: XCTestCase {
         XCTAssertFalse(try store.hasSecondPasscode())
         XCTAssertThrowsError(try store.verify("5678", scope: .appUnlock, allowsSecondPasscode: true))
     }
+
+    /// The settings read the store again on every change. On the main thread that must not happen inside the change:
+    /// the lock file is still taken there and the app would hang.
+    func testTellsAboutAChangeOnlyAfterIt() throws {
+        let store = try self.store(SecondTestStorage())
+        var isInside = false
+        let told = self.expectation(description: "told")
+        told.assertForOverFulfill = false
+        let disposable = store.changes.start(next: { _ in
+            XCTAssertFalse(isInside)
+            told.fulfill()
+        })
+        defer { disposable.dispose() }
+        isInside = true
+        try store.setSecondPasscode("4321", kind: .digits4, session: store.verify("1234", scope: .settings))
+        _ = try store.setPasscode("1111", kind: .digits4, session: store.verify("1234", scope: .settings))
+        try store.removeSecondPasscode(session: store.verify("1111", scope: .settings))
+        isInside = false
+        self.wait(for: [told], timeout: 5.0)
+    }
 }

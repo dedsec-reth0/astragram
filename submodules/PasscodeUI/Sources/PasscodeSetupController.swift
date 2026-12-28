@@ -355,7 +355,18 @@ public func applicationPasscodeSetupController(
     cancelled: (() -> Void)? = nil,
     completion: @escaping (PasscodeCredentialReference) -> Void
 ) -> ViewController {
-    let controller = PasscodeSetupController(context: context, mode: .setup(change: change, .digits6), preferredModalWidth: preferredModalWidth, useCustomNumericKeyboard: useCustomNumericKeyboard, allowFourDigitPasscode: allowFourDigitPasscode)
+    // AstraGram: opened with the second passcode, this changes that one, which has to stay of the main one's kind: the
+    // screen offers no other, as saving it would only fail.
+    var type: PasscodeEntryFieldType = .digits6
+    let changesSecondPasscode = authorizationSession?.isSecondPasscode ?? false
+    if changesSecondPasscode, let kind = (try? PasscodeCredentialStore.shared.protectionSettings())?.passcode?.kind {
+        switch kind {
+        case .digits4: type = .digits4
+        case .digits6: type = .digits6
+        case .alphanumeric: type = .alphanumeric
+        }
+    }
+    let controller = PasscodeSetupController(context: context, mode: .setup(change: change, type), preferredModalWidth: preferredModalWidth, useCustomNumericKeyboard: useCustomNumericKeyboard, allowFourDigitPasscode: allowFourDigitPasscode, allowsTypeSelection: !changesSecondPasscode)
     let lifecycle = PasscodeSetupSessionState(authorizationSession: authorizationSession, ownsAuthorizationSession: ownsAuthorizationSession)
     var savingTask: Task<Void, Never>?
     controller.setupCancelled = {

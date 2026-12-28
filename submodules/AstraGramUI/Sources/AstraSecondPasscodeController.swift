@@ -126,7 +126,9 @@ private func astraSecondPasscodeController(context: AccountContext, session init
     var presentControllerImpl: ((ViewController) -> Void)?
     /// Pushes, or replaces the passcode screen that has just let the owner through.
     var showControllerImpl: ((ViewController, ViewController?) -> Void)?
-    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
+    /// Where the switch was moved to while that is not decided yet. nil shows what is stored: without this in between the
+    /// list sees no change and leaves the switch where the finger put it.
+    let refresh = ValuePromise<Bool?>(nil, ignoreRepeated: false)
 
     let presentError: (String) -> Void = { text in
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -144,7 +146,7 @@ private func astraSecondPasscodeController(context: AccountContext, session init
         weak var authenticationController: ViewController?
         let controller = settingsPasscodeSessionController(context: context, completion: { result in
             guard case let .success(value) = result else {
-                refresh.set(0)
+                refresh.set(nil)
                 return
             }
             session.value.invalidate()
@@ -154,6 +156,8 @@ private func astraSecondPasscodeController(context: AccountContext, session init
         authenticationController = controller
         if let controller {
             pushControllerImpl?(controller)
+        } else {
+            refresh.set(nil)
         }
     }
 
@@ -187,7 +191,7 @@ private func astraSecondPasscodeController(context: AccountContext, session init
                     }
                     return nil
                 })
-                refresh.set(0)
+                refresh.set(nil)
             }
             controller?.dismiss()
         })
@@ -197,6 +201,7 @@ private func astraSecondPasscodeController(context: AccountContext, session init
     let setUp: (Bool) -> Void = { change in
         withSession { _, authenticationController in
             guard let kind = (try? PasscodeCredentialStore.shared.protectionSettings())?.passcode?.kind else {
+                refresh.set(nil)
                 return
             }
             let type: PasscodeEntryFieldType
@@ -209,7 +214,7 @@ private func astraSecondPasscodeController(context: AccountContext, session init
             controller.title = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).secondPasscode
             controller.setupCancelled = {
                 // The switch goes back when nothing was set.
-                refresh.set(0)
+                refresh.set(nil)
             }
             var isSaving = false
             controller.complete = { [weak controller] code, _ in
@@ -219,15 +224,15 @@ private func astraSecondPasscodeController(context: AccountContext, session init
                 isSaving = true
                 controller.updateSetupInputEnabled(false)
                 let currentSession = session.value
-                DispatchQueue.global(qos: .userInitiated).async {
+                DispatchQueue.global(qos: .userInitiated).async { [weak controller] in
                     let result = Result { try PasscodeCredentialStore.shared.setSecondPasscode(code, kind: kind, session: currentSession) }
-                    DispatchQueue.main.async { [weak controller] in
+                    DispatchQueue.main.async {
                         guard let controller, let navigationController = controller.navigationController as? NavigationController else {
                             return
                         }
                         let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
                         let _ = navigationController.popViewController(animated: true)
-                        refresh.set(0)
+                        refresh.set(nil)
                         switch result {
                         case .success:
                             if AstraHiddenChats.secondPasscodeChats.isEmpty {
@@ -247,6 +252,7 @@ private func astraSecondPasscodeController(context: AccountContext, session init
     }
 
     let arguments = AstraSecondPasscodeArguments(setEnabled: { value in
+        refresh.set(value)
         if value {
             setUp(false)
             return
@@ -255,7 +261,7 @@ private func astraSecondPasscodeController(context: AccountContext, session init
         let strings = AstraStrings(presentationData.strings)
         presentControllerImpl?(textAlertController(context: context, title: strings.secondPasscodeTurnOff, text: strings.secondPasscodeTurnOffText, actions: [
             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {
-                refresh.set(0)
+                refresh.set(nil)
             }),
             TextAlertAction(type: .destructiveAction, title: strings.secondPasscodeTurnOff, action: {
                 withSession { value, authenticationController in
@@ -268,7 +274,7 @@ private func astraSecondPasscodeController(context: AccountContext, session init
                     if let authenticationController, let navigationController = authenticationController.navigationController as? NavigationController {
                         let _ = navigationController.popViewController(animated: true)
                     }
-                    refresh.set(0)
+                    refresh.set(nil)
                 }
             })
         ], dismissOnOutsideTap: false))
@@ -277,12 +283,12 @@ private func astraSecondPasscodeController(context: AccountContext, session init
     }, selectChats: selectChats)
 
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, movedTo -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
         let isOn = (try? PasscodeCredentialStore.shared.hasSecondPasscode()) ?? false
         let count = AstraHiddenChats.secondPasscodeChats.count
         var entries: [AstraSecondPasscodeEntry] = []
-        entries.append(.enabled(strings.secondPasscode, isOn))
+        entries.append(.enabled(strings.secondPasscode, movedTo ?? isOn))
         if isOn {
             entries.append(.change(strings.secondPasscodeChange))
         }
