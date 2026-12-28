@@ -20,5 +20,6 @@ compare the client values in `src/account.rs` with [iloader](https://github.com/
 if Apple answers -20970 to that. The tests of the change run with
 `cargo test --manifest-path vendor/isideload/Cargo.toml identity`. Go back to the published crate when it works by itself.
 
-`cargo test` runs the tests, `cargo tauri build` makes the `.dmg` or the `.exe`. The page in `ui/` has no build step. On
+`cargo test` runs the tests, `cargo tauri build` makes the `.dmg` or the `.exe` (for Mac add
+`--target universal-apple-darwin`). The page in `ui/` has no build step. On
 Windows the iPhone is seen only with iTunes installed.

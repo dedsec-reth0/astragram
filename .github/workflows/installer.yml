@@ -33,6 +33,8 @@ jobs:
             files: installer/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    # GitHub often has no Mac to give. The Mac file is then built on a Mac by hand, see installer/README.md.
+    continue-on-error: ${{ matrix.name == 'mac' }}
     defaults:
       run:
         working-directory: installer
