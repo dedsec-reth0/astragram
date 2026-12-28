@@ -100,6 +100,8 @@ public final class PasscodeSession: @unchecked Sendable {
     public let scope: Scope
     public let lifetime: Lifetime
     public let expiresAt: TimeInterval?
+    /// AstraGram: opened with the second passcode. Its key is random and opens nothing.
+    public let isSecondPasscode: Bool
 
     let credentialId: String
     let authentication: Authentication
@@ -137,7 +139,7 @@ public final class PasscodeSession: @unchecked Sendable {
     }
 
     init(credentialId: String, revision: UInt64, key: Data, scope: Scope, authentication: Authentication = .unprotected,
-         lifetime: Lifetime = .standard, expiresAt: TimeInterval? = nil,
+         lifetime: Lifetime = .standard, expiresAt: TimeInterval? = nil, isSecondPasscode: Bool = false,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         if lifetime == .ownerManaged {
             guard case .resource = scope else {
@@ -150,6 +152,7 @@ public final class PasscodeSession: @unchecked Sendable {
         self.scope = scope
         self.authentication = authentication
         self.lifetime = lifetime
+        self.isSecondPasscode = isSecondPasscode
         self.expiresAt = lifetime == .standard ? (expiresAt ?? uptime() + 300) : nil
         self.uptime = uptime
         Self.registryLock.lock()

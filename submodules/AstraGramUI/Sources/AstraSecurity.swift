@@ -50,6 +50,8 @@ public enum AstraChatLock {
     }
 
     public static func markUnlocked(_ peerId: Int64) {
+        // With the second passcode in use not even Face ID opens these.
+        guard !AstraHiddenChats.isConcealed(peerId) else { return }
         AstraChatLock.unlocked.insert(peerId)
     }
 
@@ -108,8 +110,9 @@ public enum AstraChatLock {
             return
         }
         let title = AstraChatLock.isRussian ? "Защищённый чат" : "Locked Chat"
+        let isConcealed = AstraHiddenChats.isConcealed(peerId)
         let cover: UIView
-        if let makeCover = AstraSecurityRuntime.makeCover {
+        if !isConcealed, let makeCover = AstraSecurityRuntime.makeCover {
             cover = makeCover(title, "", nil)
         } else {
             cover = UIView()
@@ -119,6 +122,13 @@ public enum AstraChatLock {
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(cover)
         if isPreview {
+            return
+        }
+        if isConcealed {
+            // The second passcode: the chat just does not open, without a word about why.
+            DispatchQueue.main.async {
+                close()
+            }
             return
         }
         AstraBiometrics.authenticate(reason: AstraChatLock.isRussian ? "Открыть защищённый чат" : "Open the locked chat", requireDeviceOwner: AstraHiddenChats.isHidden(peerId), completion: { success in
@@ -167,6 +177,10 @@ public enum AstraSecurityRuntime {
 
     /// Returns the app to its first screen, closing the chats opened over it. Set at launch by the app.
     public static var closeOpenScreens: (() -> Void)?
+
+    /// Closes everything over the first screen, players included, when the second passcode opens the app. Set at launch
+    /// by the app.
+    public static var closeEverything: (() -> Void)?
 
     private static var isStarted = false
     /// Copied while the app was away: not the app's own, so it is left as it is.
@@ -224,6 +238,18 @@ public enum AstraSecurityRuntime {
                 }
             })
         }
+        // No queue: the screens must be closed by the time the call that changes the passcode returns.
+        let _ = center.addObserver(forName: AstraHiddenChats.passcodeChangedNotification, object: nil, queue: nil, using: { _ in
+            guard AstraHiddenChats.isSecondPasscodeActive else {
+                return
+            }
+            AstraChatLock.relock()
+            AstraChatLock.forgetRemembered()
+            AstraSecurityRuntime.requiresDeviceOwner = false
+            AstraSecurityRuntime.pendingReauth = false
+            AstraSecurityRuntime.setLockCoverVisible(false)
+            AstraSecurityRuntime.closeEverything?()
+        })
         let _ = center.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main, using: { _ in
             AstraSecurityRuntime.pasteboardChanged()
         })
@@ -502,7 +528,8 @@ public func astraSecurityReport(context: AccountContext, isRussian: Bool, comple
         add(settings.warnSuspiciousLinks, settings.warnSuspiciousLinks ? t("Подозрительные ссылки открываются с предупреждением.", "Suspicious links open with a warning.") : t("Предупреждение о подозрительных ссылках выключено.", "The warning about suspicious links is off."))
         add(settings.stripLinkTrackers, settings.stripLinkTrackers ? t("Трекеры из ссылок убираются.", "Trackers are removed from links.") : t("Трекеры из ссылок не убираются.", "Trackers are not removed from links."))
         add(settings.clipboardExpire, settings.clipboardExpire ? t("Скопированное очищается через минуту.", "What is copied is cleared in a minute.") : t("Скопированное остаётся в буфере обмена.", "What is copied stays on the clipboard."))
-        add(!settings.lockedChats.isEmpty, settings.lockedChats.isEmpty ? t("Нет чатов под Face ID.", "No chats are locked with Face ID.") : t("Чатов под Face ID: \(settings.lockedChats.count).", "Chats locked with Face ID: \(settings.lockedChats.count)."))
+        let lockedCount = settings.lockedChats.filter { !AstraHiddenChats.isConcealed($0) }.count
+        add(lockedCount != 0, lockedCount == 0 ? t("Нет чатов под Face ID.", "No chats are locked with Face ID.") : t("Чатов под Face ID: \(lockedCount).", "Chats locked with Face ID: \(lockedCount)."))
 
         var text = ""
         if !attention.isEmpty {

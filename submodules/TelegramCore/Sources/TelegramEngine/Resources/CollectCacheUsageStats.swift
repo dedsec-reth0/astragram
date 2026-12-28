@@ -106,6 +106,30 @@ public final class AllStorageUsageStats {
     }
 }
 
+extension AllStorageUsageStats {
+    /// AstraGram: without what belongs to these chats. Their size leaves the totals too, which would name them otherwise.
+    func astraWithout(_ peerIds: Set<Int64>) -> AllStorageUsageStats {
+        if peerIds.isEmpty {
+            return self
+        }
+        var categories = self.totalStats.categories
+        for (id, peer) in self.peers where peerIds.contains(id.toInt64()) {
+            for (key, value) in peer.stats.categories {
+                categories[key]?.size -= value.size
+            }
+        }
+        for (key, value) in categories {
+            categories[key] = StorageUsageStats.CategoryData(size: max(0, value.size), messages: value.messages.filter { !peerIds.contains($0.key.peerId.toInt64()) })
+        }
+        return AllStorageUsageStats(
+            deviceAvailableSpace: self.deviceAvailableSpace,
+            deviceFreeSpace: self.deviceFreeSpace,
+            totalStats: StorageUsageStats(categories: categories),
+            peers: self.peers.filter { !peerIds.contains($0.key.toInt64()) }
+        )
+    }
+}
+
 private extension StorageUsageStats {
     convenience init(_ stats: StorageBox.Stats) {
         var mappedCategories: [StorageUsageStats.CategoryKey: StorageUsageStats.CategoryData] = [:]

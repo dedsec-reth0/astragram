@@ -284,7 +284,9 @@ public extension TelegramEngine {
         }
         
         public func collectStorageUsageStats() -> Signal<AllStorageUsageStats, NoError> {
+            let accountPeerId = self.account.peerId.toInt64()
             return _internal_collectStorageUsageStats(account: self.account)
+            |> map { $0.astraWithout(AstraHiddenChats.concealed(accountPeerId: accountPeerId)) }
         }
 
         public func renderStorageUsageStatsMessages(stats: StorageUsageStats, categories: [StorageUsageStats.CategoryKey], existingMessages: [EngineMessage.Id: EngineMessage]) -> Signal<[EngineMessage.Id: EngineMessage], NoError> {
