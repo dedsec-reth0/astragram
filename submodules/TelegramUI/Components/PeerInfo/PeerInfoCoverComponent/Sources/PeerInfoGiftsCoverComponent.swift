@@ -39,6 +39,10 @@ public final class PeerInfoGiftsCoverComponent: Component {
     public let astraBubbleGifts: Signal<[ProfileGiftsContext.State.StarGift], NoError>?
     /// AstraGram: the navigation buttons as the bubbles go round them, from the screen's edges.
     public let astraButtonWidths: (left: CGFloat, right: CGFloat)
+    /// AstraGram: how far a frame round the avatar reaches out of it (0: no frame). The bubbles keep off it.
+    public let astraFrameOutset: CGFloat
+    /// AstraGram: the avatar is drawn over the bubbles, those in front included (Settings).
+    public let astraIsUnderAvatar: Bool
     /// AstraGram: a bubble was touched (the header takes on the gift's colors).
     public let astraBubbleTouched: ((ProfileGiftsContext.State.StarGift) -> Void)?
     /// AstraGram: the profile's flowing color (nil: no bubbles).
@@ -63,6 +67,8 @@ public final class PeerInfoGiftsCoverComponent: Component {
         action: @escaping (ProfileGiftsContext.State.StarGift) -> Void,
         astraBubbleGifts: Signal<[ProfileGiftsContext.State.StarGift], NoError>? = nil,
         astraButtonWidths: (left: CGFloat, right: CGFloat) = (62.0, 76.0),
+        astraFrameOutset: CGFloat = 0.0,
+        astraIsUnderAvatar: Bool = false,
         astraBubbleTouched: ((ProfileGiftsContext.State.StarGift) -> Void)? = nil,
         astraTintChanged: ((UIColor?) -> Void)? = nil
     ) {
@@ -84,6 +90,8 @@ public final class PeerInfoGiftsCoverComponent: Component {
         self.action = action
         self.astraBubbleGifts = astraBubbleGifts
         self.astraButtonWidths = astraButtonWidths
+        self.astraFrameOutset = astraFrameOutset
+        self.astraIsUnderAvatar = astraIsUnderAvatar
         self.astraBubbleTouched = astraBubbleTouched
         self.astraTintChanged = astraTintChanged
     }
@@ -105,6 +113,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
             return false
         }
         if lhs.defaultHeight != rhs.defaultHeight {
+            return false
+        }
+        if lhs.astraFrameOutset != rhs.astraFrameOutset || lhs.astraIsUnderAvatar != rhs.astraIsUnderAvatar {
             return false
         }
         if lhs.avatarTransitionFraction != rhs.avatarTransitionFraction {
@@ -1103,6 +1114,8 @@ extension PeerInfoGiftsCoverComponent.View {
         // The name starts 9 points under the avatar.
         bubbles.nameTop = avatarCenter.y + component.avatarSize.height / 2.0 + 8.0
         bubbles.keepOut = peerInfoGiftsCoverSideExclusionRects(width: availableSize.width, height: component.defaultHeight, statusBarHeight: component.statusBarHeight, topLeftButtonsSize: CGSize(width: component.astraButtonWidths.left, height: 48.0), topRightButtonsSize: CGSize(width: component.astraButtonWidths.right, height: 48.0), sideInsets: component.sideInsets)
+        bubbles.frameOutset = component.astraFrameOutset
+        bubbles.isUnderAvatar = component.astraIsUnderAvatar
         bubbles.update(
             context: component.context,
             items: items,

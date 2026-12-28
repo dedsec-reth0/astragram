@@ -2019,6 +2019,16 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var nextIconX: CGFloat = titleSize.width
         var nextExpandedIconX: CGFloat = titleExpandedSize.width
         
+        // AstraGram's round marks fill their box, so in the middle of the line they stand above the letters' middle.
+        let astraMarkOffset: (CredibilityIcon) -> CGFloat = { icon in
+            switch icon {
+            case .astraPlus, .astraVisualCheck:
+                return 2.0
+            default:
+                return 0.0
+            }
+        }
+
         if let statusIconSize = self.statusIconSize, let titleExpandedStatusIconSize = self.titleExpandedStatusIconSize, statusIconSize.width > 0.0 {
             let offset = (statusIconSize.width + 4.0) / 2.0
            
@@ -2040,7 +2050,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             let leftExpandedOffset: CGFloat = nextExpandedIconX + 4.0
             titleHorizontalOffset -= offset
             
-            transition.updateFrame(view: self.titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - credibilityIconSize.height) / 2.0)), size: credibilityIconSize))
+            transition.updateFrame(view: self.titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - credibilityIconSize.height) / 2.0) + astraMarkOffset(credibilityIcon)), size: credibilityIconSize))
             transition.updateFrame(view: self.titleExpandedCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedCredibilityIconSize.height) / 2.0) + 1.0), size: titleExpandedCredibilityIconSize))
             
             nextIconX += 4.0 + credibilityIconSize.width
@@ -2063,7 +2073,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 leftExpandedOffset = -titleExpandedVerifiedIconSize.width - 4.0
             }
            
-            transition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - verifiedIconSize.height) / 2.0)), size: verifiedIconSize))
+            transition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - verifiedIconSize.height) / 2.0) + astraMarkOffset(verifiedIcon)), size: verifiedIconSize))
             transition.updateFrame(view: self.titleExpandedVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedVerifiedIconSize.height) / 2.0) + 1.0), size: titleExpandedVerifiedIconSize))
             
             if case .verified = verifiedIcon {
@@ -2854,6 +2864,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     astraBubbleGifts: self.astraBubbleGiftsSignal(peerId: peer.id, giftsContext: profileGiftsContext),
                     // Two buttons on the right of the user's own screens, one on other profiles.
                     astraButtonWidths: (left: 62.0, right: self.isSettings || self.isMyProfile ? 138.0 : 76.0),
+                    // The bubbles go round Plus's frame, which grows with the avatar and fades as the page scrolls.
+                    astraFrameOutset: self.astraPlusLook?.frameStyle == nil || self.isAvatarExpanded ? 0.0 : AstraPlusFrameView.outset * avatarScale * self.astraPlusFrameVisibility,
+                    astraIsUnderAvatar: self.isSettings,
                     astraBubbleTouched: { [weak self] gift in
                         guard let self, !self.isSettings else {
                             return
