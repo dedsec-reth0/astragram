@@ -1,0 +1,67 @@
+import XCTest
+import SwiftSignalKit
+@testable import TelegramCore
+
+/// The history of the AstraGram Stars, and an AstraGram gift as a chat's theme.
+final class AstraLocalMenusTests: XCTestCase {
+    private func peer(_ id: Int64) -> EnginePeer.Id {
+        return EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(id))
+    }
+
+    override func setUp() {
+        super.setUp()
+        let account = self.peer(987654410)
+        AstraStarsHistory.reset(accountPeerId: account)
+        AstraChatTheme.remove(peerId: self.peer(5), accountPeerId: account)
+    }
+
+    func testStarsHistory() {
+        let account = self.peer(987654410)
+        AstraStarsHistory.noteBalance(from: 0, to: 500, date: 1, accountPeerId: account)
+        AstraStarsHistory.noteBalance(from: 500, to: 500, date: 2, accountPeerId: account)
+        AstraStarsHistory.note(AstraStarsOperation(kind: .given, amount: 50, date: 3, user: 5, gift: "Bear"), accountPeerId: account)
+        AstraStarsHistory.noteBalance(from: 450, to: 100, date: 4, accountPeerId: account)
+        let operations = AstraStarsHistory.operations(accountPeerId: account)
+        XCTAssertEqual(operations.map { $0.kind }, [.reduced, .given, .topUp])
+        XCTAssertEqual(operations.map { $0.amount }, [350, 50, 500])
+        XCTAssertEqual(operations.map { $0.isIncome }, [false, false, true])
+    }
+
+    private func theme(ref: String, number: Int32) -> ChatTheme {
+        let gift = StarGift.UniqueGift(
+            id: 1, giftId: 2, title: "Gift", number: number, slug: AstraChatTheme.slug(ref: ref, number: number), owner: .name(""), attributes: [],
+            availability: StarGift.UniqueGift.Availability(issued: 1, total: 1), giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: nil,
+            valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
+        )
+        return .gift(.unique(gift), [TelegramThemeSettings(baseTheme: .classic, accentColor: 0x123456, outgoingAccentColor: nil, messageColors: [0xffffff], animateMessageColors: false, wallpaper: .color(0xabcdef))])
+    }
+
+    private func current<T>(_ signal: Signal<T, NoError>) -> T? {
+        var result: T?
+        signal.start(next: { result = $0 }).dispose()
+        return result
+    }
+
+    /// The gift's theme covers the chat's own theme and the wallpaper it was set over, not a wallpaper that came later.
+    func testChatThemeCoversTheChat() {
+        let account = self.peer(987654410)
+        let chat = self.peer(5)
+        let own: Signal<ChatTheme?, NoError> = .single(.emoticon("🏠"))
+        let old: TelegramWallpaper = .color(0x111111)
+        AstraChatTheme.set(self.theme(ref: "o12", number: 7), over: old, peerId: chat, accountPeerId: account)
+
+        let shown = self.current(AstraChatTheme.shown(over: own, peerId: chat, accountPeerId: account)) ?? nil
+        XCTAssertTrue(AstraChatTheme.isLocal(shown))
+        XCTAssertFalse(AstraChatTheme.isLocal(.emoticon("🏠")))
+        XCTAssertEqual(self.current(AstraChatTheme.shownWallpaper(over: .single(old), peerId: chat, accountPeerId: account)), .some(nil))
+        XCTAssertEqual(self.current(AstraChatTheme.shownWallpaper(over: .single(.color(0x222222)), peerId: chat, accountPeerId: account)), .color(0x222222))
+        // Another chat and another gift are not touched.
+        XCTAssertEqual(self.current(AstraChatTheme.shown(over: own, peerId: self.peer(6), accountPeerId: account)), .emoticon("🏠"))
+        AstraChatTheme.removeGift(ref: "o1", accountPeerId: account)
+        XCTAssertEqual(self.current(AstraChatTheme.shown(over: own, peerId: chat, accountPeerId: account)), shown)
+
+        AstraChatTheme.removeGift(ref: "o12", accountPeerId: account)
+        XCTAssertEqual(self.current(AstraChatTheme.shown(over: own, peerId: chat, accountPeerId: account)), .emoticon("🏠"))
+        XCTAssertFalse(AstraChatTheme.remove(peerId: chat, accountPeerId: account))
+    }
+}

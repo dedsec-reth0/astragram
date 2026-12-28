@@ -806,6 +806,21 @@ final class StarsTransactionsScreenComponent: Component {
             }
             
             let premiumConfiguration = PremiumConfiguration.with(appConfiguration: component.context.currentAppConfiguration.with { $0 })
+            var astraHistoryItems: [AnyComponentWithIdentity<Empty>] = []
+            if astraBalance != nil && !isTon {
+                // AstraGram: what its Stars were spent on. Telegram's list below stays Telegram's.
+                astraHistoryItems.append(AnyComponentWithIdentity(id: 1, component: AnyComponent(ListItemComponentAdaptor(
+                    itemGenerator: ItemListDisclosureItem(presentationData: ItemListPresentationData(presentationData), icon: PresentationResourcesSettings.stars, title: AstraStrings(environment.strings).starsHistory, label: "", sectionId: 0, style: .blocks, action: {
+                    }),
+                    params: ListViewItemLayoutParams(width: availableSize.width - sideInsets, leftInset: 0.0, rightInset: 0.0, availableHeight: 10000.0, isStandalone: true),
+                    action: { [weak self] in
+                        guard let self, let component = self.component else {
+                            return
+                        }
+                        self.controller?()?.push(astraStarsHistoryController(context: component.context))
+                    }
+                ))))
+            }
             let balanceSize = self.balanceView.update(
                 transition: .immediate,
                 component: AnyComponent(ListSectionComponent(
@@ -873,7 +888,7 @@ final class StarsTransactionsScreenComponent: Component {
                             ) : nil,
                             astraExplainBalance: astraExplainBalance
                         )
-                    ))]
+                    ))] + astraHistoryItems
                 )),
                 environment: {},
                 containerSize: CGSize(width: availableSize.width - sideInsets, height: availableSize.height)

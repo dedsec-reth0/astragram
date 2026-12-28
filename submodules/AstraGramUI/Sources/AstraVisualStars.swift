@@ -133,12 +133,14 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId)
         if !ids.contains(gift.id) {
             AstraVisualGifts.setMine(context: context, ids: ids + [gift.id], completion: { _ in })
+            astraNoteStars(.bought, gift.price, gift: gift.title, accountPeerId: accountPeerId)
             AstraHaptics.success()
             completion(true)
             return
         }
         AstraVisualGifts.addAnother(context: context, gift: gift.id, completion: { result in
             if case .done = result {
+                astraNoteStars(.bought, gift.price, gift: gift.title, accountPeerId: accountPeerId)
                 AstraHaptics.success()
                 completion(true)
                 return

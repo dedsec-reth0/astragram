@@ -694,6 +694,34 @@ public struct AstraStrings {
     public var moneyConnectTitle: String { t("Подключить сервер AstraGram?", "Connect the AstraGram server?") }
     public func moneyConnectText(bot: String, name: String) -> String { t("Перевод идёт через бота огоньков @\(bot) (без сообщений в его чат). Сервер получит ваш Telegram ID, ID \(name) и сумму.", "The transfer goes through the streak bot @\(bot) (with no message in its chat). The server gets your Telegram ID, \(name)'s ID and the amount.") }
     public var moneyConnect: String { t("Подключить", "Connect") }
+    public var moneyQrCode: String { t("QR-код профиля", "Profile QR Code") }
+    public var moneyQrCodeText: String { t("Покажите код, и вас откроют в Telegram, чтобы написать или отправить Gram.", "Show the code, and it opens you in Telegram to write or to send Gram.") }
+    // The history of the AstraGram Stars.
+    public var starsHistory: String { t("История звёзд AstraGram", "AstraGram Stars History") }
+    var starsHistoryEmpty: String { t("Операций пока нет. Здесь появятся пополнения и покупки за звёзды AstraGram.", "No transactions yet. Top-ups and what you buy with AstraGram Stars will be here.") }
+    var starsOfAstraGram: String { t("Звёзды AstraGram", "AstraGram Stars") }
+    var starsGift: String { t("Подарок", "Gift") }
+    func starsOperation(_ kind: AstraStarsOperation.Kind) -> String {
+        switch kind {
+        case .topUp:
+            return self.moneyToppedUp
+        case .reduced:
+            return t("Баланс уменьшен", "Balance Lowered")
+        case .bought:
+            return t("Покупка подарка", "Gift Purchase")
+        case .given:
+            return t("Подарок человеку", "Gift to a Person")
+        case .returned:
+            return t("Возврат за подарок", "Gift Refund")
+        case .number:
+            return self.giftNumber
+        }
+    }
+    // What an upgraded gift can do besides.
+    var giftNotReady: String { t("Не получилось загрузить подарок. Проверьте интернет и попробуйте ещё раз", "Couldn't load the gift. Check the connection and try again") }
+    func giftShareText(_ gift: String) -> String { t("🎁 Мой подарок в AstraGram: \(gift)\nЭто подарок приложения AstraGram, его видно там в моём профиле", "🎁 My gift in AstraGram: \(gift)\nIt is a gift of the AstraGram app, shown there on my profile") }
+    /// `menu` is Telegram's name of the item that opens a chat's themes.
+    func giftThemeDone(menu: String) -> String { t("Тема стоит только у вас. Убрать её: профиль собеседника → «…» → «\(menu)»", "Only you see this theme. To take it off: their profile → “…” → “\(menu)”") }
     // The cards of the operations, the usernames, the check mark and the awards.
     var cardOperation: String { t("Операция", "Transaction") }
     var cardService: String { t("Сервис", "Service") }

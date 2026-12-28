@@ -505,6 +505,7 @@ public enum AstraVisualGifts {
                 AstraVisualGifts.storeReceived(all, accountPeerId: accountPeerId)
                 if isTaken, let gift = AstraGiftMessage.gift(id: received.gift) {
                     AstraVisualStars.giveBack(gift.price, accountPeerId: accountPeerId)
+                    astraNoteStars(.returned, gift.price, user: peerId, gift: gift.title, accountPeerId: accountPeerId)
                 }
                 // The recipient may have worn it.
                 AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })

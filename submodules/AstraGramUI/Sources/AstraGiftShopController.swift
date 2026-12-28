@@ -274,6 +274,7 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
         let text: String
         switch result {
         case .given:
+            astraNoteStars(.given, gift.price, user: peer.id, gift: gift.title, accountPeerId: accountPeerId)
             AstraHaptics.success()
             text = isRussian ? "Подарок для \(name) уже в профиле: его видят пользователи AstraGram" : "The gift is on \(name)'s profile: AstraGram users see it"
         case .limit:
@@ -495,6 +496,12 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             }),
             (text("Цена в TON", "Price in TON"), "Chat/Context Menu/Ton", false, later {
                 astraAskGiftPrice(context: context, ref: entry.ref)
+            }),
+            (strings.Gift_View_Context_SetAsTheme, "Chat/Context Menu/ApplyTheme", false, later {
+                astraSetGiftTheme(context: context, ref: entry.ref, push: push)
+            }),
+            (strings.Gift_View_Context_Share, "Chat/Context Menu/Forward", false, later {
+                astraShareGift(context: context, ref: entry.ref)
             })
         ]
         let ordinaryCount = menu.count
@@ -503,6 +510,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         }
         menu.append((strings.Gift_View_Context_Delete, "Chat/Context Menu/Delete", true, later {
             astraConfirm(context: context, title: strings.Gift_Delete_Title, text: strings.Gift_Delete_Text, action: strings.Common_Delete, confirmed: {
+                AstraChatTheme.removeGift(ref: entry.ref, accountPeerId: accountPeerId)
                 if let received = entry.received {
                     AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { removed in
                         if removed {
