@@ -14,7 +14,7 @@ import TextFormat
 /// Keep all three in step with what the app and `astragram/streak-bot/worker.js` really do.
 public enum AstraPrivacyPolicy {
     public static let url = "https://dedsec-reth0.github.io/astragram/privacy/"
-    public static let revision = "27.12.2026"
+    public static let revision = "28.12.2026"
 
     struct Section {
         let title: String
