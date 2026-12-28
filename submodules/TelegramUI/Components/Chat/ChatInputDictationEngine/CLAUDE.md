@@ -360,7 +360,8 @@ pack downloads (step 6 above), and never send audio off the phone:
 
 **AstraGram differs from the guide here in two ways.** (1) `MessageGapFiller`: tinyasr's whole-file pass sometimes writes
 nothing for seconds of clear speech, or for a whole short message; stretches of speech (`SpeechTrim`) without words are
-decoded again with silence around them, and the words spliced in. (2) The person's own languages (the app's, the
+decoded again with silence around them, and the words spliced in; a message with no words at all only when tinylid is sure
+of its language (`isSpeechSure`), or murmur becomes made-up words. (2) The person's own languages (the app's, the
 keyboards', the system's) count 10 times likelier in tinylid's scores (`MessageTranscriber.weighted`) and are the routing's
 candidates, so short Russian isn't written in Ukrainian or English. The measurements are in both types' comments. A
 text written before (`LocalTranscriptionMark.version`) is written anew when it is opened.

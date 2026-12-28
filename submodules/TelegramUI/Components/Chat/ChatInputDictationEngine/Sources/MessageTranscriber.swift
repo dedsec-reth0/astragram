@@ -94,6 +94,16 @@ public final class MessageTranscriber {
         return raised.mapValues { $0 / sum }
     }
 
+    /// AstraGram: whether a message tinyasr wrote nothing for is worth hearing again: tinylid is sure of a language it can
+    /// name. Of 24 such Russian clips this gives up one of the 16 the second hearing writes; a quiet recording tinylid
+    /// couldn't place (Icelandic 0.32, English 0.21) got an English sentence nobody said.
+    public static func isSpeechSure(_ scores: [String: Double]?, sureBar: Double) -> Bool {
+        guard let top = scores?.max(by: { $0.value < $1.value }) else {
+            return false
+        }
+        return top.value >= sureBar && !SpeechVerdict.catchAll.contains(top.key)
+    }
+
     /// The guide's §8.3 route: tinylid's top class sure at `sureBar` → `routeFor`; `other` on top at `sureBar` → an
     /// unknown language; otherwise unsure → `routeAmong` (`other` under the bar too: until 2026-11-25 it was unknown at
     /// any share); no verdict (`scores` nil or empty: too little speech, no model) or `nospeech` on top → the starting
@@ -314,24 +324,30 @@ public final class MessageTranscriber {
                 }
             }
         }
-        // AstraGram: the speech the pass wrote nothing for, heard again.
+        // AstraGram: the speech the pass wrote nothing for, heard again. A message it wrote nothing at all for, only in a
+        // language surely heard: from murmur and noise the pieces make words up.
         let passWords = timedWords
-        timedWords = MessageGapFiller.fill(words: passWords, samples: samples, sampleRate: DictationAudioStore.sampleRate, decode: { piece, beam in
-            guard !self.isCancelled else {
-                return nil
-            }
-            guard let file = TinyASRFile(models: models, samples: piece, languages: languages, beam: beam ?? self.configuration.beam, preferredCodes: self.configuration.preferredCodes) else {
-                return []
-            }
-            var words: [TinyASRWord] = []
-            while let next = file.next() {
-                if self.isCancelled {
+        let hearsAgain = !passWords.isEmpty || MessageTranscriber.isSpeechSure(scores, sureBar: self.configuration.sureBar)
+        if hearsAgain {
+            timedWords = MessageGapFiller.fill(words: passWords, samples: samples, sampleRate: DictationAudioStore.sampleRate, decode: { piece, beam in
+                guard !self.isCancelled else {
                     return nil
                 }
-                words += next.filter { !$0.text.isEmpty }
-            }
-            return words
-        })
+                guard let file = TinyASRFile(models: models, samples: piece, languages: languages, beam: beam ?? self.configuration.beam, preferredCodes: self.configuration.preferredCodes) else {
+                    return []
+                }
+                var words: [TinyASRWord] = []
+                while let next = file.next() {
+                    if self.isCancelled {
+                        return nil
+                    }
+                    words += next.filter { !$0.text.isEmpty }
+                }
+                return words
+            })
+        } else {
+            self.log?("nothing written and no sure language: not heard again")
+        }
         if self.isCancelled {
             return .cancelled
         }
