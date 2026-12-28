@@ -51,15 +51,11 @@ final class AstraBackgroundNotifier {
         // Hiding a chat also removes the banners that were delivered before it was hidden.
         self.hiddenChatsDisposable = AstraHiddenChats.changes.start(next: { ids in
             guard !ids.isEmpty else { return }
-            let center = UNUserNotificationCenter.current()
-            center.getDeliveredNotifications { notifications in
-                let identifiers = notifications.compactMap { notification -> String? in
-                    return Self.isOfHiddenChat(notification.request.content) ? notification.request.identifier : nil
-                }
-                if !identifiers.isEmpty {
-                    center.removeDeliveredNotifications(withIdentifiers: identifiers)
-                }
-            }
+            Self.removeNotificationsOfHiddenChats()
+        })
+        // `changes` follows the active account only; the second passcode hides chats of every account.
+        let _ = NotificationCenter.default.addObserver(forName: AstraHiddenChats.passcodeChangedNotification, object: nil, queue: nil, using: { _ in
+            Self.removeNotificationsOfHiddenChats()
         })
 
         // New messages of every logged-in account, notified while the app is not in the foreground.
@@ -211,6 +207,16 @@ final class AstraBackgroundNotifier {
         }
         if self.notifiedIds.count > 2000 {
             self.notifiedIds.removeAll()
+        }
+    }
+
+    private static func removeNotificationsOfHiddenChats() {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { notifications in
+            let identifiers = notifications.filter { Self.isOfHiddenChat($0.request.content) }.map { $0.request.identifier }
+            if !identifiers.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: identifiers)
+            }
         }
     }
 
