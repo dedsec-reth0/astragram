@@ -684,7 +684,9 @@ public struct AstraStrings {
     public var moneyNoOperations: String { t("Операций пока нет.", "No transactions yet.") }
     public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки AstraGram.", "Your number and upgraded AstraGram gifts will be here.") }
     public var moneyFooter: String { t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram.") }
-    public func moneyWaiting(_ amount: String) -> String { t("Вам отправили \(amount). Они появятся на балансе, когда вы его пополните.", "You were sent \(amount). It joins the balance once you add funds.") }
+    public var moneyMayNotReachTitle: String { t("Gram могут не дойти", "The Gram may not arrive") }
+    public func moneyMayNotReachText(name: String) -> String { t("AstraGram не видит, что \(name) им пользуется. В обычном Telegram придёт только текст, без карточки и без Gram на балансе. Они появятся, если открыть этот аккаунт в новой версии AstraGram с подключённым сервером.", "AstraGram does not see \(name) using it. Telegram's own app gets only a text, with no card and no Gram on a balance. They appear once this account is opened in a new version of AstraGram with the server connected.") }
+    public var moneySendAnyway: String { t("Всё равно отправить", "Send Anyway") }
     public var moneyTopUpHint: String { t("Сколько Gram добавить. Баланс виден в вашем профиле, другие пользователи AstraGram увидят его с пометкой.", "How many Gram to add. The balance shows on your profile; other AstraGram users see it marked.") }
     public func moneySendHint(_ balance: String) -> String { t("Доступно \(balance). В чат уйдёт карточка перевода с подписью AstraGram.", "\(balance) available. The chat gets a transfer card with AstraGram's name.") }
     public var moneyEmpty: String { t("Сначала пополните баланс", "Add funds first") }

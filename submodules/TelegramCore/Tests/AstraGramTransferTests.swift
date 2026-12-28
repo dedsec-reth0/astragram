@@ -51,15 +51,30 @@ final class AstraGramTransferTests: XCTestCase {
         XCTAssertTrue(AstraGramTransfer.operations(accountPeerId: account).isEmpty)
     }
 
-    /// Without a balance of one's own nothing starts to show: what came waits for the first top-up.
-    func testIncomingWaitsForABalance() {
+    /// An account without a balance gets one from what came, for its own eyes until it adds to it; then it can send too.
+    func testIncomingStartsABalance() {
         let account = self.peer(987654402)
-        XCTAssertFalse(AstraGramTransfer.takeIncoming([AstraIncomingGram(id: 7, from: 5, amount: 10, date: 1)], accountPeerId: account))
-        XCTAssertNil(AstraOwnProfile.values(accountPeerId: account).wallet)
-        XCTAssertEqual(AstraGramTransfer.waiting(accountPeerId: account), 10)
+        XCTAssertTrue(AstraGramTransfer.takeIncoming([AstraIncomingGram(id: 7, from: 5, amount: 10, date: 1)], accountPeerId: account))
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 10)
+        XCTAssertNil(AstraOwnProfile.values(accountPeerId: account).shared.wallet)
+        XCTAssertTrue(AstraGramTransfer.take(4, accountPeerId: account))
+        XCTAssertNil(AstraOwnProfile.values(accountPeerId: account).shared.wallet)
         AstraGramTransfer.topUp(5, date: 2, accountPeerId: account)
-        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 15)
-        XCTAssertEqual(AstraGramTransfer.waiting(accountPeerId: account), 0)
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 11)
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).shared.wallet, 11)
+    }
+
+    /// What versions up to 1.0.101 kept waiting for a first top-up joins the balance once.
+    func testWaitingIsSettled() throws {
+        let account = self.peer(987654404)
+        var stored = AstraGramTransfer.Stored()
+        stored.incoming = [AstraIncomingGram(id: 7, from: 5, amount: 10, date: 1)]
+        stored.lastIncomingId = 7
+        stored.waiting = 10
+        UserDefaults.standard.set(try JSONEncoder().encode(stored), forKey: "astragram.gramTransfers.\(account.toInt64())")
+        XCTAssertTrue(AstraGramTransfer.takeIncoming(stored.incoming, accountPeerId: account))
+        XCTAssertFalse(AstraGramTransfer.settle(accountPeerId: account))
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 10)
     }
 
     func testSending() {

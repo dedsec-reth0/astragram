@@ -623,6 +623,8 @@ public enum AstraStreakBot {
         var transferred: Int64?
         /// The server's ID of the play Gram transfer this call made (`gram`).
         var gram: Int64?
+        /// Whether the person asked about (`gramTo`) shows AstraGram; nil from a server before this.
+        var gramReaches: Bool?
         /// The play Gram others sent this account; nil when another account's token asked, or from an older server.
         var gramIn: [AstraIncomingGram]?
         /// The HTTP status of a refused call (429: the day's gifts are used up; 409: too many pinned).
@@ -647,6 +649,8 @@ public enum AstraStreakBot {
         var number: (ref: String, n: Int32)?
         /// Sends play Gram (nanograms) to someone.
         var gram: (to: Int64, amount: Int64)?
+        /// Asks whether AstraGram is seen at this person's, before play Gram is sent to them (`gramReaches`).
+        var gramTo: Int64?
         /// Crafts the first of these upgraded gifts into the look given, using up the others.
         var craft: (refs: [String], model: String, pattern: String, backdrop: String)?
         /// Passes a gift on to someone else.
@@ -728,6 +732,9 @@ public enum AstraStreakBot {
         }
         if let gram = change.gram {
             body["gram"] = ["to": NSNumber(value: gram.to), "amount": "\(gram.amount)"] as [String: Any]
+        }
+        if let gramTo = change.gramTo {
+            body["gramTo"] = NSNumber(value: gramTo)
         }
         if let craft = change.craft {
             body["craft"] = ["v": 2, "refs": craft.refs, "model": craft.model, "pattern": craft.pattern, "backdrop": craft.backdrop] as [String: Any]
@@ -924,6 +931,7 @@ public enum AstraStreakBot {
                 }
                 result.transferred = int64(object["transferred"])
                 result.gram = int64(object["gram"])
+                result.gramReaches = object["gramReaches"] as? Bool
                 if isOwn, let list = object["gramIn"] as? [[String: Any]] {
                     result.gramIn = list.compactMap { item in
                         guard let id = int64(item["id"]), let from = int64(item["from"]), let amount = int64(item["amount"]) else {

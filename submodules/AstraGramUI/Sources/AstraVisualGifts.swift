@@ -702,6 +702,17 @@ public enum AstraVisualGifts {
         })
     }
 
+    /// Whether AstraGram is seen at `peerId`'s, to draw a transfer there; nil without an answer.
+    static func gramReaches(context: AccountContext, peerId: EnginePeer.Id, completion: @escaping (Bool?) -> Void) {
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.gramTo = peerId.id._internalGetInt64Value()
+        AstraStreakBot.visualGifts(accountPeerId: context.account.peerId, change: change, check: [], completion: { result in
+            Queue.mainQueue().async {
+                completion(result?.status == 200 ? result?.gramReaches : nil)
+            }
+        })
+    }
+
     /// Sends play Gram to `to`; the server's ID of the transfer when it was made.
     static func sendGram(context: AccountContext, to: EnginePeer.Id, amount: Int64, completion: @escaping (Int64?, ChangeResult) -> Void) {
         var change = AstraStreakBot.VisualGiftsChange()
@@ -1709,6 +1720,8 @@ public enum AstraVisualGifts {
             AstraVisualGifts.lastRefresh[peerId] = nil
         }
         AstraVisualGifts.timerAccountIds[peerId] = ObjectIdentifier(context.account)
+        // Play Gram an older version kept waiting for a first top-up.
+        AstraGramTransfer.settle(accountPeerId: peerId)
         // The gifts worn as a status, as last known, until the server answers.
         AstraVisualGifts.applyWorn(context: context)
         let timer = SwiftSignalKit.Timer(timeout: AstraVisualGifts.refreshInterval, repeat: true, completion: { [weak context] in

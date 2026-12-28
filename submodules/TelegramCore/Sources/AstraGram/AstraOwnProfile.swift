@@ -82,6 +82,9 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     public var phone: String?
     /// The Gram Wallet balance shown under the name, in nanograms.
     public var wallet: Int64?
+    /// The wallet holds only what others sent (`AstraGramTransfer`): others do not see it until the user adds to it or
+    /// sets it, as nobody's profile starts to show a balance they did not ask for.
+    public var isWalletPrivate: Bool?
     /// A check mark beside the name (nil: none).
     public var isChecked: Bool?
     /// Usernames shown beside the real one, without "@".
@@ -120,7 +123,7 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     public var shared: AstraSharedProfile {
         let names = (self.usernames ?? []).filter { self.freeUsernames?.contains($0) == true }
         let awards = (self.awards ?? [:]).filter { AstraVisualAward(rawValue: $0.key)?.isShared == true }
-        return AstraSharedProfile(wallet: self.wallet.flatMap { $0 > 0 ? $0 : nil }, isChecked: self.isChecked == true, usernames: names, awards: awards, tag: self.tag, checkStyle: self.checkStyle)
+        return AstraSharedProfile(wallet: self.isWalletPrivate == true ? nil : self.wallet.flatMap { $0 > 0 ? $0 : nil }, isChecked: self.isChecked == true, usernames: names, awards: awards, tag: self.tag, checkStyle: self.checkStyle)
     }
 }
 
@@ -248,6 +251,9 @@ public enum AstraOwnProfile {
         let previous = AstraOwnProfile.values(accountPeerId: accountPeerId)
         var values = previous
         f(&values)
+        if values.wallet == nil {
+            values.isWalletPrivate = nil
+        }
         if values == previous {
             return
         }
