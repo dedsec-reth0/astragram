@@ -31,6 +31,12 @@ public final class MessageTranscriber {
         public var minimumSpeech: Double = 0.5
         /// A verdict is sure at this.
         public var sureBar: Double = 0.60
+        /// AstraGram: the languages the person uses (tinylid labels). tinylid counts them `ownLanguageWeight` times
+        /// likelier than it hears them (`MessageTranscriber.weighted`).
+        public var ownLanguages: [String] = []
+        /// On 300 short Russian clips tinylid heard another language, mostly Ukrainian, in 59, and in 22 with this
+        /// weight on Russian; of 197 Ukrainian ones 178 instead of 184 stayed Ukrainian.
+        public var ownLanguageWeight: Double = 10.0
         /// The first time, how long tinylid's download is waited for before the default route is taken.
         public var identifierWait: Double = 30.0
         public var beam: UInt32 = DictationDeviceCapability.beamWidth
@@ -72,6 +78,32 @@ public final class MessageTranscriber {
         }
     }
 
+    /// AstraGram: tinylid's scores with the person's own languages counted `weight` times, summing to 1 again. A short
+    /// message says little, and what the person's chats are written in says the rest: Russian heard as Ukrainian (or as
+    /// anything else) was written in that language. Clear speech in another language still wins.
+    public static func weighted(_ scores: [String: Double], ownLanguages: [String], weight: Double) -> [String: Double] {
+        let own = Set(ownLanguages).subtracting(SpeechVerdict.catchAll)
+        guard !own.isEmpty, weight != 1.0 else {
+            return scores
+        }
+        let raised = Dictionary(uniqueKeysWithValues: scores.map { ($0.key, own.contains($0.key) ? $0.value * weight : $0.value) })
+        let sum = raised.values.reduce(0.0, +)
+        guard sum > 0.0 else {
+            return scores
+        }
+        return raised.mapValues { $0 / sum }
+    }
+
+    /// AstraGram: whether a message tinyasr wrote nothing for is worth hearing again: tinylid is sure of a language it can
+    /// name. Of 24 such Russian clips this gives up one of the 16 the second hearing writes; a quiet recording tinylid
+    /// couldn't place (Icelandic 0.32, English 0.21) got an English sentence nobody said.
+    public static func isSpeechSure(_ scores: [String: Double]?, sureBar: Double) -> Bool {
+        guard let top = scores?.max(by: { $0.value < $1.value }) else {
+            return false
+        }
+        return top.value >= sureBar && !SpeechVerdict.catchAll.contains(top.key)
+    }
+
     /// The guide's §8.3 route: tinylid's top class sure at `sureBar` → `routeFor`; `other` on top at `sureBar` → an
     /// unknown language; otherwise unsure → `routeAmong` (`other` under the bar too: until 2026-11-25 it was unknown at
     /// any share); no verdict (`scores` nil or empty: too little speech, no model) or `nospeech` on top → the starting
@@ -104,9 +136,10 @@ public final class MessageTranscriber {
     /// the server's chat languages, `messages.getTranscriptionLangs`, aren't asked, as on Android) and no sibling rule.
     /// With no verdict it starts on the first downloaded model, else the first listed (`startingRoute`); an unsure
     /// verdict counts only downloaded models (`routeAmong`, §7.3: a model that isn't downloaded counts only for a
-    /// candidate); a sure one may download (`route(for:)`).
-    public static func routing(packs: [TinyASRPack], downloaded: Set<TinyASRPack>, qualities: [TinyASRPack: [String: Int]] = [:], fileLanguages: [TinyASRPack: [String]] = [:]) -> SpeechRouting {
-        return SpeechRouting(packs: packs, downloaded: downloaded, candidates: [], systemLanguages: [], siblingRule: false, qualities: qualities, fileLanguages: fileLanguages)
+    /// candidate); a sure one may download (`route(for:)`). AstraGram passes the person's own languages as `candidates`: a
+    /// message with no verdict was written in the model's first language, English, whatever the person speaks.
+    public static func routing(packs: [TinyASRPack], downloaded: Set<TinyASRPack>, qualities: [TinyASRPack: [String: Int]] = [:], fileLanguages: [TinyASRPack: [String]] = [:], candidates: [String] = []) -> SpeechRouting {
+        return SpeechRouting(packs: packs, downloaded: downloaded, candidates: candidates, systemLanguages: [], siblingRule: false, qualities: qualities, fileLanguages: fileLanguages)
     }
 
     private let store: DictationModelStore
@@ -228,6 +261,10 @@ public final class MessageTranscriber {
             return .cancelled
         }
 
+        if let heard = scores {
+            scores = MessageTranscriber.weighted(heard, ownLanguages: self.configuration.ownLanguages, weight: self.configuration.ownLanguageWeight)
+        }
+
         // The route (`decide`).
         let decision = MessageTranscriber.decide(scores: scores, speechSeconds: speech, routing: routing, sureBar: self.configuration.sureBar)
         if let scores, !scores.isEmpty {
@@ -286,6 +323,36 @@ public final class MessageTranscriber {
                     update(text)
                 }
             }
+        }
+        // AstraGram: the speech the pass wrote nothing for, heard again. A message it wrote nothing at all for, only in a
+        // language surely heard: from murmur and noise the pieces make words up.
+        let passWords = timedWords
+        let hearsAgain = !passWords.isEmpty || MessageTranscriber.isSpeechSure(scores, sureBar: self.configuration.sureBar)
+        if hearsAgain {
+            timedWords = MessageGapFiller.fill(words: passWords, samples: samples, sampleRate: DictationAudioStore.sampleRate, decode: { piece, beam in
+                guard !self.isCancelled else {
+                    return nil
+                }
+                guard let file = TinyASRFile(models: models, samples: piece, languages: languages, beam: beam ?? self.configuration.beam, preferredCodes: self.configuration.preferredCodes) else {
+                    return []
+                }
+                var words: [TinyASRWord] = []
+                while let next = file.next() {
+                    if self.isCancelled {
+                        return nil
+                    }
+                    words += next.filter { !$0.text.isEmpty }
+                }
+                return words
+            })
+        } else {
+            self.log?("nothing written and no sure language: not heard again")
+        }
+        if self.isCancelled {
+            return .cancelled
+        }
+        if timedWords != passWords {
+            self.log?("\(timedWords.count - passWords.count) words added where the pass left speech out")
         }
         let text = TinyASRWord.joinedText(timedWords)
         if text.isEmpty {

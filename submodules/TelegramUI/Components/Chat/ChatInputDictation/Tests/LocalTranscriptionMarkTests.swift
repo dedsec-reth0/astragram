@@ -73,4 +73,26 @@ final class LocalTranscriptionMarkTests: XCTestCase {
         XCTAssertTrue(LocalTranscriptionWay.isTranscribable(messageNamespace: Namespaces.Message.Local, isSecretChat: true))
         XCTAssertFalse(LocalTranscriptionWay.isTranscribable(messageNamespace: Namespaces.Message.Local, isSecretChat: false))
     }
+
+    /// AstraGram: a text an older transcriber wrote is written anew when it is opened, once; a failure keeps it.
+    func testAnOlderTranscribersTextIsMadeAnew() throws {
+        XCTAssertFalse(LocalTranscriptionMark().isOutdated)
+        XCTAssertFalse(LocalTranscriptionMark(onDevice: false, version: nil).isOutdated)
+        let old = try JSONDecoder().decode(LocalTranscriptionMark.self, from: Data(#"{"onDevice":true}"#.utf8))
+        XCTAssertTrue(old.isOutdated)
+        // The same from the store, as an older app wrote it.
+        struct OldMark: Codable {
+            var onDevice: Bool
+        }
+        let stored = try XCTUnwrap(EngineCodableEntry(OldMark(onDevice: true)))
+        XCTAssertEqual(stored.get(LocalTranscriptionMark.self), LocalTranscriptionMark(onDevice: true, version: nil))
+        func remakes(deviceRuns: Bool = true, failed: Bool = false, isOutdated: Bool = true) -> Bool {
+            return LocalTranscriptionWay.remakes(madeOnDevice: true, switchSaysDevice: true, deviceRuns: deviceRuns, fitsOnDevice: true, failedOnDeviceBefore: failed, isOutdated: isOutdated, serverAllowed: false)
+        }
+        XCTAssertTrue(remakes())
+        XCTAssertFalse(remakes(isOutdated: false))
+        XCTAssertFalse(remakes(failed: true))
+        XCTAssertFalse(remakes(deviceRuns: false))
+        XCTAssertFalse(LocalTranscriptionWay.failureReplaces(hasFinishedText: true, madeOnDevice: true, isOutdated: true))
+    }
 }

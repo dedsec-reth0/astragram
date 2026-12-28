@@ -241,4 +241,10 @@ final class ChatInputDictationLanguagesTests: XCTestCase {
         XCTAssertEqual(ChatInputDictationLanguages.enabledInOrder(["en", "ru", "uk"], remembered: nil, currentKeyboard: "emoji", keyboards: ["uk-UA", "en-US"]), ["uk", "en", "ru"])
         XCTAssertEqual(ChatInputDictationLanguages.enabledInOrder(["en", "ru"], remembered: nil, currentKeyboard: "de-DE", keyboards: ["de-DE"]), ["en", "ru"])
     }
+
+    /// AstraGram: a message is likeliest in the app's language, then the keyboards', then the system's.
+    func testAMessagesLanguagesStartWithTheApps() {
+        XCTAssertEqual(ChatInputDictationLanguages.messageLanguages(appLanguage: "ru", inputModes: ["en-US", "emoji", "ru-RU"], systemLanguage: "fr-FR", written: ["en", "ru", "uk", "fr"]), ["ru", "en", "fr"])
+        XCTAssertEqual(ChatInputDictationLanguages.messageLanguages(appLanguage: nil, inputModes: [], systemLanguage: "de-DE", written: ["ru"]), [])
+    }
 }
