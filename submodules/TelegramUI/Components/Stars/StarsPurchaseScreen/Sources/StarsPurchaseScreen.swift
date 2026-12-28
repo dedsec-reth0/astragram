@@ -33,7 +33,8 @@ private struct StarsProduct: Equatable {
     }
     
     let option: Option
-    let storeProduct: InAppPurchaseManager.Product
+    /// AstraGram: nil for the account's own Stars (`AstraStarsTopUp`), which are not bought in the store.
+    let storeProduct: InAppPurchaseManager.Product?
     
     var count: Int64 {
         switch self.option {
@@ -54,11 +55,19 @@ private struct StarsProduct: Equatable {
     }
     
     var id: String {
-        return self.storeProduct.id
+        return self.storeProduct?.id ?? "astra.\(self.count)"
     }
 
     var price: String {
-        return self.storeProduct.price
+        if let storeProduct = self.storeProduct {
+            return storeProduct.price
+        }
+        switch self.option {
+        case let .topUp(option):
+            return formatCurrencyAmount(option.amount, currency: option.currency)
+        case let .gift(option):
+            return formatCurrencyAmount(option.amount, currency: option.currency)
+        }
     }
 }
 
@@ -350,7 +359,7 @@ private final class StarsPurchaseScreenContentComponent: CombinedComponent {
                     ))
                     
                     let backgroundComponent: AnyComponent<Empty>?
-                    if product.storeProduct.id == context.component.selectedProductId {
+                    if product.id == context.component.selectedProductId {
                         backgroundComponent = AnyComponent(
                             ItemShimmeringLoadingComponent(
                                 color: environment.theme.list.itemAccentColor,
@@ -568,6 +577,16 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
         private let updateInProgress: (Bool) -> Void
         private let present: (ViewController) -> Void
         private let completion: (Int64) -> Void
+        /// AstraGram: set when the screen is for the account's own Stars.
+        private let astraTopUp: AstraStarsTopUp?
+        
+        /// The balance the screen shows and counts from.
+        var balance: StarsAmount? {
+            if let astraTopUp = self.astraTopUp {
+                return StarsAmount(value: astraTopUp.balance, nanos: 0)
+            }
+            return self.starsState?.balance
+        }
         
         var topContentOffset: CGFloat?
         var bottomContentOffset: CGFloat?
@@ -601,6 +620,7 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
             self.updateInProgress = updateInProgress
             self.present = present
             self.completion = completion
+            self.astraTopUp = initialOptions.first as? AstraStarsTopUp
             
             self.animationCache = context.animationCache
             self.animationRenderer = context.animationRenderer
@@ -640,11 +660,14 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
                 } else {
                     options = .single([]) |> then(context.engine.payments.starsTopUpOptions())
                 }
+                let isAstraTopUp = self.astraTopUp != nil
                 products = combineLatest(availableProducts, options)
                 |> map { availableProducts, options in
                     var products: [StarsProduct] = []
                     for option in options {
-                        if let product = availableProducts.first(where: { $0.id == option.storeProductId }) {
+                        if isAstraTopUp {
+                            products.append(StarsProduct(option: .topUp(option), storeProduct: nil))
+                        } else if let product = availableProducts.first(where: { $0.id == option.storeProductId }) {
                             products.append(StarsProduct(option: .topUp(option), storeProduct: product))
                         }
                     }
@@ -683,7 +706,24 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
         }
         
         func buy(product: StarsProduct) {
-            guard let inAppPurchaseManager = self.context.inAppPurchaseManager, self.progressProduct == nil else {
+            // AstraGram: the account's own Stars come at once, and the store is never reached for them.
+            if self.astraTopUp != nil {
+                guard self.progressProduct == nil else {
+                    return
+                }
+                self.progressProduct = product
+                self.updateInProgress(true)
+                self.updated(transition: .easeInOut(duration: 0.2))
+                Queue.mainQueue().after(0.8, { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    self.updateInProgress(false)
+                    self.completion(product.count)
+                })
+                return
+            }
+            guard let inAppPurchaseManager = self.context.inAppPurchaseManager, let storeProduct = product.storeProduct, self.progressProduct == nil else {
                 return
             }
             
@@ -691,7 +731,7 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
             self.updateInProgress(true)
             self.updated(transition: .easeInOut(duration: 0.2))
             
-            let (currency, amount) = product.storeProduct.priceCurrencyAndAmount
+            let (currency, amount) = storeProduct.priceCurrencyAndAmount
             let purpose: AppStoreTransactionPurpose
             switch self.purpose {
             case let .gift(peerId):
@@ -705,7 +745,7 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
                 if let strongSelf = self {
                     let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                     if available {
-                        strongSelf.paymentDisposable.set((inAppPurchaseManager.buyProduct(product.storeProduct, purpose: purpose)
+                        strongSelf.paymentDisposable.set((inAppPurchaseManager.buyProduct(storeProduct, purpose: purpose)
                         |> deliverOnMainQueue).start(next: { [weak self] status in
                             if let self, case .purchased = status {
                                 self.updateInProgress(false)
@@ -865,7 +905,7 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
                 transition: .immediate
             )
             
-            let formattedBalance = formatStarsAmountText(state.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
+            let formattedBalance = formatStarsAmountText(state.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
             let smallLabelFont = Font.regular(11.0)
             let labelFont = Font.semibold(14.0)
             let balanceText = tonAmountAttributedString(formattedBalance, integralFont: labelFont, fractionalFont: smallLabelFont, color: environment.theme.actionSheet.primaryTextColor, decimalSeparator: environment.dateTimeFormat.decimalSeparator)
@@ -889,10 +929,10 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
                         context: context.component.context,
                         externalState: contentExternalState,
                         containerSize: context.availableSize,
-                        balance: state.starsState?.balance,
+                        balance: state.balance,
                         options: context.component.options,
                         purpose: context.component.purpose,
-                        selectedProductId: state.progressProduct?.storeProduct.id,
+                        selectedProductId: state.progressProduct?.id,
                         forceDark: context.component.forceDark,
                         products: state.products,
                         expanded: state.isExpanded,

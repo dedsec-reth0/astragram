@@ -154,6 +154,17 @@ public enum StarsPurchasePurpose: Equatable {
     case starGiftOffer(requiredStars: Int64)
 }
 
+/// AstraGram: passed as the only one of `options` to `makeStarsPurchaseScreen`, it opens the screen for the account's own
+/// Stars of AstraGram (`balance`). Nothing is bought then: neither the App Store nor Telegram is asked, and the count
+/// picked goes to `completion`.
+public final class AstraStarsTopUp {
+    public let balance: Int64
+    
+    public init(balance: Int64) {
+        self.balance = balance
+    }
+}
+
 public struct PremiumConfiguration {
     public static var defaultValue: PremiumConfiguration {
         return PremiumConfiguration(
