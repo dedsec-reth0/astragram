@@ -304,7 +304,8 @@ final class AstraBackgroundNotifier {
             } else if let preview, current.message.allowsAstraMediaExport,
                       !current.message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }),
                       current.message.media.contains(where: { ($0 as? TelegramMediaFile)?.resource.id == file.resource.id }) {
-                content.attachments = [preview] + content.attachments
+                // In place of the photo: iOS shows only one attachment, and the banner and the expanded view share it.
+                content.attachments = [preview]
             }
             Self.post(identifier: identifier, content: content, tempFile: tempFile)
         })
