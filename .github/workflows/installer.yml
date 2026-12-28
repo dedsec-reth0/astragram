@@ -60,6 +60,9 @@ jobs:
         run: cargo test --locked -- --ignored --nocapture
         continue-on-error: true
       - run: cargo tauri --version || cargo install tauri-cli --version '^2' --locked
+      # The cache brings back the files of earlier versions, which would be checked and uploaded in place of this one.
+      - shell: bash
+        run: rm -rf target/release/bundle target/universal-apple-darwin/release/bundle
       - run: cargo tauri build ${{ matrix.target }} -- --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
