@@ -1120,7 +1120,7 @@ private final class NotificationServiceHandler {
                     // Hidden chats and the chats behind Face ID: neither the name nor the text is shown. The process may
                     // outlive a change of the settings, so they are read again.
                     AstraGramSettings.reload()
-                    if let peerId, AstraHiddenChats.isProtectedInAppGroup(peerId.toInt64(), accountPeerId: accountPeerId.toInt64()) {
+                    if let peerId, AstraHiddenChats.hidesNotificationInAppGroup(peerId.toInt64(), accountPeerId: accountPeerId.toInt64()) {
                         let message: String
                         if let isLockedMessage {
                             message = isLockedMessage

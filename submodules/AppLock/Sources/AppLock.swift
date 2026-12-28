@@ -200,6 +200,8 @@ public final class AppLockContextImpl: AppLockContext {
             var isCurrentlyLocked = false
             
             if !accessChallengeData.data.isLockable {
+                // AstraGram: without a passcode there is no second one, and nothing to bring its chats back with.
+                AstraHiddenChats.setSecondPasscodeActive(false)
                 if let passcodeController = strongSelf.passcodeController {
                     strongSelf.passcodeController = nil
                     passcodeController.dismiss()
@@ -230,7 +232,7 @@ public final class AppLockContextImpl: AppLockContext {
                     isCurrentlyLocked = true
                     
                     let biometrics: PasscodeEntryControllerBiometricsMode
-                    if passcodeSettings.enableBiometrics {
+                    if passcodeSettings.enableBiometrics, astraAppUnlockAllowsBiometrics() {
                         biometrics = .enabled(passcodeSettings.biometricsDomainState)
                     } else {
                         biometrics = .none

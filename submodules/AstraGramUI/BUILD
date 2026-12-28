@@ -69,6 +69,8 @@ swift_library(
         "//submodules/TelegramUI/Components/SegmentControlComponent",
         "//submodules/TelegramStringFormatting",
         "//submodules/WalletContext",
+        "//submodules/PasscodeCore",
+        "//submodules/PasscodeUI",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",
         "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",

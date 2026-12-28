@@ -596,6 +596,10 @@ private struct ChatListFilterPresetControllerState: Equatable {
 
 private func chatListFilterPresetControllerEntries(context: AccountContext, presentationData: PresentationData, isNewFilter: Bool, currentPreset: ChatListFilter?, state: ChatListFilterPresetControllerState, includePeers: [EngineRenderedPeer], excludePeers: [EngineRenderedPeer], isPremium: Bool, limit: Int32, inviteLinks: [ExportedChatFolderLink]?, hadLinks: Bool) -> [ChatListFilterPresetEntry] {
     var entries: [ChatListFilterPresetEntry] = []
+    // AstraGram: a folder does not name the chats that the second passcode hides.
+    let concealed = AstraHiddenChats.concealed
+    let includePeers = includePeers.filter { !concealed.contains($0.peerId.toInt64()) }
+    let excludePeers = excludePeers.filter { !concealed.contains($0.peerId.toInt64()) }
     
     if isNewFilter {
         entries.append(.screenHeader)
@@ -793,7 +797,7 @@ private func internalChatListFilterAddChatsController(context: AccountContext, f
     let controller = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(context: context, mode: .chatSelection(ContactMultiselectionControllerMode.ChatSelection(
         title: presentationData.strings.ChatListFolder_IncludeChatsTitle,
         searchPlaceholder: presentationData.strings.ChatListFilter_AddChatsSearchPlaceholder,
-        selectedChats: Set(filterData.includePeers.peers),
+        selectedChats: Set(filterData.includePeers.peers.filter { !AstraHiddenChats.isConcealed($0.toInt64()) }),
         additionalCategories: ContactMultiselectionControllerAdditionalCategories(categories: additionalCategories, selectedCategories: selectedCategories),
         chatListFilters: allFilters
     )), filters: [], alwaysEnabled: true, limit: isPremium ? premiumLimit : limit, reachedLimit: { count in
@@ -842,6 +846,8 @@ private func internalChatListFilterAddChatsController(context: AccountContext, f
                 break
             }
         }
+        // AstraGram: not shown in the picker, so still in the folder.
+        includePeers.append(contentsOf: filterData.includePeers.peers.filter { AstraHiddenChats.isConcealed($0.toInt64()) })
         includePeers.sort()
         
         if filter.id > 1, case let .filter(_, _, _, data) = filter, data.hasSharedLinks {
@@ -946,7 +952,7 @@ private func internalChatListFilterExcludeChatsController(context: AccountContex
     let controller = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(context: context, mode: .chatSelection(ContactMultiselectionControllerMode.ChatSelection(
         title: presentationData.strings.ChatListFolder_ExcludeChatsTitle,
         searchPlaceholder: presentationData.strings.ChatListFilter_AddChatsSearchPlaceholder,
-        selectedChats: Set(filterData.excludePeers),
+        selectedChats: Set(filterData.excludePeers.filter { !AstraHiddenChats.isConcealed($0.toInt64()) }),
         additionalCategories: ContactMultiselectionControllerAdditionalCategories(categories: additionalCategories, selectedCategories: selectedCategories),
         chatListFilters: allFilters
     )), filters: [], alwaysEnabled: true, limit: 100))
@@ -968,6 +974,8 @@ private func internalChatListFilterExcludeChatsController(context: AccountContex
                 break
             }
         }
+        // AstraGram: not shown in the picker, so still in the folder.
+        excludePeers.append(contentsOf: filterData.excludePeers.filter { AstraHiddenChats.isConcealed($0.toInt64()) })
         excludePeers.sort()
         
         if applyAutomatically {

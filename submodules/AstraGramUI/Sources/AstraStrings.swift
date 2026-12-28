@@ -434,6 +434,19 @@ public struct AstraStrings {
     public var hiddenChatsNeedsPasscode: String { t("Сначала установите код-пароль в настройках устройства. Он понадобится для доступа к скрытым чатам.", "Set a passcode in your device settings first. You’ll need it to access hidden chats.") }
     public var unhideChat: String { t("Показать чат", "Unhide Chat") }
     public var unhideChatConfirm: String { t("Вернуть чат в список и поиск? Уведомления снова будут зависеть от настроек чата.", "Show this chat in the list and search again? Its usual notification settings will apply.") }
+    public var secondPasscode: String { t("Второй код-пароль", "Second Passcode") }
+    public var secondPasscodeOn: String { t("вкл", "On") }
+    public var secondPasscodeOff: String { t("выкл", "Off") }
+    public var secondPasscodeNeedsMain: String { t("Сначала включите обычный код-пароль: Настройки → Конфиденциальность → «Код-пароль».", "Turn on the ordinary passcode first: Settings → Privacy and Security → Passcode.") }
+    public var secondPasscodeChange: String { t("Изменить второй код", "Change Second Passcode") }
+    public var secondPasscodeNote: String { t("Введите его на экране блокировки вместо обычного, и AstraGram откроется без выбранных чатов. Вернуть их может только обычный код.", "Enter it on the lock screen instead of the ordinary one, and AstraGram opens without the chosen chats. Only the ordinary passcode brings them back.") }
+    public var secondPasscodeChats: String { t("Скрываемые чаты", "Chats to Hide") }
+    public var secondPasscodeChatsNote: String { t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных. Виджет, Siri и поиск iPhone не показывают эти чаты никогда.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too. The widget, Siri and iPhone search never show these chats.") }
+    public var secondPasscodeRules: String { t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, Face ID не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду Face ID работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает iPhone.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, Face ID does not open AstraGram, as it would show every chat. After the second passcode is entered, Face ID works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: iPhone displays it.") }
+    public var secondPasscodeSame: String { t("Второй код совпадает с обычным. Придумайте другой.", "The second passcode is the same as the ordinary one. Choose another.") }
+    public var secondPasscodeFailed: String { t("Не получилось сохранить. Попробуйте ещё раз.", "Could not save. Please try again.") }
+    public var secondPasscodeTurnOff: String { t("Выключить второй код", "Turn Off Second Passcode") }
+    public var secondPasscodeTurnOffText: String { t("Список скрываемых чатов очистится во всех аккаунтах. Сами чаты останутся.", "The list of chats to hide is cleared in every account. The chats themselves stay.") }
     public var hiddenChatsEdit: String { t("Изменить список", "Edit list") }
     public var lockedChatsNone: String { t("Нет", "None") }
     public var lockedChatsReason: String { t("Изменить список защищённых чатов", "Change the list of locked chats") }

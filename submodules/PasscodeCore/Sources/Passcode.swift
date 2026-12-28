@@ -274,6 +274,19 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         }
     }
 
+    /// AstraGram: the second passcode. It holds no key: whoever knows it proves only that, and what the passcode
+    /// protects stays closed to them.
+    private struct SecondRecord: Codable {
+        var version = 1
+        var kind: PasscodeKind
+        var salt: Data
+        var iterations: Int
+        var check: Data
+    }
+
+    private static let secondAccount = "second"
+    private static let secondCheck = Data("astragram.second.v1".utf8)
+
     private struct Attempts: Codable {
         var count = 0
         var boot: Int64
@@ -332,6 +345,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             PasscodeSession.invalidateAll()
             try removingProtectedData()
             try self.storage.remove("attempts")
+            try self.storage.remove(Self.secondAccount)
             try self.storage.write(PasscodeCrypto.random(32), account: "device", biometric: false)
             let record = Record(id: UUID().uuidString, managedPasscode: true, unprotectedKey: try PasscodeCrypto.random(32))
             try self.save(record)
@@ -347,6 +361,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             PasscodeSession.invalidateAll()
             try removingProtectedData()
             try self.storage.remove("attempts")
+            try self.storage.remove(Self.secondAccount)
             try self.storage.remove("device")
             try self.storage.remove("credential")
             self.expectsCredential = false
@@ -487,7 +502,9 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         try self.serialized { Int(max(0, min(60, ceil(try self.attempts().deadline - self.clock().uptime)))) }
     }
 
-    public func verify(_ code: String, reference: PasscodeCredentialReference? = nil, scope: PasscodeSession.Scope, lifetime: PasscodeSession.Lifetime = .standard) throws -> PasscodeSession {
+    /// `allowsSecondPasscode`: whether the second passcode is accepted too. The session it gives has
+    /// `isSecondPasscode` set. Never pass true where the session's key is used.
+    public func verify(_ code: String, reference: PasscodeCredentialReference? = nil, scope: PasscodeSession.Scope, lifetime: PasscodeSession.Lifetime = .standard, allowsSecondPasscode: Bool = false) throws -> PasscodeSession {
         if case let .resource(namespace) = scope, namespace.isEmpty { throw PasscodeError.authenticationRequired }
         if lifetime == .ownerManaged {
             guard case .resource = scope else { throw PasscodeError.authenticationRequired }
@@ -504,6 +521,10 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             let key: Data
             do { key = try PasscodeCrypto.open(wrapped, key: kek, context: "credential.v1:\(record.id):\(kind.rawValue)") }
             catch {
+                if allowsSecondPasscode, try self.matchesSecond(code, kind: kind, credentialId: record.id) {
+                    try self.storage.remove("attempts")
+                    return try self.secondSession(record, scope: scope)
+                }
                 attempts.count = min(1_000_000, attempts.count + 1)
                 attempts.deadline = attempts.count >= 6 ? self.clock().uptime + 60 : 0
                 try self.storage.write(JSONEncoder().encode(attempts), account: "attempts", biometric: false)
@@ -511,6 +532,81 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             }
             try self.storage.remove("attempts")
             return PasscodeSession(credentialId: record.id, revision: record.revision, key: key, scope: scope, authentication: .passcode, lifetime: lifetime)
+        }
+    }
+
+    private func secondContext(_ credentialId: String, _ kind: PasscodeKind) -> String {
+        return "second.v1:\(credentialId):\(kind.rawValue)"
+    }
+
+    private func secondSession(_ record: Record, scope: PasscodeSession.Scope) throws -> PasscodeSession {
+        if case .resource = scope { throw PasscodeError.authenticationRequired }
+        return PasscodeSession(credentialId: record.id, revision: record.revision, key: try PasscodeCrypto.random(32), scope: scope, authentication: .passcode, isSecondPasscode: true)
+    }
+
+    private func loadSecond() throws -> SecondRecord? {
+        guard let data = try self.storage.read(Self.secondAccount, context: nil) else { return nil }
+        guard let value = try? JSONDecoder().decode(SecondRecord.self, from: data), value.version == 1 else { return nil }
+        return value
+    }
+
+    private func matchesSecond(_ code: String, kind: PasscodeKind, credentialId: String) throws -> Bool {
+        guard let second = try self.loadSecond(), second.kind == kind else { return false }
+        var kek = try PasscodeCrypto.derive(code: kind.normalize(code), deviceSecret: self.deviceSecret(), salt: second.salt, iterations: second.iterations)
+        defer { kek.resetBytes(in: 0 ..< kek.count) }
+        return (try? PasscodeCrypto.open(second.check, key: kek, context: self.secondContext(credentialId, kind))) == Self.secondCheck
+    }
+
+    private func matchesMain(_ code: String, record: Record) throws -> Bool {
+        guard let kind = record.kind, let salt = record.salt, let iterations = record.iterations, let wrapped = record.wrappedKey else { return false }
+        var kek = try PasscodeCrypto.derive(code: kind.normalize(code), deviceSecret: self.deviceSecret(), salt: salt, iterations: iterations)
+        defer { kek.resetBytes(in: 0 ..< kek.count) }
+        return (try? PasscodeCrypto.open(wrapped, key: kek, context: "credential.v1:\(record.id):\(kind.rawValue)")) != nil
+    }
+
+    /// The lock screen's field takes one kind of code, so both passcodes are of the same kind.
+    private func writeSecond(_ code: String, kind: PasscodeKind, record: Record) throws {
+        guard record.kind == kind else { throw PasscodeError.unavailable }
+        let code = kind.normalize(code)
+        guard !code.isEmpty,
+              kind == .alphanumeric || (code.allSatisfy { $0.isASCII && $0.isNumber } && code.count == (kind == .digits6 ? 6 : 4)),
+              try !self.matchesMain(code, record: record) else { throw PasscodeError.invalidCode }
+        let salt = try PasscodeCrypto.random(16)
+        let iterations = self.iterationCount()
+        var kek = try PasscodeCrypto.derive(code: code, deviceSecret: self.deviceSecret(), salt: salt, iterations: iterations)
+        defer { kek.resetBytes(in: 0 ..< kek.count) }
+        let check = try PasscodeCrypto.seal(Self.secondCheck, key: kek, context: self.secondContext(record.id, kind))
+        let second = SecondRecord(kind: kind, salt: salt, iterations: iterations, check: check)
+        try self.storage.write(JSONEncoder().encode(second), account: Self.secondAccount, biometric: false)
+    }
+
+    private func notifyChanged() {
+        Queue.mainQueue().async {
+            self.changesPipe.putNext(())
+        }
+    }
+
+    public func hasSecondPasscode() throws -> Bool {
+        try self.serialized { try self.storage.read(Self.secondAccount, context: nil) != nil }
+    }
+
+    /// Sets or replaces the second passcode. Throws `invalidCode` when it equals the main one.
+    public func setSecondPasscode(_ code: String, kind: PasscodeKind, session: PasscodeSession) throws {
+        try self.serialized {
+            try self.requirePasscodeManagement(session)
+            guard !session.isSecondPasscode else { throw PasscodeError.unavailable }
+            try self.writeSecond(code, kind: kind, record: self.validatedRecord(session))
+            self.notifyChanged()
+        }
+    }
+
+    public func removeSecondPasscode(session: PasscodeSession) throws {
+        try self.serialized {
+            try self.requirePasscodeManagement(session)
+            guard !session.isSecondPasscode else { throw PasscodeError.unavailable }
+            _ = try self.validatedRecord(session)
+            try self.storage.remove(Self.secondAccount)
+            self.notifyChanged()
         }
     }
 
@@ -572,6 +668,13 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         if record.kind != nil {
             guard let access else { throw PasscodeError.authenticationRequired }
             record = try self.validatedRecord(access)
+            if access.isSecondPasscode {
+                // Whoever came in with the second passcode changes that one; the main one stays.
+                try self.writeSecond(code, kind: kind, record: record)
+                return (PasscodeCredentialReference(id: record.id, kind: kind), createSession ? try self.secondSession(record, scope: .settings) : nil)
+            }
+            // The main passcode would open everything where the second one is meant to be typed.
+            if record.kind == kind, try self.matchesSecond(code, kind: kind, credentialId: record.id) { throw PasscodeError.invalidCode }
             key = try access.withKey { $0 }
         } else {
             guard let value = record.unprotectedKey else { throw PasscodeError.corrupted }
@@ -587,6 +690,8 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             record.protectionEnabled = true
             record.unprotectedKey = nil
         }
+        // A second passcode of another kind could no longer be typed on the lock screen.
+        let dropsSecond = try self.loadSecond().map { $0.kind != kind } ?? false
         record.managedPasscode = true
         if let databaseTransactionId { record.databaseTransactionId = databaseTransactionId }
         record.revision &+= 1
@@ -597,6 +702,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         try self.storage.remove("attempts")
         try self.save(record)
         committed = true
+        if dropsSecond { try? self.storage.remove(Self.secondAccount) }
         if let access, (try? access.withKey { _ in true }) != true { session?.invalidate() }
         PasscodeSession.invalidateAll(except: session)
         if Task.isCancelled { session?.invalidate() }
@@ -605,6 +711,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
 
     public func setProtectionEnabled(_ enabled: Bool, session: PasscodeSession) throws {
         try session.require(scope: .settings, passcode: true)
+        guard !session.isSecondPasscode else { throw PasscodeError.unavailable }
         try self.serialized {
             var record = try self.validatedRecord(session)
             guard record.kind != nil else {
@@ -624,6 +731,8 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
 
     public func disablePasscode(session: PasscodeSession, databaseTransactionId: String? = nil) throws {
         try self.requirePasscodeManagement(session)
+        // The second passcode must not take the passcode off: nothing would bring the main one back.
+        guard !session.isSecondPasscode else { throw PasscodeError.unavailable }
         try self.serialized {
             var record = try self.validatedRecord(session)
             record.unprotectedKey = try session.withKey { $0 }
@@ -640,6 +749,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             record.biometricAccount = nil
             record.revision &+= 1
             try self.storage.remove("attempts")
+            try self.storage.remove(Self.secondAccount)
             try self.save(record)
             PasscodeSession.invalidateAll()
             try self.cleanupBiometrics(record: &record)
@@ -664,6 +774,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
 
     public func disableBiometrics(session: PasscodeSession) throws {
         try session.require(scope: .settings, passcode: true)
+        guard !session.isSecondPasscode else { throw PasscodeError.unavailable }
         try self.serialized {
             var record = try self.validatedRecord(session)
             if let account = record.biometricAccount { record.biometricCleanup.append(account) }
@@ -676,6 +787,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
 
     public func enableBiometrics(session: PasscodeSession, context: LAContext) throws {
         try session.require(scope: .settings, passcode: true)
+        guard !session.isSecondPasscode else { throw PasscodeError.unavailable }
         let account = "biometric." + UUID().uuidString
         try self.serialized {
             var record = try self.validatedRecord(session)
