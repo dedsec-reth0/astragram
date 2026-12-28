@@ -2019,15 +2019,18 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var nextIconX: CGFloat = titleSize.width
         var nextExpandedIconX: CGFloat = titleExpandedSize.width
         
-        // AstraGram's round marks fill their box, so in the middle of the line they stand above the letters' middle.
-        let astraMarkOffset: (CredibilityIcon) -> CGFloat = { icon in
+        // AstraGram's round marks fill their box: in the middle of the line they stand above the letters' middle. A point
+        // lower they are within a point of the middle of both capitals and signs like "∅". The emoji status beside such a
+        // mark goes with it, else the two would not be level.
+        let astraIsRoundMark: (CredibilityIcon) -> Bool = { icon in
             switch icon {
             case .astraPlus, .astraVisualCheck:
-                return 2.0
+                return true
             default:
-                return 0.0
+                return false
             }
         }
+        let astraMarkOffset: CGFloat = astraIsRoundMark(credibilityIcon) || astraIsRoundMark(verifiedIcon) ? 1.0 : 0.0
 
         if let statusIconSize = self.statusIconSize, let titleExpandedStatusIconSize = self.titleExpandedStatusIconSize, statusIconSize.width > 0.0 {
             let offset = (statusIconSize.width + 4.0) / 2.0
@@ -2036,7 +2039,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             let leftExpandedOffset: CGFloat = nextExpandedIconX + 4.0
             titleHorizontalOffset -= offset
             
-            transition.updateFrame(view: self.titleStatusIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - statusIconSize.height) / 2.0)), size: statusIconSize))
+            transition.updateFrame(view: self.titleStatusIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - statusIconSize.height) / 2.0) + astraMarkOffset), size: statusIconSize))
             transition.updateFrame(view: self.titleExpandedStatusIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedStatusIconSize.height) / 2.0) + 1.0), size: titleExpandedStatusIconSize))
             
             nextIconX += 4.0 + statusIconSize.width
@@ -2050,7 +2053,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             let leftExpandedOffset: CGFloat = nextExpandedIconX + 4.0
             titleHorizontalOffset -= offset
             
-            transition.updateFrame(view: self.titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - credibilityIconSize.height) / 2.0) + astraMarkOffset(credibilityIcon)), size: credibilityIconSize))
+            transition.updateFrame(view: self.titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - credibilityIconSize.height) / 2.0) + astraMarkOffset), size: credibilityIconSize))
             transition.updateFrame(view: self.titleExpandedCredibilityIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedCredibilityIconSize.height) / 2.0) + 1.0), size: titleExpandedCredibilityIconSize))
             
             nextIconX += 4.0 + credibilityIconSize.width
@@ -2073,7 +2076,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 leftExpandedOffset = -titleExpandedVerifiedIconSize.width - 4.0
             }
            
-            transition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - verifiedIconSize.height) / 2.0) + astraMarkOffset(verifiedIcon)), size: verifiedIconSize))
+            transition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - verifiedIconSize.height) / 2.0) + astraMarkOffset), size: verifiedIconSize))
             transition.updateFrame(view: self.titleExpandedVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset, y: floor((titleExpandedSize.height - titleExpandedVerifiedIconSize.height) / 2.0) + 1.0), size: titleExpandedVerifiedIconSize))
             
             if case .verified = verifiedIcon {
