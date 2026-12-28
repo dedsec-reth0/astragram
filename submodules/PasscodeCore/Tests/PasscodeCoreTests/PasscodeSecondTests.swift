@@ -99,6 +99,31 @@ final class PasscodeSecondTests: XCTestCase {
         XCTAssertThrowsError(try store.verify("5678", scope: .appUnlock, allowsSecondPasscode: true))
     }
 
+    func testChangingTheSecondPasscodeIsNoWayToGuessTheMainOne() throws {
+        let store = try self.store(SecondTestStorage())
+        var code = "5678"
+        for index in 0 ..< 6 {
+            let session = try store.verify(code, scope: .settings, allowsSecondPasscode: true)
+            code = "900\(index)"
+            _ = try store.setPasscode(code, kind: .digits4, session: session)
+        }
+        XCTAssertThrowsError(try store.verify(code, scope: .settings, allowsSecondPasscode: true)) {
+            guard case .cooldown = $0 as? PasscodeError else { return XCTFail("\($0)") }
+        }
+    }
+
+    func testTheSecondPasscodeGivesNoFreshGuesses() throws {
+        let store = try self.store(SecondTestStorage())
+        for index in 0 ..< 5 {
+            self.assertThrows(.invalidCode, try store.verify("900\(index)", scope: .appUnlock, allowsSecondPasscode: true))
+        }
+        XCTAssertTrue(try store.verify("5678", scope: .appUnlock, allowsSecondPasscode: true).isSecondPasscode)
+        self.assertThrows(.invalidCode, try store.verify("9009", scope: .appUnlock, allowsSecondPasscode: true))
+        XCTAssertThrowsError(try store.verify("1234", scope: .appUnlock, allowsSecondPasscode: true)) {
+            guard case .cooldown = $0 as? PasscodeError else { return XCTFail("\($0)") }
+        }
+    }
+
     /// The settings read the store again on every change. On the main thread that must not happen inside the change:
     /// the lock file is still taken there and the app would hang.
     func testTellsAboutAChangeOnlyAfterIt() throws {

@@ -520,17 +520,21 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             do { key = try PasscodeCrypto.open(wrapped, key: kek, context: "credential.v1:\(record.id):\(kind.rawValue)") }
             catch {
                 if allowsSecondPasscode, try self.matchesSecond(code, kind: kind, credentialId: record.id) {
-                    try self.storage.remove("attempts")
+                    // The count stays: whoever knows the second passcode must not get fresh guesses at the main one.
                     return try self.secondSession(record, scope: scope)
                 }
-                attempts.count = min(1_000_000, attempts.count + 1)
-                attempts.deadline = attempts.count >= 6 ? self.clock().uptime + 60 : 0
-                try self.storage.write(JSONEncoder().encode(attempts), account: "attempts", biometric: false)
+                try self.countAttempt(&attempts)
                 throw PasscodeError.invalidCode
             }
             try self.storage.remove("attempts")
             return PasscodeSession(credentialId: record.id, revision: record.revision, key: key, scope: scope, authentication: .passcode, lifetime: lifetime)
         }
+    }
+
+    private func countAttempt(_ attempts: inout Attempts) throws {
+        attempts.count = min(1_000_000, attempts.count + 1)
+        attempts.deadline = attempts.count >= 6 ? self.clock().uptime + 60 : 0
+        try self.storage.write(JSONEncoder().encode(attempts), account: "attempts", biometric: false)
     }
 
     private func secondContext(_ credentialId: String, _ kind: PasscodeKind) -> String {
@@ -669,7 +673,12 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             guard let access else { throw PasscodeError.authenticationRequired }
             record = try self.validatedRecord(access)
             if access.isSecondPasscode {
-                // Whoever came in with the second passcode changes that one; the main one stays.
+                // Whoever came in with the second passcode changes that one; the main one stays. A code that equals the
+                // main one is refused, so each try tells something about it and counts as a guess on the lock screen does.
+                var attempts = try self.attempts()
+                let remaining = Int(max(0, min(60, ceil(attempts.deadline - self.clock().uptime))))
+                guard remaining == 0 else { throw PasscodeError.cooldown(remaining) }
+                try self.countAttempt(&attempts)
                 try self.writeSecond(code, kind: kind, record: record)
                 return (PasscodeCredentialReference(id: record.id, kind: kind), createSession ? try self.secondSession(record, scope: .settings) : nil)
             }
