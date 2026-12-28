@@ -49,37 +49,48 @@ func astraShareGift(context: AccountContext, ref: String) {
     })
 }
 
-/// Telegram's toast after sharing: whom it went to.
+/// Telegram's toast after sharing: whom it went to. A tap on it opens Saved Messages when it went there.
 private func astraSharedToast(context: AccountContext, peerIds: [EnginePeer.Id]) {
-    guard let first = peerIds.first else {
-        return
-    }
-    let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: first))
-    |> deliverOnMainQueue).start(next: { peer in
+    let _ = (context.engine.data.get(EngineDataList(peerIds.map(TelegramEngine.EngineData.Item.Peer.Peer.init(id:))))
+    |> deliverOnMainQueue).start(next: { peers in
+        let peers = peers.compactMap { $0 }
+        guard let first = peers.first else {
+            return
+        }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        let isSaved = peerIds.count == 1 && first == context.account.peerId
-        let name = (first == context.account.peerId ? presentationData.strings.DialogList_SavedMessages : (peer?.compactDisplayTitle ?? "")).replacingOccurrences(of: "**", with: "")
+        let strings = presentationData.strings
+        func name(_ peer: EnginePeer) -> String {
+            return (peer.id == context.account.peerId ? strings.DialogList_SavedMessages : peer.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder)).replacingOccurrences(of: "**", with: "")
+        }
+        let isSaved = peers.count == 1 && first.id == context.account.peerId
         let text: String
         if isSaved {
-            text = presentationData.strings.Conversation_ForwardTooltip_SavedMessages_One
-        } else if peerIds.count == 1 {
-            text = presentationData.strings.Conversation_ForwardTooltip_Chat_One(name).string
+            text = strings.Conversation_ForwardTooltip_SavedMessages_One
+        } else if peers.count == 1 {
+            text = strings.Conversation_ForwardTooltip_Chat_One(name(first)).string
+        } else if peers.count == 2 {
+            text = strings.Conversation_ForwardTooltip_TwoChats_One(name(first), name(peers[1])).string
         } else {
-            text = presentationData.strings.Conversation_ForwardTooltip_ManyChats_One(name, "\(peerIds.count - 1)").string
+            text = strings.Conversation_ForwardTooltip_ManyChats_One(name(first), "\(peers.count - 1)").string
         }
-        context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .forward(savedMessages: isSaved, text: text), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
+        context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .forward(savedMessages: isSaved, text: text), elevatedLayout: false, action: { action in
+            if isSaved, action == .info, let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
+                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(first), subject: nil, keepStack: .always))
+            }
+            return false
+        }), on: .root, blockInteraction: false, completion: {})
     })
 }
 
 // MARK: - The chat theme
 
 private extension UIColor {
-    /// The same hue, no lighter and no more vivid than asked.
-    func astraLimited(maxBrightness: CGFloat, minSaturation: CGFloat = 0.0) -> UIColor {
+    /// The same hue, no darker, no lighter and no duller than asked.
+    func astraLimited(minBrightness: CGFloat = 0.0, maxBrightness: CGFloat = 1.0, minSaturation: CGFloat = 0.0) -> UIColor {
         let hsb = self.hsb
         // A gray backdrop stays gray.
         let saturation = hsb.s < 0.08 ? hsb.s : max(hsb.s, minSaturation)
-        return UIColor(hue: hsb.h, saturation: saturation, brightness: min(hsb.b, maxBrightness), alpha: 1.0)
+        return UIColor(hue: hsb.h, saturation: saturation, brightness: min(max(hsb.b, minBrightness), maxBrightness), alpha: 1.0)
     }
 }
 
@@ -110,15 +121,16 @@ private func astraGiftTheme(gift: StarGift.UniqueGift, slug: String) -> ChatThem
     )
     let night = TelegramThemeSettings(
         baseTheme: .night,
-        accentColor: inner.mixedWith(white, alpha: 0.35).rgb,
+        // A black gift's links stay readable, its messages differ from the other side's and its pattern shows.
+        accentColor: inner.astraLimited(minBrightness: 0.65).mixedWith(white, alpha: 0.35).rgb,
         outgoingAccentColor: nil,
-        messageColors: [inner.astraLimited(maxBrightness: 0.5).rgb, outer.astraLimited(maxBrightness: 0.42).rgb],
+        messageColors: [inner.astraLimited(minBrightness: 0.36, maxBrightness: 0.4).rgb, outer.astraLimited(minBrightness: 0.3, maxBrightness: 0.36).rgb],
         animateMessageColors: false,
         wallpaper: defaultBuiltinWallpaper(data: .default, colors: [
-            inner.astraLimited(maxBrightness: 0.7).rgb,
-            outer.astraLimited(maxBrightness: 0.6).rgb,
-            inner.astraLimited(maxBrightness: 0.55).rgb,
-            outer.astraLimited(maxBrightness: 0.7).rgb
+            inner.astraLimited(minBrightness: 0.45, maxBrightness: 0.7).rgb,
+            outer.astraLimited(minBrightness: 0.45, maxBrightness: 0.6).rgb,
+            inner.astraLimited(minBrightness: 0.45, maxBrightness: 0.55).rgb,
+            outer.astraLimited(minBrightness: 0.45, maxBrightness: 0.7).rgb
         ], intensity: -35)
     )
     return .gift(.unique(gift.astraForCraft(slug: slug, chancePermille: nil)), [day, night])
@@ -131,7 +143,7 @@ func astraSetGiftTheme(context: AccountContext, ref: String, push: @escaping (Vi
         guard let theme = astraGiftTheme(gift: gift, slug: AstraChatTheme.slug(ref: ref, number: gift.number)) else {
             return
         }
-        let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyPrivateChats, .excludeBots, .excludeSavedMessages, .excludeSecretChats, .excludeRecent, .doNotSearchMessages], hasContactSelector: false))
+        let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.excludeRecent, .doNotSearchMessages], requestPeerType: [.user(.init(isBot: false, isPremium: nil))], hasContactSelector: false, hasCreation: false))
         picker.peerSelected = { [weak picker] peer, _ in
             guard case .user = peer, peer.id != accountPeerId else {
                 picker?.dismiss()

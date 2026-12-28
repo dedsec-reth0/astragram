@@ -809,11 +809,23 @@ final class StarsTransactionsScreenComponent: Component {
             var astraHistoryItems: [AnyComponentWithIdentity<Empty>] = []
             if astraBalance != nil && !isTon {
                 // AstraGram: what its Stars were spent on. Telegram's list below stays Telegram's.
-                astraHistoryItems.append(AnyComponentWithIdentity(id: 1, component: AnyComponent(ListItemComponentAdaptor(
-                    itemGenerator: ItemListDisclosureItem(presentationData: ItemListPresentationData(presentationData), icon: PresentationResourcesSettings.stars, title: AstraStrings(environment.strings).starsHistory, label: "", sectionId: 0, style: .blocks, action: {
-                    }),
-                    params: ListViewItemLayoutParams(width: availableSize.width - sideInsets, leftInset: 0.0, rightInset: 0.0, availableHeight: 10000.0, isStandalone: true),
-                    action: { [weak self] in
+                astraHistoryItems.append(AnyComponentWithIdentity(id: 1, component: AnyComponent(ListActionItemComponent(
+                    theme: environment.theme,
+                    style: .glass,
+                    title: AnyComponent(MultilineTextComponent(
+                        text: .plain(NSAttributedString(
+                            string: AstraStrings(environment.strings).starsHistory,
+                            font: Font.regular(17.0),
+                            textColor: environment.theme.list.itemPrimaryTextColor
+                        )),
+                        maximumNumberOfLines: 1
+                    )),
+                    leftIcon: .custom(AnyComponentWithIdentity(id: "icon", component: AnyComponent(Image(
+                        image: PresentationResourcesSettings.stars,
+                        size: CGSize(width: 30.0, height: 30.0)
+                    ))), false),
+                    accessory: .arrow,
+                    action: { [weak self] _ in
                         guard let self, let component = self.component else {
                             return
                         }
