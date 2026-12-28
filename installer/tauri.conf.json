@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AstraGram Installer",
-  "version": "0.1.0",
-  "identifier": "io.github.dedsec-reth0.astragram-installer",
+  "version": "0.1.1",
+  "identifier": "com.astragram.installer",
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,

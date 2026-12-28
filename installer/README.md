@@ -15,5 +15,9 @@ Signing in, signing and installing come from [isideload](https://github.com/nab1
 [idevice](https://github.com/jkcoxson/idevice) (both MIT). When Apple changes its sign-in, update `isideload` first and
 compare the client values in `src/account.rs` with [iloader](https://github.com/nab138/iloader)'s.
 
+`vendor/isideload` is version 1.0.2 with one change: the sign-in gives this program's own name, and says it is Xcode only
+if Apple answers -20970 to that. The tests of the change run with
+`cargo test --manifest-path vendor/isideload/Cargo.toml identity`. Go back to the published crate when it works by itself.
+
 `cargo test` runs the tests, `cargo tauri build` makes the `.dmg` or the `.exe`. The page in `ui/` has no build step. On
 Windows the iPhone is seen only with iTunes installed.

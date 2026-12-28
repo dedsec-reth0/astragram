@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "astragram-installer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apple-codesign-quick",
  "futures",
@@ -2659,8 +2659,6 @@ dependencies = [
 [[package]]
 name = "isideload"
 version = "1.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2fcbbe9e7027fc94abfc89d6e8d74c10c0fd9e4d77c767fd98102b69ac37e3dd"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
