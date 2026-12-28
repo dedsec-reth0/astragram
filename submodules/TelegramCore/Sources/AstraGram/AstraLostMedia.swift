@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 
 /// View-once and self-destructing media whose file is gone for good: the server's copy of the message has none any more
 /// (it was opened), and neither does this device. Its download would spin forever, so the chat says that the file was

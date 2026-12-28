@@ -187,7 +187,8 @@ final class AstraGramAmountController: ViewController {
 
         let color = theme.list.itemCheckColors.fillColor
         let foreground = theme.list.itemCheckColors.foregroundColor
-        let title = amount > 0 ? "\(strings.moneySend) \(self.amountText(amount))" : strings.moneySend
+        // To the last digit typed: `amountText` cuts the fraction to three.
+        let title = amount > 0 ? "\(strings.moneySend) \(AstraOwnProfile.groupedGramsText(amount, groupingSeparator: format.groupingSeparator, decimalSeparator: format.decimalSeparator)) GRAM" : strings.moneySend
         let buttonSize = self.button.update(
             transition: .immediate,
             component: AnyComponent(ButtonComponent(
@@ -221,9 +222,13 @@ final class AstraGramAmountController: ViewController {
         let topY = self.navigationLayout(layout: layout).navigationFrame.maxY + 8.0
         let peerHeight: CGFloat = 60.0
         let amountHeight: CGFloat = 60.0
-        self.hintLabel.text = isTooMuch ? strings.moneyNotEnough : strings.moneySendHint(self.amountText(self.balance))
-        self.hintLabel.textColor = isTooMuch ? theme.list.itemDestructiveColor : theme.list.itemSecondaryTextColor
+        // The shorter warning takes the same place, so that the amount does not jump while it is typed.
+        self.hintLabel.text = strings.moneySendHint(self.amountText(self.balance))
         let hintHeight = ceil(self.hintLabel.sizeThatFits(CGSize(width: contentWidth, height: 200.0)).height)
+        if isTooMuch {
+            self.hintLabel.text = strings.moneyNotEnough
+        }
+        self.hintLabel.textColor = isTooMuch ? theme.list.itemDestructiveColor : theme.list.itemSecondaryTextColor
         var freeHeight = buttonFrame.minY - topY - amountHeight
         let showsHint = freeHeight >= hintHeight + 10.0
         if showsHint {
