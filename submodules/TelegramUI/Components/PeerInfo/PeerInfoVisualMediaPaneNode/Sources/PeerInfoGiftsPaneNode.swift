@@ -117,6 +117,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     
     private var collectionsDisposable: Disposable?
     private var collections: [StarGiftCollection]?
+    private var astraAwaitsInitialCollection = false
     private var reorderedCollectionIds: [Int32]?
     private var isReordering = false
     
@@ -204,6 +205,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         
         if let initialGiftCollectionId {
             self.setCurrentCollection(collection: .collection(Int32(initialGiftCollectionId)))
+            self.astraAwaitsInitialCollection = true
         }
         
         let _ = (context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
@@ -214,6 +216,20 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             self.peer = peer
             self.updateScrolling(transition: .immediate)
         })
+    }
+    
+    /// AstraGram: a link led to a collection that isn't there (deleted, or hidden from this viewer), so its gifts came empty:
+    /// all the gifts are shown then, not an empty collection there is no way out of.
+    private func astraLeaveMissingCollection() -> Bool {
+        guard self.astraAwaitsInitialCollection, case let .collection(id) = self.currentCollection, self.giftsListView.resultsAreEmpty else {
+            return false
+        }
+        self.astraAwaitsInitialCollection = false
+        if self.collections?.contains(where: { $0.id == id }) == true {
+            return false
+        }
+        self.setCurrentCollection(collection: .all)
+        return true
     }
     
     /// VoiceOver: the bottom panel ("Send Gift") sits at the pane's bottom edge, below the screen until the profile
@@ -475,6 +491,8 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }
 
         self.giftsListView = GiftsListView(context: self.context, peerId: self.peerId, profileGifts: profileGifts, giftsCollections: self.profileGiftsCollections, canSelect: false)
+        // AstraGram: a profile opened on a collection waited forever for the list this one replaces.
+        self.ready.set(self.giftsListView.isReady)
         self.giftsListView.pageColor = self.pageColor
         self.giftsListView.tintsColors = self.followsLookSwitch
         self.giftsListView.baseTheme = self.baseTheme
@@ -488,6 +506,9 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }
         self.giftsListView.onContentUpdated = { [weak self] in
             guard let self else {
+                return
+            }
+            if self.astraLeaveMissingCollection() {
                 return
             }
             if case .collection = collection {
