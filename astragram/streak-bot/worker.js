@@ -1617,10 +1617,105 @@ function plusLook(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
   if (Array.isArray(v.name) && v.name.length >= 2 && v.name.length <= 3 && v.name.every((c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff)) out.name = v.name;
-  for (const key of ['badge', 'frame', 'background']) {
+  for (const key of ['badge', 'frame', 'background', 'effect']) {
     if (typeof v[key] === 'string' && /^[a-z][a-z0-9_]{0,15}$/.test(v[key])) out[key] = v[key];
   }
+  // A background colour of the owner's own.
+  if (isColor(v.tint)) out.tint = v.tint;
+  const m = v.media;
+  if (m && typeof m === 'object' && PLUS_MEDIA_ID.test(m.id) && PLUS_MEDIA_KINDS.includes(m.kind) && isColor(m.color)) out.media = { id: m.id, kind: m.kind, color: m.color };
   return out;
+}
+
+const isColor = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff;
+
+// A photo or a silent clip behind the profile. Telegram keeps the file: it is posted to the admin, who sees every one
+// and can take it down there, and is read back by its file_id. `plus.look` names it by an ID nobody can guess.
+const PLUS_MEDIA_ID = /^[0-9a-f]{32}$/;
+const PLUS_MEDIA_KINDS = ['photo', 'video'];
+const PLUS_MEDIA_MAX = 8 * 1024 * 1024;
+const PLUS_MEDIA_A_DAY = 15;
+
+const storedLook = (row) => (row && row.look && plusLook(JSON.parse(row.look))) || {};
+
+async function plusSaveLook(env, tgId, look, t) {
+  await env.DB.prepare('UPDATE plus SET look = ?, updated_at = ? WHERE tg_id = ?').bind(JSON.stringify(look), t, tgId).run();
+}
+
+async function plusDropMedia(env, tgId, id, t) {
+  const gone = await env.DB.prepare("UPDATE plus_media SET id = NULL, file_id = '' WHERE tg_id = ?1 AND id = COALESCE(?2, id) RETURNING tg_id").bind(tgId, id || null).first();
+  const { media, ...rest } = storedLook(await plusRow(env, tgId));
+  if (media && (!id || media.id === id)) await plusSaveLook(env, tgId, rest, t);
+  return Boolean(gone);
+}
+
+// The app sends the file itself, already made small and without sound: a JPEG or an MP4. `x-color` is its main colour.
+async function handlePlusUpload(request, env) {
+  const owner = await ownerFromRequest(request, env);
+  if (!owner) return notLinked(request, env);
+  const t = now();
+  const id = owner.tg_id;
+  if (!plusActive(await plusRow(env, id), t)) return json({ error: 'no plus' }, 403);
+  const color = Number(request.headers.get('x-color'));
+  if (!isColor(color)) return json({ error: 'bad color' }, 400);
+  if (Number(request.headers.get('content-length')) > PLUS_MEDIA_MAX) return json({ error: 'too big' }, 413);
+  const data = await request.arrayBuffer();
+  if (data.byteLength > PLUS_MEDIA_MAX) return json({ error: 'too big' }, 413);
+  const head = new Uint8Array(data.slice(0, 12));
+  const kind = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff ? 'photo'
+    : String.fromCharCode(...head.slice(4, 8)) === 'ftyp' ? 'video' : null;
+  if (!kind) return json({ error: 'bad file' }, 400);
+  const { uploads } = await env.DB.prepare(`INSERT INTO plus_media (tg_id, day, uploads) VALUES (?, ?, 1) ON CONFLICT (tg_id) DO UPDATE
+    SET uploads = CASE WHEN day = excluded.day THEN uploads + 1 ELSE 1 END, day = excluded.day RETURNING uploads`).bind(id, Math.floor(t / 86400)).first();
+  if (uploads > PLUS_MEDIA_A_DAY) return json({ error: 'too many' }, 429);
+
+  const mediaId = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const post = (to) => {
+    const form = new FormData();
+    form.append('chat_id', String(to.chat_id));
+    if (to.message_thread_id) form.append('message_thread_id', String(to.message_thread_id));
+    form.append('disable_notification', 'true');
+    form.append('caption', `🖼 Фон профиля Plus: ${cleanName(owner.name)} (id ${id})`);
+    form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🗑 Снять фон', callback_data: `pm:${id}:${mediaId.slice(0, 16)}` }]] }));
+    form.append(kind === 'photo' ? 'photo' : 'animation', new Blob([data], { type: kind === 'photo' ? 'image/jpeg' : 'video/mp4' }), kind === 'photo' ? 'background.jpg' : 'background.mp4');
+    return fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${kind === 'photo' ? 'sendPhoto' : 'sendAnimation'}`, { method: 'POST', body: form })
+      .then((r) => r.json()).catch(() => ({ ok: false }));
+  };
+  const target = (await inboxTarget(env, 'donate')).to;
+  let reply = await post(target);
+  if (!reply.ok && target.chat_id !== ADMIN_ID) reply = await post({ chat_id: ADMIN_ID });
+  const message = (reply.ok && reply.result) || {};
+  const file = kind === 'photo' ? (message.photo || []).slice(-1)[0] : message.animation || message.video || message.document;
+  if (!file || !file.file_id) return json({ error: 'telegram' }, 502);
+
+  await env.DB.prepare('UPDATE plus_media SET id = ?, file_id = ?, kind = ?, created_at = ? WHERE tg_id = ?').bind(mediaId, file.file_id, kind, t, id).run();
+  // Read again: the look may have changed while the file was on its way. The media stands instead of the colours.
+  const { background, tint, ...look } = storedLook(await plusRow(env, id));
+  await plusSaveLook(env, id, { ...look, media: { id: mediaId, kind, color } }, t);
+  return json(await plusState(env, id, t));
+}
+
+async function handlePlusFile(id, env) {
+  const row = await env.DB.prepare('SELECT file_id, kind FROM plus_media WHERE id = ?').bind(id).first();
+  const file = row && await tg(env, 'getFile', { file_id: row.file_id });
+  if (!row || !file.ok) return new Response('not found', { status: row ? 502 : 404 });
+  const source = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${file.result.file_path}`);
+  if (!source.ok) return new Response('not found', { status: 502 });
+  // The type is ours, not Telegram's; an ID always means the same file.
+  return new Response(source.body, { headers: {
+    'content-type': row.kind === 'photo' ? 'image/jpeg' : 'video/mp4',
+    'cache-control': 'public, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+  } });
+}
+
+// The admin's button under a background: takes it off the profile.
+async function handlePlusMediaCallback(env, callback) {
+  const [, id, prefix] = callback.data.split(':');
+  const row = await env.DB.prepare('SELECT id FROM plus_media WHERE tg_id = ? AND id LIKE ?').bind(Number(id), `${prefix}%`).first();
+  if (row) await plusDropMedia(env, Number(id), row.id, now());
+  await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: row ? 'Фон снят' : 'Этого фона уже нет в профиле' });
+  if (callback.message) await tg(env, 'editMessageReplyMarkup', { chat_id: callback.message.chat.id, message_id: callback.message.message_id });
 }
 
 async function plusState(env, tgId, t) {
@@ -1667,7 +1762,11 @@ async function handlePlus(request, env) {
     if (body.look !== undefined) {
       const look = plusLook(body.look);
       if (!look) return json({ error: 'bad look' }, 400);
-      await env.DB.prepare('UPDATE plus SET look = ?, updated_at = ? WHERE tg_id = ?').bind(JSON.stringify(look), t, id).run();
+      // The media comes only from an upload. A look without word of it (an older app's too) leaves it as it is.
+      if (body.media === false) await plusDropMedia(env, id, null, t);
+      const { media } = storedLook(await plusRow(env, id));
+      delete look.media;
+      await plusSaveLook(env, id, { ...look, ...(media ? { media } : {}) }, t);
     }
     if (body.number !== undefined) {
       if (!Number.isInteger(body.number) || body.number < 1 || body.number > PLUS_NUMBER_MAX) return json({ error: 'bad number' }, 400);
@@ -1687,8 +1786,8 @@ async function handlePlus(request, env) {
 
 function plusTerms(ru, gifts) {
   return ru
-    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок, цвета имени, рамку, фон и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». «Навсегда» значит, пока работает AstraGram.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
-    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge, name colours, a frame, a background and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. "Forever" means for as long as AstraGram works.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
+    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». «Навсегда» значит, пока работает AstraGram.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
+    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. "Forever" means for as long as AstraGram works.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
 }
 
 // /plus in the bot: the state, and buttons to buy, stop the renewal and take the Stars back.
@@ -1808,6 +1907,7 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(owner.tg_id),
     // Shown to nobody any more; what was paid for stays the account's.
     env.DB.prepare("UPDATE plus SET look = '' WHERE tg_id = ?").bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM plus_media WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
     env.DB.prepare('DELETE FROM gram_transfers WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
   ]);
@@ -1864,6 +1964,7 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(tgId),
     // The payments stay (plus_payments): an account that comes back gets what it paid for, and a refund needs them.
     env.DB.prepare('DELETE FROM plus WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM plus_media WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM plus_first WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
     env.DB.prepare('DELETE FROM gram_transfers WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
@@ -2261,6 +2362,10 @@ async function handleCallback(env, callback) {
   const ru = isRussian(from);
   if (isAdmin(from.id) && (callback.data || '').startsWith('bc:')) {
     if (await handleAdminCallback(env, callback)) return;
+  }
+  if (isAdmin(from.id) && /^pm:\d{1,20}:[0-9a-f]{16}$/.test(callback.data || '')) {
+    await handlePlusMediaCallback(env, callback);
+    return;
   }
   if (isAdmin(from.id) && /^ai:(take|give):\d{1,20}$/.test(callback.data || '')) {
     await handleTakeover(env, callback);
@@ -3873,6 +3978,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM custom_rating WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare('DELETE FROM custom_profile WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare(`UPDATE plus SET number = NULL, look = '' WHERE forever = 0 AND until < ? AND (number IS NOT NULL OR look != '')`).bind(t - PLUS_KEEP),
+    env.DB.prepare(`UPDATE plus_media SET id = NULL, file_id = '' WHERE id IS NOT NULL AND tg_id NOT IN (SELECT tg_id FROM plus WHERE look LIKE '%"media"%')`),
     env.DB.prepare("DELETE FROM plus_payments WHERE kind = 'month' AND expires_at < ?").bind(t - PLUS_PAYMENT_KEEP_DAYS * 86400),
     env.DB.prepare('DELETE FROM premium_look WHERE updated_at < ? AND tg_id NOT IN (SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left WHERE left_at >= ?)').bind(gone, gone),
     // Gifts on the profile of an account that left, and old ones between people neither of whom is connected. A gift to
@@ -3938,6 +4044,8 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/feedback') return handleFeedback(request, env);
     if (request.method === 'POST' && url.pathname === '/api/donate') return handleDonate(request, env);
     if (request.method === 'POST' && url.pathname === '/api/plus') return handlePlus(request, env);
+    if (request.method === 'POST' && url.pathname === '/api/plus/media') return handlePlusUpload(request, env);
+    if (request.method === 'GET' && /^\/plus\/media\/[0-9a-f]{32}$/.test(url.pathname)) return handlePlusFile(url.pathname.slice(12), env);
     if (request.method === 'POST' && url.pathname === '/api/unlink') return handleUnlink(request, env);
     if (request.method === 'POST' && url.pathname === '/api/delete') return handleDelete(request, env);
     if (request.method === 'POST' && url.pathname === '/api/login') return handleLogin(request, env);

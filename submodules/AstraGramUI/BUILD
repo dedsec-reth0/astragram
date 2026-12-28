@@ -79,6 +79,8 @@ swift_library(
         "//submodules/WalletContext",
         "//submodules/PasscodeCore",
         "//submodules/PasscodeUI",
+        "//submodules/ContextUI",
+        "//submodules/TelegramUI/Components/EmojiStatusComponent",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",
         "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",

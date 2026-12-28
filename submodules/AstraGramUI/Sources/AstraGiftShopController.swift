@@ -805,12 +805,12 @@ private func astraPinToast(context: AccountContext, item: ProfileGiftsContext.St
     context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .universal(animation: isPinned ? "anim_toastpin" : "anim_toastunpin", scale: 0.06, colors: [:], title: title, text: text, customUndoText: nil, timeout: 5), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
 }
 
-/// Telegram's alert before something that cannot be undone.
-private func astraConfirm(context: AccountContext, title: String, text: String, action: String, confirmed: @escaping () -> Void) {
+/// Telegram's alert before something that cannot be undone, or (not `isDestructive`) before something to agree to.
+func astraConfirm(context: AccountContext, title: String, text: String, action: String, isDestructive: Bool = true, confirmed: @escaping () -> Void) {
     let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
     let alert = textAlertController(context: context, title: title, text: text, actions: [
         TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
-        TextAlertAction(type: .destructiveAction, title: action, action: confirmed)
+        TextAlertAction(type: isDestructive ? .destructiveAction : .defaultAction, title: action, action: confirmed)
     ])
     context.sharedContext.mainWindow?.present(alert, on: .root, blockInteraction: false, completion: {})
 }
