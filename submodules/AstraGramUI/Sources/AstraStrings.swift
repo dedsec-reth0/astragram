@@ -673,7 +673,6 @@ public struct AstraStrings {
     public var moneyFooter: String { t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram.") }
     public func moneyWaiting(_ amount: String) -> String { t("Вам отправили \(amount). Они появятся на балансе, когда вы его пополните.", "You were sent \(amount). It joins the balance once you add funds.") }
     public var moneyTopUpHint: String { t("Сколько Gram добавить. Баланс виден в вашем профиле, другие пользователи AstraGram увидят его с пометкой.", "How many Gram to add. The balance shows on your profile; other AstraGram users see it marked.") }
-    public func moneySendTo(_ name: String) -> String { t("Отправить: \(name)", "Send to \(name)") }
     public func moneySendHint(_ balance: String) -> String { t("Доступно \(balance). В чат уйдёт карточка перевода с подписью AstraGram.", "\(balance) available. The chat gets a transfer card with AstraGram's name.") }
     public var moneyEmpty: String { t("Сначала пополните баланс", "Add funds first") }
     public var moneyNotEnough: String { t("На балансе столько нет", "The balance does not have that much") }

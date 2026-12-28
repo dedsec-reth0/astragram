@@ -518,6 +518,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     private var preferredStoryHighQuality: Bool = false
     private var showSensitiveContent: Bool = false
     
+    private let astraLostMediaCheck = AstraLostMediaCheck()
     private let statusDisposable = MetaDisposable()
     private let fetchControls = Atomic<FetchControls?>(value: nil)
     private var fetchStatus: EngineMediaResourceStatus?
@@ -796,6 +797,9 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     /// AstraGram: media of a message kept as deleted that never reached the cache. The server no longer gives out the
     /// file of a deleted message, so it can never be downloaded: see the "unavailable" icon in the status update.
     private func astraMediaIsLost() -> Bool {
+        if self.astraOnceMediaIsLost() {
+            return true
+        }
         guard let message = self.message?._asMessage(), let deletedAt = message.astraDeletedAt,
               Int32(Date().timeIntervalSince1970) - deletedAt > 120, let fetchStatus = self.fetchStatus else {
             return false
@@ -810,6 +814,20 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         }
     }
 
+    /// AstraGram: opened view-once media that neither the server nor this device has.
+    private func astraOnceMediaIsLost() -> Bool {
+        guard let context = self.context, let message = self.message?._asMessage(), let fetchStatus = self.fetchStatus else {
+            return false
+        }
+        var isLocal = false
+        if case .Local = fetchStatus {
+            isLocal = true
+        }
+        return self.astraLostMediaCheck.isLost(message: message, account: context.account, isLocal: isLocal, updated: { [weak self] in
+            self?.updateStatus(animated: true)
+        })
+    }
+
     /// Tapping lost media explains why it can't be opened, instead of starting a download that never ends.
     private func astraExplainLostMedia() {
         guard let context = self.context else { return }
@@ -817,6 +835,10 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         var isVideo = false
         if let file = self.media?._asMedia() as? TelegramMediaFile, file.isVideo {
             isVideo = true
+        }
+        if self.astraOnceMediaIsLost() {
+            context.sharedContext.mainWindow?.presentNative(AstraLostMediaLook.alert(kind: isVideo ? .video : .photo, russian: russian))
+            return
         }
         let title = russian ? (isVideo ? "Видео не сохранилось" : "Фото не сохранилось") : (isVideo ? "Video Wasn't Saved" : "Photo Wasn't Saved")
         let text = russian
@@ -3179,7 +3201,9 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                 }
             }
                         
-            if let remainingTime {
+            if self.astraOnceMediaIsLost() {
+                badgeContent = .text(inset: 0.0, backgroundColor: messageTheme.mediaDateAndStatusFillColor, foregroundColor: messageTheme.mediaDateAndStatusTextColor, text: NSAttributedString(string: AstraLostMediaLook.badge(russian: strings.baseLanguageCode.astraUsesRussianTexts)), iconName: nil)
+            } else if let remainingTime {
                 if remainingTime == viewOnceTimeout {
                     badgeContent = .text(inset: 10.0, backgroundColor: messageTheme.mediaDateAndStatusFillColor, foregroundColor: messageTheme.mediaDateAndStatusTextColor, text: NSAttributedString(string: "1"), iconName: "Chat/Message/SecretMediaOnce")
                 } else {

@@ -184,6 +184,24 @@ final class AstraOwnProfileTests: XCTestCase {
         AstraOwnProfile.setOthersProfiles([:], accountPeerId: account)
     }
 
+    func testGramsKeypad() {
+        func type(_ keys: String) -> String {
+            return keys.reduce("", { AstraOwnProfile.gramsInput($0, adding: String($1)) })
+        }
+        XCTAssertEqual(type("8555"), "8555")
+        XCTAssertEqual(type("007"), "7")
+        XCTAssertEqual(type(",5"), "0.5")
+        XCTAssertEqual(type("1,2,3"), "1.23")
+        XCTAssertEqual(type("0.0000000019"), "0.000000001")
+        XCTAssertEqual(type("9999999999"), "999999999")
+        XCTAssertEqual(AstraOwnProfile.typedGrams(""), 0)
+        XCTAssertEqual(AstraOwnProfile.typedGrams("5."), 5_000_000_000)
+        XCTAssertEqual(AstraOwnProfile.typedGrams("12.5"), 12_500_000_000)
+        XCTAssertEqual(AstraOwnProfile.gramsInputText("", groupingSeparator: " ", decimalSeparator: ","), "0")
+        XCTAssertEqual(AstraOwnProfile.gramsInputText("8555.50", groupingSeparator: " ", decimalSeparator: ","), "8 555,50")
+        XCTAssertEqual(AstraOwnProfile.gramsInputText("8.", groupingSeparator: " ", decimalSeparator: ","), "8,")
+    }
+
     func testOthersProfiles() {
         let account = self.peer(987654326)
         AstraOwnProfile.setOthersProfiles([5: AstraSharedProfile(wallet: 1_000_000_000, isChecked: true, usernames: ["free_name", "x"]), 6: AstraSharedProfile(wallet: -1)], accountPeerId: account)

@@ -21,7 +21,7 @@ Features (AstraRemoteConfig.swift; only these, and only OFF — nothing that pro
                   liquidGlassBeta musicCapsule foldersAtBottom onDeviceTranscription showObservedActivity
                   inlineCalculator springPresses wideMessages channelBadge showAstraGiftRibbon showAppStoreRestricted
   other:          bulkSave slangTranslation paidPreview
-Texts: lostMedia.photo.title lostMedia.video.title lostMedia.text bulkSave.off.title bulkSave.off.text
+Texts: lostMedia.photo.title lostMedia.video.title lostMedia.text lostMedia.once.text bulkSave.off.title bulkSave.off.text
 """
 import json, os, subprocess, sys
 

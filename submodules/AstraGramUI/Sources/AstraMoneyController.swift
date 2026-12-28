@@ -134,15 +134,13 @@ private func astraSendGram(context: AccountContext, push: @escaping (ViewControl
         // After the picker has gone.
         Queue.mainQueue().after(0.4, {
             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-            astraOwnProfilePrompt(context: context, title: strings.moneySendTo(peer.compactDisplayTitle), message: strings.moneySendHint(astraGramText(balance, presentationData: presentationData)), value: nil, keyboardType: .decimalPad, apply: { text in
-                guard let amount = AstraOwnProfile.parseGrams(text), amount > 0 else {
-                    return false
-                }
+            push(AstraGramAmountController(context: context, peer: peer, balance: balance, amountText: { amount in
+                return astraGramText(amount, presentationData: presentationData)
+            }, send: { amount in
                 astraConnectForGram(context: context, name: peer.compactDisplayTitle, connected: {
                     astraSendGram(context: context, amount: amount, to: peer)
                 })
-                return true
-            }, clear: {})
+            }))
         })
     }
     push(picker)
@@ -155,7 +153,7 @@ private func astraConnectForGram(context: AccountContext, name: String, connecte
         return
     }
     let strings = astraMoneyStrings(context)
-    // After the prompt has gone.
+    // After the amount screen has gone.
     Queue.mainQueue().after(0.4, {
         let alert = UIAlertController(title: strings.moneyConnectTitle, message: strings.moneyConnectText(bot: AstraStreakBot.username, name: name), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, style: .cancel))
