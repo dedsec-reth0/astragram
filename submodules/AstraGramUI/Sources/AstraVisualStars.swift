@@ -64,14 +64,14 @@ enum AstraVisualStars {
         let strings = AstraStrings(presentationData.strings)
         let title = strings.cardStarsNeeded(number(price - balance))
         let message = strings.cardStarsNeededText(price: number(price), balance: number(balance))
-        // Telegram opens its purchase here. This balance is not bought: adding to it asks for the number, as the settings do.
+        // Telegram opens its purchase from here, and so does this, for this balance (`astraTopUpStars`).
         guard let top = astraGiftSheet() else {
             astraShowCard(context: context, AstraCard(
                 header: .icon(name: "Premium/Stars/StarLarge", color: UIColor(rgb: 0xffb200)),
                 title: title,
                 text: message,
                 button: AstraCard.Action(title: strings.moneyTopUp, run: {
-                    astraEditOwnStars(context: context)
+                    astraTopUpStars(context: context, requiredStars: price)
                 })
             ))
             return false
@@ -86,7 +86,7 @@ enum AstraVisualStars {
                 lowest = below
             }
             lowest?.presentingViewController?.dismiss(animated: true, completion: {
-                astraEditOwnStars(context: context)
+                astraTopUpStars(context: context, requiredStars: price)
             })
         }))
         alert.astraFollowTheme(context)

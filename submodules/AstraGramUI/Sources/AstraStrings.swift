@@ -237,7 +237,26 @@ public struct AstraStrings {
     public var registrationDate: String { t("Регистрация", "Registered") }
     public var localPremium: String { t("Локальный Premium", "Local Premium") }
     public var showRegistrationDate: String { t("Дата регистрации", "Registration Date") }
-    public var localPremiumFooter: String { t("Premium только на этом устройстве: открывает функции интерфейса, но не серверные возможности.", "Premium on this device only: unlocks interface features, not server ones.") }
+    public var localPremiumFooter: String { t("Открывает функции Premium и Telegram для бизнеса. Они работают на этом устройстве: другим эмодзи придут обычными, список дел придёт текстом. Если у аккаунта есть настоящий Premium, переключатель ничего не меняет.", "Unlocks Premium features and Telegram Business. They work on this device: others get ordinary emoji and checklists as text. If the account has real Premium, the switch changes nothing.") }
+    public var hiddenMenus: String { t("Скрытые меню Telegram", "Hidden Telegram Menus") }
+    var hiddenMenuNewProfile: String { t("Новый экран профиля", "New Profile Screen") }
+    var hiddenMenuNewSettings: String { t("Новый экран настроек", "New Settings Screen") }
+    var hiddenMenuSpringSend: String { t("Пружинная отправка сообщений", "Spring Send Animation") }
+    var hiddenMenuKeepChats: String { t("Не закрывать предыдущий чат", "Keep Previous Chat Open") }
+    var hiddenMenuClearGlass: String { t("Прозрачное стекло в чате", "Clear Glass in Chats") }
+    var hiddenMenuSwitchesFooter: String { t("Эти функции есть в Telegram, но разработчики держат их выключенными, поэтому в них бывают недоделки. Новый экран настроек появится после перезапуска.", "Telegram has these but keeps them off, so some may be unfinished. The new settings screen appears after a restart.") }
+    var hiddenMenuGestures: String { t("МЕНЮ, КОТОРЫЕ ОТКРЫВАЮТСЯ ЖЕСТОМ", "MENUS OPENED BY A GESTURE") }
+    var hiddenMenuGestureList: [(title: String, text: String)] {
+        return [
+            (t("Удерживать кнопку отправки", "Hold the send button"), t("Отправка без звука, по расписанию и с эффектом.", "Send silently, on schedule or with an effect.")),
+            (t("Удерживать чат в списке", "Hold a chat in the list"), t("Просмотр чата без отметки о прочтении.", "Look into a chat without reading it.")),
+            (t("Удерживать кнопку «Назад»", "Hold the back button"), t("Список открытых перед этим чатов.", "The chats opened before this one.")),
+            (t("Удерживать вкладку «Настройки»", "Hold the Settings tab"), t("Быстрая смена аккаунта.", "Switch accounts.")),
+            (t("Десять раз нажать вкладку «Настройки»", "Tap the Settings tab ten times"), t("Меню разработчиков Telegram.", "Telegram's debug menu."))
+        ]
+    }
+    var hiddenMenuDebug: String { t("Меню разработчиков", "Debug Menu") }
+    var hiddenMenuDebugFooter: String { t("То же меню, что открывают десять нажатий на вкладку «Настройки». Оно сделано для разработчиков, на английском, и некоторые кнопки удаляют данные.", "The same menu ten taps on the Settings tab open. It is made for developers, and some of its buttons delete data.") }
     public var apiCredentials: String { t("API ID и Hash", "API ID and Hash") }
     public var viewHeader: String { t("ВИД СООБЩЕНИЙ", "MESSAGES") }
     public var wideMessages: String { t("Широкие сообщения", "Wide Messages") }

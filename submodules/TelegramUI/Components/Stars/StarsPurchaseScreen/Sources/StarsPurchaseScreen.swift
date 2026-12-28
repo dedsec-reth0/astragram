@@ -657,6 +657,16 @@ private final class StarsPurchaseScreenComponent: CombinedComponent {
                 let options: Signal<[StarsTopUpOption], NoError>
                 if !initialOptions.isEmpty, let initialTopUpOptions = initialOptions as? [StarsTopUpOption] {
                     options = .single(initialTopUpOptions)
+                } else if self.astraTopUp != nil {
+                    options = context.engine.payments.starsTopUpOptions()
+                    |> map { options -> [StarsTopUpOption] in
+                        if !options.isEmpty {
+                            return options
+                        }
+                        // The server did not answer: Telegram's own packs.
+                        let packs: [(count: Int64, cents: Int64)] = [(100, 199), (500, 999), (1000, 1999), (2500, 4999), (10000, 19999)]
+                        return packs.map { StarsTopUpOption(count: $0.count, storeProductId: nil, currency: "USD", amount: $0.cents, isExtended: false) }
+                    }
                 } else {
                     options = .single([]) |> then(context.engine.payments.starsTopUpOptions())
                 }

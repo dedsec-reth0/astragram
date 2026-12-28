@@ -165,6 +165,11 @@ public final class AstraStarsTopUp {
     }
 }
 
+/// AstraGram: Telegram's Premium screen, for the confetti of a purchase when Local Premium is turned on.
+public protocol AstraPremiumScreen: AnyObject {
+    func animateSuccess()
+}
+
 public struct PremiumConfiguration {
     public static var defaultValue: PremiumConfiguration {
         return PremiumConfiguration(
