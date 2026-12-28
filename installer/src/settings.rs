@@ -11,6 +11,8 @@ use crate::errors::{AppError, Result};
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub email: Option<String>,
+    /// The keychain item that holds the password, see `secrets.rs`.
+    pub password_in: Option<String>,
     /// The phone whose signature is kept fresh.
     pub udid: Option<String>,
     pub auto_renew: bool,

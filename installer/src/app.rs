@@ -19,6 +19,7 @@ use crate::{
     phone::{self, Installed, Phone},
     release, renew,
     settings::{self, Settings},
+    secrets,
 };
 
 #[derive(Default)]
@@ -86,24 +87,23 @@ async fn sign_in(app: AppHandle, state: tauri::State<'_, State>, email: String, 
     let email = email.trim().to_lowercase();
     let mut slot = state.session.lock().await;
     *slot = Some(account::sign_in(&app, &email, &password, true).await?);
-    if auto_renew {
-        account::save_password(&email, &password)?;
-    } else {
-        account::forget_password(&email)?;
-    }
+    // Apple has already let the person in. A keychain that refuses costs only the automatic renewal.
+    let saved = if auto_renew { secrets::save_password(&app, &email, &password) } else { secrets::forget_password(&app, &email) };
+    let auto_renew = auto_renew && saved.is_ok();
     settings::update(&app, |s| {
         s.email = Some(email);
         s.auto_renew = auto_renew;
     })?;
     *state.paused.lock().unwrap() = false;
-    set_autostart(&app, auto_renew)
+    set_autostart(&app, auto_renew)?;
+    saved
 }
 
 #[tauri::command]
 async fn sign_out(app: AppHandle, state: tauri::State<'_, State>) -> Result<()> {
     let mut slot = state.session.lock().await;
     if let Some(email) = settings::load(&app).email {
-        account::forget_password(&email)?;
+        secrets::forget_password(&app, &email)?;
     }
     *slot = None;
     settings::update(&app, |s| {
@@ -256,6 +256,9 @@ pub fn run() {
         .manage(State::default())
         .setup(|app| {
             start_logging(app.handle());
+            if let Err(e) = secrets::at_start(app.handle()) {
+                tracing::warn!("saved password: {} {}", e.kind, e.details);
+            }
             tray(app.handle())?;
             if !std::env::args().any(|a| a == "--hidden") {
                 show(app.handle());

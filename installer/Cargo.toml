@@ -1,6 +1,6 @@
 [package]
 name = "astragram-installer"
-version = "0.1.1"
+version = "0.1.2"
 description = "Installs AstraGram on an iPhone and keeps its signature fresh"
 edition = "2024"
 license = "MIT"

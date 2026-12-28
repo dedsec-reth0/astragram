@@ -6,6 +6,7 @@ mod errors;
 mod phone;
 mod release;
 mod renew;
+mod secrets;
 mod settings;
 
 fn main() {

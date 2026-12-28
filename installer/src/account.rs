@@ -1,4 +1,4 @@
-//! Signs in to Apple. The password goes only to Apple, and stays in this computer's keychain when the person asks
+//! Signs in to Apple. The password goes only to Apple, and stays in this computer's keychain (`secrets.rs`) when the person asks
 //! for the signature to be renewed.
 
 use std::time::{Duration, Instant};
@@ -18,7 +18,6 @@ use isideload::{
     },
     util::{
         callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox},
-        keyring_storage::KeyringStorage,
         storage::SideloadingStorage,
     },
 };
@@ -29,9 +28,11 @@ use tokio::sync::oneshot;
 use crate::{
     app::State,
     errors::{AppError, Result},
+    secrets, settings,
 };
 
-const KEYCHAIN: &str = "AstraGram Installer";
+/// Apple shows it beside the certificate this program makes.
+const MACHINE: &str = "AstraGram Installer";
 /// Volunteers' servers that make the "this is a Mac" data Apple wants with a sign-in. They never see the Apple ID.
 const ANISETTE_SERVERS: [&str; 3] = ["https://mac-ani.jkcoxson.com", "https://ani.iloader.app", "https://new.ani.sidestore.io"];
 const ANSWER_TIME: Duration = Duration::from_secs(300);
@@ -48,33 +49,6 @@ pub struct Session {
 struct Certificate {
     serial: String,
     machine: Option<String>,
-}
-
-fn storage() -> Box<dyn SideloadingStorage> {
-    Box::new(KeyringStorage::new(KEYCHAIN.to_string()))
-}
-
-fn password_entry(email: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYCHAIN, &format!("password:{email}")).map_err(|e| AppError::new("keychain", format!("{e:?}")))
-}
-
-pub fn save_password(email: &str, password: &str) -> Result<()> {
-    password_entry(email)?.set_password(password).map_err(|e| AppError::new("keychain", format!("{e:?}")))
-}
-
-pub fn forget_password(email: &str) -> Result<()> {
-    match password_entry(email)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(AppError::new("keychain", format!("{e:?}"))),
-    }
-}
-
-fn saved_password(email: &str) -> Result<String> {
-    match password_entry(email)?.get_password() {
-        Ok(password) => Ok(password),
-        Err(keyring::Error::NoEntry) => Err(AppError::new("not_signed_in", "no saved password")),
-        Err(e) => Err(AppError::new("keychain", format!("{e:?}"))),
-    }
 }
 
 fn anisette(server: &str, storage: Box<dyn SideloadingStorage>) -> Result<RemoteV3AnisetteProvider> {
@@ -108,7 +82,7 @@ async fn sign_in_through(app: &AppHandle, server: &str, email: &str, password: &
         }
     };
 
-    let anisette = anisette(server, storage())?;
+    let anisette = anisette(server, secrets::storage(app)?)?;
     let mut account = AppleAccount::builder(email).anisette_provider(anisette).login(password, Box::new(ask_code)).await?;
     let developer = DeveloperSession::from_account(&mut account).await?;
 
@@ -133,8 +107,8 @@ async fn sign_in_through(app: &AppHandle, server: &str, email: &str, password: &
     };
 
     let sideloader = SideloaderBuilder::new(developer, email.to_string())
-        .machine_name(KEYCHAIN.to_string())
-        .storage(storage())
+        .machine_name(MACHINE.to_string())
+        .storage(secrets::storage(app)?)
         .extensions_behavior(ExtensionsBehaviorSelection::Fixed(ExtensionsBehavior::ReuseMain))
         .max_certs_behavior(MaxCertsBehavior::Prompt(ask_certificates))
         .build();
@@ -153,7 +127,7 @@ pub async fn sign_in(app: &AppHandle, email: &str, password: &str, interactive: 
             // Apple no longer accepts this computer's made-up Mac: make a new one, once.
             Err(e) if e.kind == "anisette_state" && !reset => {
                 reset = true;
-                storage().delete(ANISETTE_STATE_KEY)?;
+                secrets::storage(app)?.delete(ANISETTE_STATE_KEY)?;
                 last = e;
             }
             Err(e) if e.kind == "anisette" => {
@@ -171,7 +145,14 @@ pub async fn sign_in(app: &AppHandle, email: &str, password: &str, interactive: 
 pub async fn session<'a>(app: &AppHandle, slot: &'a mut Option<Session>, email: Option<&str>, interactive: bool) -> Result<&'a mut Session> {
     if slot.as_ref().is_none_or(|s| s.since.elapsed() > SESSION_TIME) {
         let email = email.ok_or_else(|| AppError::new("not_signed_in", "no account"))?;
-        let password = saved_password(email)?;
+        let password = secrets::password(app, email).inspect_err(|e| {
+            // The page then shows the sign-in form again.
+            if e.kind == "not_signed_in"
+                && let Err(e) = settings::update(app, |s| s.email = None)
+            {
+                tracing::warn!("settings: {}", e.details);
+            }
+        })?;
         *slot = Some(sign_in(app, email, &password, interactive).await?);
     }
     slot.as_mut().ok_or_else(|| AppError::new("not_signed_in", "no session"))
