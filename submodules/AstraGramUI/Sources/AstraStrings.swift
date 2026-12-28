@@ -70,8 +70,9 @@ public struct AstraStrings {
     public var ghostScheduleHint: String { t("Режим призрака сам включится в начале этого времени, а в конце вернутся ваши прежние настройки.", "Ghost mode turns on at the start of this time; at the end your previous settings come back.") }
     public var ghostPlusFooter: String { t("В чатах-исключениях прочтение и «печатает» отправляются как обычно («печатает» — только если «в сети» не скрыто).", "In exception chats, read receipts and typing are sent as usual (typing only while your online status is not hidden).") }
     public var onlineAlerts: String { t("Уведомлять, когда в сети", "Notify When Online") }
-    public var onlineAlertsFooter: String { t("Уведомление, когда выбранный человек появляется в сети. Работает, только если он сам показывает вам своё время: кто его скрыл, о том уведомлений не будет.", "A notification when a chosen person comes online. Works only for people who show you their last seen: those who hide it are never reported.") }
+    public var onlineAlertsFooter: String { t("Уведомление, когда выбранный человек появляется в сети. Работает, только если он сам показывает вам своё время: кто его скрыл, о том уведомлений не будет. Пока приложение под код-паролем, имя не показывается.", "A notification when a chosen person comes online. Works only for people who show you their last seen: those who hide it are never reported. While the app is behind the passcode, the name is not shown.") }
     public var onlineAlertBody: String { t("в сети", "is online") }
+    public var onlineAlertHiddenBody: String { t("Кто-то из выбранных людей в сети", "Someone you chose is online") }
     public var activityStats: String { t("Моя активность", "My Activity") }
     public var activityStatsFooter: String { t("Сколько вы были в AstraGram и сколько сообщений отправили за неделю. Считается только на этом устройстве.", "How long you were in AstraGram and how many messages you sent this week. Counted on this device only.") }
     public var keptMediaLimit: String { t("Место для медиа удалённых", "Space for Deleted Media") }
