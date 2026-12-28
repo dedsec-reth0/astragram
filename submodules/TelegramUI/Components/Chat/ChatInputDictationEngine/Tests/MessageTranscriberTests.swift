@@ -386,4 +386,32 @@ final class MessageTranscriberTests: XCTestCase {
         XCTAssertEqual(MessageTranscriber.decide(scores: ["ru": 0.55, "uk": 0.40, "en": 0.05], speechSeconds: 5.0, routing: routing, sureBar: 0.60), MessageTranscriber.Route(route: nil, server: .otherLanguage("other")))
         XCTAssertEqual(MessageTranscriber.decide(scores: ["de": 0.50, "en": 0.30, "ru": 0.20], speechSeconds: 5.0, routing: routing, sureBar: 0.60), MessageTranscriber.Route(route: nil, server: .otherLanguage("de")))
     }
+
+    func testAMessageWithoutWordsIsHeardAgainOnlyInASureLanguage() {
+        XCTAssertTrue(MessageTranscriber.isSpeechSure(["ru": 0.81, "uk": 0.19], sureBar: 0.60))
+        XCTAssertTrue(MessageTranscriber.isSpeechSure(["ru": 0.60, "uk": 0.40], sureBar: 0.60))
+        XCTAssertFalse(MessageTranscriber.isSpeechSure(["is": 0.32, "en": 0.21, "ru": 0.10], sureBar: 0.60))
+        XCTAssertFalse(MessageTranscriber.isSpeechSure(["nospeech": 0.90, "ru": 0.10], sureBar: 0.60))
+        XCTAssertFalse(MessageTranscriber.isSpeechSure(["other": 0.90, "ru": 0.10], sureBar: 0.60))
+        XCTAssertFalse(MessageTranscriber.isSpeechSure([:], sureBar: 0.60))
+        XCTAssertFalse(MessageTranscriber.isSpeechSure(nil, sureBar: 0.60))
+    }
+
+    /// AstraGram: a phrase shorter than the pass writes on its own, cut to the speech, on the real models: whatever the
+    /// pass left out, the words come in order and within the message.
+    func testTheWordsStayInOrderWhenSpeechIsHeardAgain() {
+        let clip = TestResources.clip("ru.wav")
+        for seconds in [1.5, 3.0] {
+            let run = self.transcribe(Array(clip.prefix(Int(seconds * 16000.0))), configure: { configuration in
+                configuration.ownLanguages = ["ru"]
+            })
+            guard case let .transcribed(language, _, words)? = run.outcome else {
+                XCTFail("\(seconds) s: \(String(describing: run.outcome)) \(run.logs)")
+                continue
+            }
+            XCTAssertEqual(language, "ru")
+            XCTAssertEqual(words.map(\.start), words.map(\.start).sorted())
+            XCTAssertLessThanOrEqual(words.last?.end ?? 0.0, seconds + 0.1)
+        }
+    }
 }

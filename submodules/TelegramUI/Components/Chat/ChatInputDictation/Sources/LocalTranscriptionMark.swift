@@ -7,10 +7,22 @@ import TelegramCore
 /// 2026-11-24, §8.3: switching the setting makes a transcription of the other way anew when it is opened, and the
 /// device's reason and word times never show on a server's transcription.
 public struct LocalTranscriptionMark: Codable, Equatable {
-    public var onDevice: Bool
+    /// AstraGram: what the device's transcriber writes now. 2: the speech left out is heard again (`MessageGapFiller`), and
+    /// the person's languages count.
+    public static let currentVersion: Int32 = 2
 
-    public init(onDevice: Bool = true) {
+    public var onDevice: Bool
+    /// The transcriber's version that wrote the text; none before 2. Postbox's coder keeps no plain `Int`.
+    public var version: Int32?
+
+    /// Written by an older transcriber: opening the message writes it anew.
+    public var isOutdated: Bool {
+        return self.onDevice && (self.version ?? 1) < LocalTranscriptionMark.currentVersion
+    }
+
+    public init(onDevice: Bool = true, version: Int32? = LocalTranscriptionMark.currentVersion) {
         self.onDevice = onDevice
+        self.version = version
     }
 }
 
@@ -25,10 +37,13 @@ public enum LocalTranscriptionWay {
     /// - made by the server, and the device's path runs now (`deviceRuns`: the switch or a secret chat, and all it
     ///   needs), for a message within the limit (`fitsOnDevice`), unless a remake on the device failed for it before
     ///   (`failedOnDeviceBefore`: this launch; it ran silently at every open and never settled).
+    /// - AstraGram: made on the device by an older transcriber (`isOutdated`), under the same conditions as the server's.
     /// None yet, pending or failed transcribe anew as before (the bubbles).
-    public static func remakes(madeOnDevice: Bool, switchSaysDevice: Bool, deviceRuns: Bool, fitsOnDevice: Bool, failedOnDeviceBefore: Bool, serverAllowed: @autoclosure () -> Bool) -> Bool {
-        if madeOnDevice {
-            return !switchSaysDevice && serverAllowed()
+    public static func remakes(madeOnDevice: Bool, switchSaysDevice: Bool, deviceRuns: Bool, fitsOnDevice: Bool, failedOnDeviceBefore: Bool, isOutdated: Bool = false, serverAllowed: @autoclosure () -> Bool) -> Bool {
+        if madeOnDevice && !switchSaysDevice {
+            return serverAllowed()
+        } else if madeOnDevice {
+            return isOutdated && deviceRuns && fitsOnDevice && !failedOnDeviceBefore
         } else {
             return deviceRuns && fitsOnDevice && !failedOnDeviceBefore
         }
@@ -36,9 +51,9 @@ public enum LocalTranscriptionWay {
 
     /// Whether the device's failure replaces what the message shows: not a finished transcription made the other way (a
     /// remake that failed would have put the device's reason over the server's text, which then cost a trial to get
-    /// back: the review of phase 4).
-    public static func failureReplaces(hasFinishedText: Bool, madeOnDevice: Bool) -> Bool {
-        return !hasFinishedText || madeOnDevice
+    /// back: the review of phase 4), nor the device's older text (`isOutdated`).
+    public static func failureReplaces(hasFinishedText: Bool, madeOnDevice: Bool, isOutdated: Bool = false) -> Bool {
+        return !hasFinishedText || (madeOnDevice && !isOutdated)
     }
 
     /// Whether a message can be transcribed: one in the cloud, or any of a secret chat's (they never are in the cloud:

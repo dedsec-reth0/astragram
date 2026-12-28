@@ -752,6 +752,91 @@ public enum AstraVisualGifts {
         })
     }
 
+    /// Puts the account's pinned gifts in the order of `items`.
+    static func setPinnedOrder(context: AccountContext, items: [ProfileGiftsContext.State.StarGift], completion: @escaping (ChangeResult) -> Void) {
+        let accountPeerId = context.account.peerId
+        let entries = items.compactMap { AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: accountPeerId, item: $0) }.filter { $0.meta.isPinned }
+        let current = entries.sorted(by: { ($0.meta.pinnedAt ?? 0) < ($1.meta.pinnedAt ?? 0) })
+        guard entries.count > 1, entries.map({ $0.ref }) != current.map({ $0.ref }) else {
+            completion(.done)
+            return
+        }
+        let start = Int32(Date().timeIntervalSince1970) - Int32(entries.count)
+        for (index, entry) in entries.enumerated() {
+            AstraVisualGifts.updateMetaLocally(accountPeerId: accountPeerId, entry: entry, { $0.pinnedAt = start + Int32(index) })
+        }
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.pinOrder = entries.map { $0.ref }
+        AstraVisualGifts.change(context: context, change, completion: { result, _ in
+            if case .done = result {
+            } else {
+                for entry in entries {
+                    AstraVisualGifts.updateMetaLocally(accountPeerId: accountPeerId, entry: entry, { $0.pinnedAt = entry.meta.pinnedAt })
+                }
+            }
+            completion(result)
+        })
+    }
+
+    // MARK: Collections
+
+    private static func collectionsKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astra.visualGifts.collections.\(accountPeerId.toInt64())"
+    }
+
+    /// The account's AstraGram gifts in its Telegram gift collections: the refs, in order, by the collection's ID. Kept on
+    /// this device: Telegram's servers do not know these gifts.
+    private static func collections(accountPeerId: EnginePeer.Id) -> [String: [String]] {
+        return AstraVisualGifts.decode([String: [String]].self, key: AstraVisualGifts.collectionsKey(accountPeerId)) ?? [:]
+    }
+
+    static func collectionRefs(accountPeerId: EnginePeer.Id, collectionId: Int32) -> Signal<[String], NoError> {
+        return AstraVisualGifts.changedPromise.get()
+        |> map { _ -> [String] in
+            return AstraVisualGifts.collections(accountPeerId: accountPeerId)["\(collectionId)"] ?? []
+        }
+        |> distinctUntilChanged
+    }
+
+    /// Whether one of the account's own gifts is in a collection.
+    public static func isInCollection(accountPeerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, collectionId: Int32) -> Bool {
+        guard let refs = AstraVisualGifts.collections(accountPeerId: accountPeerId)["\(collectionId)"], let entry = AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: accountPeerId, item: item) else {
+            return false
+        }
+        return refs.contains(entry.ref)
+    }
+
+    /// Adds the account's own gifts to a collection, or takes them out.
+    public static func setInCollection(accountPeerId: EnginePeer.Id, items: [ProfileGiftsContext.State.StarGift], collectionId: Int32, added: Bool) {
+        let changed = items.compactMap { AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: accountPeerId, item: $0)?.ref }
+        AstraVisualGifts.updateCollection(accountPeerId: accountPeerId, collectionId: collectionId, { refs in
+            let rest = refs.filter { !changed.contains($0) }
+            return added ? changed + rest : rest
+        })
+    }
+
+    /// Puts a collection's AstraGram gifts in the order of `items`.
+    public static func setCollectionOrder(accountPeerId: EnginePeer.Id, items: [ProfileGiftsContext.State.StarGift], collectionId: Int32) {
+        let order = items.compactMap { AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: accountPeerId, item: $0)?.ref }
+        AstraVisualGifts.updateCollection(accountPeerId: accountPeerId, collectionId: collectionId, { refs in
+            return order + refs.filter { !order.contains($0) }
+        })
+    }
+
+    public static func removeCollection(accountPeerId: EnginePeer.Id, collectionId: Int32) {
+        AstraVisualGifts.updateCollection(accountPeerId: accountPeerId, collectionId: collectionId, { _ in [] })
+    }
+
+    private static func updateCollection(accountPeerId: EnginePeer.Id, collectionId: Int32, _ f: ([String]) -> [String]) {
+        var all = AstraVisualGifts.collections(accountPeerId: accountPeerId)
+        // A gift that is gone leaves its collections: its ref can come back with another gift of the kind.
+        let existing = Set(AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).map { $0.ref })
+        let refs = f(all["\(collectionId)"] ?? []).filter { existing.contains($0) }
+        all["\(collectionId)"] = refs.isEmpty ? nil : refs
+        AstraVisualGifts.encode(all, key: AstraVisualGifts.collectionsKey(accountPeerId))
+        AstraVisualGifts.changed()
+    }
+
     /// Hides a gift from everyone but the account (it stays on the profile for the account), or shows it again.
     static func setHidden(context: AccountContext, entry: Entry, hidden: Bool, completion: @escaping (ChangeResult) -> Void) {
         let previous = AstraVisualGifts.currentMeta(context: context, entry: entry)
@@ -1946,8 +2031,12 @@ public func astraGiftItem(context: AccountContext, peerId: EnginePeer.Id, ref: S
     }
 }
 
-/// A profile's gifts with its visual gifts after the pinned ones and before the rest (in the "All" view only).
-public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id, state: Signal<ProfileGiftsContext.State, NoError>) -> Signal<ProfileGiftsContext.State, NoError> {
+/// A profile's gifts with its visual gifts after the pinned ones and before the rest (in the "All" view only). A
+/// collection has the visual gifts its owner put there, first; only the owner sees them in it.
+public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id, collectionId: Int32? = nil, state: Signal<ProfileGiftsContext.State, NoError>) -> Signal<ProfileGiftsContext.State, NoError> {
+    if collectionId != nil && peerId != context.account.peerId {
+        return state
+    }
     let catalog = AstraGiftCatalog.gifts(context: context)
     |> map { gifts -> [Int64: StarGift.Gift] in
         var result: [Int64: StarGift.Gift] = [:]
@@ -1964,7 +2053,14 @@ public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id
         }
     }
     // The givers, when this device knows them.
-    let entries = AstraVisualGifts.entriesSignal(accountPeerId: context.account.peerId, peerId: peerId)
+    var shownEntries = AstraVisualGifts.entriesSignal(accountPeerId: context.account.peerId, peerId: peerId)
+    if let collectionId {
+        shownEntries = combineLatest(shownEntries, AstraVisualGifts.collectionRefs(accountPeerId: context.account.peerId, collectionId: collectionId))
+        |> map { entries, refs -> [AstraVisualGifts.Entry] in
+            return refs.compactMap { ref in entries.first(where: { $0.ref == ref }) }
+        }
+    }
+    let entries = shownEntries
     |> mapToSignal { entries -> Signal<([AstraVisualGifts.Entry], [EnginePeer.Id: EnginePeer]), NoError> in
         let givers = Set(entries.compactMap { $0.received.map { EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0.from)) } })
         if givers.isEmpty {
@@ -2000,6 +2096,15 @@ public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id
             return AstraVisualGifts.item(gift: gift, entry: entry, fromPeer: fromPeer, unique: unique)
         }
         if items.isEmpty {
+            return state
+        }
+        if collectionId != nil {
+            var state = state
+            state.gifts = items + state.gifts
+            if state.filter == .All {
+                state.filteredGifts = items + state.filteredGifts
+            }
+            state.count = (state.count ?? 0) + Int32(items.count)
             return state
         }
         // Pinned AstraGram gifts first (in the order they were pinned), then the owner's pinned Telegram gifts, then the

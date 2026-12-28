@@ -184,6 +184,12 @@ public struct ChatInputDictationLanguages: Equatable {
         return result
     }
 
+    /// AstraGram: the languages a voice or video message is likeliest in: the app's, then the keyboards', then the
+    /// system's, as `keyboardLanguages` gives them.
+    public static func messageLanguages(appLanguage: String?, inputModes: [String], systemLanguage: String?, written: Set<String>) -> [String] {
+        return ChatInputDictationLanguages.keyboardLanguages(currentKeyboard: appLanguage, keyboards: inputModes + [systemLanguage].compactMap { $0 }, written: written)
+    }
+
     /// The keyboards dictation reads: the enabled input modes' languages (both of a two-language keyboard), then
     /// Telegram's own language as if it were a keyboard (the user, 2026-11-26), unless one of them is already in it.
     /// Everything that reads the keyboards takes it so: whether dictation is offered, the candidates, tinylid's list and

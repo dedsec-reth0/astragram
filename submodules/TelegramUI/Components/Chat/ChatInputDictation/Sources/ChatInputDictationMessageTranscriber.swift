@@ -3,8 +3,8 @@ import UIKit
 import AccountContext
 import ChatInputDictationEngine
 
-/// A message-style on-device transcriber: a message's route (someone else's speech: no candidates,
-/// `MessageTranscriber.routing`), the server's packs and the models library's downloads, as voice and video messages are
+/// A message-style on-device transcriber: a message's route (the person's own languages counted
+/// likelier, `MessageTranscriber.weighted`), the server's packs and the models library's downloads, as voice and video messages are
 /// transcribed (`LocalMessageTranscription`). Story captions use the same one, so both pick the same language and pack.
 /// Main queue.
 public struct ChatInputDictationMessageTranscription {
@@ -33,14 +33,18 @@ public extension ChatInputDictationModels {
             var success = false
         }
         let preparation = Preparation()
-        // Someone else's speech: no candidates, never the keyboard's (the guide of 2026-11-24, §8.3;
-        // `MessageTranscriber.routing`); downloaded is a file serving the pack (its own or an older one of its line).
+        // AstraGram: the person's own languages (the app's, the keyboards', the system's) are likelier in their chats, and
+        // are where a message with no verdict starts. The guide of 2026-11-24, §8.3, has none for someone else's speech:
+        // short Russian messages were then written in Ukrainian or English.
+        let ownLanguages = ChatInputDictationLanguages.messageLanguages(appLanguage: context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode, inputModes: UITextInputMode.activeInputModes.compactMap { $0.primaryLanguage }, systemLanguage: Locale.preferredLanguages.first, written: Set(ChatInputDictationLanguages.tinyASRLanguages))
+        // Downloaded is a file serving the pack (its own or an older one of its line).
         let packRecords = DictationDeviceCapability.supportsTinyASR ? catalog.packs : []
-        let routing = MessageTranscriber.routing(packs: packRecords.compactMap(\.pack), downloaded: Set(packRecords.filter { library.localURL(for: $0) != nil }.compactMap(\.pack)), qualities: catalog.packQualities, fileLanguages: library.fileLanguages(of: packRecords))
+        let routing = MessageTranscriber.routing(packs: packRecords.compactMap(\.pack), downloaded: Set(packRecords.filter { library.localURL(for: $0) != nil }.compactMap(\.pack)), qualities: catalog.packQualities, fileLanguages: library.fileLanguages(of: packRecords), candidates: ownLanguages)
         // Where a pack writes one language several ways (Uzbek's scripts, Arabic's dialects): the variant picked in
         // Dictation's settings, else the model's default (the guide of 2026-11-24, §3.2).
         var configuration = MessageTranscriber.Configuration()
         configuration.preferredCodes = ChatInputDictationModels.speechSettings.variants
+        configuration.ownLanguages = ownLanguages
         let transcriber = MessageTranscriber(store: ChatInputDictationModels.store, routing: {
             return routing
         }, prepare: { need, progress in

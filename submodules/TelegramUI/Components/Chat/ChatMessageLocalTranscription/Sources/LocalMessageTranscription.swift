@@ -115,6 +115,19 @@ public final class LocalMessageTranscription {
         return false
     }
 
+    /// AstraGram: whether the message's finished transcription is an older transcriber's (`LocalTranscriptionMark.version`).
+    private static func isOutdated(_ message: EngineMessage) -> Bool {
+        guard LocalMessageTranscription.isMadeOnDevice(message), LocalMessageTranscription.hasFinishedText(message) else {
+            return false
+        }
+        for attribute in message.attributes {
+            if let attribute = attribute as? DerivedDataMessageAttribute {
+                return attribute.data[LocalMessageTranscription.markKey]?.get(LocalTranscriptionMark.self)?.isOutdated ?? true
+            }
+        }
+        return false
+    }
+
     /// The server is asked for the message's transcription: what the device kept of its own goes (the mark, the
     /// failure's reason, the word times), so none of it shows on the server's (a stale reason under its error, old times
     /// over its text: the review of phase 3).
@@ -129,7 +142,7 @@ public final class LocalMessageTranscription {
     /// Main queue (`failedRemakes`).
     public static func makesAnew(_ message: EngineMessage, context: AccountContext, serverAllowed: @autoclosure () -> Bool) -> Bool {
         let switchSaysDevice = LocalMessageTranscription.settingSaysDevice(context: context) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
-        return LocalTranscriptionWay.remakes(madeOnDevice: LocalMessageTranscription.isMadeOnDevice(message), switchSaysDevice: switchSaysDevice, deviceRuns: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId), fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message), failedOnDeviceBefore: LocalMessageTranscription.shared.failedRemakes.contains(message.id), serverAllowed: serverAllowed())
+        return LocalTranscriptionWay.remakes(madeOnDevice: LocalMessageTranscription.isMadeOnDevice(message), switchSaysDevice: switchSaysDevice, deviceRuns: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId), fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message), failedOnDeviceBefore: LocalMessageTranscription.shared.failedRemakes.contains(message.id), isOutdated: LocalMessageTranscription.isOutdated(message), serverAllowed: serverAllowed())
     }
 
     /// Whether the message is short enough for the device (`LocalMessageTranscriptionGate.maximumDuration`; one of no
@@ -245,7 +258,7 @@ public final class LocalMessageTranscription {
                 return
             }
             // A remake that failed leaves the other way's finished text as it was.
-            guard LocalTranscriptionWay.failureReplaces(hasFinishedText: LocalMessageTranscription.hasFinishedText(job.message), madeOnDevice: LocalMessageTranscription.isMadeOnDevice(job.message)) else {
+            guard LocalTranscriptionWay.failureReplaces(hasFinishedText: LocalMessageTranscription.hasFinishedText(job.message), madeOnDevice: LocalMessageTranscription.isMadeOnDevice(job.message), isOutdated: LocalMessageTranscription.isOutdated(job.message)) else {
                 transcriptionLog("\(id.id): not made anew on the device (\(reason)); the other way's text stays")
                 self?.failedRemakes.insert(id)
                 return

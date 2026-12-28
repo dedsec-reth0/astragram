@@ -910,6 +910,13 @@ async function handleGifts(request, env) {
       if (Object.keys(fields).length) await setGiftMeta(env, owner.tg_id, ref, fields);
     }
   }
+  // The pinned gifts in a new order: pinned gifts go by pinned_at, so each gets the next second, ending before now.
+  if (Array.isArray(body.pinOrder)) {
+    const refs = [...new Set(body.pinOrder.slice(0, MAX_PINNED_GIFTS).map(giftRef).filter(Boolean))];
+    for (let i = 0; i < refs.length; i++) {
+      await env.DB.prepare('UPDATE visual_gift_meta SET pinned_at = ? WHERE tg_id = ? AND ref = ? AND pinned_at > 0').bind(t - refs.length + i, owner.tg_id, refs[i]).run();
+    }
+  }
   // An upgrade to a unique gift: the app picks the model, pattern and backdrop from Telegram's list for the gift; the
   // server gives it the next number. A gift is upgraded once.
   let upgraded = null;
