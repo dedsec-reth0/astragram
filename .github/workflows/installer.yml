@@ -22,7 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # The Intel pool: Apple silicon machines were not given to this job twice in a row. The build is universal.
+          - os: macos-15-intel
             name: mac
             target: --target universal-apple-darwin
             files: installer/target/universal-apple-darwin/release/bundle/dmg/*.dmg
