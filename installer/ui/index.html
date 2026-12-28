@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>AstraGram Installer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="icon.png" alt="" width="96" height="96">
+  <h1>AstraGram</h1>
+  <p id="release"></p>
+  <button id="language" class="link"></button>
+</header>
+
+<main>
+  <section id="phone">
+    <h2 data-t="phone"></h2>
+    <div id="phones"></div>
+  </section>
+
+  <section id="account">
+    <h2>Apple ID</h2>
+    <div id="signed-in" hidden>
+      <span id="email-shown"></span>
+      <button id="sign-out" class="link" data-t="signOut"></button>
+    </div>
+    <form id="sign-in">
+      <label for="email" data-t="email"></label>
+      <input id="email" type="email" autocomplete="off" spellcheck="false" required>
+      <label for="password" data-t="password"></label>
+      <input id="password" type="password" autocomplete="off" required>
+      <label class="check" for="auto-renew"><input id="auto-renew" type="checkbox" checked><span data-t="autoRenew"></span></label>
+      <p class="hint" data-t="passwordHint"></p>
+      <button id="sign-in-button" class="secondary" data-t="signIn"></button>
+    </form>
+  </section>
+</main>
+
+<footer>
+  <div id="progress" role="status" hidden><p id="step"></p><div class="bar"><i id="bar"></i></div></div>
+  <div id="message" role="alert" hidden>
+    <p id="message-text"></p>
+    <button id="message-link" class="link" hidden></button>
+    <details id="message-details"><summary data-t="details"></summary><pre id="message-raw"></pre></details>
+  </div>
+  <button id="install" class="primary"></button>
+  <button id="renew" class="secondary" data-t="renew" hidden></button>
+</footer>
+
+<dialog id="code-dialog">
+  <form method="dialog">
+    <h2 data-t="codeTitle"></h2>
+    <p id="code-text"></p>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-labelledby="code-text">
+    <div id="numbers"></div>
+    <button id="code-send" class="primary" data-t="continue"></button>
+    <button id="code-cancel" class="link" type="button" data-t="cancel"></button>
+  </form>
+</dialog>
+
+<dialog id="certificates-dialog">
+  <h2 data-t="certificatesTitle"></h2>
+  <p data-t="certificatesText"></p>
+  <div id="certificates"></div>
+  <button id="certificates-cancel" class="link" data-t="cancel"></button>
+</dialog>
+
+<dialog id="team-dialog">
+  <h2 data-t="teamTitle"></h2>
+  <p data-t="teamText"></p>
+  <button id="team-cancel" class="primary" data-t="teamCancel"></button>
+  <button id="team-second" class="link" data-t="teamSecond"></button>
+</dialog>
+
+<script src="text.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

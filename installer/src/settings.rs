@@ -1,0 +1,45 @@
+//! What the program remembers between launches. No password here: that one is in the system keychain.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+use crate::errors::{AppError, Result};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub email: Option<String>,
+    /// The phone whose signature is kept fresh.
+    pub udid: Option<String>,
+    pub auto_renew: bool,
+    /// When the signature ends, as last seen on the phone. Seconds since 1970.
+    pub expires: Option<u64>,
+    /// "ru" or "en", for the notifications, which the page does not write.
+    pub language: String,
+}
+
+fn path(app: &AppHandle) -> Result<PathBuf> {
+    let dir = app.path().app_config_dir().map_err(|e| AppError::new("files", e))?;
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::new("files", e))?;
+    Ok(dir.join("settings.json"))
+}
+
+pub fn load(app: &AppHandle) -> Settings {
+    path(app)
+        .ok()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<Settings> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = load(app);
+    change(&mut settings);
+    let bytes = serde_json::to_vec_pretty(&settings).map_err(|e| AppError::new("files", e))?;
+    std::fs::write(path(app)?, bytes).map_err(|e| AppError::new("files", e))?;
+    Ok(settings)
+}

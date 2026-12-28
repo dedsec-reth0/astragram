@@ -1,0 +1,13 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod account;
+mod app;
+mod errors;
+mod phone;
+mod release;
+mod renew;
+mod settings;
+
+fn main() {
+    app::run();
+}

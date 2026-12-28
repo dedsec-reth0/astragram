@@ -1,0 +1,81 @@
+:root {
+  color-scheme: dark;
+  --ground: #0b0a14;
+  --panel: #17152a;
+  --line: #2b2747;
+  --ink: #f3f1ff;
+  --soft: #a9a3c9;
+  --violet: #8b6cff;
+  --cyan: #35d0ff;
+  --warm: #ffb27a;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  color: var(--ink);
+  font: 15px/1.45 -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  cursor: default;
+}
+h1, h2, p { margin: 0; }
+h1 { font-size: 28px; line-height: 1.1; letter-spacing: -.02em; }
+h2 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+
+header { position: relative; padding: 26px 20px 18px; text-align: center; }
+header img { display: block; margin: 0 auto 10px; }
+#release { min-height: 1.45em; color: var(--soft); }
+#language { position: absolute; top: 14px; right: 16px; }
+
+main { flex: 1; overflow-y: auto; padding: 0 20px; }
+section { background: var(--panel); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+
+.phone { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; background: none; border: 1px solid var(--line); border-radius: 12px; color: inherit; font: inherit; }
+.phone + .phone { margin-top: 8px; }
+.phone[aria-pressed=true] { border-color: var(--violet); }
+.phone::before { content: ""; flex: none; width: 20px; height: 36px; border: 2px solid var(--soft); border-radius: 6px; }
+.phone[aria-pressed=true]::before { border-color: var(--cyan); }
+.phone b { display: block; font-weight: 600; }
+.phone span span, .hint, #phones > p { color: var(--soft); font-size: 13px; }
+.late { color: var(--warm) !important; }
+
+#signed-in { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#email-shown { overflow: hidden; text-overflow: ellipsis; user-select: text; }
+form label { display: block; margin-bottom: 4px; color: var(--soft); font-size: 13px; }
+input:not([type=checkbox]) { width: 100%; height: 42px; margin-bottom: 12px; padding: 0 12px; background: var(--ground); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); font: inherit; font-size: 16px; user-select: text; }
+.check { display: flex; gap: 10px; align-items: flex-start; color: var(--ink); font-size: 15px; }
+.check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--violet); flex: none; }
+.hint { margin: 6px 0 14px; }
+
+button { font: inherit; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.primary, .secondary { display: block; width: 100%; min-height: 48px; border: 0; border-radius: 14px; font-weight: 600; color: var(--ink); }
+.primary { background: #6a48f2; }
+.primary:hover:enabled { background: #7a5aff; }
+.secondary { background: var(--line); }
+.link { padding: 4px 0; background: none; border: 0; color: #b7a6ff; }
+
+footer { padding: 14px 20px 20px; }
+footer .secondary { margin-top: 8px; }
+#progress, #message { margin-bottom: 14px; }
+.bar { height: 6px; margin-top: 8px; overflow: hidden; background: var(--line); border-radius: 3px; }
+.bar i { display: block; width: 0; height: 100%; background: var(--cyan); border-radius: 3px; transition: width .2s; }
+.bar.waiting i { width: 30%; animation: slide 1.4s ease-in-out infinite alternate; }
+@keyframes slide { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) { .bar.waiting i { animation: none; } }
+#message.bad p { color: var(--warm); }
+summary { margin-top: 4px; color: var(--soft); font-size: 13px; }
+pre { max-height: 130px; margin: 6px 0 0; overflow: auto; color: var(--soft); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+dialog { width: min(380px, calc(100vw - 32px)); padding: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; color: inherit; }
+dialog::backdrop { background: #05040acc; }
+dialog h2 { font-size: 19px; }
+dialog p { margin-bottom: 16px; color: var(--soft); }
+dialog .link { display: block; margin: 12px auto 0; }
+#code { height: 54px; text-align: center; font-size: 26px; letter-spacing: .3em; }
+#certificates .secondary, #numbers .link { margin-top: 8px; }
