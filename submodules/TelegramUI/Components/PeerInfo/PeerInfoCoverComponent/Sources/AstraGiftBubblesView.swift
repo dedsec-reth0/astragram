@@ -79,6 +79,11 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private var bubbles: [Bubble] = []
     private var avatarCenter: CGPoint = .zero
     private var avatarRadius: CGFloat = 45.0
+    /// A frame round the avatar, as far as it reaches out of it: the bubbles go round the frame and pass behind it.
+    var frameOutset: CGFloat = 0.0
+    /// The avatar is over all the bubbles, so its frame is too.
+    var isUnderAvatar: Bool = false
+    private let frontAvatarMask = CAShapeLayer()
     private var area: CGRect = .zero
     /// Where the name starts: the bubbles pass above it.
     var nameTop: CGFloat?
@@ -690,10 +695,13 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private func updateAvatarMask() {
         guard self.avatarRadius > 10.0, self.avatarRadius < 80.0 else {
             self.backContainer.layer.mask = nil
+            self.frontContainer.layer.mask = nil
             return
         }
         let path = UIBezierPath(rect: self.bounds.insetBy(dx: -400.0, dy: -400.0))
-        path.append(UIBezierPath(ovalIn: CGRect(x: self.avatarCenter.x - self.avatarRadius, y: self.avatarCenter.y - self.avatarRadius, width: self.avatarRadius * 2.0, height: self.avatarRadius * 2.0)))
+        // A point inside the frame's outer edge: no gap shows behind the edge.
+        let radius = self.avatarRadius + max(0.0, self.frameOutset - 1.0)
+        path.append(UIBezierPath(ovalIn: CGRect(x: self.avatarCenter.x - radius, y: self.avatarCenter.y - radius, width: radius * 2.0, height: radius * 2.0)))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.avatarMask.frame = self.bounds
@@ -701,6 +709,17 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         self.avatarMask.path = path.cgPath
         if self.backContainer.layer.mask !== self.avatarMask {
             self.backContainer.layer.mask = self.avatarMask
+        }
+        // Where the avatar covers the bubbles in front too, they must not show between the photo and its frame.
+        if self.isUnderAvatar && self.frameOutset > 0.0 {
+            self.frontAvatarMask.frame = self.bounds
+            self.frontAvatarMask.fillRule = .evenOdd
+            self.frontAvatarMask.path = path.cgPath
+            if self.frontContainer.layer.mask !== self.frontAvatarMask {
+                self.frontContainer.layer.mask = self.frontAvatarMask
+            }
+        } else if self.frontContainer.layer.mask != nil {
+            self.frontContainer.layer.mask = nil
         }
         CATransaction.commit()
     }
@@ -741,7 +760,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private func updateOrbits() {
         let t = AstraBubbleTuning.current
         for (index, bubble) in self.bubbles.enumerated() {
-            bubble.orbitRadius = self.avatarRadius * AstraGiftBubblesView.orbitRadii[index % AstraGiftBubblesView.orbitRadii.count] * t.orbitScale + bubble.baseRadius * 0.2
+            bubble.orbitRadius = self.avatarRadius * AstraGiftBubblesView.orbitRadii[index % AstraGiftBubblesView.orbitRadii.count] * t.orbitScale + bubble.baseRadius * 0.2 + self.frameOutset
         }
     }
 

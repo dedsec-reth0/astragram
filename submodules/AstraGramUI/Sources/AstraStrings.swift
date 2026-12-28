@@ -607,6 +607,16 @@ public struct AstraStrings {
     public var plusNumberTaken: String { t("Этот номер уже занят", "This number is taken") }
     public var plusNumberNeeds: String { t("Номер можно выбрать с AstraGram Plus", "You can pick a number with AstraGram Plus") }
     public var plusNone: String { t("Нет", "None") }
+    public var plusEffect: String { t("Эффект", "Effect") }
+    public var plusOwnColor: String { t("Свой цвет", "Custom Color") }
+    public var plusMedia: String { t("Фото, GIF или видео", "Photo, GIF or Video") }
+    public var plusMediaPhoto: String { t("Фото", "Photo") }
+    public var plusMediaVideo: String { t("Видео", "Video") }
+    public var plusMediaHint: String { t("Видео на фоне идёт без звука, первые 10 секунд по кругу. Фон видят все с AstraGram и разработчик, поэтому не ставьте личное.", "A video background plays its first 10 seconds in a loop, without sound. Everyone with AstraGram and the developer can see it, so don't use anything private.") }
+    public var plusMediaPreparing: String { t("Готовлю фон…", "Preparing the background…") }
+    public var plusMediaUnreadable: String { t("Не получилось прочитать этот файл. Попробуйте другой", "Couldn't read this file. Try another one") }
+    public var plusMediaDone: String { t("Фон загружен, его видят все с AstraGram", "The background is uploaded, everyone with AstraGram sees it") }
+    public var plusMediaLimit: String { t("Сегодня фон меняли слишком часто. Попробуйте завтра", "The background was changed too often today. Try tomorrow") }
     public var plusOwnColors: String { t("Свои", "Custom") }
     public func plusFrameName(_ frame: AstraPlusFrame) -> String {
         switch frame {
@@ -620,6 +630,14 @@ public struct AstraStrings {
             return t("Огонь", "Fire")
         case .rainbow:
             return t("Радуга", "Rainbow")
+        case .rose:
+            return t("Роза", "Rose")
+        case .emerald:
+            return t("Изумруд", "Emerald")
+        case .galaxy:
+            return t("Галактика", "Galaxy")
+        case .comet:
+            return t("Комета", "Comet")
         }
     }
     public func plusBackgroundName(_ background: AstraPlusBackground) -> String {

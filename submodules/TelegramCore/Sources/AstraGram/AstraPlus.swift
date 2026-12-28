@@ -9,6 +9,11 @@ public enum AstraPlusFrame: String, CaseIterable {
     case ice
     case fire
     case rainbow
+    case rose
+    case emerald
+    case galaxy
+    /// A bright point with a tail; the rest of the ring is clear.
+    case comet
 
     public var colors: [UInt32] {
         switch self {
@@ -22,6 +27,14 @@ public enum AstraPlusFrame: String, CaseIterable {
             return [0xFFD23F, 0xFF7A18, 0xE4002B, 0xFF7A18]
         case .rainbow:
             return [0xFF4D4D, 0xFFB03A, 0x4CD964, 0x34AADC, 0x8E5CF7]
+        case .rose:
+            return [0xFFD1E0, 0xFF6F9F, 0xFFF0F5, 0xE8407C]
+        case .emerald:
+            return [0xB6FFD8, 0x17B978, 0xE9FFF4, 0x0B7A55]
+        case .galaxy:
+            return [0x2B1B6B, 0xB04DFF, 0x4DA3FF, 0xFF8AE2]
+        case .comet:
+            return [0x7A3CFF, 0x22E1FF, 0xFFFFFF]
         }
     }
 }
@@ -78,22 +91,54 @@ public enum AstraPlusNameColors: String, CaseIterable {
     }
 }
 
+/// A photo or a silent clip behind the profile. The server keeps the file under `id` and never changes it.
+public struct AstraPlusMedia: Codable, Equatable {
+    public enum Kind: String, Codable {
+        case photo
+        case video
+    }
+
+    public var id: String
+    public var kind: Kind
+    /// Its main colour, dark enough for white texts: the rest of the profile takes it.
+    public var color: Int32
+
+    public init?(id: String, kind: Kind, color: Int32) {
+        // The id is a part of a web address and of a file's name.
+        guard id.count == 32, id.allSatisfy({ "0123456789abcdef".contains($0) }), color >= 0, color <= 0xFFFFFF else {
+            return nil
+        }
+        self.id = id
+        self.kind = kind
+        self.color = color
+    }
+}
+
 /// How AstraGram Plus dresses one person's profile, as the server gave it.
 public struct AstraPlusLook: Codable, Equatable {
     public var name: [Int32]?
     public var badge: String?
     public var frame: String?
     public var background: String?
+    /// A background colour of the owner's own.
+    public var tint: Int32?
+    /// Comes before `background` and `tint`.
+    public var media: AstraPlusMedia?
+    /// What drifts over the background (`AstraPlus.effects`).
+    public var effect: String?
     /// The personal AstraGram number.
     public var number: Int32?
     /// Connected before Plus went on sale. Free, and it does not mean Plus.
     public var isFirst: Bool?
 
-    public init(name: [Int32]? = nil, badge: String? = nil, frame: String? = nil, background: String? = nil, number: Int32? = nil, isFirst: Bool? = nil) {
+    public init(name: [Int32]? = nil, badge: String? = nil, frame: String? = nil, background: String? = nil, tint: Int32? = nil, media: AstraPlusMedia? = nil, effect: String? = nil, number: Int32? = nil, isFirst: Bool? = nil) {
         self.name = name
         self.badge = badge
         self.frame = frame
         self.background = background
+        self.tint = tint
+        self.media = media
+        self.effect = effect
         self.number = number
         self.isFirst = isFirst
     }
@@ -110,6 +155,19 @@ public struct AstraPlusLook: Codable, Equatable {
         return self.background.flatMap(AstraPlusBackground.init(rawValue:))
     }
 
+    /// The middle's colour and the edges' of whatever background there is.
+    public var backgroundColors: (inner: UInt32, outer: UInt32)? {
+        if let media = self.media {
+            let color = UInt32(bitPattern: media.color)
+            return (AstraPlus.scaled(color, by: 1.35), color)
+        }
+        if let tint = self.tint {
+            let inner = AstraPlus.darkened(UInt32(bitPattern: tint), maxLuminance: 0.42)
+            return (inner, AstraPlus.scaled(inner, by: 0.5))
+        }
+        return self.backgroundStyle?.colors
+    }
+
     public var hasBadge: Bool {
         return self.badge == AstraPlus.badge
     }
@@ -121,6 +179,22 @@ public enum AstraPlus {
     /// The only badge so far.
     public static let badge = "plus"
     public static let maxNumber: Int32 = 999999
+
+    public static let effects = ["snow", "sakura", "leaves", "stars", "hearts", "fireflies"]
+
+    /// `color` with every part multiplied, up to white.
+    public static func scaled(_ color: UInt32, by factor: Double) -> UInt32 {
+        func part(_ shift: UInt32) -> UInt32 {
+            return UInt32(max(0.0, min(255.0, Double((color >> shift) & 0xFF) * factor))) << shift
+        }
+        return part(16) | part(8) | part(0)
+    }
+
+    /// `color`, made darker where white texts would not read on it.
+    public static func darkened(_ color: UInt32, maxLuminance: Double) -> UInt32 {
+        let luminance = (0.299 * Double((color >> 16) & 0xFF) + 0.587 * Double((color >> 8) & 0xFF) + 0.114 * Double(color & 0xFF)) / 255.0
+        return luminance <= maxLuminance ? color : AstraPlus.scaled(color, by: maxLuminance / luminance)
+    }
 
     private static let looksKey = "astragram.plus.looks"
 
@@ -176,6 +250,8 @@ public enum AstraPlus {
             UserDefaults.standard.set(data, forKey: AstraPlus.looksKey)
         }
         AstraOwnProfile.notifyChanged()
+        // The chat list shows the badge and the name's colours.
+        AstraMarks.changed()
     }
 
     private static func valid(_ look: AstraPlusLook?) -> AstraPlusLook? {
@@ -187,6 +263,9 @@ public enum AstraPlus {
         }
         if let number = look.number, number < 1 || number > AstraPlus.maxNumber {
             look.number = nil
+        }
+        if let tint = look.tint, tint < 0 || tint > 0xFFFFFF {
+            look.tint = nil
         }
         return look.isEmpty ? nil : look
     }

@@ -520,12 +520,39 @@ public enum AstraStreakBot {
         AstraStreakBot.request(path: path, token: token ?? "", body: body, statusCompletion: completion)
     }
 
-    private static func request(path: String, token: String, body: [String: Any], statusCompletion completion: @escaping ([String: Any]?, Int) -> Void) {
+    private static func url(path: String) -> URL? {
         var base = AstraStreakBot.serverURL
         while base.hasSuffix("/") {
             base.removeLast()
         }
-        guard base.hasPrefix("https://"), let url = URL(string: base + path), let data = try? JSONSerialization.data(withJSONObject: body) else {
+        return base.hasPrefix("https://") ? URL(string: base + path) : nil
+    }
+
+    /// Where the file of a Plus background is; nil with the server connection off.
+    static func plusMediaURL(id: String) -> URL? {
+        return AstraStreakBot.isAvailable ? AstraStreakBot.url(path: "/plus/media/\(id)") : nil
+    }
+
+    /// Sends the file of the account's own Plus background; the answer is `/api/plus`'s.
+    static func uploadPlusMedia(_ media: AstraPlusMedia, file: URL, accountPeerId: EnginePeer.Id, completion: @escaping ([String: Any]?, Int) -> Void) {
+        guard AstraStreakBot.isAvailable, let token = AstraStreakBot.token(accountPeerId: accountPeerId), let url = AstraStreakBot.url(path: "/api/plus/media") else {
+            completion(nil, 0)
+            return
+        }
+        var request = URLRequest(url: url, timeoutInterval: 120.0)
+        request.httpMethod = "POST"
+        request.setValue(media.kind == .photo ? "image/jpeg" : "video/mp4", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("\(media.color)", forHTTPHeaderField: "X-Color")
+        URLSession.shared.uploadTask(with: request, fromFile: file, completionHandler: { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let object = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            completion(status == 200 ? object : nil, status)
+        }).resume()
+    }
+
+    private static func request(path: String, token: String, body: [String: Any], statusCompletion completion: @escaping ([String: Any]?, Int) -> Void) {
+        guard let url = AstraStreakBot.url(path: path), let data = try? JSONSerialization.data(withJSONObject: body) else {
             completion(nil, 0)
             return
         }
@@ -954,7 +981,11 @@ public enum AstraStreakBot {
 
     static func plusLook(_ item: [String: Any], number: Int64?) -> AstraPlusLook {
         let name = (item["name"] as? [NSNumber])?.map { Int32(clamping: $0.int64Value) }
-        return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
+        var media: AstraPlusMedia?
+        if let item = item["media"] as? [String: Any], let id = item["id"] as? String, let kind = (item["kind"] as? String).flatMap(AstraPlusMedia.Kind.init(rawValue:)), let color = item["color"] as? NSNumber {
+            media = AstraPlusMedia(id: id, kind: kind, color: Int32(clamping: color.int64Value))
+        }
+        return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, tint: (item["tint"] as? NSNumber).map { Int32(clamping: $0.int64Value) }, media: media, effect: item["effect"] as? String, number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
     }
 
     struct SyncResult {

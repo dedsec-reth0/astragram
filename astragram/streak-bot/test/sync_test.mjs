@@ -1278,6 +1278,60 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await cron(9);
   check('plus: history', q('SELECT tg_id, forever FROM plus WHERE tg_id IN (200, 301, 302, 303) ORDER BY tg_id').map((x) => [x.tg_id, x.forever]), [[200, 0], [301, 1], [302, 1]]);
 
+  // A photo or a clip behind the profile.
+  {
+    const plainFetch = globalThis.fetch, posts = [];
+    globalThis.FormData = class { constructor() { this.fields = {}; } append(k, v) { this.fields[k] = v; } };
+    globalThis.Blob = class { constructor(parts, o) { this.type = o.type; } };
+    const realCrypto = globalThis.crypto;
+    globalThis.crypto = { ...realCrypto, subtle: realCrypto.subtle, getRandomValues: (a) => { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); return a; } };
+    globalThis.fetch = async (url, init) => {
+      if (init && init.body instanceof FormData) {
+        posts.push({ url, ...init.body.fields });
+        return { json: async () => ({ ok: true, result: url.endsWith('/sendPhoto') ? { photo: [{ file_id: 'small' }, { file_id: 'P' }] } : { animation: { file_id: 'V' } } }) };
+      }
+      if (url.endsWith('/getFile')) return { json: async () => ({ ok: true, result: { file_path: 'x/' + JSON.parse(init.body).file_id } }) };
+      if (url.includes('/file/bot')) return { ok: true, body: url.split('/').pop() };
+      return plainFetch(url, init);
+    };
+    const jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0], mp4 = [0, 0, 0, 24, ...[...'ftypmp42'].map((c) => c.charCodeAt(0))];
+    const upload = async (d, bytes, headers = {}) => {
+      const all = { authorization: 'Bearer ' + TOKENS[d], 'x-color': '255', ...headers };
+      const res = await worker.fetch({ url: 'https://bot.example/api/plus/media', method: 'POST', headers: { get: (k) => all[k] ?? null }, arrayBuffer: async () => new Uint8Array(bytes).buffer }, env);
+      return { status: res.status, body: JSON.parse(res.body) };
+    };
+    const file = async (id) => { const res = await worker.fetch({ url: 'https://bot.example/plus/media/' + id, method: 'GET', headers: { get: () => null } }, env); return [res.status, res.body, res.headers && res.headers['content-type']]; };
+    q('UPDATE plus SET forever = 0, until = 0 WHERE tg_id = 100');
+    q('UPDATE plus SET forever = 1 WHERE tg_id = 200');
+    check('plus media: needs Plus', (await upload('A', jpeg)).status, 403);
+    await plus('C', { look: { frame: 'gold', background: 'night', tint: 5, effect: 'snow', media: { id: 'f'.repeat(32), kind: 'photo', color: 1 } } });
+    check('plus media: a look cannot name one', (await state('C')).look, { frame: 'gold', background: 'night', effect: 'snow', tint: 5 });
+    check('plus media: refused', [(await upload('C', [1, 2, 3])).status, (await upload('C', jpeg, { 'x-color': 'red' })).status, (await upload('C', jpeg, { 'content-length': '99999999' })).status], [400, 400, 413]);
+    let m = (await upload('C', jpeg)).body.look;
+    const first = m.media.id;
+    check('plus media: a photo instead of the colour', [m.frame, m.background, m.tint, m.media.kind, m.media.color, /200/.test(posts[0].caption)], ['gold', undefined, undefined, 'photo', 255, true]);
+    check('plus media: served', await file(first), [200, 'P', 'image/jpeg']);
+    check('plus media: others see it', (await seen('A', 200)).plus[200].media.id, first);
+    check('plus media: a new look keeps it', (await plus('C', { look: { frame: 'ice' } })).body.look.media.id, first);
+    m = (await upload('C', mp4)).body.look;
+    check('plus media: a clip takes its place', [m.media.kind, await file(m.media.id), (await file(first))[0]], ['video', [200, 'V', 'video/mp4'], 404]);
+    const press = (from, data) => update2({ id: 'cb', from, data, message: { chat: { id: admin.id }, message_id: 1 } });
+    const update2 = (callback_query) => worker.fetch({ url: 'https://bot.example/tg', method: 'POST', headers: { get: () => WEBHOOK }, json: async () => ({ callback_query }) }, env);
+    const button = JSON.parse(posts[1].reply_markup).inline_keyboard[0][0].callback_data;
+    await press(person(100), button);
+    check('plus media: only the admin takes it down', Boolean((await state('C')).look.media), true);
+    await press(admin, button);
+    check('plus media: taken down', [(await state('C')).look, (await file(m.media.id))[0]], [{ frame: 'ice' }, 404]);
+    await upload('C', jpeg);
+    m = (await plus('C', { look: { background: 'rose' }, media: false })).body.look;
+    check('plus media: a colour takes its place', m, { background: 'rose' });
+    q('UPDATE plus_media SET uploads = 15 WHERE tg_id = 200');
+    check('plus media: a day has its limit', (await upload('C', jpeg)).status, 429);
+    q("UPDATE plus SET forever = 0, look = '' WHERE tg_id = 200");
+    globalThis.fetch = plainFetch;
+    globalThis.crypto = realCrypto;
+  }
+
   // Showing gifts to others: free until it starts, then with Plus only. The owner, the admin and the giver still see them.
   q('INSERT INTO owners (token_hash, tg_id, name, created_at) VALUES (?, ?, ?, ?)', [hashOf(TOKENS.B), admin.id, 'B', seconds()]);
   q('DELETE FROM visual_gift_received'); q('DELETE FROM visual_gifts');
