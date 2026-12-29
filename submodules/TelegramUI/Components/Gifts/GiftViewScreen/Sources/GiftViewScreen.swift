@@ -6260,11 +6260,13 @@ private final class GiftViewSheetContent: CombinedComponent {
             if let customAction = state.astraCustomAction, !state.canSkip {
                 // AstraGram: once upgraded, the button only closes the screen.
                 let upgraded = customAction.upgrade != nil && uniqueGift != nil
+                // As in Telegram, the variants show first, and the upgrade is confirmed there.
+                let confirmsUpgrade = customAction.upgrade != nil && !upgraded && showUpgradePreview
                 buttonComponent = ButtonComponent(
                         background: buttonBackground,
                         content: AnyComponentWithIdentity(
-                            id: AnyHashable(upgraded ? "custom_done" : "custom"),
-                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: upgraded ? strings.Common_Done : customAction.title, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
+                            id: AnyHashable(upgraded ? "custom_done" : (confirmsUpgrade ? "custom_confirm" : "custom")),
+                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: upgraded ? strings.Common_Done : (confirmsUpgrade ? strings.Gift_Upgrade_Confirm : customAction.title), font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
                         ),
                         isEnabled: true,
                         displaysProgress: state.inProgress,
@@ -6273,7 +6275,11 @@ private final class GiftViewSheetContent: CombinedComponent {
                                 if upgraded {
                                     state.dismiss(animated: true)
                                 } else if let upgrade = customAction.upgrade {
-                                    state.astraCommitUpgrade(upgrade)
+                                    if !state.inUpgradePreview && state.upgradePreview != nil {
+                                        state.requestUpgradePreview()
+                                    } else {
+                                        state.astraCommitUpgrade(upgrade)
+                                    }
                                 } else {
                                     customAction.action()
                                     state.dismiss(animated: true)
@@ -6853,7 +6859,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                     }
                 ))
             }
-            if let customAction = state.astraCustomAction, !customAction.menu.isEmpty, !state.canSkip, !state.inProgress {
+            if let customAction = state.astraCustomAction, !customAction.menu.isEmpty, !state.canSkip, !state.inProgress, !showUpgradePreview {
                 rightControlItems.append(GlassControlGroupComponent.Item(
                     id: AnyHashable("more"),
                     content: .animation("anim_morewide"),
