@@ -97,7 +97,7 @@ private final class SheetContent: CombinedComponent {
            
             let description = description.update(
                 component: BalancedTextComponent(
-                    text: .markdown(text: strings.EmojiStake_Description, attributes: markdownAttributes),
+                    text: .markdown(text: component.isOwnGram ? AstraStrings(strings).diceStakeText : strings.EmojiStake_Description, attributes: markdownAttributes),
                     horizontalAlignment: .center,
                     maximumNumberOfLines: 0,
                     lineSpacing: 0.2
@@ -470,7 +470,7 @@ private final class EmojiGameStakeSheetComponent: CombinedComponent {
                         }
                     )),
                     titleItem: AnyComponent(
-                        Text(text: environment.strings.EmojiStake_Title, font: Font.bold(17.0), color: theme.list.itemPrimaryTextColor)
+                        Text(text: context.component.isOwnGram ? AstraStrings(environment.strings).diceStakeTitle : environment.strings.EmojiStake_Title, font: Font.bold(17.0), color: theme.list.itemPrimaryTextColor)
                     ),
                     leftItem: AnyComponent(
                         GlassBarButtonComponent(

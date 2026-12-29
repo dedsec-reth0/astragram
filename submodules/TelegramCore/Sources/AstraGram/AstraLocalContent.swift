@@ -177,6 +177,7 @@ enum AstraLocalContent {
     private static let removedScheduled = Atomic<[(peerId: PeerId, content: AstraLocalContentMessageAttribute, date: Double)]>(value: [])
 
     static func noteScheduledRemoval(transaction: Transaction, ids: [MessageId]) {
+        AstraDiceStake.noteScheduledRemoval(transaction: transaction, ids: ids)
         for id in ids where id.namespace == Namespaces.Message.ScheduledCloud {
             guard let message = transaction.getMessage(id), let content = self.stored(message.attributes) else {
                 continue
@@ -191,6 +192,7 @@ enum AstraLocalContent {
     /// The server sends a scheduled message as a new one ("Send via schedule" sends all of them so): the account's new
     /// messages with what their scheduled originals were sent as.
     static func sentFromSchedule(transaction: Transaction, messages: [StoreMessage]) -> [StoreMessage] {
+        let messages = AstraDiceStake.sentFromSchedule(transaction: transaction, messages: messages)
         guard AstraGramSettings.current.localPremium else {
             return messages
         }

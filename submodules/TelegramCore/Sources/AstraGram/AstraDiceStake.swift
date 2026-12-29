@@ -144,6 +144,60 @@ public enum AstraDiceStake {
         return message.withUpdatedAttributes(message.attributes.filter { !($0 is AstraDiceStakeMessageAttribute) } + [kept])
     }
 
+    // MARK: Scheduled messages
+
+    /// The stakes of the scheduled dice removed lately, as `AstraLocalContent.removedScheduled` has the texts.
+    private static let removedScheduled = Atomic<[(peerId: PeerId, emoji: String, attribute: AstraDiceStakeMessageAttribute, date: Double)]>(value: [])
+
+    static func noteScheduledRemoval(transaction: Transaction, ids: [MessageId]) {
+        for id in ids where id.namespace == Namespaces.Message.ScheduledCloud {
+            guard let message = transaction.getMessage(id), let dice = message.media.first as? TelegramMediaDice, let attribute = AstraDiceStake.stored(message.attributes) else {
+                continue
+            }
+            let date = CFAbsoluteTimeGetCurrent()
+            let _ = AstraDiceStake.removedScheduled.modify { removed in
+                return removed.filter { date - $0.date < 60.0 && $0.attribute.id != attribute.id } + [(peerId: id.peerId, emoji: dice.emoji, attribute: attribute, date: date)]
+            }
+        }
+    }
+
+    /// The server sends a scheduled dice as a new message ("Send via schedule" sends all of them so): it gets the stake of
+    /// its scheduled original, which counts from then on.
+    static func sentFromSchedule(transaction: Transaction, messages: [StoreMessage]) -> [StoreMessage] {
+        var used = Set<Int64>()
+        return messages.map { message -> StoreMessage in
+            guard case let .Id(id) = message.id, id.namespace == Namespaces.Message.Cloud, !message.flags.contains(.Incoming), message.forwardInfo == nil, let dice = message.media.first as? TelegramMediaDice, AstraDiceStake.stored(message.attributes) == nil, !transaction.messageExists(id: id) else {
+                return message
+            }
+            var scheduled: (timestamp: Int32, attribute: AstraDiceStakeMessageAttribute)?
+            transaction.withAllMessages(peerId: id.peerId, namespace: Namespaces.Message.ScheduledCloud, { candidate in
+                if let candidateDice = candidate.media.first as? TelegramMediaDice, candidateDice.emoji == dice.emoji, let attribute = AstraDiceStake.stored(candidate.attributes), !used.contains(attribute.id), !AstraDiceStake.isSettled(attribute), candidate.timestamp < scheduled?.timestamp ?? Int32.max {
+                    scheduled = (candidate.timestamp, attribute)
+                }
+                return true
+            })
+            var found = scheduled?.attribute
+            let date = CFAbsoluteTimeGetCurrent()
+            let _ = AstraDiceStake.removedScheduled.modify { removed in
+                var removed = removed
+                // Removed ones were sent before those still waiting.
+                if let index = removed.firstIndex(where: { $0.peerId == id.peerId && $0.emoji == dice.emoji && !used.contains($0.attribute.id) && !AstraDiceStake.isSettled($0.attribute) && date - $0.date < 60.0 }) {
+                    found = removed.remove(at: index).attribute
+                }
+                return removed
+            }
+            guard let found else {
+                return message
+            }
+            used.insert(found.id)
+            return AstraDiceStake.withKeptStake(message.withUpdatedAttributes(message.attributes + [found]), over: { nil })
+        }
+    }
+
+    private static func isSettled(_ attribute: AstraDiceStakeMessageAttribute) -> Bool {
+        return AstraDiceStake.state(attribute.accountPeerId).settled.contains(where: { $0.id == attribute.id })
+    }
+
     /// The message as Telegram draws a dice with a stake, on the device of who staked.
     static func displayed(_ message: Message, accountPeerId: PeerId) -> Message? {
         guard let dice = message.media.first as? TelegramMediaDice, dice.tonAmount == nil, message.forwardInfo == nil, !Namespaces.Message.allScheduled.contains(message.id.namespace), let attribute = AstraDiceStake.stored(message.attributes), attribute.accountPeerId == accountPeerId else {

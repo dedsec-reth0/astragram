@@ -554,8 +554,10 @@ public struct AstraStrings {
     public var ownProfilePhone: String { t("Номер", "Number") }
     public var serverPremiumCopyProtection: String { t("Запрет пересылки для двоих включает сервер Telegram, для него нужен Telegram Premium", "Telegram's server turns sharing off for both of you, and it takes Telegram Premium") }
     public var serverPremiumWallpaper: String { t("Фон поставлен у вас. Для собеседника его ставит сервер Telegram, для этого нужен Telegram Premium", "The wallpaper is set for you. For the other person it is set by Telegram's server, which takes Telegram Premium") }
+    public var diceStakeTitle: String { t("Ставка на кубик", "Dice Stake") }
+    public var diceStakeText: String { t("Поставьте Gram с баланса Money и бросьте кубик. Выигрыш вернётся на тот же баланс.", "Stake Gram from your Money balance and roll the dice. What you win returns to the same balance.") }
     public var gramCopyLink: String { t("Скопировать ссылку", "Copy Link") }
-    public var gramReceiveText: String { t("Чтобы отправить Gram в AstraGram, откройте профиль по этой ссылке или отсканируйте QR-код.", "To send Gram in AstraGram, open the profile by this link or scan the QR code.") }
+    public var gramReceiveText: String { t("Откройте профиль по ссылке\nили отсканируйте QR-код.", "Open the profile by the link\nor scan the QR code.") }
     public var gramInfoTitle: String { t("Gram в AstraGram", "Gram in AstraGram") }
     public var gramInfoText: String { t("Баланс в профиле и переводы прямо в чате.", "A balance in your profile and transfers right in the chat.") }
     public var gramInfoSendTitle: String { t("Переводы друзьям", "Transfers to Friends") }

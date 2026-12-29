@@ -140,6 +140,39 @@ final class AstraOwnBalanceTests: XCTestCase {
         XCTAssertEqual(AstraDiceStake.info(accountPeerId: self.accountPeerId).previousStake, self.gram)
     }
 
+    /// "Send via schedule": the scheduled dice is stored first, then a new message comes, before or after its removal.
+    func testStakeComesThroughTheSchedule() throws {
+        AstraGramTransfer.reset(accountPeerId: self.accountPeerId)
+        AstraOwnProfile.update(accountPeerId: self.accountPeerId, { $0.wallet = 10 * self.gram })
+        defer {
+            AstraOwnProfile.update(accountPeerId: self.accountPeerId, { $0.wallet = nil })
+            AstraGramTransfer.reset(accountPeerId: self.accountPeerId)
+        }
+        try self.storeAccount(premium: true)
+        let rolled = self.message(attributes: [], media: [TelegramMediaDice(emoji: "🎲", value: 6)])
+        for removedFirst in [false, true] {
+            let scheduled = self.message(namespace: Namespaces.Message.ScheduledCloud, attributes: [AstraDiceStakeMessageAttribute(accountPeerId: self.accountPeerId, stake: self.gram)], media: [TelegramMediaDice(emoji: "🎲", value: 2)])
+            let stored = try self.stored(AstraLocalContent.version(of: scheduled, over: { nil }))
+            XCTAssertNil(AstraGiftMessage.displayed(stored, accountPeerId: self.accountPeerId))
+            let payouts = try self.value(self.postbox.transaction { transaction -> [Int64?] in
+                func payout() -> Int64? {
+                    let sent = AstraLocalContent.sentFromSchedule(transaction: transaction, messages: [rolled])[0]
+                    return (sent.attributes.first(where: { $0 is AstraDiceStakeMessageAttribute }) as? AstraDiceStakeMessageAttribute)?.payout
+                }
+                if removedFirst {
+                    AstraLocalContent.noteScheduledRemoval(transaction: transaction, ids: [stored.id])
+                    transaction.deleteMessages([stored.id], forEachMedia: nil)
+                }
+                let first = payout()
+                // The next dice has no stake of its own.
+                let second = payout()
+                transaction.deleteMessages([stored.id], forEachMedia: nil)
+                return [first, second]
+            })
+            XCTAssertEqual(payouts, [2_000_000_000, nil], "removed first: \(removedFirst)")
+        }
+    }
+
     func testDiceWithoutAStakeIsTelegrams() throws {
         let plain = try self.stored(self.message(attributes: [], media: [TelegramMediaDice(emoji: "🎲", value: 4)]))
         XCTAssertNil(AstraGiftMessage.displayed(plain, accountPeerId: self.accountPeerId))
