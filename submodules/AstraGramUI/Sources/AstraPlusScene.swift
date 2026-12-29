@@ -190,6 +190,8 @@ final class AstraPlusMediaView: UIView {
     private let imageView = UIImageView()
     private let playerView = AstraPlayerView()
     private let shade = CAGradientLayer()
+    /// Behind a chat's messages: dimmed the same all over, and still in Low Power Mode.
+    private let isInChat: Bool
     private var player: AVQueuePlayer?
     private var looper: AVPlayerLooper?
     private var media: AstraPlusMedia?
@@ -201,7 +203,8 @@ final class AstraPlusMediaView: UIView {
     private(set) var contentSize: CGSize?
     var contentSizeUpdated: (() -> Void)?
 
-    override init(frame: CGRect) {
+    init(frame: CGRect, isInChat: Bool = false) {
+        self.isInChat = isInChat
         super.init(frame: frame)
 
         self.isUserInteractionEnabled = false
@@ -216,7 +219,7 @@ final class AstraPlusMediaView: UIView {
         self.addSubview(self.playerView)
         self.layer.addSublayer(self.shade)
 
-        for name in [UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification] {
+        for name in [UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
             self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { [weak self] _ in
                 self?.updatePlayback()
             }))
@@ -246,6 +249,10 @@ final class AstraPlusMediaView: UIView {
         self.backgroundColor = color
         self.shade.colors = [UIColor(white: 0.0, alpha: 0.28).cgColor, UIColor(white: 0.0, alpha: 0.12).cgColor, color.withAlphaComponent(0.55).cgColor, color.cgColor]
         self.shade.locations = [0.0, 0.35, 0.78, 1.0]
+        if self.isInChat {
+            self.shade.colors = [UIColor(white: 0.0, alpha: 0.24).cgColor, UIColor(white: 0.0, alpha: 0.24).cgColor]
+            self.shade.locations = nil
+        }
         if isSameFile {
             self.updateBackdrop()
             self.setNeedsLayout()
@@ -318,7 +325,7 @@ final class AstraPlusMediaView: UIView {
             return
         }
         // Asked for less motion, the clip stands on its first frame.
-        if self.window != nil && !UIAccessibility.isReduceMotionEnabled {
+        if self.window != nil && !UIAccessibility.isReduceMotionEnabled && !(self.isInChat && ProcessInfo.processInfo.isLowPowerModeEnabled) {
             player.play()
         } else {
             player.pause()

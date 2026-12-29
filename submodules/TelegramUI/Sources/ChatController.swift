@@ -281,6 +281,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     var validLayout: ContainerViewLayout?
     /// AstraGram: the streak buddy (серийчик) floating over a chat that has a streak.
     var astraStreakPet: AstraStreakPetAttachment?
+    /// AstraGram: the photo or the clip of AstraGram Plus behind the messages.
+    private var astraPlusBackground: AstraPlusMedia?
+    private var astraAskedForBackground = false
     
     public weak var parentController: ViewController?
     public weak var customNavigationController: NavigationController?
@@ -6870,8 +6873,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             chatTheme,
             self.chatThemeAndDarkAppearancePreviewPromise.get(),
             chatWallpaper,
-            externalLook
-        ).startStrict(next: { [weak self] presentationData, themeSettings, chatThemes, chatTheme, chatThemeAndDarkAppearance, chatWallpaper, externalLook in
+            externalLook,
+            AstraPlusChatBackground.shown(peerId: self.chatLocation.peerId, accountPeerId: self.context.account.peerId)
+        ).startStrict(next: { [weak self] presentationData, themeSettings, chatThemes, chatTheme, chatThemeAndDarkAppearance, chatWallpaper, externalLook, astraPlusBackground in
             if let strongSelf = self {
                 let (chatThemePreview, darkAppearancePreview) = chatThemeAndDarkAppearance
 
@@ -6896,7 +6900,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 ), resources: ChatLookThemeResources(mediaBox: accountManager.mediaBox), cache: chatLookCache)
                 let chatTheme = resolution.chatTheme
                 let useDarkAppearance = resolution.useDarkAppearance
-                let presentationData = presentationData.withUpdated(theme: resolution.look.theme).withUpdated(chatWallpaper: resolution.look.wallpaper).withChatBubbleCorners(resolution.look.bubbleCorners)
+                // AstraGram: the background of AstraGram Plus. The account's own leaves a chat with a wallpaper or a theme of
+                // its own alone. Its main colour goes for the wallpaper, so dates and service messages fit it.
+                var lookWallpaper = resolution.look.wallpaper
+                var plusMedia: AstraPlusMedia?
+                if let astraPlusBackground, externalLook == nil, strongSelf.forcedTheme == nil, strongSelf.forcedWallpaper == nil, chatThemePreview == nil, darkAppearancePreview == nil, resolution.look.bubbleCorners.bubbleMode, astraPlusBackground.isPeers || (chatWallpaper == nil && chatTheme == nil) {
+                    plusMedia = astraPlusBackground.media
+                    lookWallpaper = .color(UInt32(bitPattern: astraPlusBackground.media.color))
+                }
+                strongSelf.astraPlusBackground = plusMedia
+                let presentationData = presentationData.withUpdated(theme: resolution.look.theme).withUpdated(chatWallpaper: lookWallpaper).withChatBubbleCorners(resolution.look.bubbleCorners)
                 
                 let isFirstTime = !strongSelf.didSetPresentationData
                 strongSelf.presentationData = presentationData
@@ -6913,6 +6926,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     if !isFirstTime && (previousChatTheme?.0 != chatTheme || previousChatTheme?.1 != useDarkAppearance) {
                         strongSelf.presentCrossfadeSnapshot()
                     }
+                }
+                if strongSelf.isNodeLoaded {
+                    strongSelf.chatDisplayNode.updateAstraPlusBackground(plusMedia)
                 }
                 strongSelf.presentationReady.set(.single(true))
             }
@@ -7767,6 +7783,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func loadDisplayNode() {
         self.loadDisplayNodeImpl()
+        self.chatDisplayNode.updateAstraPlusBackground(self.astraPlusBackground)
+        self.chatDisplayNode.historyNode.astraNewMessages = { [weak self] messages in
+            self?.astraBurstWords(of: messages)
+        }
         // AstraGram security: a chat locked with Face ID is covered until it is unlocked, whichever way it was opened (a
         // forum topic, a long-press preview from search, contacts or a profile).
         if let lockedPeerId = self.chatLocation.peerId {
@@ -7969,6 +7989,60 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
 
+    /// AstraGram: the person this chat is with has AstraGram Plus and offers their background. Asked on opening the chat, a
+    /// moment after, at most once a time.
+    private func astraOfferPeersBackground() {
+        guard !self.astraAskedForBackground, self.subject == nil, case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser, case .standard(.default) = self.presentationInterfaceState.mode else {
+            return
+        }
+        // Their look may be new; only AstraGram users have one.
+        if self.presentationInterfaceState.renderedPeer?.peer?.astraUsesAstraGram == true {
+            AstraVisualGifts.lookUp(context: self.context, peerId: peerId)
+        }
+        let accountPeerId = self.context.account.peerId
+        Queue.mainQueue().after(1.5, { [weak self] in
+            guard let self, self.isAppeared, !self.astraAskedForBackground, self.presentationData.chatBubbleCorners.bubbleMode, AstraPlusChatBackground.shouldAsk(peerId: peerId, accountPeerId: accountPeerId) else {
+                return
+            }
+            self.astraAskedForBackground = true
+            AstraPlusChatBackground.setAsked(peerId: peerId, accountPeerId: accountPeerId)
+            let strings = AstraStrings(self.presentationData.strings)
+            let name = self.presentationInterfaceState.renderedPeer?.peer.flatMap(EnginePeer.init)?.compactDisplayTitle ?? ""
+            self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: strings.plusChatOffer(name), timeout: 6.0, customUndoText: strings.plusChatOfferShow), elevatedLayout: false, action: { action in
+                if case .undo = action {
+                    AstraPlusChatBackground.setAllowed(true, peerId: peerId, accountPeerId: accountPeerId)
+                    return true
+                }
+                return false
+            }), in: .current)
+        })
+    }
+
+    /// AstraGram: the words of AstraGram Plus. The account's own burst in every chat, those of the other person in the chat
+    /// with them.
+    private func astraBurstWords(of messages: [Message]) {
+        guard self.isAppeared, self.isApplicationInForegroundValue, self.subject == nil else {
+            return
+        }
+        let accountPeerId = self.context.account.peerId
+        for message in messages.reversed() {
+            let isIncoming = message.effectivelyIncoming(accountPeerId)
+            let ownerId: EnginePeer.Id
+            if !isIncoming {
+                ownerId = accountPeerId
+            } else if let author = message.author, author.id == message.id.peerId, AstraGramSettings.current.showPeersPlusInChats {
+                ownerId = author.id
+            } else {
+                continue
+            }
+            guard message.forwardInfo == nil, let emoji = AstraPlus.look(peerId: ownerId, accountPeerId: accountPeerId)?.chat?.burst(in: message.text) else {
+                continue
+            }
+            self.chatDisplayNode.astraBurst(emoji: emoji, isOutgoing: !isIncoming)
+            return
+        }
+    }
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.forwardSideListAppearance(.didAppear, animated: animated)
@@ -7980,6 +8054,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         if self.astraStreakPet == nil, self.subject == nil, case .peer = self.chatLocation, let peerId = self.chatLocation.peerId, peerId.namespace == Namespaces.Peer.CloudUser, peerId != self.context.account.peerId {
             self.astraStreakPet = AstraStreakPetAttachment(context: self.context, peerId: peerId, hostView: self.view)
         }
+        self.astraOfferPeersBackground()
         
         self.didAppear = true
         

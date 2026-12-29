@@ -649,6 +649,20 @@ extension PeerInfoScreenNode {
                             })))
                         }
                     }
+                    // AstraGram: the live background this person shares, on or off in the chat with them.
+                    if AstraPlusChatBackground.offered(by: strongSelf.peerId, accountPeerId: strongSelf.context.account.peerId) != nil {
+                        let isShown = AstraPlusChatBackground.isAllowed(peerId: strongSelf.peerId, accountPeerId: strongSelf.context.account.peerId)
+                        let astraStrings = AstraStrings(presentationData.strings)
+                        items.append(.action(ContextMenuActionItem(text: isShown ? astraStrings.plusChatPeerHide : astraStrings.plusChatPeerShow, icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Image"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, f in
+                            f(.default)
+
+                            if let self {
+                                AstraPlusChatBackground.setAllowed(!isShown, peerId: self.peerId, accountPeerId: self.context.account.peerId)
+                            }
+                        })))
+                    }
                     // AstraGram: AstraGram Plus for this person, beside Telegram's own gifts.
                     if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser, user.id != strongSelf.context.account.peerId, !user.isDeleted, user.botInfo == nil, !user.flags.contains(.isSupport), AstraPlus.isOffered(accountPeerId: strongSelf.context.account.peerId) {
                         items.append(.action(ContextMenuActionItem(text: AstraStrings(presentationData.strings).plusGift, icon: { theme in

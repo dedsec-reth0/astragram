@@ -630,6 +630,29 @@ public struct AstraStrings {
     public var plusPaymentHint: String { t("Оплата звёздами Telegram. Месяц продлевается сам каждые 30 дней, отключить можно здесь. 12 месяцев оплачиваются один раз. В первые 3 дня звёзды можно вернуть, один раз на аккаунт.", "Paid in Telegram Stars. The month renews every 30 days until you turn it off here. 12 months are paid once. In the first 3 days you can take the Stars back, once per account.") }
     public var plusLayoutHeader: String { t("РАСПОЛОЖЕНИЕ", "LAYOUT") }
     public var plusLayoutHint: String { t("Каждую часть можно настроить отдельно. Без аватарки фото открывается касанием имени. В обычном Telegram профиль выглядит как всегда, и фото там видно.", "Set up each part on its own. Without the avatar, a tap on the name opens the photo. In the regular Telegram app the profile looks as always, photo included.") }
+    public var plusChatHeader: String { t("В ЧАТАХ", "IN CHATS") }
+    public var plusChatHint: String { t("Живой фон ставит фото или видео из вашего профиля за сообщениями. Чат, где уже есть свои обои или тема, не меняется. Собеседник увидит ваш фон, только если согласится.\n\nВзрыв слов: напишите своё слово, и по чату разлетятся эмодзи. Их увидите вы в любом чате и собеседник с AstraGram в личном.", "Live Background puts your profile's photo or video behind the messages. A chat with a wallpaper or theme of its own stays as it is. The other person sees your background only if they agree.\n\nWord Bursts: write your word and emoji fly across the chat. You see it in every chat, and so does the other person in a private one if they use AstraGram.") }
+    public var plusChatBackgroundTitle: String { t("Живой фон", "Live Background") }
+    public func plusChatBackground(_ background: AstraPlusChat.Background?) -> String {
+        switch background {
+        case nil:
+            return self.plusNone
+        case .own:
+            return t("Вижу я", "For Me")
+        case .shared:
+            return t("Я и собеседник", "Me and the Other Person")
+        }
+    }
+    public var plusChatNeedsMedia: String { t("Теперь поставьте фото или видео в «Фон профиля»", "Now set a photo or video in Profile Background") }
+    public var plusWords: String { t("Взрыв слов", "Word Bursts") }
+    public var plusWordPrompt: String { t("Напишите слово и после него эмодзи, например: ура 🎉", "Write a word with an emoji after it, for example: hooray 🎉") }
+    public var plusWordAdd: String { t("Добавить слово", "Add a Word") }
+    public func plusWordRemove(_ word: String, emoji: String) -> String { t("Убрать «\(word)» \(emoji)", "Remove “\(word)” \(emoji)") }
+    public func plusChatOffer(_ name: String) -> String { t("\(name) делится живым фоном для этого чата", "\(name) shares a live background for this chat") }
+    public var plusChatOfferShow: String { t("Показать", "Show") }
+    public var plusChatPeerShow: String { t("Живой фон в чате", "Live Background in Chat") }
+    public var plusChatPeerHide: String { t("Убрать живой фон", "Remove Live Background") }
+    public var showPeersPlusInChats: String { t("Живой фон и взрывы слов собеседников", "Others' Live Backgrounds and Word Bursts") }
     public var plusTemplates: String { t("Готовые виды", "Presets") }
     public var plusOwnLayout: String { t("Свой", "Custom") }
     func plusTemplate(_ template: AstraPlusTemplate) -> String {

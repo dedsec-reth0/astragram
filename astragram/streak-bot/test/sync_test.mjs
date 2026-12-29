@@ -1239,7 +1239,15 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('plus: a layout', await setLook({ frame: 'gold', layout: { ...layout, gifts: 'Bad Name', x: 'left' } }), { frame: 'gold', layout });
   check('plus: an older app leaves it', await setLook({ frame: 'ice' }), { frame: 'ice', layout });
   check('plus: the usual layout again', await setLook({ frame: 'ice', layout: {} }), { frame: 'ice' });
+  const chat = { background: 'shared', words: [{ w: 'люблю', e: '❤️' }, { w: 'ice cream', e: '🍦' }] };
+  check('plus: chats', await setLook({ chat }), { chat });
+  check('plus: an older app leaves them', await setLook({ frame: 'ice' }), { frame: 'ice', chat });
+  check('plus: bad words dropped', await setLook({ chat: { background: 'all', words: [{ w: 'x', e: '❤️' }, { w: 'a\nb', e: '❤️' }, { w: 'да', e: '12' }, { w: 'да', e: 'hi' }, { w: 'ok', e: '👨‍👩‍👧' }, 5] } }), { chat: { words: [{ w: 'ok', e: '👨‍👩‍👧' }] } });
+  check('plus: three words at most', (await setLook({ chat: { words: ['аа', 'бб', 'вв', 'гг'].map((w) => ({ w, e: '🔥' })) } })).chat.words.length, 3);
+  check('plus: no chats again', await setLook({ frame: 'ice', chat: {} }), { frame: 'ice' });
   await setLook({ name: [255, 65280], badge: 'plus' });
+  const marks = async () => (await post('/api/badge', { show: true, check: [100, 200] }, { authorization: 'Bearer ' + TOKENS.C })).body.plus;
+  check('plus: names in groups', await marks(), { 100: { name: [255, 65280], badge: 'plus' } });
   r = await seen('C', 100);
   check('plus: others see it', [r.plus[100], r.first], [{ name: [255, 65280], badge: 'plus', number: 777 }, [100, 200]]);
 

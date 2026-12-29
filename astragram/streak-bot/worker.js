@@ -619,6 +619,11 @@ function badgeStatements(env, ids, t) {
   return chunksOf(ids).map((chunk) => env.DB.prepare(`SELECT tg_id FROM badges WHERE updated_at >= ? AND tg_id IN (${placeholders(chunk)})`).bind(t - BADGE_DAYS * 86400, ...chunk));
 }
 
+// The looks of those of `ids` who have Plus now, the same way.
+function plusMarkStatements(env, ids, t) {
+  return chunksOf(ids).map((chunk) => env.DB.prepare(`SELECT tg_id, look FROM plus WHERE look IS NOT NULL AND (forever = 1 OR until > ?) AND tg_id IN (${placeholders(chunk)})`).bind(t - PLUS_GRACE, ...chunk));
+}
+
 // Counts `n` checked IDs against the account's hourly budget; false when it is spent.
 async function takeCheckBudget(env, tgId, n, t) {
   if (n === 0) return true;
@@ -662,15 +667,24 @@ async function handleBadge(request, env) {
     : [];
   // The app takes a refusal for a failed refresh and keeps what it had.
   if (!(await takeCheckBudget(env, owner.tg_id, check.length, t))) return json({ error: 'too often' }, 429);
+  const badges = badgeStatements(env, check, t);
   // One batch: every separate query is a trip to the database, which may be on another continent (some 0.2 s each).
   const results = await env.DB.batch([
     // A badge-only owner never syncs streaks: this keeps it from being taken for stale.
     env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t - SYNC_INTERVAL, owner.token_hash, t - 86400),
     env.DB.prepare('INSERT INTO badges (tg_id, updated_at) VALUES (?, ?) ON CONFLICT (tg_id) DO UPDATE SET updated_at = excluded.updated_at').bind(owner.tg_id, t),
-    ...badgeStatements(env, check, t),
+    ...badges,
+    ...plusMarkStatements(env, check, t),
   ]);
-  const users = results.slice(2).flatMap((r) => (r.results || []).map((row) => row.tg_id));
-  return json({ users });
+  const rows = (list) => list.flatMap((r) => r.results || []);
+  const users = rows(results.slice(2, 2 + badges.length));
+  // The Plus badge and the name's colours of those who wear them, for the names in groups.
+  const plus = {};
+  for (const row of rows(results.slice(2 + badges.length))) {
+    const { name, badge } = storedLook(row);
+    if (name || badge) plus[row.tg_id] = { ...(name ? { name } : {}), ...(badge ? { badge } : {}) };
+  }
+  return json({ users: users.map((row) => row.tg_id), plus });
 }
 
 // The app's launch gate. The app reads this at launch; when blocked it refuses to run and shows the message. The
@@ -1879,11 +1893,34 @@ function plusLook(v) {
     const layout = Object.fromEntries(['avatar', 'gifts', 'name', 'font', 'entrance'].filter((key) => word(v.layout[key])).map((key) => [key, v.layout[key]]));
     if (Object.keys(layout).length) out.layout = layout;
   }
+  const chat = plusChat(v.chat);
+  if (chat) out.chat = chat;
   // A background colour of the owner's own.
   if (isColor(v.tint)) out.tint = v.tint;
   const m = v.media;
   if (m && typeof m === 'object' && PLUS_MEDIA_ID.test(m.id) && PLUS_MEDIA_KINDS.includes(m.kind) && isColor(m.color)) out.media = { id: m.id, kind: m.kind, color: m.color, ...plusCrop(m) };
   return out;
+}
+
+// What Plus does in chats: whose chats the profile's photo or video stands behind the messages of (`own`: the owner's only;
+// `shared`: offered to the people they talk to as well), and up to three words, each with the emoji it bursts into.
+const PLUS_CHAT_BACKGROUNDS = ['own', 'shared'];
+const PLUS_WORDS_MAX = 3;
+const PLUS_WORD = /^[\p{L}\p{N}](?:[\p{L}\p{N}\p{M} '’-]{0,22}[\p{L}\p{N}\p{M}])$/u;
+const PLUS_WORD_EMOJI = /^[\p{Emoji}\p{Emoji_Component}]{1,14}$/u;
+
+function plusChat(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  if (PLUS_CHAT_BACKGROUNDS.includes(v.background)) out.background = v.background;
+  if (Array.isArray(v.words)) {
+    const words = v.words
+      .filter((x) => x && typeof x === 'object' && typeof x.w === 'string' && typeof x.e === 'string' && PLUS_WORD.test(x.w) && PLUS_WORD_EMOJI.test(x.e) && /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(x.e))
+      .slice(0, PLUS_WORDS_MAX)
+      .map((x) => ({ w: x.w, e: x.e }));
+    if (words.length) out.words = words;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // Which part of the media shows, in thousandths: `zoom` over filling the space (less than 1000: smaller than it), and
@@ -2060,9 +2097,11 @@ async function handlePlus(request, env) {
       if (!look) return json({ error: 'bad look' }, 400);
       // The media comes only from an upload. A look without word of it (an older app's too) leaves it as it is.
       if (body.media === false) await plusDropMedia(env, id, null, t);
-      let { media, layout } = storedLook(await plusRow(env, id));
-      // An app that knows of the layout always sends it, `{}` for the usual one; an older one leaves it as it is.
+      let { media, layout, chat } = storedLook(await plusRow(env, id));
+      // An app that knows of the layout and of chats always sends them, `{}` for the usual ones; an older one leaves them
+      // as they are.
       if (body.look.layout === undefined && layout) look.layout = layout;
+      if (body.look.chat === undefined && chat) look.chat = chat;
       // The part of it that shows, only for the media it was chosen for.
       const crop = body.crop;
       if (media && crop && typeof crop === 'object' && crop.id === media.id) media = { id: media.id, kind: media.kind, color: media.color, ...plusCrop(crop) };
@@ -2088,8 +2127,8 @@ async function handlePlus(request, env) {
 
 function plusTerms(ru, gifts) {
   return ru
-    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются.\n• Plus можно подарить тому, кто подключил AstraGram. Подарок оплачивается один раз, не продлевается и добавляется к сроку, который уже есть у получателя. Вернуть звёзды за подарок может только тот, кто платил: подаренное время тогда снимается.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
-    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. 12 months are paid once and do not renew.\n• You can give Plus to someone who has connected AstraGram. A gift is paid once, does not renew and is added to the time the recipient already has. Only the person who paid can take the Stars back: the gifted time then goes away.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
+    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео), личный номер, живой фон и взрывы слов в чатах. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются.\n• Plus можно подарить тому, кто подключил AstraGram. Подарок оплачивается один раз, не продлевается и добавляется к сроку, который уже есть у получателя. Вернуть звёзды за подарок может только тот, кто платил: подаренное время тогда снимается.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
+    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too), a personal number, and a live background and word bursts in chats. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. 12 months are paid once and do not renew.\n• You can give Plus to someone who has connected AstraGram. A gift is paid once, does not renew and is added to the time the recipient already has. Only the person who paid can take the Stars back: the gifted time then goes away.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
 }
 
 // /plus in the bot: the state, and buttons to buy, stop the renewal and take the Stars back.

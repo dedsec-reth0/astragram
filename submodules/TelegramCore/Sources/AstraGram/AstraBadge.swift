@@ -128,6 +128,11 @@ public enum AstraBadge {
         return AstraBadge.changesPipe.signal()
     }
 
+    /// What is drawn beside these people's names changed in another way (`AstraPlus.setMarks`).
+    static func notifyChanged(_ ids: Set<Int64>) {
+        AstraBadge.changesPipe.putNext(ids)
+    }
+
     // MARK: People seen
 
     /// Everyone whose name is drawn where a badge can be (a group's messages, its members, a search, a chat's title) is
