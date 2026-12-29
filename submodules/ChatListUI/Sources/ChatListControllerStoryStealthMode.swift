@@ -78,13 +78,14 @@ extension ChatListControllerImpl {
                 context: context,
                 mode: .control(external: true, cooldownUntilTimestamp: config.stealthModeState.actualizedNow().cooldownUntilTimestamp),
                 forceDark: false,
-                backwardDuration: pastPeriod,
+                // AstraGram: a view already reported can not be hidden without real Premium.
+                backwardDuration: AstraLocalPremium.keepsLocal(accountPeerId: context.account.peerId) ? 0 : pastPeriod,
                 forwardDuration: futurePeriod,
                 buttonAction: {
                     let _ = (context.engine.messages.enableStoryStealthMode()
                     |> deliverOnMainQueue).start(completed: {
                         let presentationData = context.sharedContext.currentPresentationData.with { $0 }.withUpdated(theme: defaultDarkPresentationTheme)
-                        let text = presentationData.strings.Story_ToastStealthModeActivatedText(timeIntervalString(strings: presentationData.strings, value: pastPeriod), timeIntervalString(strings: presentationData.strings, value: futurePeriod)).string
+                        let text = AstraLocalPremium.keepsLocal(accountPeerId: context.account.peerId) ? presentationData.strings.Story_ToastStealthModeActiveText(timeIntervalString(strings: presentationData.strings, value: futurePeriod)).string : presentationData.strings.Story_ToastStealthModeActivatedText(timeIntervalString(strings: presentationData.strings, value: pastPeriod), timeIntervalString(strings: presentationData.strings, value: futurePeriod)).string
                         let tooltipScreen = UndoOverlayController(
                             presentationData: presentationData,
                             content: .actionSucceeded(title: presentationData.strings.Story_ToastStealthModeActivatedTitle, text: text, cancel: "", destructive: false),

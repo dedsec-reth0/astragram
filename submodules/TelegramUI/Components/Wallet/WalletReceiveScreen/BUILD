@@ -15,6 +15,7 @@ swift_library(
         "//submodules/Display",
         "//submodules/MetalEngine",
         "//submodules/AccountContext",
+        "//submodules/AstraGramUI",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramCore",
         "//submodules/TelegramPresentationData",

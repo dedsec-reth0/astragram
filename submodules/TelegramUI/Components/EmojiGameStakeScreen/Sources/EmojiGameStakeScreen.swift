@@ -16,6 +16,7 @@ import MultilineTextWithEntitiesComponent
 import BundleIconComponent
 import ButtonComponent
 import AccountContext
+import AstraGramUI
 import PresentationDataUtils
 import ListSectionComponent
 import TelegramStringFormatting
@@ -39,17 +40,20 @@ private final class SheetContent: CombinedComponent {
     
     let context: AccountContext
     let gameInfo: EmojiGameInfo.Info
+    let isOwnGram: Bool
     let controller: () -> ViewController?
     let dismiss: () -> Void
     
     init(
         context: AccountContext,
         gameInfo: EmojiGameInfo.Info,
+        isOwnGram: Bool,
         controller: @escaping () -> ViewController?,
         dismiss: @escaping () -> Void
     ) {
         self.context = context
         self.gameInfo = gameInfo
+        self.isOwnGram = isOwnGram
         self.controller = controller
         self.dismiss = dismiss
     }
@@ -221,7 +225,8 @@ private final class SheetContent: CombinedComponent {
            
             let configuration = EmojiGameStakeConfiguration.with(appConfiguration: component.context.currentAppConfiguration.with { $0 })
             var amountLabel = ""
-            if let tonUsdRate = configuration.tonUsdRate, let value = state.amount?.value, value > 0 {
+            // AstraGram: the own Gram are worth no money.
+            if !component.isOwnGram, let tonUsdRate = configuration.tonUsdRate, let value = state.amount?.value, value > 0 {
                 amountLabel = "~\(formatTonUsdValue(value, divide: true, rate: tonUsdRate, dateTimeFormat: environment.dateTimeFormat))"
             }
             
@@ -406,13 +411,16 @@ private final class EmojiGameStakeSheetComponent: CombinedComponent {
     
     private let context: AccountContext
     private let gameInfo: EmojiGameInfo.Info
+    private let isOwnGram: Bool
     
     init(
         context: AccountContext,
-        gameInfo: EmojiGameInfo.Info
+        gameInfo: EmojiGameInfo.Info,
+        isOwnGram: Bool
     ) {
         self.context = context
         self.gameInfo = gameInfo
+        self.isOwnGram = isOwnGram
     }
     
     static func ==(lhs: EmojiGameStakeSheetComponent, rhs: EmojiGameStakeSheetComponent) -> Bool {
@@ -453,6 +461,7 @@ private final class EmojiGameStakeSheetComponent: CombinedComponent {
                     content: AnyComponent<EnvironmentType>(SheetContent(
                         context: context.component.context,
                         gameInfo: context.component.gameInfo,
+                        isOwnGram: context.component.isOwnGram,
                         controller: {
                             return controller()
                         },
@@ -535,6 +544,8 @@ private final class EmojiGameStakeSheetComponent: CombinedComponent {
 
 public final class EmojiGameStakeScreen: ViewControllerComponentContainer {
     private let context: AccountContext
+    /// AstraGram: the stake comes from the own balance of the Money screen, not from Telegram's.
+    private let isOwnGram: Bool
     fileprivate let completion: (StarsAmount) -> Void
     
     fileprivate let balanceOverlay = ComponentView<Empty>()
@@ -543,16 +554,19 @@ public final class EmojiGameStakeScreen: ViewControllerComponentContainer {
     public init(
         context: AccountContext,
         gameInfo: EmojiGameInfo.Info,
+        isOwnGram: Bool = false,
         completion: @escaping (StarsAmount) -> Void
     ) {
         self.context = context
+        self.isOwnGram = isOwnGram
         self.completion = completion
         
         super.init(
             context: context,
             component: EmojiGameStakeSheetComponent(
                 context: context,
-                gameInfo: gameInfo
+                gameInfo: gameInfo,
+                isOwnGram: isOwnGram
             ),
             navigationBarAppearance: .none,
             statusBarStyle: .ignore,
@@ -587,7 +601,13 @@ public final class EmojiGameStakeScreen: ViewControllerComponentContainer {
     }
     
     func complete(amount: StarsAmount) {
-        if let tonState = self.context.tonContext?.currentState, tonState.balance < amount {
+        if self.isOwnGram {
+            guard astraCoversStake(context: self.context, stake: amount.value, dismiss: { self.dismissAnimated() }) else {
+                return
+            }
+            self.completion(amount)
+            self.dismissAnimated()
+        } else if let tonState = self.context.tonContext?.currentState, tonState.balance < amount {
             let needed = amount - tonState.balance
             var fragmentUrl = "https://fragment.com/ads/topup"
             if let data = self.context.currentAppConfiguration.with({ $0 }).data, let value = data["ton_topup_url"] as? String {
@@ -631,8 +651,15 @@ public final class EmojiGameStakeScreen: ViewControllerComponentContainer {
                         peerId: context.account.peerId,
                         theme: context.sharedContext.currentPresentationData.with { $0 }.theme,
                         currency: .ton,
+                        tonBalance: self.isOwnGram ? astraOwnGramBalance(context: context) : nil,
                         action: { [weak self] in
                             guard let self else {
+                                return
+                            }
+                            if self.isOwnGram {
+                                let navigationController = self.navigationController as? NavigationController
+                                self.dismissAnimated()
+                                navigationController?.pushViewController(astraMoneyController(context: context))
                                 return
                             }
                             var fragmentUrl = "https://fragment.com/ads/topup"

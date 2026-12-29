@@ -614,9 +614,14 @@ public final class AccountContextImpl: AccountContext {
         |> mapToSignal { peer -> Signal<(Bool, EngineConfiguration.UserLimits), NoError> in
             AstraLocalPremium.noteServerPremium(peer)
             let isPremium = peer?.isPremium ?? false
-            return self.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: isPremium))
-            |> map { userLimits in
-                return (isPremium, userLimits)
+            // AstraGram: with Local Premium what the server measures stays as it is without Premium.
+            let isServerPremium = AstraLocalPremium.isPremiumOnServer(isPremium: isPremium, accountPeerId: account.peerId)
+            return self.engine.data.subscribe(
+                TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: isPremium),
+                TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false)
+            )
+            |> map { userLimits, ordinaryLimits in
+                return (isPremium, isPremium && !isServerPremium ? userLimits.withServerLimits(of: ordinaryLimits) : userLimits)
             }
         }
         |> deliverOnMainQueue).startStrict(next: { [weak self] isPremium, userLimits in

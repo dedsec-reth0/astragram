@@ -192,6 +192,8 @@ public func mergedMessageReactions(attributes: [MessageAttribute], isTags: Bool)
             pendingStars = attribute
         }
     }
+    // AstraGram: the Stars given from the own balance, which only this device has.
+    pendingStars = AstraOwnStarsReaction.merged(pendingStars, own: AstraOwnStarsReaction.attribute(in: attributes))
     
     let result: ReactionsMessageAttribute?
     if let pending = pending, let accountPeerId = pending.accountPeerId {

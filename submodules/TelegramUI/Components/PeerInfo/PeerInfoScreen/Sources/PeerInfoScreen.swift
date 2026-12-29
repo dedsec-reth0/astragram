@@ -1624,6 +1624,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     peerWalletScreen.openScreen(self.context.sharedContext.makeWalletScreen(context: self.context))
                     return
                 }
+                if astraVisual != nil {
+                    let context = self.context
+                    peerWalletScreen.finish(animated: true, completion: {
+                        astraSendGram(context: context, to: peer)
+                    })
+                    return
+                }
                 guard let walletContext = self.context.walletContext else { return }
                 let sendController = WalletSendScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, useDefaultAccent: false, peer: peer, walletContext: walletContext, allowOpenRecipientChat: false, completed: { [weak self] in
                     guard let self, let navigationController = self.controller?.navigationController as? NavigationController else { return }

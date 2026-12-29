@@ -533,7 +533,7 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
             let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
             |> mapToSignal { peer -> Signal<Int32, NoError> in
                 if let peer = peer {
-                    return self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits.init(isPremium: peer.isPremium))
+                    return self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits.init(isPremium: AstraLocalPremium.isPremiumOnServer(isPremium: peer.isPremium, accountPeerId: peer.id)))
                     |> map { limits in
                         return limits.maxCaptionLength
                     }

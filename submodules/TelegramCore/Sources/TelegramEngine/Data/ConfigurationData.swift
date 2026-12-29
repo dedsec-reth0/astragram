@@ -45,19 +45,19 @@ public enum EngineConfiguration {
         public let maxFavedStickerCount: Int32
         public let maxFoldersCount: Int32
         public let maxFolderChatsCount: Int32
-        public let maxCaptionLength: Int32
+        public private(set) var maxCaptionLength: Int32
         public let maxUploadFileParts: Int32
         public let maxAboutLength: Int32
         public let maxAnimatedEmojisInText: Int32
         public let maxReactionsPerMessage: Int32
         public let maxSharedFolderInviteLinks: Int32
         public let maxSharedFolderJoin: Int32
-        public let maxStoryCaptionLength: Int32
-        public let maxExpiringStoriesCount: Int32
-        public let maxStoriesWeeklyCount: Int32
-        public let maxStoriesMonthlyCount: Int32
-        public let maxStoriesSuggestedReactions: Int32
-        public let maxStoriesLinksCount: Int32
+        public private(set) var maxStoryCaptionLength: Int32
+        public private(set) var maxExpiringStoriesCount: Int32
+        public private(set) var maxStoriesWeeklyCount: Int32
+        public private(set) var maxStoriesMonthlyCount: Int32
+        public private(set) var maxStoriesSuggestedReactions: Int32
+        public private(set) var maxStoriesLinksCount: Int32
         public let maxGiveawayChannelsCount: Int32
         public let maxGiveawayCountriesCount: Int32
         public let maxGiveawayPeriodSeconds: Int32
@@ -65,7 +65,22 @@ public enum EngineConfiguration {
         public let maxConferenceParticipantCount: Int32
         public let maxBotsCreated: Int32
         public let maxOwnedAITextStyles: Int32
-        public let maxMessageLength: Int32
+        public private(set) var maxMessageLength: Int32
+        
+        /// AstraGram: the limits for Local Premium. What the server measures itself keeps its size from `ordinary`, the
+        /// limits without Premium: a longer caption or one more story would only be refused.
+        public func withServerLimits(of ordinary: UserLimits) -> UserLimits {
+            var result = self
+            result.maxCaptionLength = ordinary.maxCaptionLength
+            result.maxStoryCaptionLength = ordinary.maxStoryCaptionLength
+            result.maxExpiringStoriesCount = ordinary.maxExpiringStoriesCount
+            result.maxStoriesWeeklyCount = ordinary.maxStoriesWeeklyCount
+            result.maxStoriesMonthlyCount = ordinary.maxStoriesMonthlyCount
+            result.maxStoriesSuggestedReactions = ordinary.maxStoriesSuggestedReactions
+            result.maxStoriesLinksCount = ordinary.maxStoriesLinksCount
+            result.maxMessageLength = ordinary.maxMessageLength
+            return result
+        }
         
         public static var defaultValue: UserLimits {
             return UserLimits(UserLimitsConfiguration.defaultValue)

@@ -10,6 +10,7 @@ import TelegramPresentationData
 import TelegramUIPreferences
 import MediaResources
 import AccountContext
+import AstraGramUI
 import GalleryUI
 import HexColor
 import CounterControllerTitleView
@@ -499,6 +500,10 @@ public class WallpaperGalleryController: ViewController {
                 let entry = strongSelf.entries[centralItemNode.index]
                 let apply = strongSelf.apply
                 if case .peer = strongSelf.mode {
+                    if forBoth && !strongSelf.context.isPremiumOnServer {
+                        // AstraGram: with Local Premium it is set for the user only (`_internal_setChatWallpaper`).
+                        astraToast(context: strongSelf.context, AstraStrings(strongSelf.presentationData.strings).serverPremiumWallpaper)
+                    }
                     if case let .wallpaper(wallpaper, _) = entry, options.contains(.blur) {
                         var resource: TelegramMediaResource?
                         switch wallpaper {

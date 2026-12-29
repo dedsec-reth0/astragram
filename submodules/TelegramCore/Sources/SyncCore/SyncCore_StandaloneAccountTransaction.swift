@@ -188,6 +188,7 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
             }
             // AstraGram: reactions and tags kept on this device outlive the server's copy of the message.
             AstraLocalReactions.keep(previous: previous, in: &updated)
+            AstraOwnStarsReaction.keep(previous: previous, in: &updated)
         },
         decodeMessageThreadInfo: { entry in
             guard let data = entry.get(MessageHistoryThreadData.self) else {

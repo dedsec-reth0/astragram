@@ -8,6 +8,7 @@ import Display
 import TelegramNotices
 import ContextUI
 import AccountContext
+import AstraGramUI
 import ChatMessageItemView
 import ChatMessageItemCommon
 import ReactionSelectionNode
@@ -459,6 +460,12 @@ extension ChatControllerImpl {
                                     )
                                     strongSelf.present(alertController, in: .window(.root))
                                 }
+                                return
+                            }
+                            
+                            // AstraGram: from the own balance, when Telegram's is empty.
+                            if astraPaysOwnStars(context: strongSelf.context) {
+                                strongSelf.astraSendOwnStarsReaction(messageId: message.id, count: 1, privacy: nil)
                                 return
                             }
                             

@@ -5,6 +5,7 @@ import Metal
 import MetalEngine
 import Display
 import AccountContext
+import AstraGramUI
 import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
@@ -19,6 +20,13 @@ import ButtonComponent
 import QrCode
 import PremiumDiamondComponent
 import WalletContext
+
+/// AstraGram: the screen also shows a balance that is no money. There is no wallet behind it, so the code and the text
+/// around it are the link of the person's profile, passed as `address`; nil: a real wallet's address.
+private func astraProfileLink(_ address: String) -> String? {
+    let scheme = "https://"
+    return address.hasPrefix(scheme) ? String(address.dropFirst(scheme.count)) : nil
+}
 
 private final class WalletReceiveQrComponent: Component {
     let address: String
@@ -252,7 +260,7 @@ private final class WalletReceiveQrComponent: Component {
                 self.imageNode.reset()
                 self.imageNode.setSignal(
                     qrCode(
-                        string: "ton://transfer/\(component.address)",
+                        string: astraProfileLink(component.address) != nil ? component.address : "ton://transfer/\(component.address)",
                         color: .black,
                         backgroundColor: .white,
                         icon: .cutout,
@@ -627,6 +635,10 @@ private final class WalletReceiveAddressRingComponent: Component {
         }
 
         private static func groupedAddress(_ address: String) -> [String] {
+            // AstraGram: a link is drawn whole.
+            if let link = astraProfileLink(address) {
+                return [link]
+            }
             var result: [String] = []
             var index = address.startIndex
             while index < address.endIndex {
@@ -885,6 +897,10 @@ private final class WalletReceiveAddressGridComponent: Component {
         }
 
         private static func groupedAddress(_ address: String) -> [String] {
+            // AstraGram: a link is drawn whole.
+            if let link = astraProfileLink(address) {
+                return [link]
+            }
             var result: [String] = []
             var index = address.startIndex
             while index < address.endIndex {
@@ -906,11 +922,14 @@ private final class WalletReceiveAddressGridComponent: Component {
                 label.backgroundColor = .clear
                 label.font = Font.with(size: 17.0, design: .monospace, weight: .semibold)
                 label.textAlignment = .center
+                label.adjustsFontSizeToFitWidth = true
+                label.minimumScaleFactor = 0.5
                 self.labels.append(label)
                 self.addSubview(label)
             }
 
-            let columnCount = 3
+            // AstraGram: a link takes the whole row.
+            let columnCount = astraProfileLink(component.address) != nil ? 1 : 3
             let rowCount = Int(ceil(CGFloat(groups.count) / CGFloat(columnCount)))
             let width = min(192.0, max(1.0, availableSize.width))
             let rowHeight: CGFloat = 26.0
@@ -1203,6 +1222,10 @@ private final class WalletReceiveSheetContent: Component {
 
             let environment = environment[EnvironmentType.self].value
 
+            // AstraGram: see `astraProfileLink`.
+            let isLink = astraProfileLink(component.address) != nil
+            let astraStrings = AstraStrings(environment.strings)
+
             let availableWidth = availableSize.width
             let horizontalInset: CGFloat = 30.0 + max(environment.safeInsets.left, environment.safeInsets.right)
             let widthLimitedCardWidth = max(1.0, availableWidth - 104.0)
@@ -1292,7 +1315,7 @@ private final class WalletReceiveSheetContent: Component {
                         AnyComponentWithIdentity(
                             id: "title",
                             component: AnyComponent(Text(
-                                text: component.isOwnWallet ? environment.strings.Wallet_Receive_CopyAddress : environment.strings.Wallet_CopyAddress,
+                                text: isLink ? astraStrings.gramCopyLink : component.isOwnWallet ? environment.strings.Wallet_Receive_CopyAddress : environment.strings.Wallet_CopyAddress,
                                 font: Font.semibold(14.0),
                                 color: UIColor(rgb: 0x087cff)
                             ))
@@ -1329,7 +1352,7 @@ private final class WalletReceiveSheetContent: Component {
                 transition: .immediate,
                 component: AnyComponent(MultilineTextComponent(
                     text: .plain(NSAttributedString(
-                        string: component.isOwnWallet ? environment.strings.Wallet_Receive_Text : environment.strings.Wallet_Receive_PeerText,
+                        string: isLink ? astraStrings.gramReceiveText : component.isOwnWallet ? environment.strings.Wallet_Receive_Text : environment.strings.Wallet_Receive_PeerText,
                         font: Font.regular(15.0),
                         textColor: .white
                     )),
@@ -1459,7 +1482,7 @@ private final class WalletReceiveSheetContent: Component {
                         AnyComponentWithIdentity(
                             id: "title",
                             component: AnyComponent(Text(
-                                text: environment.strings.Wallet_AddressCopied,
+                                text: isLink ? environment.strings.Conversation_LinkCopied : environment.strings.Wallet_AddressCopied,
                                 font: Font.semibold(14.0),
                                 color: UIColor(rgb: 0x087cff)
                             ))

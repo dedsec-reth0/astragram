@@ -355,6 +355,9 @@ private func filterMessageAttributesForOutgoingMessage(_ attributes: [MessageAtt
             return true
         case _ as SuggestedPostMessageAttribute:
             return true
+        case let attribute as AstraDiceStakeMessageAttribute:
+            // AstraGram: a copy of a dice that was rolled has no stake.
+            return attribute.payout == nil
         case _ as EphemeralOutgoingMessageAttribute:
             assertionFailure("EphemeralOutgoingMessageAttribute must be routed before normal outgoing enqueue")
             return false

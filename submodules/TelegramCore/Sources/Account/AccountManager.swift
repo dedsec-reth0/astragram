@@ -135,6 +135,8 @@ private var declaredEncodables: Void = {
     declareEncodable(PendingWalletTransferMessageAttribute.self, f: { PendingWalletTransferMessageAttribute(decoder: $0) })
     declareEncodable(EphemeralMessageAttribute.self, f: { EphemeralMessageAttribute(decoder: $0) })
     declareEncodable(AstraLocalContentMessageAttribute.self, f: { AstraLocalContentMessageAttribute(decoder: $0) })
+    declareEncodable(AstraDiceStakeMessageAttribute.self, f: { AstraDiceStakeMessageAttribute(decoder: $0) })
+    declareEncodable(AstraOwnStarsReactionMessageAttribute.self, f: { AstraOwnStarsReactionMessageAttribute(decoder: $0) })
     declareEncodable(EphemeralReplacementMessageAttribute.self, f: { EphemeralReplacementMessageAttribute(decoder: $0) })
     declareEncodable(EphemeralOutgoingMessageAttribute.self, f: { EphemeralOutgoingMessageAttribute(decoder: $0) })
     declareEncodable(ForwardSourceInfoAttribute.self, f: { ForwardSourceInfoAttribute(decoder: $0) })

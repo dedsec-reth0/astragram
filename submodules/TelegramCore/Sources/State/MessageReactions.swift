@@ -385,7 +385,7 @@ private func requestUpdateMessageReaction(postbox: Postbox, network: Network, st
                     if let forwardInfo = currentMessage.forwardInfo {
                         storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
                     }
-                    let reactions = mergedMessageReactions(attributes: currentMessage.attributes, isTags: currentMessage.areReactionsTags(accountPeerId: stateManager.accountPeerId))
+                    let reactions = mergedMessageReactions(attributes: AstraOwnStarsReaction.without(currentMessage.attributes), isTags: currentMessage.areReactionsTags(accountPeerId: stateManager.accountPeerId))
                     var attributes = currentMessage.attributes
                     for j in (0 ..< attributes.count).reversed() {
                         if attributes[j] is PendingReactionsMessageAttribute || attributes[j] is ReactionsMessageAttribute {
@@ -476,7 +476,7 @@ private func requestSendStarsReaction(postbox: Postbox, network: Network, stateM
                         if let forwardInfo = currentMessage.forwardInfo {
                             storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
                         }
-                        let reactions = mergedMessageReactions(attributes: currentMessage.attributes, isTags: currentMessage.areReactionsTags(accountPeerId: stateManager.accountPeerId))
+                        let reactions = mergedMessageReactions(attributes: AstraOwnStarsReaction.without(currentMessage.attributes), isTags: currentMessage.areReactionsTags(accountPeerId: stateManager.accountPeerId))
                         var attributes = currentMessage.attributes
                         for j in (0 ..< attributes.count).reversed() {
                             if attributes[j] is PendingStarsReactionsMessageAttribute || attributes[j] is ReactionsMessageAttribute {

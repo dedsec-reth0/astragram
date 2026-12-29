@@ -1478,11 +1478,21 @@ public enum EmojiStatusSelectionControllerMode {
     case quickReactionSelection(completion: () -> Void)
 }
 
+public extension AccountContext {
+    /// AstraGram: whether the account has Premium on the server, for what only the server can do. `isPremium` is also true
+    /// with Local Premium.
+    var isPremiumOnServer: Bool {
+        return AstraLocalPremium.isPremiumOnServer(isPremium: self.isPremium, accountPeerId: self.account.peerId)
+    }
+}
+
 public enum WalletInfoScreenMode: Equatable, CaseIterable {
     case wallet
     case gram
     case firstGrams
     case recovery
+    /// AstraGram: what a balance and transfers inside AstraGram are.
+    case astraGram
 }
 
 public enum WalletImportScreenMode: Equatable {

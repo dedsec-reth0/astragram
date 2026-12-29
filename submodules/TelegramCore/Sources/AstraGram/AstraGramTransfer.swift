@@ -16,8 +16,12 @@ public struct AstraGramOperation: Codable, Equatable {
     public var date: Int32
     /// The other person's Telegram ID (nil for a top-up).
     public var user: Int64?
+    /// A stake on a dice (`sent`) or what it brought (`topUp`). Apart from `kind`, whose new values versions up to 1.0.127
+    /// could not read.
+    public var isDice: Bool?
 
-    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil) {
+    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, isDice: Bool? = nil) {
+        self.isDice = isDice
         self.kind = kind
         self.amount = amount
         self.date = date
@@ -301,11 +305,26 @@ public enum AstraGramTransfer {
         AstraOwnProfile.redraw()
     }
 
+    /// A dice with a stake was rolled (main queue): the stake leaves the balance and what it brought comes back.
+    static func noteRoll(stake: Int64, payout: Int64, date: Int32, accountPeerId: PeerId) {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        stored.operations.insert(AstraGramOperation(kind: .sent, amount: stake, date: date, isDice: true), at: 0)
+        if payout > 0 {
+            stored.operations.insert(AstraGramOperation(kind: .topUp, amount: payout, date: date, isDice: true), at: 0)
+        }
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            values.wallet = AstraOwnProfile.addingGrams(max(0, (values.wallet ?? 0) - stake), payout)
+        })
+        AstraOwnProfile.redraw()
+    }
+
     /// The user took every made-up value off: the history goes too, what the server already gave stays counted.
     public static func reset(accountPeerId: PeerId) {
         var stored = AstraGramTransfer.stored(accountPeerId)
         stored.operations = []
         stored.waiting = 0
         AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        AstraDiceStake.reset(accountPeerId: accountPeerId)
     }
 }

@@ -5,6 +5,7 @@ import TelegramPresentationData
 import ChatPresentationInterfaceState
 import ComponentFlow
 import AccountContext
+import AstraGramUI
 import ViewControllerComponent
 import TelegramCore
 import SwiftSignalKit
@@ -1439,11 +1440,16 @@ private final class ChatSendStarsScreenComponent: Component {
                             peerId: component.context.account.peerId,
                             theme: environment.theme,
                             currency: .stars,
+                            starsBalance: component.initialData.isOwnStars ? astraOwnStarsBalance(context: component.context) : nil,
                             action: { [weak self] in
                                 guard let self, let component = self.component, let starsContext = context.starsContext, let navigationController = self.environment?.controller()?.navigationController as? NavigationController else {
                                     return
                                 }
                                 self.environment?.controller()?.dismiss()
+                                if component.initialData.isOwnStars {
+                                    astraTopUpStars(context: context)
+                                    return
+                                }
                                 
                                 let targetPeerId: EnginePeer.Id
                                 switch component.initialData.subjectInitialData {
@@ -1542,7 +1548,16 @@ private final class ChatSendStarsScreenComponent: Component {
                     self.privacyPeer = .account
                 }
                 
-                if let starsContext = component.context.starsContext {
+                if component.initialData.isOwnStars {
+                    // AstraGram: paid from the own balance.
+                    self.balanceDisposable = (astraOwnStarsBalance(context: component.context)
+                    |> deliverOnMainQueue).startStrict(next: { [weak self] balance in
+                        guard let self else {
+                            return
+                        }
+                        self.balance = StarsAmount(value: balance, nanos: 0)
+                    })
+                } else if let starsContext = component.context.starsContext {
                     self.balanceDisposable = (starsContext.state
                     |> deliverOnMainQueue).startStrict(next: { [weak self] state in
                         guard let self else {
@@ -2596,6 +2611,14 @@ private final class ChatSendStarsScreenComponent: Component {
                             return
                         }
                         
+                        if component.initialData.isOwnStars, balance < StarsAmount(value: Int64(self.amount.realValue), nanos: 0) {
+                            let context = component.context
+                            let requiredStars = Int64(self.amount.realValue)
+                            self.environment?.controller()?.dismiss()
+                            astraTopUpStars(context: context, requiredStars: requiredStars)
+                            return
+                        }
+                        
                         if balance < StarsAmount(value: Int64(self.amount.realValue), nanos: 0) {
                             let _ = (component.context.engine.payments.starsTopUpOptions()
                             |> take(1)
@@ -2858,6 +2881,8 @@ public class ChatSendStarsScreen: ViewControllerComponentContainer {
     }
     
     public final class InitialData {
+        /// AstraGram: the reaction is paid from the user's own balance (`astraPaysOwnStars`). Set before the screen opens.
+        public var isOwnStars = false
         fileprivate let subjectInitialData: SubjectInitialData
         fileprivate let balance: StarsAmount?
         

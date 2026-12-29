@@ -31,7 +31,7 @@ extension ReplayContext {
     
     func applyUpdateStoryStealthMode(_ data: Api.StoriesStealthMode) {
         var configuration = _internal_getStoryConfigurationState(transaction: transaction)
-        configuration.stealthModeState = Stories.StealthModeState(apiMode: data)
+        configuration.stealthModeState = AstraLocalStealth.state(over: Stories.StealthModeState(apiMode: data), transaction: transaction, accountPeerId: accountPeerId, now: Int32(Date().timeIntervalSince1970))
         _internal_setStoryConfigurationState(transaction: transaction, state: configuration)
     }
     

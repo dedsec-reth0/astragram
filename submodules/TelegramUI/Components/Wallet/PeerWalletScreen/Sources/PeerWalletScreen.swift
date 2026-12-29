@@ -552,7 +552,15 @@ private final class PeerWalletOverlayComponent: Component {
             transition.setFrame(view: self.blurView, frame: CGRect(origin: .zero, size: availableSize))
             transition.setFrame(view: self.dimView, frame: CGRect(origin: .zero, size: availableSize))
             let openQr: () -> Void = { [weak state] in
-                guard let address = state?.address, !address.isEmpty, let controller = controller() else { return }
+                guard let state, let controller = controller() else { return }
+                if component.astraVisual != nil {
+                    // AstraGram: there is no wallet to pay to, the code leads to the profile. isOwnWallet offers to buy real Gram.
+                    if let link = AstraOwnProfile.profileLink(state.peer) {
+                        controller.push(component.context.sharedContext.makeWalletReceiveScreen(context: component.context, address: link, isOwnWallet: false))
+                    }
+                    return
+                }
+                guard let address = state.address, !address.isEmpty else { return }
                 controller.push(component.context.sharedContext.makeWalletReceiveScreen(context: component.context, address: address, isOwnWallet: component.peer.id == component.context.account.peerId))
             }
             let contentWidth = max(1.0, availableSize.width - environment.safeInsets.left - environment.safeInsets.right)
@@ -615,9 +623,9 @@ private final class PeerWalletOverlayComponent: Component {
                     fiatRate: state.fiatRate,
                     dateTimeFormat: environment.dateTimeFormat,
                     name: (component.astraVisual?.namePrefix ?? "") + state.peer.debugDisplayTitle.uppercased(),
-                    address: state.address ?? "",
+                    address: component.astraVisual != nil ? AstraOwnProfile.profileLink(state.peer) ?? "" : state.address ?? "",
                     isVisible: environment.isVisible,
-                    cardPressed: component.astraVisual == nil ? openQr : nil,
+                    cardPressed: openQr,
                     qrPressed: openQr,
                     isAstraVisual: component.astraVisual != nil
                 )),
@@ -677,9 +685,11 @@ private final class PeerWalletOverlayComponent: Component {
             }
 
             let isOwnWallet = component.peer.id == component.context.account.peerId
-            let showsWalletInfo = !isOwnWallet && !state.hasOwnWallet
-            // AstraGram: nobody can send money to a visual card. One's own opens the person's own money, as Telegram's does.
+            // AstraGram: to another person's play balance goes play Gram, if one has any. One's own opens the person's own
+            // money, as Telegram's does.
             let astraVisualOnly = component.astraVisual != nil && !isOwnWallet
+            let astraHasGram = (AstraOwnProfile.values(accountPeerId: component.context.account.peerId).wallet ?? 0) > 0
+            let showsWalletInfo = !isOwnWallet && (astraVisualOnly ? !astraHasGram : !state.hasOwnWallet)
             let buttonSize = self.sendButton.update(
                 transition: transition,
                 component: AnyComponent(ButtonComponent(
@@ -691,17 +701,15 @@ private final class PeerWalletOverlayComponent: Component {
                         cornerRadius: 26.0
                     ),
                     content: AnyComponentWithIdentity(id: "send", component: AnyComponent(Text(
-                        text: astraVisualOnly ? environment.strings.Common_OK : isOwnWallet ? environment.strings.Wallet_Transaction_OpenWallet : (showsWalletInfo ? environment.strings.Wallet_HowDoesItWork : environment.strings.Wallet_SendMoney),
+                        text: isOwnWallet ? environment.strings.Wallet_Transaction_OpenWallet : (showsWalletInfo ? environment.strings.Wallet_HowDoesItWork : environment.strings.Wallet_SendMoney),
                         font: Font.semibold(17.0),
                         color: buttonForegroundColor
                     ))),
-                    isEnabled: astraVisualOnly || isOwnWallet || showsWalletInfo || (component.context.walletContext != nil && state.card != nil),
+                    isEnabled: isOwnWallet || showsWalletInfo || astraVisualOnly || (component.context.walletContext != nil && state.card != nil),
                     action: {
                         guard let controller = controller() as? PeerWalletScreen else { return }
-                        if astraVisualOnly {
-                            controller.finish(animated: true)
-                        } else if showsWalletInfo {
-                            controller.push(component.context.sharedContext.makeWalletInfoScreen(context: component.context, mode: .wallet, completion: nil))
+                        if showsWalletInfo {
+                            controller.push(component.context.sharedContext.makeWalletInfoScreen(context: component.context, mode: astraVisualOnly ? .astraGram : .wallet, completion: nil))
                         } else {
                             component.sendMoney(controller)
                         }
@@ -825,7 +833,7 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
         })
     }
 
-    fileprivate func finish(animated: Bool, completion: (() -> Void)? = nil) {
+    public func finish(animated: Bool, completion: (() -> Void)? = nil) {
         guard !self.isFinishing else { return }
         self.isFinishing = true
         let dismiss: () -> Void = { [weak self] in

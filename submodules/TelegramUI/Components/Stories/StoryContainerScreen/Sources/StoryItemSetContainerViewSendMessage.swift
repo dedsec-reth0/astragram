@@ -2534,7 +2534,8 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                 return
             }
             let (accountPeer, limits, premiumLimits) = result
-            let isPremium = accountPeer?.isPremium ?? false
+            // AstraGram: the server takes files above 2 GB only from real Premium.
+            let isPremium = AstraLocalPremium.isPremiumOnServer(isPremium: accountPeer?.isPremium ?? false, accountPeerId: component.context.account.peerId)
 
             let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
 
@@ -3791,7 +3792,8 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                 context: component.context,
                 mode: .control(external: false, cooldownUntilTimestamp: config.stealthModeState.actualizedNow().cooldownUntilTimestamp),
                 forceDark: true,
-                backwardDuration: pastPeriod,
+                // AstraGram: a view already reported can not be hidden without real Premium.
+                backwardDuration: AstraLocalPremium.keepsLocal(accountPeerId: component.context.account.peerId) ? 0 : pastPeriod,
                 forwardDuration: futurePeriod,
                 buttonAction: { [weak self, weak view] in
                     guard let self, let view, let component = view.component else {
@@ -3805,7 +3807,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                         }
 
                         let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }.withUpdated(theme: defaultDarkPresentationTheme)
-                        let text = component.strings.Story_ToastStealthModeActivatedText(timeIntervalString(strings: presentationData.strings, value: pastPeriod), timeIntervalString(strings: presentationData.strings, value: futurePeriod)).string
+                        let text = AstraLocalPremium.keepsLocal(accountPeerId: component.context.account.peerId) ? component.strings.Story_ToastStealthModeActiveText(timeIntervalString(strings: presentationData.strings, value: futurePeriod)).string : component.strings.Story_ToastStealthModeActivatedText(timeIntervalString(strings: presentationData.strings, value: pastPeriod), timeIntervalString(strings: presentationData.strings, value: futurePeriod)).string
                         let tooltipScreen = UndoOverlayController(
                             presentationData: presentationData,
                             content: .actionSucceeded(title: component.strings.Story_ToastStealthModeActivatedTitle, text: text, cancel: "", destructive: false),

@@ -552,6 +552,18 @@ public struct AstraStrings {
     public var ownProfileGrams: String { t("Баланс Gram", "Gram Balance") }
     public var ownProfileRating: String { t("Рейтинг", "Rating") }
     public var ownProfilePhone: String { t("Номер", "Number") }
+    public var serverPremiumCopyProtection: String { t("Запрет пересылки для двоих включает сервер Telegram, для него нужен Telegram Premium", "Telegram's server turns sharing off for both of you, and it takes Telegram Premium") }
+    public var serverPremiumWallpaper: String { t("Фон поставлен у вас. Для собеседника его ставит сервер Telegram, для этого нужен Telegram Premium", "The wallpaper is set for you. For the other person it is set by Telegram's server, which takes Telegram Premium") }
+    public var gramCopyLink: String { t("Скопировать ссылку", "Copy Link") }
+    public var gramReceiveText: String { t("Чтобы отправить Gram в AstraGram, откройте профиль по этой ссылке или отсканируйте QR-код.", "To send Gram in AstraGram, open the profile by this link or scan the QR code.") }
+    public var gramInfoTitle: String { t("Gram в AstraGram", "Gram in AstraGram") }
+    public var gramInfoText: String { t("Баланс в профиле и переводы прямо в чате.", "A balance in your profile and transfers right in the chat.") }
+    public var gramInfoSendTitle: String { t("Переводы друзьям", "Transfers to Friends") }
+    public var gramInfoSendText: String { t("Отправляйте Gram из профиля человека или из раздела Money.", "Send Gram from a person's profile or from Money.") }
+    public var gramInfoCardTitle: String { t("Карточка в профиле", "A Card in the Profile") }
+    public var gramInfoCardText: String { t("На ней баланс, до трёх подарков и QR-код со ссылкой на профиль.", "It has the balance, up to three gifts and a QR code with the profile's link.") }
+    public var gramInfoPlayTitle: String { t("Это игровые Gram", "This Is Play Gram") }
+    public var gramInfoPlayText: String { t("Они есть только в AstraGram: их нельзя вывести, продать или отправить в сеть TON.", "It exists only in AstraGram: it can't be withdrawn, sold or sent to the TON network.") }
     public var ownProfileWallet: String { t("Кошелёк Gram", "Gram Wallet") }
     public var ownProfileWalletHint: String { t("Баланс под именем в профиле. Другие пользователи AstraGram увидят его с пометкой «AstraGram», если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "The balance under the name on your profile. Other AstraGram users see it marked \"AstraGram\" while the AstraGram server connection is on. An empty field brings the real one back.") }
     public var ownProfileUsernames: String { t("Юзернеймы", "Usernames") }
@@ -893,8 +905,11 @@ public struct AstraStrings {
     public var starsHistory: String { t("История звёзд", "Stars History") }
     var starsHistoryEmpty: String { t("Операций пока нет. Здесь появятся пополнения и покупки за звёзды.", "No transactions yet. Top-ups and what you buy with Stars will be here.") }
     var starsGift: String { t("Подарок", "Gift") }
-    func starsOperation(_ kind: AstraStarsOperation.Kind) -> String {
-        switch kind {
+    func starsOperation(_ operation: AstraStarsOperation) -> String {
+        if operation.isReaction == true {
+            return t("Платная реакция", "Paid Reaction")
+        }
+        switch operation.kind {
         case .topUp:
             return self.moneyToppedUp
         case .reduced:
@@ -915,6 +930,8 @@ public struct AstraStrings {
     // The cards of the operations, the usernames, the check mark and the awards.
     var cardOperation: String { t("Операция", "Transaction") }
     var cardService: String { t("Сервис", "Service") }
+    func moneyDice(isWin: Bool) -> String { isWin ? t("Выигрыш в кубик", "Dice Winnings") : t("Ставка на кубик", "Dice Stake") }
+    func gramNeeded(_ amount: String) -> String { t("Не хватает \(amount) Gram", "\(amount) Gram Needed") }
     var cardOpenMoney: String { t("Открыть Money", "Open Money") }
     /// On what somebody sent: always there.
     var cardPlayGram: String { t("Это игровые Gram", "This is play Gram") }

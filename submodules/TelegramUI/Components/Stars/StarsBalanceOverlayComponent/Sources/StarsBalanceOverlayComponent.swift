@@ -19,16 +19,18 @@ public final class StarsBalanceOverlayComponent: Component {
     private let theme: PresentationTheme
     private let currency: CurrencyAmount.Currency
     private let tonBalance: Signal<Int64, NoError>?
+    private let starsBalance: Signal<Int64, NoError>?
     private let action: () -> Void
     
     /// `tonBalance` replaces the account's TON balance (`tonContext`) when given, such as the built-in wallet's
-    /// balance for a purchase paid from the wallet.
+    /// balance for a purchase paid from the wallet. AstraGram: `starsBalance` does the same for the Stars.
     public init(
         context: AccountContext,
         peerId: EnginePeer.Id,
         theme: PresentationTheme,
         currency: CurrencyAmount.Currency,
         tonBalance: Signal<Int64, NoError>? = nil,
+        starsBalance: Signal<Int64, NoError>? = nil,
         action: @escaping () -> Void
     ) {
         self.context = context
@@ -36,6 +38,7 @@ public final class StarsBalanceOverlayComponent: Component {
         self.theme = theme
         self.currency = currency
         self.tonBalance = tonBalance
+        self.starsBalance = starsBalance
         self.action = action
     }
 
@@ -116,13 +119,13 @@ public final class StarsBalanceOverlayComponent: Component {
                         self.subscribedToCustomTonBalance = component.tonBalance != nil
                         let tonBalance: Signal<Int64, NoError> = component.tonBalance ?? (tonContext.state |> map { $0?.balance.value ?? 0 })
                         self.balanceDisposable = combineLatest(queue: Queue.mainQueue(),
-                            starsContext.state,
+                            component.starsBalance ?? (starsContext.state |> map { $0?.balance.value ?? 0 }),
                             tonBalance
-                        ).start(next: { [weak self] starsState, tonBalance in
+                        ).start(next: { [weak self] starsBalance, tonBalance in
                             guard let self else {
                                 return
                             }
-                            self.starsBalance = starsState?.balance.value ?? 0
+                            self.starsBalance = starsBalance
                             self.tonBalance = tonBalance
                             if !self.isUpdating {
                                 self.state?.updated()
@@ -151,7 +154,7 @@ public final class StarsBalanceOverlayComponent: Component {
             }
             
             let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
-            let balance = presentationStringsFormattedNumber(Int32(self.starsBalance), presentationData.dateTimeFormat.groupingSeparator)
+            let balance = presentationStringsFormattedNumber(Int32(clamping: self.starsBalance), presentationData.dateTimeFormat.groupingSeparator)
             
             let rawString: String
             if component.peerId == component.context.account.peerId {
