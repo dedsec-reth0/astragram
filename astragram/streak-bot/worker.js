@@ -4439,21 +4439,26 @@ async function rememberProfile(env, user) {
 
 const GITHUB_REPO = 'dedsec-reth0/astragram';
 
-// Releases and downloads from GitHub, kept for ten minutes (every call is a subrequest on the free plan).
-async function releaseStats(env, t) {
-  const cached = await kvGet(env, 'admin_releases');
-  if (cached) {
-    try {
-      const value = JSON.parse(cached);
-      if (t - value.at < 600) return value;
-    } catch {}
+// Releases and downloads as last read from GitHub, at once: the list is a megabyte and takes seconds, so numbers older
+// than ten minutes are read again after the answer has gone out, for the next look. `ready` is false until the first read.
+async function releaseStats(env, ctx, t) {
+  let value = null;
+  try { value = JSON.parse((await kvGet(env, 'admin_releases')) || 'null'); } catch {}
+  if (!value || t - value.at >= 600) {
+    const work = refreshReleases(env, t).catch((error) => console.error('release stats failed', error && error.message));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(work);
   }
+  return value ? { ...value, ready: true } : { ready: false, total: 0, week: 0, downloads: 0, downloadsWeek: 0, latest: null, list: [] };
+}
+
+async function refreshReleases(env, t) {
   const weekAgo = (t - 7 * 86400) * 1000;
   const value = { at: t, total: 0, week: 0, downloads: 0, downloadsWeek: 0, latest: null, list: [] };
   for (let page = 1; page <= 3; page++) {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers: { 'user-agent': 'astragram-streak-bot', accept: 'application/vnd.github+json' } }).catch(() => null);
-    if (!res || !res.ok) break;
-    const releases = await res.json().catch(() => []);
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers: { 'user-agent': 'astragram-streak-bot', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) }).catch(() => null);
+    // Half a list would show too few downloads: the last full one stays.
+    if (!res || !res.ok) return;
+    const releases = await res.json();
     for (const release of releases) {
       if (release.draft || !/^v\d/.test(release.tag_name || '')) continue;
       const published = Date.parse(release.published_at || '') || 0;
@@ -4470,7 +4475,6 @@ async function releaseStats(env, t) {
     if (releases.length < 100) break;
   }
   await kvSet(env, 'admin_releases', JSON.stringify(value));
-  return value;
 }
 
 // Everyone the bot knows, one row each: AstraGram accounts (linked devices or a badge) and people who pressed Start in
@@ -4533,40 +4537,44 @@ async function adminResolveNames(env, t) {
   return { names, done: batch.length, left };
 }
 
-async function adminOverview(env, t) {
+async function adminOverview(env, ctx, t) {
   const count = async (sql, ...args) => ((await env.DB.prepare(sql).bind(...args).first()) || {}).c || 0;
   const day = 86400;
-  const people = (await adminPeople(env)).map(adminRowOut);
-  const users = {
-    // AstraGram accounts the server knows: linked to the bot, or with the badge on.
-    app: people.filter((p) => p.app || p.badge).length,
-    linked: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners'),
-    active1: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - day),
-    active7: await count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - 7 * day),
-    new7: await count('SELECT COUNT(*) AS c FROM (SELECT tg_id FROM owners GROUP BY tg_id HAVING MIN(created_at) >= ?)', t - 7 * day),
-    badges: await count('SELECT COUNT(*) AS c FROM badges'),
-    // The bot's own people.
-    all: people.length,
-    reach: people.filter((p) => p.reach).length,
-    botOnly: people.filter((p) => p.bot && !p.app && !p.badge && !p.stopped).length,
-    stopped: people.filter((p) => p.stopped).length,
-  };
-  const activity = {
-    streaks: await count('SELECT COUNT(*) AS c FROM pairs'),
-    gifts: await count('SELECT COUNT(*) AS c FROM visual_gift_received'),
-    gifts7: await count('SELECT COUNT(*) AS c FROM visual_gift_received WHERE created_at >= ?', t - 7 * day),
-    feedback: await count('SELECT COUNT(*) AS c FROM feedback'),
-    unknownNames: await count(`${ADMIN_PEOPLE_SQL} SELECT COUNT(*) AS c FROM ids i LEFT JOIN profiles p ON p.tg_id = i.tg_id
+  // All at once: one after another they took as many round trips to the database as there are lines here.
+  const [rows, linked, active1, active7, new7, badges, streaks, gifts, gifts7, feedback, unknownNames, queued, last, releases] = await Promise.all([
+    adminPeople(env),
+    count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners'),
+    count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - day),
+    count('SELECT COUNT(DISTINCT tg_id) AS c FROM owners WHERE last_sync >= ?', t - 7 * day),
+    count('SELECT COUNT(*) AS c FROM (SELECT tg_id FROM owners GROUP BY tg_id HAVING MIN(created_at) >= ?)', t - 7 * day),
+    count('SELECT COUNT(*) AS c FROM badges'),
+    count('SELECT COUNT(*) AS c FROM pairs'),
+    count('SELECT COUNT(*) AS c FROM visual_gift_received'),
+    count('SELECT COUNT(*) AS c FROM visual_gift_received WHERE created_at >= ?', t - 7 * day),
+    count('SELECT COUNT(*) AS c FROM feedback'),
+    count(`${ADMIN_PEOPLE_SQL} SELECT COUNT(*) AS c FROM ids i LEFT JOIN profiles p ON p.tg_id = i.tg_id
       WHERE p.tg_id IS NULL OR (p.first_name = '' AND p.last_name = '' AND p.username = '' AND p.updated_at < ?)`, t - 3 * day),
-  };
-  const last = await env.DB.prepare('SELECT total, delivered, failed, done, created_at FROM broadcasts ORDER BY id DESC LIMIT 1').first().catch(() => null);
-
+    count('SELECT COUNT(*) AS c FROM broadcast_queue'),
+    env.DB.prepare('SELECT total, delivered, failed, done, created_at FROM broadcasts ORDER BY id DESC LIMIT 1').first().catch(() => null),
+    releaseStats(env, ctx, t),
+  ]);
+  const people = rows.map(adminRowOut);
   return {
     at: t,
-    releases: await releaseStats(env, t),
-    users,
-    activity,
+    releases,
+    users: {
+      // AstraGram accounts the server knows: linked to the bot, or with the badge on.
+      app: people.filter((p) => p.app || p.badge).length,
+      linked, active1, active7, new7, badges,
+      // The bot's own people.
+      all: people.length,
+      reach: people.filter((p) => p.reach).length,
+      botOnly: people.filter((p) => p.bot && !p.app && !p.badge && !p.stopped).length,
+      stopped: people.filter((p) => p.stopped).length,
+    },
+    activity: { streaks, gifts, gifts7, feedback, unknownNames },
     broadcast: last ? { total: last.total, delivered: last.delivered, failed: last.failed, done: !!last.done, at: last.created_at } : null,
+    queued,
     list: people,
   };
 }
@@ -4836,7 +4844,7 @@ async function siteAdminAction(env, ctx, action, body, t) {
   };
   switch (action) {
     case 'overview':
-      return { ok: true, ...(await adminOverview(env, t)), queued: (await env.DB.prepare('SELECT COUNT(*) AS c FROM broadcast_queue').first()).c };
+      return { ok: true, ...(await adminOverview(env, ctx, t)) };
     case 'names':
       return { ok: true, ...(await adminResolveNames(env, t)) };
     case 'user': {

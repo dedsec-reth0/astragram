@@ -29,19 +29,30 @@ VIEWS.tools = function (put) {
     row('spark', 'ИИ-помощник', 'Включить, перезапустить, проверить ответ', function () { push(show('ai', 'ИИ-помощник', true)); }),
     row('lock', 'Ограничения', 'Кто заблокирован или не может писать в поддержку', function () { push(show('bans', 'Ограничения', true)); })));
 };
-async function overview() { var r = await call('overview'); if (r.ok) people = r; return r; }
+// One request however many parts wait for it.
+var asking = null;
+function overview() {
+  if (!asking) asking = call('overview').then(function (r) { asking = null; if (r.ok) people = r; return r; });
+  return asking;
+}
 PART.overview = async function (put, fail) {
+  // What was seen last shows at once, the fresh numbers take its place.
+  if (people) put.apply(null, overviewParts(people));
   var d = await overview();
-  if (!d.ok) return fail(d);
+  if (!d.ok) return people ? toast(d.text) : fail(d);
+  // The first list of releases is still on its way from GitHub: one more look for it.
+  if (put.apply(null, overviewParts(d)) && !d.releases.ready) setTimeout(async function () { var x = await overview(); if (x.ok) put.apply(null, overviewParts(x)); }, 6000);
+};
+function overviewParts(d) {
   var u = d.users, a = d.activity, r = d.releases, b = d.broadcast, other = Math.max(0, u.all - u.app - u.botOnly - u.stopped);
   var parts = [['С AstraGram', u.app, 'var(--violet)'], ['Только бот', u.botOnly, 'var(--cyan)'], ['Остановили бота', Math.min(u.stopped, u.all - u.app - u.botOnly), 'var(--red)'], ['Другие', other, '#77777f']].filter(function (p) { return p[1] > 0; });
   var nums = function (list) { return h('div', { class: 'nums' }, list.map(function (x) { return h('div', null, h('b', null, num(x[0])), h('span', null, x[1])); })); };
-  put(h('div', { class: 'card' }, h('h3', null, num(u.all) + ' ' + many(u.all, 'человек', 'человека', 'человек') + ' знает бот'), h('div', { class: 'split' }, parts.map(function (p) { return h('i', { style: 'flex:' + p[1] + ';background:' + p[2] }); })),
+  return [h('div', { class: 'card' }, h('h3', null, num(u.all) + ' ' + many(u.all, 'человек', 'человека', 'человек') + ' знает бот'), h('div', { class: 'split' }, parts.map(function (p) { return h('i', { style: 'flex:' + p[1] + ';background:' + p[2] }); })),
     parts.map(function (p) { return h('div', { class: 'key' }, h('i', { style: 'background:' + p[2] }), p[0], h('b', null, num(p[1]))); })),
-  h('h2', null, 'Приложение'), nums([[u.active1, 'активны за сутки'], [u.active7, 'активны за неделю'], [u.new7, 'новых за неделю'], [u.badges, 'со значком'], [a.streaks, 'огоньков'], [a.gifts7, 'подарков за неделю'], [r.downloadsWeek, 'скачиваний выпусков этой недели'], [r.downloads, 'скачиваний всего']]),
+  h('h2', null, 'Приложение'), nums([[u.active1, 'активны за сутки'], [u.active7, 'активны за неделю'], [u.new7, 'новых за неделю'], [u.badges, 'со значком'], [a.streaks, 'огоньков'], [a.gifts7, 'подарков за неделю']].concat(r.ready ? [[r.downloadsWeek, 'скачиваний выпусков этой недели'], [r.downloads, 'скачиваний всего']] : [])),
   b && [h('h2', null, 'Последняя рассылка'), h('div', { class: 'card' }, h('p', null, 'Доставлено ' + num(b.delivered) + ' из ' + num(b.total) + (b.failed ? ', не доставлено ' + num(b.failed) : '')), h('p', { class: 'state' + (b.done ? '' : ' wait') }, (b.done ? 'Завершена, ' : 'Идёт, в очереди ' + num(d.queued) + ', начата ') + ago(b.at, d.at)))],
-  h('h2', null, 'Выпуски'), h('div', { class: 'list' }, r.list.length ? r.list.map(function (x) { return h('div', { class: 'row' }, h('span', { class: 't' }, h('b', null, x.name), h('span', null, ago(x.published, d.at))), h('span', { class: 'end' }, num(x.downloads) + ' ' + many(x.downloads, 'скачивание', 'скачивания', 'скачиваний'))); }) : h('div', { class: 'news muted' }, 'GitHub сейчас не отвечает')));
-};
+  h('h2', null, 'Выпуски'), h('div', { class: 'list' }, r.list.length ? r.list.map(function (x) { return h('div', { class: 'row' }, h('span', { class: 't' }, h('b', null, x.name), h('span', null, ago(x.published, d.at))), h('span', { class: 'end' }, num(x.downloads) + ' ' + many(x.downloads, 'скачивание', 'скачивания', 'скачиваний'))); }) : h('div', { class: 'news muted' }, r.ready ? 'Выпусков пока нет' : 'Читаю список с GitHub, он появится через несколько секунд'))];
+}
 var FILTERS = [['all', 'Все', function () { return true; }], ['app', 'С AstraGram', function (x) { return x.app || x.badge; }], ['bot', 'Только бот', function (x) { return x.bot && !x.app && !x.badge && !x.stopped; }], ['stop', 'Остановили', function (x) { return x.stopped; }]];
 PART.people = async function (put, fail) {
   if (!people) { var r = await overview(); if (!r.ok) return fail(r); }

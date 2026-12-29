@@ -33,8 +33,8 @@ main{position:relative;z-index:1;max-width:720px;margin:0 auto;padding:calc(env(
 .card,.list,.nums,nav,.brand{-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%)}
 /* Blur is dear: a long page of cards keeps it for the first ones. */
 main>.card:nth-child(n+9){-webkit-backdrop-filter:none;backdrop-filter:none}
-/* What scrolls fades out under the menu. */
-body::after{content:"";position:fixed;z-index:8;left:0;right:0;bottom:0;height:var(--foot);pointer-events:none;background:linear-gradient(transparent,#000 85%)}
+/* What scrolls fades out under the menu, and stays out under Safari's own bar below it. */
+body::after{content:"";position:fixed;z-index:8;left:0;right:0;bottom:-90px;height:calc(var(--foot) + 90px);pointer-events:none;background:linear-gradient(transparent,#000 60px)}
 nav{position:fixed;z-index:10;left:12px;right:12px;bottom:max(env(safe-area-inset-bottom),12px);max-width:480px;height:var(--nav);margin:0 auto;display:flex;padding:6px;border-radius:999px}
 nav button{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;border-radius:999px;font-size:12px;font-weight:600;color:var(--muted);transition:background-color .3s var(--ease),color .3s}
 nav button[aria-current=page]{background:#fff;color:#000}
@@ -95,7 +95,7 @@ label.f{display:block;margin-top:14px;font-size:14px;color:var(--muted)}
 label.f>*{margin-top:6px;color:var(--text);font-size:16px}
 .seg{position:relative;display:flex;gap:6px;overflow-x:auto;margin:14px -16px;padding:0 16px;scrollbar-width:none}
 .seg::-webkit-scrollbar{display:none}
-.seg button{flex:none;min-height:44px;padding:0 17px;border-radius:999px;font-size:15px;font-weight:600;color:var(--muted);transition:background-color .3s var(--ease),color .3s}
+.seg button{flex:none;min-height:44px;padding:0 15px;border-radius:999px;font-size:15px;font-weight:600;color:var(--muted);transition:background-color .3s var(--ease),color .3s}
 .seg button[aria-pressed=true]{color:#000;background:#fff;box-shadow:none}
 details summary{list-style:none;display:flex;align-items:center;gap:12px;min-height:60px;padding:14px 18px;font-weight:600;cursor:pointer}
 details summary::-webkit-details-marker{display:none}
@@ -127,7 +127,7 @@ details .a{padding:0 18px 18px;color:var(--muted);white-space:pre-line;overflow-
 .msg time{display:block;margin-top:3px;font-size:11.5px;color:var(--muted);text-align:right}
 .msg.right time{color:rgba(0,0,0,.6)}
 .note{align-self:center;text-align:center;font-size:13px;color:var(--muted);padding:4px 10px}
-.compose{position:fixed;z-index:9;left:0;right:0;bottom:0;background:linear-gradient(transparent,#000 24px);padding:24px 16px calc(var(--foot) + 10px)}
+.compose{position:fixed;z-index:9;left:0;right:0;bottom:0;box-shadow:0 90px 0 #000;background:linear-gradient(transparent,#000 24px);padding:24px 16px calc(var(--foot) + 10px)}
 .compose form{max-width:688px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
 .compose textarea{min-height:52px;max-height:140px;resize:none;border-radius:26px;background:#17171b}
 .compose .btn{flex:none;width:52px;padding:0}
@@ -155,9 +155,12 @@ dialog p{margin-top:10px;color:var(--muted)}
 dialog .btns{margin-top:20px}dialog .btns .btn{flex:1 1 auto}
 #toast{position:fixed;z-index:20;left:16px;right:16px;bottom:calc(var(--foot) + 14px);display:flex;justify-content:center;pointer-events:none}
 #toast span{max-width:520px;padding:13px 20px;border-radius:24px;background:#fff;color:#000;font-size:15px;font-weight:500}
-.skel{height:92px;border-radius:26px;animation:pulse 1.3s infinite}
+.skel{position:relative;height:92px;border-radius:26px;overflow:hidden}
+.skel::before{content:"";position:absolute;left:18px;top:26px;width:46%;height:14px;border-radius:7px;background:var(--fill-2);box-shadow:0 26px 0 var(--fill)}
+.skel::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.16) 50%,transparent 70%);animation:sweep 1.3s ease-in-out infinite}
 .skel+.skel{margin-top:10px}
-@keyframes pulse{50%{opacity:.5}}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.loading{margin:14px 0;text-align:center;font-size:15px;color:var(--muted)}
 @media(min-width:900px){
  nav{top:20px;bottom:auto;width:max-content;max-width:none;height:56px}
  nav button{flex-direction:row;gap:9px;padding:0 20px;font-size:15px}
@@ -240,7 +243,7 @@ function icon(name) {
   return box.firstChild;
 }
 function empty(title, text, action) { return h('div', { class: 'empty' }, h('img', { src: ICON, alt: '', width: 72, height: 72 }), h('b', null, title), h('p', null, text), action && h('div', { class: 'btns', style: 'justify-content:center' }, action)); }
-function skeleton() { return [h('div', { class: 'skel' }), h('div', { class: 'skel' }), h('div', { class: 'skel' })]; }
+function skeleton() { return [h('div', { class: 'skel' }), h('div', { class: 'skel' }), h('div', { class: 'skel' }), h('p', { class: 'loading', role: 'status' }, T('Загружаю…', 'Loading…'))]; }
 function linked(text) {
   return text.split(/(https?:\/\/[^\s<>«»"]+[^\s<>«».,;:!?)"])/).map(function (part, i) {
     return i % 2 ? h('a', { href: part, target: '_blank', rel: 'noopener' }, part.replace(/^https?:\/\//, '')) : part;
@@ -288,11 +291,13 @@ function stamp(t) { return new Date(t * 1000).toLocaleString(ru ? 'ru-RU' : 'en-
 // ---- The server
 var pass = '', me = null;
 async function call(action, more) {
-  var res, body = Object.assign({ action: action }, action === 'hello' ? { initData: initData } : { pass: pass }, more || {});
+  // An answer that never comes must end as an error with a retry. The AI and sending take longer than reading.
+  var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, /^(ai_|send|names|post_|msg)/.test(action) ? 90000 : 20000);
+  var res, data, body = Object.assign({ action: action }, action === 'hello' ? { initData: initData } : { pass: pass }, more || {});
   try {
-    res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  } catch (e) { return { ok: false, offline: true, text: T('Нет связи. Проверьте интернет.', 'No connection. Check your internet.') }; }
-  var data = await res.json().catch(function () { return { ok: false }; });
+    res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal });
+    data = await res.json().catch(function (e) { if (stop.signal.aborted) throw e; return { ok: false }; });
+  } catch (e) { if (stop.signal.aborted) return { ok: false, offline: true, text: T('Сервер долго не отвечает. Попробуйте ещё раз.', 'The server is taking too long. Try again.') }; return { ok: false, offline: true, text: T('Нет связи. Проверьте интернет.', 'No connection. Check your internet.') }; } finally { clearTimeout(timer); }
   if (res.status === 401) { try { sessionStorage.removeItem(KEEP); } catch (e) {} data.text = T('Страница открыта давно. Закройте её и откройте из бота снова.', 'This page has been open for long. Close it and open it from the bot again.'); }
   if (!data.ok && !data.text) data.text = T('Не получилось. Попробуйте ещё раз.', 'That did not work. Try again.');
   return data;
