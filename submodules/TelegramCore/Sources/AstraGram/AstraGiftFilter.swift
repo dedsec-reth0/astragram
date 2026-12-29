@@ -19,8 +19,9 @@ public extension ProfileGiftsContext.Filters {
     }
 
     internal func astraIncludes(kind: ProfileGiftsContext.Filters, isDisplayed: Bool) -> Bool {
-        // What only Telegram's gifts can be: listed for TON, or colouring a name.
-        if self.contains(.onTonSale) || self.contains(.peerColor) {
+        // What only Telegram's gifts can be: colouring a name, or listed for TON. As on the server, "On Sale" is about the
+        // upgraded gifts alone and leaves the ordinary ones in the list.
+        if self.contains(.peerColor) || (self.contains(.onTonSale) && kind == .unique) {
             return false
         }
         return self.contains(kind) && self.contains(isDisplayed ? .displayed : .hidden)

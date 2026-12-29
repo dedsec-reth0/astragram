@@ -42,7 +42,8 @@ final class AstraGiftDisplayTests: XCTestCase {
         XCTAssertEqual(kept(everything.subtracting(.unique)), [true, true, true, false])
         XCTAssertEqual(kept(everything.subtracting(.hidden)), [true, true, true, false])
         XCTAssertEqual(kept(everything.subtracting(.displayed)), [false, false, false, true])
-        XCTAssertEqual(kept(everything.union(.onTonSale)), [false, false, false, false])
+        XCTAssertEqual(kept(everything.union(.onTonSale)), [true, true, true, false])
+        XCTAssertEqual(kept([.unique, .onTonSale, .displayed, .hidden]), [false, false, false, false])
     }
 
     /// The card always says that it is an AstraGram gift, with the giver's words too.
