@@ -297,8 +297,9 @@ extension ReplayContext {
     func applyAddScheduledMessages(_ messages: [StoreMessage]) {
         for message in messages {
             if case let .Id(id) = message.id, let _ = transaction.getMessage(id) {
-                transaction.updateMessage(id) { _ -> PostboxUpdateMessage in
-                    return .update(message)
+                transaction.updateMessage(id) { currentMessage -> PostboxUpdateMessage in
+                    // AstraGram: what Local Premium sent it as stays (the update of the account's own send comes here too).
+                    return .update(AstraLocalContent.version(of: message, over: { currentMessage }))
                 }
             } else {
                 let _ = transaction.addMessages(messages, location: .Random)
