@@ -106,6 +106,26 @@ enum AstraLocalContent {
         return content.text
     }
 
+    /// Whether the server would refuse a message with `effect`: it takes Premium. The message goes without it, and it plays
+    /// on this device (`version` keeps it).
+    static func keepsEffect(_ effect: EffectMessageAttribute, transaction: Transaction, accountPeerId: PeerId) -> Bool {
+        guard self.isLocal(transaction: transaction, accountPeerId: accountPeerId) else {
+            return false
+        }
+        return _internal_cachedAvailableMessageEffects(transaction: transaction)?.messageEffects.first(where: { $0.id == effect.id })?.isPremium ?? false
+    }
+
+    /// `message` with the effect `stored` was sent with: the server's copy has every effect the server knows of.
+    private static func withKeptEffect(_ message: StoreMessage, over stored: () -> Message?) -> StoreMessage {
+        guard AstraGramSettings.current.localPremium, !message.flags.contains(.Incoming), let authorId = message.authorId, AstraLocalPremium.keepsLocal(accountPeerId: authorId), !message.attributes.contains(where: { $0 is EffectMessageAttribute }) else {
+            return message
+        }
+        guard let effect = stored()?.attributes.first(where: { $0 is EffectMessageAttribute }) else {
+            return message
+        }
+        return message.withUpdatedAttributes(message.attributes + [effect])
+    }
+
     // MARK: The server's copies
 
     /// The edits under way, by message: an edit's answer brings the new text before the message has its new attribute.
@@ -134,6 +154,7 @@ enum AstraLocalContent {
     /// The version of the server's copy `message` to store over `stored`: with what the message was sent as, unless its
     /// text was changed elsewhere, Local Premium was turned off or the account got real Premium.
     static func version(of message: StoreMessage, over stored: () -> Message?) -> StoreMessage {
+        let message = AstraDiceStake.withKeptStake(self.withKeptEffect(message, over: stored), over: stored)
         guard AstraGramSettings.current.localPremium, !message.text.isEmpty, let content = stored().flatMap({ self.stored($0.attributes) }), AstraLocalPremium.keepsLocal(accountPeerId: content.accountPeerId) else {
             return message
         }
@@ -156,6 +177,7 @@ enum AstraLocalContent {
     private static let removedScheduled = Atomic<[(peerId: PeerId, content: AstraLocalContentMessageAttribute, date: Double)]>(value: [])
 
     static func noteScheduledRemoval(transaction: Transaction, ids: [MessageId]) {
+        AstraDiceStake.noteScheduledRemoval(transaction: transaction, ids: ids)
         for id in ids where id.namespace == Namespaces.Message.ScheduledCloud {
             guard let message = transaction.getMessage(id), let content = self.stored(message.attributes) else {
                 continue
@@ -170,6 +192,7 @@ enum AstraLocalContent {
     /// The server sends a scheduled message as a new one ("Send via schedule" sends all of them so): the account's new
     /// messages with what their scheduled originals were sent as.
     static func sentFromSchedule(transaction: Transaction, messages: [StoreMessage]) -> [StoreMessage] {
+        let messages = AstraDiceStake.sentFromSchedule(transaction: transaction, messages: messages)
         guard AstraGramSettings.current.localPremium else {
             return messages
         }

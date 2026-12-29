@@ -1,6 +1,7 @@
 import Foundation
 import TelegramPresentationData
 import AccountContext
+import AstraGramUI
 import TelegramCore
 import SwiftSignalKit
 import ContextUI
@@ -402,6 +403,8 @@ extension ChatControllerImpl {
             current.dismiss()
         }
         self.context.engine.messages.forceSendPendingSendStarsReaction(id: message.id)
+        // AstraGram: decided here for the whole screen, so what it offered from the own balance never goes to Telegram's.
+        let isOwnStars = astraPaysOwnStars(context: self.context)
         
         guard let peerId = self.chatLocation.peerId else {
             return
@@ -509,6 +512,10 @@ extension ChatControllerImpl {
                     }
                 }
                 
+                if isOwnStars {
+                    self.astraSendOwnStarsReaction(messageId: message.id, count: Int(amount), privacy: privacy)
+                    return
+                }
                 let _ = self.context.engine.messages.sendStarsReaction(id: message.id, count: Int(amount), privacy: privacy).startStandalone()
                 self.displayOrUpdateSendStarsUndo(messageId: message.id, count: Int(amount), privacy: privacy)
             })
@@ -517,12 +524,25 @@ extension ChatControllerImpl {
                     return
                 }
                 HapticFeedback().tap()
+                initialData.isOwnStars = isOwnStars
                 self.push(ChatSendStarsScreen(context: self.context, initialData: initialData))
             }))
         })
     }
     
-    func displayOrUpdateSendStarsUndo(messageId: EngineMessage.Id, count: Int, privacy: TelegramPaidReactionPrivacy) {
+    /// AstraGram: a paid reaction from the user's own balance, with Telegram's toast and its "Undo".
+    func astraSendOwnStarsReaction(messageId: EngineMessage.Id, count: Int, privacy: TelegramPaidReactionPrivacy?) {
+        guard let signal = astraSendOwnStars(context: self.context, messageId: messageId, count: count, privacy: privacy) else {
+            astraTopUpStars(context: self.context, requiredStars: Int64(count))
+            return
+        }
+        let _ = (signal
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] privacy in
+            self?.displayOrUpdateSendStarsUndo(messageId: messageId, count: count, privacy: privacy, isOwnStars: true)
+        })
+    }
+    
+    func displayOrUpdateSendStarsUndo(messageId: EngineMessage.Id, count: Int, privacy: TelegramPaidReactionPrivacy, isOwnStars: Bool = false) {
         var privacyPeer: Signal<EnginePeer?, NoError> = .single(nil)
         if case let .peer(id) = privacy {
             privacyPeer = self.context.engine.data.get(
@@ -572,7 +592,11 @@ extension ChatControllerImpl {
                         return false
                     }
                     if case .undo = action {
-                        self.context.engine.messages.cancelPendingSendStarsReaction(id: messageId)
+                        if isOwnStars {
+                            astraTakeBackOwnStars(context: self.context, messageId: messageId, count: self.currentSendStarsUndoCount)
+                        } else {
+                            self.context.engine.messages.cancelPendingSendStarsReaction(id: messageId)
+                        }
                     }
                     return false
                 })

@@ -971,7 +971,8 @@ private struct SelectivePrivacySettingsControllerState: Equatable {
 private func selectivePrivacySettingsControllerEntries(presentationData: PresentationData, kind: SelectivePrivacySettingsKind, state: SelectivePrivacySettingsControllerState, peerName: String, phoneNumber: String, peer: EnginePeer?, birthday: TelegramBirthday?, publicPhoto: TelegramMediaImage??) -> [SelectivePrivacySettingsEntry] {
     var entries: [SelectivePrivacySettingsEntry] = []
     
-    let isPremium = peer?.isPremium ?? false
+    // AstraGram: these settings are the server's, which takes them only from real Premium.
+    let isPremium = peer.map { AstraLocalPremium.isPremiumOnServer(isPremium: $0.isPremium, accountPeerId: $0.id) } ?? false
     
     let settingTitle: String
     let settingInfoText: String?

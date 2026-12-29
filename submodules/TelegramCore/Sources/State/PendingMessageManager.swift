@@ -1300,7 +1300,10 @@ public final class PendingMessageManager {
                     } else if let attribute = attribute as? OutgoingQuickReplyMessageAttribute {
                         quickReply = attribute
                     } else if let attribute = attribute as? EffectMessageAttribute {
-                        messageEffect = attribute
+                        // AstraGram: a Premium effect stays on this device with Local Premium, or the server refuses the message.
+                        if !AstraLocalContent.keepsEffect(attribute, transaction: transaction, accountPeerId: accountPeerId) {
+                            messageEffect = attribute
+                        }
                     } else if let _ = attribute as? InvertMediaMessageAttribute {
                         flags |= Int32(1 << 16)
                     } else if let attribute = attribute as? ForwardVideoTimestampAttribute {
@@ -1806,7 +1809,10 @@ public final class PendingMessageManager {
                     } else if let attribute = attribute as? OutgoingQuickReplyMessageAttribute {
                         quickReply = attribute
                     } else if let attribute = attribute as? EffectMessageAttribute {
-                        messageEffect = attribute
+                        // AstraGram: a Premium effect stays on this device with Local Premium, or the server refuses the message.
+                        if !AstraLocalContent.keepsEffect(attribute, transaction: transaction, accountPeerId: accountPeerId) {
+                            messageEffect = attribute
+                        }
                     } else if let attribute = attribute as? ForwardVideoTimestampAttribute {
                         videoTimestamp = attribute.timestamp
                     } else if let attribute = attribute as? PaidStarsMessageAttribute {

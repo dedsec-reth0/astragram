@@ -473,6 +473,8 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
     let strings = AstraStrings(presentationData.strings)
     var rows: [AstraCard.Row] = []
     switch operation.kind {
+    case _ where operation.isDice == true:
+        rows.append(AstraCard.Row(id: "source", title: strings.cardOperation, value: .text(strings.moneyDice(isWin: operation.kind != .sent))))
     case .topUp:
         rows.append(AstraCard.Row(id: "source", title: strings.cardOperation, value: .text(strings.moneyToppedUp)))
     case .sent, .received:
@@ -516,6 +518,90 @@ public func astraOpenGramTransfer(context: AccountContext, amount: Int64, isInco
         date: date,
         user: chatPeer?.id.id._internalGetInt64Value()
     ), peer: chatPeer, fromChat: true)
+}
+
+/// The balance has less than a stake needs.
+private func astraShowGramNeeded(context: AccountContext, amount: Int64) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    astraShowCard(context: context, AstraCard(
+        header: .gram,
+        title: strings.gramNeeded(formatTonAmountText(amount, dateTimeFormat: presentationData.dateTimeFormat)),
+        button: AstraCard.Action(title: strings.moneyTopUp, run: {
+            (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(astraMoneyController(context: context))
+        })
+    ))
+}
+
+// MARK: - Paying with the own balance in Telegram's screens
+
+/// Whether a dice's stake is taken from the user's own Gram: they have some, and none of the real ones. A real game with
+/// a real balance stays Telegram's.
+public func astraStakesOwnGram(context: AccountContext, isGameAvailable: Bool) -> Bool {
+    guard let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet, balance > 0 else {
+        return false
+    }
+    if !isGameAvailable {
+        return true
+    }
+    guard let state = context.tonContext?.currentState else {
+        return false
+    }
+    return state.balance.value <= 0
+}
+
+/// The own Gram, for the balance over Telegram's stake screen.
+public func astraOwnGramBalance(context: AccountContext) -> Signal<Int64, NoError> {
+    let accountPeerId = context.account.peerId
+    return Signal<Void, NoError>.single(Void())
+    |> then(AstraOwnProfile.changes)
+    |> map { AstraOwnProfile.values(accountPeerId: accountPeerId).wallet ?? 0 }
+    |> distinctUntilChanged
+}
+
+/// Whether the own Gram cover `stake`; when they do not, offers to add some once `dismiss` closed the screen.
+public func astraCoversStake(context: AccountContext, stake: Int64, dismiss: () -> Void) -> Bool {
+    let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet ?? 0
+    if balance >= stake {
+        return true
+    }
+    dismiss()
+    astraShowGramNeeded(context: context, amount: stake - balance)
+    return false
+}
+
+/// Whether a paid reaction is given from the user's own Stars: they have some, and none of Telegram's.
+public func astraPaysOwnStars(context: AccountContext) -> Bool {
+    guard AstraVisualStars.balance(accountPeerId: context.account.peerId) > 0, let state = context.starsContext?.currentState else {
+        return false
+    }
+    return state.balance.value <= 0
+}
+
+public func astraOwnStarsBalance(context: AccountContext) -> Signal<Int64, NoError> {
+    let accountPeerId = context.account.peerId
+    return Signal<Void, NoError>.single(Void())
+    |> then(AstraOwnProfile.changes)
+    |> map { AstraVisualStars.balance(accountPeerId: accountPeerId) }
+    |> distinctUntilChanged
+}
+
+/// Gives `count` of the own Stars to the message, on this device only. Nil when there are not that many.
+public func astraSendOwnStars(context: AccountContext, messageId: EngineMessage.Id, count: Int, privacy: TelegramPaidReactionPrivacy?) -> Signal<TelegramPaidReactionPrivacy, NoError>? {
+    let accountPeerId = context.account.peerId
+    guard count > 0, AstraVisualStars.take(Int64(count), accountPeerId: accountPeerId) else {
+        return nil
+    }
+    AstraStarsHistory.note(AstraStarsOperation(kind: .reduced, amount: Int64(count), date: Int32(Date().timeIntervalSince1970), isReaction: true), accountPeerId: accountPeerId)
+    return context.engine.messages.astraAddOwnStarsReaction(id: messageId, count: count, privacy: privacy)
+}
+
+/// "Undo" of `astraSendOwnStars`.
+public func astraTakeBackOwnStars(context: AccountContext, messageId: EngineMessage.Id, count: Int) {
+    let accountPeerId = context.account.peerId
+    AstraVisualStars.giveBack(Int64(count), accountPeerId: accountPeerId)
+    AstraStarsHistory.removeReaction(amount: Int64(count), accountPeerId: accountPeerId)
+    let _ = context.engine.messages.astraAddOwnStarsReaction(id: messageId, count: -count, privacy: nil).startStandalone()
 }
 
 // MARK: - The profile's values

@@ -525,7 +525,7 @@ public final class StorySubscriptionsContext {
                     
                     if let updatedStealthMode = updatedStealthMode {
                         var configuration = _internal_getStoryConfigurationState(transaction: transaction)
-                        configuration.stealthModeState = Stories.StealthModeState(apiMode: updatedStealthMode)
+                        configuration.stealthModeState = AstraLocalStealth.state(over: Stories.StealthModeState(apiMode: updatedStealthMode), transaction: transaction, accountPeerId: accountPeerId, now: Int32(Date().timeIntervalSince1970))
                         _internal_setStoryConfigurationState(transaction: transaction, state: configuration)
                     }
                 }

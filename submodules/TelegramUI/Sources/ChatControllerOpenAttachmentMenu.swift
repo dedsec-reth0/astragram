@@ -1490,7 +1490,8 @@ extension ChatControllerImpl {
                 return
             }
             let (accountPeer, limits, premiumLimits) = result
-            let isPremium = accountPeer?.isPremium ?? false
+            // AstraGram: the server takes files above 2 GB only from real Premium.
+            let isPremium = AstraLocalPremium.isPremiumOnServer(isPremium: accountPeer?.isPremium ?? false, accountPeerId: strongSelf.context.account.peerId)
 
             strongSelf.present(legacyICloudFilePicker(theme: strongSelf.presentationData.theme, hasMultiselection: !editingMessage, documentTypes: documentTypes, completion: { [weak self] urls in
                 if let strongSelf = self, !urls.isEmpty {

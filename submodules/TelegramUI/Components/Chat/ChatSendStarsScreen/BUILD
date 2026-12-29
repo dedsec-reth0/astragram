@@ -13,6 +13,7 @@ swift_library(
     ],
     deps = [
         "//submodules/AsyncDisplayKit",
+        "//submodules/AstraGramUI",
         "//submodules/Display",
         "//submodules/TelegramPresentationData",
         "//submodules/ChatPresentationInterfaceState",

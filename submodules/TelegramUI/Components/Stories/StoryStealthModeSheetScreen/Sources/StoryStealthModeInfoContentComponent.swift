@@ -214,7 +214,7 @@ public final class StoryStealthModeInfoContentComponent: Component {
                 var title: String
                 var text: String
             }
-            let itemDescs: [ItemDesc] = [
+            var itemDescs: [ItemDesc] = [
                 ItemDesc(
                     icon: "Stories/StealthModeIntroIconHidePrevious",
                     title: component.strings.Story_StealthMode_RecentTitle,
@@ -226,6 +226,10 @@ public final class StoryStealthModeInfoContentComponent: Component {
                     text: component.strings.Story_StealthMode_NextText(timeIntervalString(strings: component.strings, value: component.forwardDuration)).string
                 )
             ]
+            // AstraGram: nothing to hide of what was seen before.
+            if component.backwardDuration == 0 {
+                itemDescs.removeFirst()
+            }
             for i in 0 ..< itemDescs.count {
                 if i != 0 {
                     contentHeight += 24.0

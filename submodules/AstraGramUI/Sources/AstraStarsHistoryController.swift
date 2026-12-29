@@ -77,7 +77,7 @@ private func astraShowStarsOperation(context: AccountContext, operation: AstraSt
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = AstraStrings(presentationData.strings)
     var rows: [AstraCard.Row] = [
-        AstraCard.Row(id: "operation", title: strings.cardOperation, value: .text(strings.starsOperation(operation.kind)))
+        AstraCard.Row(id: "operation", title: strings.cardOperation, value: .text(strings.starsOperation(operation)))
     ]
     if let gift = operation.gift {
         rows.append(AstraCard.Row(id: "gift", title: strings.starsGift, value: .text(gift)))
@@ -140,11 +140,11 @@ public func astraStarsHistoryController(context: AccountContext) -> ViewControll
             let peer = operation.user.flatMap { peers[EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0))] }
             var details = [astraStarsDate(operation, presentationData: presentationData)]
             if operation.user != nil {
-                details.insert(strings.starsOperation(operation.kind), at: 0)
+                details.insert(strings.starsOperation(operation), at: 0)
             } else if let gift = operation.gift {
                 details.insert(gift, at: 0)
             }
-            let title = operation.user == nil ? strings.starsOperation(operation.kind) : (peer?.compactDisplayTitle ?? "ID \(operation.user ?? 0)")
+            let title = operation.user == nil ? strings.starsOperation(operation) : (peer?.compactDisplayTitle ?? "ID \(operation.user ?? 0)")
             entries.append(.operation(index: index, title: title, amount: astraStarsText(operation), detail: details.joined(separator: " · "), peer: peer, operation: operation))
         }
         if operations.isEmpty {

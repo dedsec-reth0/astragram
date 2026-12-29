@@ -5541,7 +5541,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
         }
         
         func addInitialLink(_ link: (url: String, name: String?)) {
-            guard self.context.isPremium else {
+            guard self.context.isPremiumOnServer else {
                 Queue.mainQueue().after(0.3) { [weak self] in
                     guard let self else {
                         return
@@ -7064,7 +7064,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
                 self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
             ).start(next: { [weak self] state, peer in
                 if let self, var privacy = state?.privacy {
-                    if case let .user(user) = peer, !user.isPremium && privacy.timeout != 86400 {
+                    if case .user = peer, !self.context.isPremiumOnServer && privacy.timeout != 86400 {
                         privacy = MediaEditorResultPrivacy(sendAsPeerId: nil, privacy: privacy.privacy, timeout: 86400, isForwardingDisabled: privacy.isForwardingDisabled, pin: privacy.pin, folderIds: privacy.folderIds)
                     } else {
                         privacy = MediaEditorResultPrivacy(sendAsPeerId: nil, privacy: privacy.privacy, timeout: privacy.timeout, isForwardingDisabled: privacy.isForwardingDisabled, pin: privacy.pin, folderIds: privacy.folderIds)
@@ -7414,7 +7414,8 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
             
             self?.node.presentGallery()
         })))
-        if self.context.isPremium {
+        // AstraGram: links, other periods and custom reactions in a story take real Premium: the server would refuse the story.
+        if self.context.isPremiumOnServer {
             items.append(.action(ContextMenuActionItem(text: presentationData.strings.MediaEditor_Shortcut_Link, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Link"), color: theme.contextMenu.primaryColor)
             }, action: { [weak self] _, a in
@@ -7452,7 +7453,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
     func presentTimeoutSetup(sourceView: UIView, gesture: ContextGesture?) {
         self.hapticFeedback.impact(.light)
         
-        let hasPremium = self.context.isPremium
+        let hasPremium = self.context.isPremiumOnServer
         let presentationData = self.context.sharedContext.currentPresentationData.with({ $0 }).withUpdated(theme: defaultDarkPresentationTheme)
         let currentValue = self.state.privacy.timeout
         let emptyAction: ((ContextMenuActionItem.Action) -> Void)? = nil
@@ -7559,7 +7560,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
             let limit = context.userLimits.maxStoriesSuggestedReactions
             
             let content: UndoOverlayContent
-            if context.isPremium {
+            if context.isPremiumOnServer {
                 let value = presentationData.strings.Story_Editor_TooltipPremiumReactionLimitValue(limit)
                 content = .info(
                     title: presentationData.strings.Story_Editor_TooltipReachedReactionLimitTitle,
@@ -7826,7 +7827,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
     }
     
     func checkIfCompletionIsAllowed() -> Bool {
-        if !self.context.isPremium {
+        if !self.context.isPremiumOnServer {
             let entities = self.node.entitiesView.entities.filter { !($0 is DrawingMediaEntity) }
             for entity in entities {
                 if let stickerEntity = entity as? DrawingStickerEntity, case let .file(file, type) = stickerEntity.content, case let .reaction(reaction, _) = type, case .custom = reaction {

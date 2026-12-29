@@ -5,6 +5,7 @@ import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
 import AccountContext
+import AstraGramUI
 import UndoUI
 import TelegramNotices
 import AlertComponent
@@ -97,6 +98,11 @@ final class ProfileChatSettingsHandler: ProfileActionHandler {
         let environment = self.environment
         let context = environment.context
         guard let peer = environment.userPeer, let navigationController = environment.navigationController else {
+            return
+        }
+        if context.isPremium && !context.isPremiumOnServer {
+            // AstraGram: the server forbids sharing for both sides, and only for real Premium.
+            astraToast(context: context, AstraStrings(environment.presentationData.strings).serverPremiumCopyProtection)
             return
         }
         if !context.isPremium {

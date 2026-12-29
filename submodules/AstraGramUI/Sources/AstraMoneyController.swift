@@ -154,7 +154,7 @@ private func astraAskGramAmount(context: AccountContext, balance: Int64, to peer
 }
 
 /// "send" beside the person of an operation: the amount, with nobody to pick.
-func astraSendGram(context: AccountContext, to peer: EnginePeer) {
+public func astraSendGram(context: AccountContext, to peer: EnginePeer) {
     guard let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController else {
         return
     }
@@ -246,14 +246,16 @@ private final class AstraMoneyArguments {
     let context: AccountContext
     let topUp: () -> Void
     let send: () -> Void
+    let openQrCode: (String) -> Void
     let selectTab: (AstraMoneyTab) -> Void
     let openOperation: (AstraGramOperation, EnginePeer?) -> Void
     let openGift: (String) -> Void
 
-    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openOperation: @escaping (AstraGramOperation, EnginePeer?) -> Void, openGift: @escaping (String) -> Void) {
+    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, openQrCode: @escaping (String) -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openOperation: @escaping (AstraGramOperation, EnginePeer?) -> Void, openGift: @escaping (String) -> Void) {
         self.context = context
         self.topUp = topUp
         self.send = send
+        self.openQrCode = openQrCode
         self.selectTab = selectTab
         self.openOperation = openOperation
         self.openGift = openGift
@@ -262,7 +264,7 @@ private final class AstraMoneyArguments {
 
 /// A price stands under its title: beside it, AstraGram's name would be cut off.
 private enum AstraMoneyEntry: ItemListNodeEntry {
-    case card(balance: Int64, name: String, tab: AstraMoneyTab)
+    case card(balance: Int64, name: String, link: String, tab: AstraMoneyTab)
     case operation(index: Int, title: String, amount: String, date: String, peer: EnginePeer?, operation: AstraGramOperation)
     case phone(title: String, price: String?)
     case gift(index: Int, ref: String, title: String, price: String?)
@@ -302,8 +304,8 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! AstraMoneyArguments
         switch self {
-        case let .card(balance, name, tab):
-            return AstraMoneyHeaderItem(presentationData: presentationData, balance: balance, name: name, tab: tab, sectionId: self.section, topUp: arguments.topUp, send: arguments.send, selectTab: arguments.selectTab)
+        case let .card(balance, name, link, tab):
+            return AstraMoneyHeaderItem(presentationData: presentationData, balance: balance, name: name, link: link, tab: tab, sectionId: self.section, topUp: arguments.topUp, send: arguments.send, openQrCode: arguments.openQrCode, selectTab: arguments.selectTab)
         case let .operation(_, title, amount, date, peer, operation):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? PresentationResourcesSettings.ton : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: date, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.openOperation(operation, peer)
@@ -340,6 +342,8 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
         astraTopUpGram(context: context)
     }, send: {
         astraSendGram(context: context, push: { pushImpl?($0) })
+    }, openQrCode: { link in
+        pushImpl?(context.sharedContext.makeWalletReceiveScreen(context: context, address: link, isOwnWallet: false))
     }, selectTab: { tab in
         tabPromise.set(tab)
     }, openOperation: { operation, peer in
@@ -386,7 +390,7 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
         let strings = AstraStrings(presentationData.strings)
         let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
         var entries: [AstraMoneyEntry] = [
-            .card(balance: values.wallet ?? 0, name: (account?.compactDisplayTitle ?? "").uppercased(), tab: tab)
+            .card(balance: values.wallet ?? 0, name: (account?.compactDisplayTitle ?? "").uppercased(), link: account.flatMap({ AstraOwnProfile.profileLink($0) }) ?? "", tab: tab)
         ]
         switch tab {
         case .operations:
@@ -394,6 +398,8 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
                 let peer = operation.user.flatMap { peers[EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0))] }
                 let title: String
                 switch operation.kind {
+                case _ where operation.isDice == true:
+                    title = strings.moneyDice(isWin: operation.kind != .sent)
                 case .topUp:
                     title = strings.moneyToppedUp
                 case .sent, .received:
@@ -449,21 +455,25 @@ private final class AstraMoneyHeaderItem: ListViewItem, ItemListItem {
     let presentationData: ItemListPresentationData
     let balance: Int64
     let name: String
+    let link: String
     let tab: AstraMoneyTab
     let sectionId: ItemListSectionId
     let topUp: () -> Void
     let send: () -> Void
+    let openQrCode: (String) -> Void
     let selectTab: (AstraMoneyTab) -> Void
     let isAlwaysPlain: Bool = true
 
-    init(presentationData: ItemListPresentationData, balance: Int64, name: String, tab: AstraMoneyTab, sectionId: ItemListSectionId, topUp: @escaping () -> Void, send: @escaping () -> Void, selectTab: @escaping (AstraMoneyTab) -> Void) {
+    init(presentationData: ItemListPresentationData, balance: Int64, name: String, link: String, tab: AstraMoneyTab, sectionId: ItemListSectionId, topUp: @escaping () -> Void, send: @escaping () -> Void, openQrCode: @escaping (String) -> Void, selectTab: @escaping (AstraMoneyTab) -> Void) {
         self.presentationData = presentationData
         self.balance = balance
         self.name = name
+        self.link = link
         self.tab = tab
         self.sectionId = sectionId
         self.topUp = topUp
         self.send = send
+        self.openQrCode = openQrCode
         self.selectTab = selectTab
     }
 
@@ -562,6 +572,9 @@ private final class AstraMoneyHeaderItemNode: ListViewItemNode, ItemListItemNode
             ))
         }
 
+        let openQrCode: () -> Void = {
+            item.openQrCode(item.link)
+        }
         var y = AstraMoneyHeaderItemNode.topInset
         place(self.card, component: AnyComponent(WalletCardComponent(
             theme: theme,
@@ -570,9 +583,10 @@ private final class AstraMoneyHeaderItemNode: ListViewItemNode, ItemListItemNode
             fiatRate: nil,
             dateTimeFormat: item.presentationData.dateTimeFormat,
             name: "ASTRAGRAM · \(item.name)",
-            address: "",
+            address: item.link,
             isVisible: true,
-            qrPressed: {},
+            cardPressed: item.link.isEmpty ? nil : openQrCode,
+            qrPressed: openQrCode,
             isAstraVisual: true
         )), frame: CGRect(x: contentX + floor((contentWidth - cardSize.width) / 2.0), y: y, width: cardSize.width, height: cardSize.height))
         y += cardSize.height + AstraMoneyHeaderItemNode.spacing

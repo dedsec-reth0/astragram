@@ -159,6 +159,14 @@ public struct AstraSharedProfile: Codable, Equatable {
 /// draw the check mark in a colour Telegram does not use. Each is drawn with `mark` where the settings ask for it: by
 /// default on other people's values, not on one's own. A tap on one always says what it is.
 public enum AstraOwnProfile {
+    /// The link behind a play balance's QR code. Only the username Telegram gave: a made-up one may be somebody else's.
+    public static func profileLink(_ peer: EnginePeer) -> String? {
+        guard let name = peer.addressName, !name.isEmpty else {
+            return nil
+        }
+        return "https://t.me/\(name)"
+    }
+
     /// Follows every made-up value on screen (a text character, not an emoji).
     public static let mark = "\u{270E}"
 

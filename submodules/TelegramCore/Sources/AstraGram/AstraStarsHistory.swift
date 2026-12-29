@@ -25,8 +25,11 @@ public struct AstraStarsOperation: Codable, Equatable {
     public var user: Int64?
     /// The gift's name, where Telegram gives it one.
     public var gift: String?
+    /// A paid reaction (`reduced`). Apart from `kind`, whose new values versions up to 1.0.127 could not read.
+    public var isReaction: Bool?
 
-    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, gift: String? = nil) {
+    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, gift: String? = nil, isReaction: Bool? = nil) {
+        self.isReaction = isReaction
         self.kind = kind
         self.amount = amount
         self.date = date
@@ -89,6 +92,22 @@ public enum AstraStarsHistory {
         }
         let operations = [operation] + AstraStarsHistory.operations(accountPeerId: accountPeerId)
         AstraStarsHistory.store(Array(operations.prefix(AstraStarsHistory.maxOperations)), accountPeerId: accountPeerId)
+        AstraOwnProfile.redraw()
+    }
+
+    /// A paid reaction was taken back: the newest ones leave the history, up to `amount` Stars.
+    public static func removeReaction(amount: Int64, accountPeerId: PeerId) {
+        var left = amount
+        var operations = AstraStarsHistory.operations(accountPeerId: accountPeerId)
+        while left > 0, let index = operations.firstIndex(where: { $0.isReaction == true }) {
+            let taken = min(left, operations[index].amount)
+            left -= taken
+            operations[index].amount -= taken
+            if operations[index].amount == 0 {
+                operations.remove(at: index)
+            }
+        }
+        AstraStarsHistory.store(operations, accountPeerId: accountPeerId)
         AstraOwnProfile.redraw()
     }
 

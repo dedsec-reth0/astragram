@@ -52,8 +52,12 @@ public final class WalletCardComponent: Component {
     public let qrPressed: () -> Void
     /// VoiceOver label of the card's QR button (it shows only a glyph).
     public let qrAccessibilityLabel: String?
-    /// AstraGram: a balance that is no money: without the fiat line and the QR button (there is no address to show).
+    /// AstraGram: a balance that is no money: without the fiat line. `address` is then the link of the person's profile
+    /// (never a wallet's address); without one the QR button is not shown.
     public let isAstraVisual: Bool
+    private var hidesQr: Bool {
+        return self.isAstraVisual && self.address.isEmpty
+    }
 
     public init(
         theme: PresentationTheme = defaultDarkPresentationTheme,
@@ -985,8 +989,8 @@ public final class WalletCardComponent: Component {
                 origin: CGPoint(x: width - qrSize.width - 47.0 * scale, y: 82.0 * scale),
                 size: qrSize
             )
-            self.qrFrame = component.isAstraVisual ? .zero : qrFrame
-            let balanceRightEdge = component.isAstraVisual ? width - 20.0 * scale : qrFrame.minX - 10.0 * scale
+            self.qrFrame = component.hidesQr ? .zero : qrFrame
+            let balanceRightEdge = component.hidesQr ? width - 20.0 * scale : qrFrame.minX - 10.0 * scale
             let integralFont = Font.with(
                 size: 22.0 * scale,
                 design: .round,
@@ -1281,7 +1285,7 @@ public final class WalletCardComponent: Component {
                 if qrView.superview !== self.foregroundView {
                     self.foregroundView.addSubview(qrView)
                 }
-                qrView.isHidden = component.isAstraVisual
+                qrView.isHidden = component.hidesQr
                 transition.setFrame(
                     view: qrView,
                     frame: qrFrame
@@ -2197,6 +2201,10 @@ public final class WalletCardComponent: Component {
 }
 
 private func formattedWalletAddress(_ address: String) -> String {
+    // AstraGram: a profile's link is drawn whole.
+    if address.hasPrefix("https://") {
+        return String(address.dropFirst("https://".count))
+    }
     var groups: [String] = []
     var currentIndex = address.startIndex
     while currentIndex < address.endIndex {

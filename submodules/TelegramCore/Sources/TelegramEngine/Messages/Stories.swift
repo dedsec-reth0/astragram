@@ -2118,7 +2118,7 @@ func _internal_deleteStories(account: Account, peerId: PeerId, ids: [Int32]) -> 
 func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
     if asPinned {
         // AstraGram ghost mode: the view of a pinned story is not counted.
-        if AstraGramSettings.current.hideStoryViews {
+        if AstraGramSettings.current.hideStoryViews || AstraLocalStealth.hidesView(of: peerId, accountPeerId: account.peerId, now: Int32(Date().timeIntervalSince1970)) {
             return .complete()
         }
         return account.postbox.transaction { transaction -> Api.InputPeer? in
@@ -3326,6 +3326,25 @@ func _internal_setStoryConfigurationState(transaction: Transaction, state: Stori
 }
 
 func _internal_enableStoryStealthMode(account: Account) -> Signal<Never, NoError> {
+    // AstraGram: with Local Premium the server refuses, and this device hides the views itself.
+    return account.postbox.transaction { transaction -> Bool in
+        guard AstraLocalReactions.isLocal(transaction: transaction, accountPeerId: account.peerId) else {
+            return false
+        }
+        let data = transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self)?.data
+        let period = (data?["stories_stealth_future_period"] as? Double).flatMap { Int32(exactly: $0.rounded()) } ?? 25 * 60
+        let cooldown = (data?["stories_stealth_cooldown_period"] as? Double).flatMap { Int32(exactly: $0.rounded()) } ?? 3 * 60 * 60
+        var config = _internal_getStoryConfigurationState(transaction: transaction)
+        config.stealthModeState = AstraLocalStealth.enable(accountPeerId: account.peerId, period: period, cooldown: cooldown, now: Int32(Date().timeIntervalSince1970))
+        _internal_setStoryConfigurationState(transaction: transaction, state: config, force: true)
+        return true
+    }
+    |> mapToSignal { isLocal -> Signal<Never, NoError> in
+        return isLocal ? .complete() : _internal_enableStoryStealthModeOnServer(account: account)
+    }
+}
+
+private func _internal_enableStoryStealthModeOnServer(account: Account) -> Signal<Never, NoError> {
     var flags: Int32 = 0
     flags |= 1 << 0
     flags |= 1 << 1

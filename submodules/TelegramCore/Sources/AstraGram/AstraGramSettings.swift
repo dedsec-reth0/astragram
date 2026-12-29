@@ -1106,7 +1106,7 @@ public enum AstraLocalPremium {
 
     /// Whether what this device keeps for the account in the server's place is shown: Local Premium is on and there is no
     /// real Premium.
-    static func keepsLocal(accountPeerId: PeerId) -> Bool {
+    public static func keepsLocal(accountPeerId: PeerId) -> Bool {
         return AstraLocalPremium.applies(to: accountPeerId) && !AstraLocalPremium.isPremiumOnServer(isPremium: true, accountPeerId: accountPeerId)
     }
 

@@ -379,7 +379,8 @@ func _internal_setChatWallpaper(postbox: Postbox, network: Network, stateManager
                 inputWallpaper = inputWallpaperAndInputSettings.0
                 inputSettings = inputWallpaperAndInputSettings.1
             }
-            if forBoth {
+            // AstraGram: only real Premium sets it for the other side too; with Local Premium it is set for the user.
+            if forBoth && !AstraLocalReactions.isLocal(transaction: transaction, accountPeerId: stateManager.accountPeerId) {
                 flags |= 1 << 3
             }
             return network.request(Api.functions.messages.setChatWallPaper(flags: flags, peer: inputPeer, wallpaper: inputWallpaper, settings: inputSettings, id: nil), automaticFloodWait: false)
@@ -447,6 +448,8 @@ public enum SetExistingChatWallpaperError {
 }
                                                                                         
 func _internal_setExistingChatWallpaper(account: Account, messageId: MessageId, settings: WallpaperSettings?, forBoth: Bool) -> Signal<Void, SetExistingChatWallpaperError> {
+    // AstraGram: only real Premium sets it for the other side too; with Local Premium it is set for the user.
+    let forBoth = forBoth && !AstraLocalPremium.keepsLocal(accountPeerId: account.peerId)
     return account.postbox.transaction { transaction -> Peer? in
         if let peer = transaction.getPeer(messageId.peerId), let message = transaction.getMessage(messageId) {
             if let action = message.media.first(where: { $0 is TelegramMediaAction }) as? TelegramMediaAction, case let .setChatWallpaper(wallpaper, _) = action.action {

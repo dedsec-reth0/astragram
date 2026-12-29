@@ -833,7 +833,10 @@ extension PeerInfoScreenNode {
                             }
                             
                             if !copyProtectionEnabled {
-                                if !self.context.isPremium {
+                                if self.context.isPremium && !self.context.isPremiumOnServer {
+                                    // AstraGram: the server forbids sharing for both sides, and only for real Premium.
+                                    astraToast(context: self.context, AstraStrings(self.presentationData.strings).serverPremiumCopyProtection)
+                                } else if !self.context.isPremium {
                                     let context = self.context
                                     var replaceImpl: ((ViewController) -> Void)?
                                     let demoController = context.sharedContext.makePremiumDemoController(context: context, subject: .copyProtection, forceDark: false, action: {

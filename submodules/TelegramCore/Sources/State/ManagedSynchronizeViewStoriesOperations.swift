@@ -137,6 +137,10 @@ private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager
     if AstraGramSettings.current.hideStoryViews {
         return .complete()
     }
+    // AstraGram: nor are the ones seen in the stealth mode of Local Premium.
+    if AstraLocalStealth.hidesView(of: peer.id, accountPeerId: stateManager.accountPeerId, now: Int32(Date().timeIntervalSince1970)) {
+        return .complete()
+    }
     guard let inputPeer = apiInputPeer(peer) else {
         return .complete()
     }

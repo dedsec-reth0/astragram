@@ -187,10 +187,13 @@ public enum AstraGiftMessage {
     /// A visual gift message as a gift action (for drawing it as a gift card); nil for any other message.
     /// The text alone proves nothing, anyone can paste it: an incoming message is drawn so only when the server confirms
     /// that its author gave the gift. The author's own copy always is.
-    /// A play Gram transfer is drawn here too (`AstraGramTransfer`).
+    /// A play Gram transfer is drawn here too (`AstraGramTransfer`), and a dice with a stake (`AstraDiceStake`).
     public static func displayed(_ message: Message, accountPeerId: PeerId) -> Message? {
         if let transfer = AstraGramTransfer.displayed(message, accountPeerId: accountPeerId) {
             return transfer
+        }
+        if let dice = AstraDiceStake.displayed(message, accountPeerId: accountPeerId) {
+            return dice
         }
         guard message.media.isEmpty, !message.text.isEmpty, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
             return nil

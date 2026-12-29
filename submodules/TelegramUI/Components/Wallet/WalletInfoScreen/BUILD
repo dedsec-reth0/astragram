@@ -12,6 +12,7 @@ swift_library(
     deps = [
         "//submodules/Display",
         "//submodules/AccountContext",
+        "//submodules/AstraGramUI",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/WalletContext",
         "//submodules/Markdown",

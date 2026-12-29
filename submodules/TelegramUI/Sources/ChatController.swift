@@ -2303,6 +2303,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                                 return
                             }
                             
+                            // AstraGram: from the own balance, when Telegram's is empty.
+                            if astraPaysOwnStars(context: strongSelf.context) {
+                                strongSelf.astraSendOwnStarsReaction(messageId: message.id, count: 1, privacy: nil)
+                                return
+                            }
+                            
                             if balance < StarsAmount(value: 1, nanos: 0) {
                                 let _ = (strongSelf.context.engine.payments.starsTopUpOptions()
                                 |> take(1)

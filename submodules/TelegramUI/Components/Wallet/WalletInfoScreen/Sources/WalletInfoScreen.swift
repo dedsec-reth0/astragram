@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import AccountContext
+import AstraGramUI
 import SwiftSignalKit
 import WalletContext
 import Markdown
@@ -151,6 +152,34 @@ private func walletInfoContent(
                     text: strings.Wallet_Info_StoreText,
                     iconName: "Wallet/InfoStore",
                     textIconName: "Wallet/InfoSettings"
+                )
+            ],
+            buttonTitle: strings.Wallet_GotIt
+        )
+    case .astraGram:
+        let astraStrings = AstraStrings(strings)
+        return WalletInfoContent(
+            logo: WalletInfoLogo(name: "GramDiamond", loop: true),
+            title: astraStrings.gramInfoTitle,
+            text: astraStrings.gramInfoText,
+            items: [
+                WalletInfoItem(
+                    id: "send",
+                    title: astraStrings.gramInfoSendTitle,
+                    text: astraStrings.gramInfoSendText,
+                    iconName: "Wallet/InfoSend"
+                ),
+                WalletInfoItem(
+                    id: "card",
+                    title: astraStrings.gramInfoCardTitle,
+                    text: astraStrings.gramInfoCardText,
+                    iconName: "Wallet/InfoStore"
+                ),
+                WalletInfoItem(
+                    id: "play",
+                    title: astraStrings.gramInfoPlayTitle,
+                    text: astraStrings.gramInfoPlayText,
+                    iconName: "Wallet/InfoShield"
                 )
             ],
             buttonTitle: strings.Wallet_GotIt
