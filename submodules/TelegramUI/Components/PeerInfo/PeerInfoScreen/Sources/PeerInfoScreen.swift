@@ -1681,7 +1681,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     strongSelf.openAvatarGallery(peer: peer, entries: entries, centralEntry: entries.first, animateTransition: true)
                     return
                 }
-                let transition: ContainedViewLayoutTransition = .animated(duration: 0.35, curve: .spring)
+                let transition: ContainedViewLayoutTransition = .animated(duration: strongSelf.headerNode.astraPhotoDuration, curve: .spring)
                 strongSelf.headerNode.updateIsAvatarExpanded(true, transition: transition)
                 
                 if let (layout, navigationHeight) = strongSelf.validLayout {
@@ -2876,7 +2876,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
 
     @objc private func astraNameTapped(_ recognizer: UITapGestureRecognizer) {
-        if case .ended = recognizer.state {
+        // It waits for the triple tap to fail: the profile may have been scrolled meanwhile.
+        if case .ended = recognizer.state, self.scrollNode.view.contentOffset.y < 1.0, !self.headerNode.isAvatarExpanded {
             self.headerNode.initiateAvatarExpansion(gallery: false, first: false)
         }
     }
@@ -6499,7 +6500,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 self.canOpenAvatarByDragging = false
             }
             if let shouldBeExpanded = shouldBeExpanded, shouldBeExpanded != self.headerNode.isAvatarExpanded {
-                let transition: ContainedViewLayoutTransition = .animated(duration: 0.35, curve: .spring)
+                let transition: ContainedViewLayoutTransition = .animated(duration: self.headerNode.astraPhotoDuration, curve: .spring)
                 
                 if shouldBeExpanded {
                     self.hapticFeedback.impact()

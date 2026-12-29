@@ -674,6 +674,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private(set) var astraIsAvatarHidden = false
     /// The put away photo as it was last laid out: it comes out of the name, and goes back into it.
     private var astraHiddenPhotoIsOpen: Bool?
+    /// Out of the name the photo has a longer way than out of the avatar: at the usual pace it would hardly be seen.
+    var astraPhotoDuration: Double {
+        return self.astraHiddenPhotoIsOpen == nil ? 0.35 : 0.5
+    }
     /// The name as it is drawn, for its entrance.
     private var astraNameText: (text: NSAttributedString, size: CGSize)?
     private var astraNameEntranceState: AstraNameEntranceState = .none
@@ -2378,6 +2382,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         // The round avatar would be seen over the photo on its way.
         transition.updateAlpha(node: self.avatarListNode.avatarContainerNode, alpha: astraPhotoIsInName ? 0.0 : 1.0)
+        // Nor may it take the name's taps from there: each would open the photo twice.
+        self.avatarListNode.avatarContainerNode.isUserInteractionEnabled = !astraPhotoIsInName
         if astraPhotoIsInName, case .animated = transition, let wasOpen = self.astraHiddenPhotoIsOpen, wasOpen != self.isAvatarExpanded {
             self.astraAnimateHiddenPhoto(isOpening: self.isAvatarExpanded)
         } else {
@@ -2437,12 +2443,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         transition.updateFrame(node: self.avatarListNode.listContainerNode, frame: avatarListContainerFrame)
         
-        let avatarClipOffset: CGFloat = !self.isAvatarExpanded && !astraPhotoIsInName && deviceMetrics.hasDynamicIsland && statusBarHeight > 0.0 && self.avatarClippingNode.clipsToBounds && !isLandscape ? 47.0 : 0.0
+        let avatarClipOffset: CGFloat = !self.isAvatarExpanded && astraPlaces == nil && deviceMetrics.hasDynamicIsland && statusBarHeight > 0.0 && self.avatarClippingNode.clipsToBounds && !isLandscape ? 47.0 : 0.0
         let clippingNodeTransition = ContainedViewLayoutTransition.immediate
         clippingNodeTransition.updateFrame(layer: self.avatarClippingNode.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: avatarClipOffset + avatarListVerticalOffset), size: CGSize(width: width, height: 1000.0)))
         clippingNodeTransition.updateSublayerTransformOffset(layer: self.avatarClippingNode.layer, offset: CGPoint(x: 0.0, y: -avatarClipOffset))
         let clippingNodeRadiusTransition = ContainedViewLayoutTransition.animated(duration: 0.15, curve: .easeInOut)
-        clippingNodeRadiusTransition.updateCornerRadius(node: self.avatarClippingNode, cornerRadius: avatarClipOffset > 0.0 && !astraIsAvatarAside ? width / 2.5 : 0.0)
+        clippingNodeRadiusTransition.updateCornerRadius(node: self.avatarClippingNode, cornerRadius: avatarClipOffset > 0.0 ? width / 2.5 : 0.0)
         
         let innerScale = avatarListContainerFrame.width / expandedAvatarListSize.width
         let innerDeltaX = (avatarListContainerFrame.width - expandedAvatarListSize.width) / 2.0
@@ -2469,7 +2475,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             transition.updateSublayerTransformScale(node: self.avatarListNode.listContainerTransformNode, scale: avatarListContainerScale)
         }
         
-        if deviceMetrics.hasDynamicIsland && statusBarHeight > 0.0 && self.forumTopicThreadId == nil && !isLandscape && !astraIsAvatarAside && !astraPhotoIsInName {
+        if deviceMetrics.hasDynamicIsland && statusBarHeight > 0.0 && self.forumTopicThreadId == nil && !isLandscape && astraPlaces == nil {
             let maskValue = max(0.0, min(1.0, contentOffset / 120.0))
             self.avatarListNode.containerNode.view.mask = self.avatarListNode.maskNode.view
             if maskValue > 0.03 {
@@ -2504,7 +2510,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.avatarListNode.bottomCoverNode.isHidden = true
             self.avatarListNode.topCoverNode.isHidden = true
             self.avatarListNode.containerNode.view.mask = nil
-            if astraPhotoIsInName {
+            // AstraGram: the photo opens out of the name, or out of the avatar at the side, not from the island's circle.
+            if astraPlaces != nil {
                 self.avatarListNode.listContainerNode.topShadowNode.isHidden = false
             }
         }
@@ -3670,8 +3677,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         let photo = CAKeyframeAnimation(keyPath: "opacity")
         photo.values = isOpening ? [from, max(from, 0.3), 1.0, 1.0] : [from, from, 0.0, 0.0]
-        photo.keyTimes = isOpening ? [0.0, 0.12, 0.5, 1.0] : [0.0, 0.3, 0.75, 1.0]
-        photo.duration = 0.4 * UIView.animationDurationFactor()
+        photo.keyTimes = isOpening ? [0.0, 0.1, 0.4, 1.0] : [0.0, 0.3, 0.75, 1.0]
+        photo.duration = 0.5 * UIView.animationDurationFactor()
         layer.removeAnimation(forKey: "opacity")
         layer.add(photo, forKey: "astraPhoto")
 
