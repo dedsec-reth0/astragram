@@ -1,8 +1,16 @@
 diff --git a/TMessagesProj/build.gradle b/TMessagesProj/build.gradle
-index 1bbc8b8..d6a7c56 100644
+index 1bbc8b8..ad2a0bd 100644
 --- a/TMessagesProj/build.gradle
 +++ b/TMessagesProj/build.gradle
-@@ -167,6 +167,9 @@ android {
+@@ -81,6 +81,7 @@ dependencies {
+     implementation 'com.googlecode.mp4parser:isoparser:1.0.6'
+     implementation 'com.stripe:stripe-android:2.0.2'
+     implementation 'com.google.mlkit:language-id:17.0.6'
++    implementation 'com.rmtheis:tess-two:9.1.0' // AstraGram: the text of a photo, Cyrillic too
+     implementation 'com.android.billingclient:billing:8.0.0'
+     implementation 'com.google.code.gson:gson:2.11.0'
+     implementation 'com.google.guava:guava:31.1-android'
+@@ -167,6 +168,9 @@ android {
                  version '3.22.1'
                  arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-23' //, '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
                  targets 'tmessages.49', 'twidget'
@@ -13,45 +21,118 @@ index 1bbc8b8..d6a7c56 100644
          }
      }
 diff --git a/TMessagesProj/google-services.json b/TMessagesProj/google-services.json
-index 640e841..b74d7ca 100644
+index 640e841..bd9732a 100644
 --- a/TMessagesProj/google-services.json
 +++ b/TMessagesProj/google-services.json
-@@ -92,6 +92,35 @@
+@@ -92,6 +92,21 @@
            ]
          }
        }
 +    },
 +    {
 +      "client_info": {
-+        "mobilesdk_app_id": "1:760348033671:android:7396e651423888c3f66e22",
++        "mobilesdk_app_id": "1:100000000000:android:0000000000000000",
 +        "android_client_info": {
 +          "package_name": "org.astragram.messenger"
 +        }
 +      },
-+      "oauth_client": [
-+        {
-+          "client_id": "760348033671-2hh8ebmuflsnjoc0kldkfells9rhtfni.apps.googleusercontent.com",
-+          "client_type": 3
-+        }
-+      ],
++      "oauth_client": [],
 +      "api_key": [
 +        {
-+          "current_key": "AIzaSyA-t0jLPjUt2FxrA8VPK2EiYHcYcboIR6k"
++          "current_key": "AIzaSyAstraGramHasNoFirebaseProject0000"
 +        }
 +      ],
-+      "services": {
-+        "appinvite_service": {
-+          "other_platform_oauth_client": [
-+            {
-+              "client_id": "760348033671-2hh8ebmuflsnjoc0kldkfells9rhtfni.apps.googleusercontent.com",
-+              "client_type": 3
-+            }
-+          ]
-+        }
-+      }
++      "services": {}
      }
    ],
    "configuration_version": "1"
+diff --git a/TMessagesProj/jni/CMakeLists.txt b/TMessagesProj/jni/CMakeLists.txt
+index 678eed5..3b984f4 100644
+--- a/TMessagesProj/jni/CMakeLists.txt
++++ b/TMessagesProj/jni/CMakeLists.txt
+@@ -330,3 +330,10 @@ target_link_libraries(${NATIVE_LIB}
+ 
+ include(AndroidNdkModules)
+ android_ndk_import_module_cpufeatures()
++
++# AstraGram: the plugins' JavaScript
++add_library(astrajs SHARED astra/astra_js.c astra/quickjs/quickjs.c astra/quickjs/dtoa.c astra/quickjs/libregexp.c astra/quickjs/libunicode.c)
++target_compile_definitions(astrajs PRIVATE _GNU_SOURCE QUICKJS_NG_BUILD QJS_DISABLE_DUMPS)
++target_compile_options(astrajs PRIVATE -O2 -w -fno-lto)
++target_link_options(astrajs PRIVATE -fno-lto -Wl,-z,max-page-size=16384)
++target_link_libraries(astrajs PRIVATE m)
+diff --git a/TMessagesProj/proguard-rules.pro b/TMessagesProj/proguard-rules.pro
+index b296445..6c4fe75 100644
+--- a/TMessagesProj/proguard-rules.pro
++++ b/TMessagesProj/proguard-rules.pro
+@@ -96,4 +96,7 @@
+ 
+ # Use -keep to explicitly keep any other classes shrinking would remove
+ #-dontoptimize
+-#-dontobfuscate
+\ No newline at end of file
++#-dontobfuscate
++# AstraGram: settings are read by field name, and ghost mode tells requests apart by class name.
++-keep class org.astragram.** { *; }
++-keepnames class org.telegram.tgnet.**
+diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main/AndroidManifest.xml
+index b5f91de..b6174cb 100644
+--- a/TMessagesProj/src/main/AndroidManifest.xml
++++ b/TMessagesProj/src/main/AndroidManifest.xml
+@@ -24,6 +24,8 @@
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
++    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+@@ -519,9 +521,10 @@
+         <service
+             android:name=".NotificationsService"
+             android:enabled="true"
+-            android:exported="true"
+-            android:foregroundServiceType="dataSync"
+-        />
++            android:exported="false"
++            android:foregroundServiceType="specialUse">
++            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the connection to Telegram, which delivers pushes only to its own app" />
++        </service>
+         <service
+             android:name=".NotificationRepeat"
+             android:exported="false"
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
+index 6898ab9..c6e3c06 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
+@@ -339,6 +339,7 @@ public class ApplicationLoader extends Application {
+         }
+ 
+         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
++        org.astragram.AstraGram.onAppCreated();
+ 
+         try {
+             ConnectionsManager.native_setJava(false);
+@@ -390,16 +391,9 @@ public class ApplicationLoader extends Application {
+     });
+ 
+     public static void startPushService() {
+-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
+-        boolean enabled;
+-        if (preferences.contains("pushService")) {
+-            enabled = preferences.getBoolean("pushService", true);
+-        } else {
+-            enabled = MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("keepAliveService", false);
+-        }
+-        if (enabled) {
++        if (org.astragram.AstraConfig.backgroundNotifications) {
+             try {
+-                applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
++                org.astragram.AstraBackground.start(applicationContext, new Intent(applicationContext, NotificationsService.class));
+             } catch (Throwable ignore) {
+ 
+             }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java b/TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
 index c4a3632..8f35176 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
@@ -116,6 +197,510 @@ index 41ce86e..ced21e1 100644
                          am.addAccountExplicitly(systemAccount, "", null);
                      } catch (Exception ignore) {
  
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
+index e7805d3..953b499 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
+@@ -1280,6 +1280,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
+                 int len = audioRecorder.read(buffer, buffer.capacity());
+                 if (len > 0) {
+                     buffer.limit(len);
++                    org.astragram.AstraVoice.recording(buffer, 0, len, sampleRate, 1);
+                     VoiceLiveTap.feed(buffer, len, sampleRate, VoiceLiveTap.SOURCE_LEGACY); // [VOICE-LIVE] live transcript tap (no-op without a sink)
+                     double sum = 0;
+                     try {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
+index 7c46423..f500eb9 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
+@@ -7974,6 +7974,7 @@ public class MessageObject {
+             if (captionLinksHidden) {
+                 removeLinks(caption);
+             }
++            caption = org.astragram.AstraMarks.withPrevious(this, caption);
+         }
+     }
+ 
+@@ -9016,7 +9017,9 @@ public class MessageObject {
+         if (type != TYPE_TEXT && type != TYPE_EMOJIS && type != TYPE_STORY_MENTION || messageOwner.peer_id == null || TextUtils.isEmpty(messageText) && !isBotPendingDraft) {
+             return;
+         }
++        messageText = org.astragram.AstraMarks.withoutPrevious(messageText);
+         boolean hasUrls = applyEntities();
++        messageText = org.astragram.AstraMarks.withPrevious(this, messageText);
+         boolean noforwards = messageOwner != null && messageOwner.noforwards;
+         if (!noforwards) {
+             final long dialogId = getDialogId();
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
+index 5e8a3a7..2a03fb9 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
+@@ -7440,6 +7440,9 @@ public class MessagesController extends BaseController implements NotificationCe
+         if ((messages == null || messages.isEmpty()) && taskId == 0) {
+             return;
+         }
++        if (mode == 0 && messages != null) {
++            org.astragram.AstraDeleted.forget(currentAccount, dialogId, messages);
++        }
+         ArrayList<Integer> toSend = null;
+         long channelId;
+         if (taskId == 0) {
+@@ -8169,6 +8172,9 @@ public class MessagesController extends BaseController implements NotificationCe
+     }
+ 
+     protected void deleteDialog(long did, int first, int onlyHistory, int max_id, boolean revoke, TLRPC.InputPeer peer, long taskId) {
++        if (first == 1) {
++            org.astragram.AstraDeleted.forget(currentAccount, did, null);
++        }
+         if (onlyHistory == 2) {
+             if (did == getUserConfig().getClientUserId()) {
+                 getSavedMessagesController().deleteAllDialogs();
+@@ -10081,6 +10087,11 @@ public class MessagesController extends BaseController implements NotificationCe
+         Timer.Task t1 = Timer.start(loaderLogger, "processLoadedMessages");
+         if (mode == 0 && messagesRes.messages != null) {
+             checkDialogRepliedMessages(dialogId, messagesRes.messages);
++            if (!isCache) {
++                org.astragram.AstraDeleted.keepViewOnceMedia(currentAccount, messagesRes.messages);
++                org.astragram.AstraDeleted.recordEdits(currentAccount, messagesRes.messages);
++            }
++            org.astragram.AstraDeleted.restoreInto(currentAccount, messagesRes, dialogId, threadMessageId, isTopic, mode, max_id, last_message_id, count);
+         }
+ 
+         long startProcessTime = SystemClock.elapsedRealtime();
+@@ -10158,7 +10169,7 @@ public class MessagesController extends BaseController implements NotificationCe
+                 final boolean includePeers = true;
+                 for (int a = 0, N = messagesRes.messages.size(); a < N; a++) {
+                     TLRPC.Message message = messagesRes.messages.get(a);
+-                    if (message.id < 0) {
++                    if (message.id < 0 || org.astragram.AstraDeleted.isKept(currentAccount, dialogId, message.id)) {
+                         continue;
+                     }
+                     if (includePeers) {
+@@ -17659,6 +17670,10 @@ public class MessagesController extends BaseController implements NotificationCe
+                         message.out = true;
+                     }
+                 }
++                final ArrayList<TLRPC.Message> astraEdited = new ArrayList<>();
++                astraEdited.add(message);
++                org.astragram.AstraDeleted.keepViewOnceMedia(currentAccount, astraEdited);
++                org.astragram.AstraDeleted.recordEdits(currentAccount, astraEdited);
+                 if (!message.out) {
+                     long from_id = DialogObject.getPeerDialogId(message.from_id);
+                     if (from_id == clientUserId) {
+@@ -19294,6 +19309,7 @@ public class MessagesController extends BaseController implements NotificationCe
+         LongSparseIntArray markAsReadMessagesOutboxFinal = markAsReadMessagesOutbox;
+         LongSparseArray<ArrayList<Integer>> markContentAsReadMessagesFinal = markContentAsReadMessages;
+         SparseIntArray markAsReadEncryptedFinal = markAsReadEncrypted;
++        org.astragram.AstraDeleted.intercept(currentAccount, deletedMessages);
+         LongSparseArray<ArrayList<Integer>> deletedMessagesFinal = deletedMessages;
+         LongSparseArray<ArrayList<Integer>> deletedQuickRepliesMessagesFinal = deletedQuickReplyMessages;
+         LongSparseArray<ArrayList<Integer>> scheduledDeletedMessagesFinal = scheduledDeletedMessages;
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java
+index f6c12ca..040f9a1 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java
+@@ -5536,6 +5536,15 @@ public class MessagesStorage extends BaseController {
+     }
+ 
+     public void emptyMessagesMedia(long dialogId, ArrayList<Integer> mids) {
++        emptyMessagesMedia(dialogId, mids, false);
++    }
++
++    /** AstraGram: "Burn now" for media that was kept after it had been viewed. */
++    public void astraExpireMedia(long dialogId, ArrayList<Integer> mids) {
++        emptyMessagesMedia(dialogId, mids, true);
++    }
++
++    private void emptyMessagesMedia(long dialogId, ArrayList<Integer> mids, boolean force) {
+         storageQueue.postRunnable(() -> {
+             SQLiteCursor cursor = null;
+             SQLitePreparedStatement state = null;
+@@ -5554,6 +5563,9 @@ public class MessagesStorage extends BaseController {
+                         message.readAttachPath(data, getUserConfig().clientUserId);
+                         data.reuse();
+                         if (message.media != null) {
++                            if (!force && org.astragram.AstraDeleted.keepsViewOnce(message, dialogId)) {
++                                continue;
++                            }
+                             if (!addFilesToDelete(message, filesToDelete, idsToDelete, namesToDelete, true)) {
+                                 continue;
+                             } else {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java
+index fa83b58..6d997bf 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java
+@@ -392,6 +392,7 @@ public class NotificationCenter {
+     public static final int webBrowserSettingsUpdate = totalEvents++;
+     public static final int communityPendingRequestsUpdate = totalEvents++;
+     public static final int communitySwitchedCollapsed = totalEvents++;
++    public static final int astraMessagesChanged = totalEvents++; // AstraGram: dialogId, ArrayList<Integer> ids kept as deleted or edited
+     public static final int aiChatStyleUpdated = totalEvents++; // [AI-ALWAYS] args: dialogId
+ 
+     public static boolean alreadyLogged;
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
+index a32cd26..e39b534 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
+@@ -19,10 +19,12 @@ public class NotificationsService extends Service {
+     public void onCreate() {
+         super.onCreate();
+         ApplicationLoader.postInitApplication();
++        org.astragram.AstraBackground.startForeground(this);
+     }
+ 
+     @Override
+     public int onStartCommand(Intent intent, int flags, int startId) {
++        org.astragram.AstraBackground.startForeground(this);
+         return START_STICKY;
+     }
+ 
+@@ -33,8 +35,7 @@ public class NotificationsService extends Service {
+ 
+     public void onDestroy() {
+         super.onDestroy();
+-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
+-        if (preferences.getBoolean("pushService", true)) {
++        if (org.astragram.AstraConfig.backgroundNotifications) {
+             Intent intent = new Intent("org.telegram.start");
+             intent.setPackage(getPackageName());
+             sendBroadcast(intent);
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/voip/CallAudioDevice.java b/TMessagesProj/src/main/java/org/telegram/messenger/voip/CallAudioDevice.java
+index 18d2273..b21a67b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/voip/CallAudioDevice.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/voip/CallAudioDevice.java
+@@ -71,7 +71,9 @@ public final class CallAudioDevice {
+         if (BuildVars.LOGS_ENABLED) {
+             FileLog.d("CallAudioDevice: " + name + " -> " + modeToString(mode));
+         }
+-        return prepare(mode);
++        // AstraGram: the voice changer and the soundpad work in the Java module.
++        org.astragram.AstraVoice.install();
++        return prepare(mode == MODE_OPENSLES && org.astragram.AstraConfig.voiceEffect == 0 && !org.astragram.AstraConfig.soundpadInCalls ? MODE_OPENSLES : MODE_JAVA);
+     }
+ 
+     /** The ADM for media playout (live stories, RTMP streams), whatever the config says. */
+diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
+index 56b762c..db0caa2 100644
+--- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
++++ b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
+@@ -424,6 +424,10 @@ public class ConnectionsManager extends BaseController {
+         if (BuildVars.LOGS_ENABLED) {
+             FileLog.d("send request " + object + " with token = " + requestToken);
+         }
++        if (org.astragram.AstraGhost.intercept(currentAccount, object, onComplete, onCompleteTimestamp)) {
++            return;
++        }
++        final Runnable astraAfter = org.astragram.AstraGhost.afterRequest(currentAccount, object);
+         try {
+             NativeByteBuffer buffer = new NativeByteBuffer(object.getObjectSize());
+             object.serializeToStream(buffer);
+@@ -485,6 +489,9 @@ public class ConnectionsManager extends BaseController {
+                     }
+                     final TLObject finalResponse = resp;
+                     final TLRPC.TL_error finalError = error;
++                    if (astraAfter != null && finalError == null) {
++                        astraAfter.run();
++                    }
+                     Utilities.stageQueue.postRunnable(() -> {
+                         if (onComplete != null) {
+                             onComplete.run(finalResponse, finalError);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
+index a96c7d9..bbe7240 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
+@@ -15631,14 +15631,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+      * before a cell lays it out (RichWidgetBlock#estimateSafeArea).
+      */
+     public static String timeString(MessageObject current, MessageObject message, boolean edited, int editDate) {
++        return org.astragram.AstraMarks.time(current, message, edited, astraTimeString(current, message, edited, editDate));
++    }
++
++    private static String astraTimeString(MessageObject current, MessageObject message, boolean edited, int editDate) {
+         if (current.notime || current.isSponsored() || current.isQuickReply() || current.isWelcomeMessage()) {
+             return "";
+         } else if (current.scheduled && current.messageOwner.date == 0x7FFFFFFE) {
+             return "";
+         } else if (current.realDate != 0) {
+-            return LocaleController.formatSmallDateChat(current.realDate) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (current.realDate) * 1000);
++            return LocaleController.formatSmallDateChat(current.realDate) + ", " + org.astragram.AstraMarks.formatter().format((long) (current.realDate) * 1000);
+         } else if (current.isRepostPreview) {
+-            return LocaleController.formatSmallDateChat(message.messageOwner.date) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
++            return LocaleController.formatSmallDateChat(message.messageOwner.date) + ", " + org.astragram.AstraMarks.formatter().format((long) (message.messageOwner.date) * 1000);
+         } else if (edited) {
+             if (AppGlobalConfig.getInstance(current.currentAccount).messagePrimaryEditedDate.get()) {
+                 if (editDate == 0 && current.isEditing()) {
+@@ -15646,7 +15650,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+                 }
+                 return LocaleController.formatPmEditedDate(editDate);
+             }
+-            return getString(R.string.EditedMessage) + " " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
++            return org.astragram.AstraMarks.edited() + " " + org.astragram.AstraMarks.formatter().format((long) (message.messageOwner.date) * 1000);
+         } else if (current.isSaved && current.messageOwner.fwd_from != null && (current.messageOwner.fwd_from.date != 0 || current.messageOwner.fwd_from.saved_date != 0)
+                 // A widget keeps its time alone in Saved Messages: the pill over its corner stays short.
+                 && !(MessageObject.getMedia(current.messageOwner) instanceof TLRPC.TL_messageMediaWidget)) {
+@@ -15656,7 +15660,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+             }
+             return LocaleController.formatSeenDate(date);
+         }
+-        return LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
++        return org.astragram.AstraMarks.formatter().format((long) (message.messageOwner.date) * 1000);
+     }
+ 
+     void measureTime(MessageObject messageObject) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+index 64cc01d..098c491 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+@@ -1559,6 +1559,54 @@ public class ChatActivity extends BaseFragment implements
+         return new ThemeDelegate();
+     }
+ 
++    /** AstraGram: messages were kept as deleted or edited, or hidden on this device: their rows are drawn again. */
++    private void astraMessagesChanged(long dialogId, ArrayList<Integer> ids) {
++        if (dialogId != dialog_id && dialogId != mergeDialogId || chatAdapter == null) {
++            return;
++        }
++        boolean changed = false;
++        for (int i = 0; i < messages.size(); i++) {
++            MessageObject object = messages.get(i);
++            if (object.getDialogId() == dialogId && (ids == null || ids.contains(object.getId()))) {
++                if (object.caption != null) {
++                    object.caption = null;
++                    object.generateCaption();
++                }
++                object.resetLayout();
++                object.forceUpdate = true;
++                changed = true;
++            }
++        }
++        if (changed) {
++            chatAdapter.notifyDataSetChanged(false);
++        }
++    }
++
++    /** AstraGram: the search in the chat by the sender of a message. */
++    public void astraSearchFrom(MessageObject message) {
++        if (message.isFromUser()) {
++            openSearchWithUser(getMessagesController().getUser(message.getFromChatId()));
++        } else {
++            openSearchWithChat(getMessagesController().getChat(-message.getFromChatId()));
++        }
++    }
++
++    public long astraThreadId() {
++        return getThreadId();
++    }
++
++    public MessageObject.GroupedMessages astraGroup(MessageObject message) {
++        return getValidGroupedMessage(message);
++    }
++
++    public View astraCell(int id) {
++        return findMessageCell(id, false);
++    }
++
++    public ArrayList<MessageObject> astraMessages() {
++        return messages;
++    }
++
+     public void updateMessages(ArrayList<MessageObject> messageObjects, boolean replace) {
+         for (int i = 0; i < messageObjects.size(); i++) {
+             chatAdapter.updateRowWithMessageObject(messageObjects.get(i), false, replace);
+@@ -2984,6 +3032,7 @@ public class ChatActivity extends BaseFragment implements
+             .add(NotificationCenter.voiceTranscriptionUpdate)
+             .add(NotificationCenter.animatedEmojiDocumentLoaded)
+             .add(NotificationCenter.replaceMessagesObjects)
++            .add(NotificationCenter.astraMessagesChanged)
+             .add(NotificationCenter.notificationsSettingsUpdated)
+             .add(NotificationCenter.replyMessagesDidLoad)
+             .add(NotificationCenter.didReceivedWebpages)
+@@ -16465,6 +16514,15 @@ public class ChatActivity extends BaseFragment implements
+         if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.destroyTime != 0 || messageObject.messageOwner.ttl <= 0) {
+             return null;
+         }
++        if (currentEncryptedChat == null && org.astragram.AstraDeleted.keepsViewOnce(messageObject.messageOwner, dialog_id)) {
++            // The countdown never starts, so the media stays; for the sender it looks opened as usual.
++            final Runnable astraRead = () -> org.astragram.AstraGhost.reportOpened(currentAccount, dialog_id, messageObject.getId());
++            if (readNow) {
++                astraRead.run();
++                return null;
++            }
++            return astraRead;
++        }
+         if (readNow) {
+             final boolean delete = messageObject.messageOwner.ttl != 0x7FFFFFFF;
+             final int ttl = messageObject.messageOwner.ttl == 0x7FFFFFFF ? 0 : messageObject.messageOwner.ttl;
+@@ -16491,7 +16549,7 @@ public class ChatActivity extends BaseFragment implements
+     }
+ 
+     private Runnable sendSecretMediaDelete(MessageObject messageObject) {
+-        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.ttl != 0x7FFFFFFF) {
++        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.ttl != 0x7FFFFFFF || currentEncryptedChat == null && org.astragram.AstraDeleted.keepsViewOnce(messageObject.messageOwner, dialog_id)) {
+             return null;
+         }
+         final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
+@@ -24700,6 +24758,8 @@ public class ChatActivity extends BaseFragment implements
+                     }
+                 }
+             }
++        } else if (id == NotificationCenter.astraMessagesChanged) {
++            astraMessagesChanged((Long) args[0], (ArrayList<Integer>) args[1]);
+         } else if (id == NotificationCenter.replaceMessagesObjects) {
+             long did = (long) args[0];
+             final ArrayList<MessageObject> messageObjects = (ArrayList<MessageObject>) args[1];
+@@ -34888,7 +34948,7 @@ public class ChatActivity extends BaseFragment implements
+         if (!TextUtils.isEmpty(restrictionReason)) {
+             str.append(restrictionReason);
+         } else if (messageObject.caption != null) {
+-            str.append(messageObject.caption);
++            str.append(org.astragram.AstraMarks.withoutPrevious(messageObject.caption));
+         } else {
+             str.append(messageObject.messageText);
+         }
+@@ -34991,6 +35051,12 @@ public class ChatActivity extends BaseFragment implements
+         if (selectedObject == null || getParentActivity() == null) {
+             return;
+         }
++        if (org.astragram.AstraMessageMenu.run(this, option, selectedObject)) {
++            selectedObject = null;
++            selectedObjectGroup = null;
++            closeMenu();
++            return;
++        }
+         boolean preserveDim = false;
+         switch (option) {
+             case OPTION_RETRY: {
+@@ -38796,6 +38862,9 @@ public class ChatActivity extends BaseFragment implements
+         @Override
+         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+             View view = null;
++            if (viewType == org.astragram.AstraMessageFilter.VIEW_TYPE) {
++                return new RecyclerListView.Holder(org.astragram.AstraMessageFilter.emptyRow(mContext));
++            }
+             if (viewType == 0) {
+                 view = new ChatMessageCell(mContext, currentAccount, true, sharedResources, themeDelegate);
+                 ChatMessageCell chatMessageCell = (ChatMessageCell) view;
+@@ -39270,6 +39339,9 @@ public class ChatActivity extends BaseFragment implements
+                     final ChatMessageCell messageCell = (ChatMessageCell) view;
+                     MessageObject.GroupedMessages groupedMessages = getValidGroupedMessage(message);
+                     messageCell.isChat = currentChat != null || UserObject.isUserSelf(currentUser) || UserObject.isReplyUser(currentUser) || (chatMode == MODE_SEARCH);
++                    if (org.astragram.AstraConfig.dimDeletedMessages) {
++                        messageCell.setAlpha(org.astragram.AstraDeleted.isDeleted(message) ? 0.55f : 1.0f);
++                    }
+                     messageCell.setSponsoredMessageVisible(true, false);
+                     messageCell.isBotForum = UserObject.isBotForum(currentUser);
+                     messageCell.isReportChat = isReport();
+@@ -39815,7 +39887,11 @@ public class ChatActivity extends BaseFragment implements
+                 } else {
+                     messages = ChatActivity.this.messages;
+                 }
+-                return messages.get(position - messagesStartRow).contentType;
++                final MessageObject astraMessage = messages.get(position - messagesStartRow);
++                if (org.astragram.AstraMessageFilter.hides(astraMessage)) {
++                    return org.astragram.AstraMessageFilter.VIEW_TYPE;
++                }
++                return astraMessage.contentType;
+             } else if (position == botInfoRow) {
+                 return 3;
+             } else if (position == userInfoRow) {
+@@ -47882,6 +47958,7 @@ public class ChatActivity extends BaseFragment implements
+             options.add(OPTION_WELCOME_REVERT);
+             icons.add(R.drawable.outline_revert_24);
+         }
++        org.astragram.AstraMessageMenu.fill(this, message, noforwards, icons, items, options);
+     }
+ 
+     private boolean showWelcomeMessageRevertOption(MessageObject messageObject) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
+index 52638cf..bb55694 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
+@@ -6917,6 +6917,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+     @Override
+     protected void onPause() {
+         super.onPause();
++        org.astragram.AstraGram.onPause(this);
+         isResumed = false;
+         WidgetMedia.onAppPaused(true);
+         PipCoordinator.getInstance().onActivityPause(this);
+@@ -7234,6 +7235,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+     @Override
+     protected void onResume() {
+         super.onResume();
++        org.astragram.AstraGram.onResume(this);
+         WidgetMedia.onAppPaused(false);
+         isResumed = true;
+         PipCoordinator.getInstance().onActivityResume(this);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+index 6c90195..2f0093f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+@@ -794,6 +794,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+             items.add(UItem.asShadow(null));
+         }
+ 
++        items.add(SettingCell.Factory.of(7300, 0xFF7B5CFF, 0xFF4B2FD6, R.drawable.msg_stories_stealth, "AstraGram", org.astragram.AstraStrings.t("Призрак, удалённые, оформление, плагины", "Ghost mode, deleted messages, looks, plugins")));
++        items.add(UItem.asShadow(null));
+         items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));
+         items.add(SettingCell.Factory.of(2, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_chat, getString(R.string.SettingsChat), getString(R.string.SettingsChatInfo)));
+         items.add(SettingCell.Factory.of(3, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), getString(R.string.SettingsPrivacySecurityInfo)));
+@@ -868,6 +870,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+     }
+ 
+     private void onClick(UItem item, View view, int position, float x, float y) {
++        if (item.id == 7300) {
++            org.astragram.AstraScreens.openSettings(this);
++            return;
++        }
+         if (item.object instanceof TLRPC.TL_attachMenuBot) {
+             TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
+             if (attachMenuBot.inactive || attachMenuBot.side_menu_disclaimer_needed) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java
+index a5a3118..4079c95 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java
+@@ -110,6 +110,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
+     AnimatedAvatarContainer animatedAvatarContainer;
+ 
+     public boolean noChatTypes;
++    public CharSequence astraTitle;
+     public boolean allowSelf;
+     public boolean allowBots;
+     public boolean doNotNewChats;
+@@ -469,6 +470,9 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
+         } else if (type == TYPE_AUTO_DELETE_EXISTING_CHATS){
+             updateHint();
+         }
++        if (astraTitle != null) {
++            actionBar.setTitle(astraTitle);
++        }
+         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+             @Override
+             public void onItemClick(int id) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/audio/AudioCapture.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/audio/AudioCapture.java
+index 8a53e6b..2fec0f8 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/audio/AudioCapture.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/recorder/audio/AudioCapture.java
+@@ -178,6 +178,7 @@ final class AudioCapture {
+                 throw new IllegalStateException("AudioRecord read failed: " + bytesRead);
+             }
+             chunk.limit(bytesRead);
++            org.astragram.AstraVoice.recording(chunk, 0, bytesRead, SAMPLE_RATE, 1);
+             org.telegram.messenger.VoiceLiveTap.feed(chunk, bytesRead, SAMPLE_RATE, org.telegram.messenger.VoiceLiveTap.SOURCE_V2); // [VOICE-LIVE] live transcript tap (no-op without a sink)
+             long sum = 0L;
+             int sampleCount = bytesRead / 2;
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java
+index f5d7273..daba78c 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java
+@@ -419,6 +419,7 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
+                     continue;
+                 }
+                 int framesRead = bytesRead / AUDIO_BYTES_PER_FRAME;
++                org.astragram.AstraVoice.recording(buffer, 0, bytesRead, AUDIO_SAMPLE_RATE, AUDIO_BYTES_PER_FRAME / 2);
+                 if (audioBasePtsUs == Long.MIN_VALUE) {
+                     audioBasePtsUs = resolveAudioBasePtsUs(framesRead);
+                     diagnostics.log("first audio input: basePtsUs=" + audioBasePtsUs
 diff --git a/TMessagesProj/src/main/res/values-ar/strings.xml b/TMessagesProj/src/main/res/values-ar/strings.xml
 index 8b87004..ed6f8df 100644
 --- a/TMessagesProj/src/main/res/values-ar/strings.xml
@@ -319,45 +904,76 @@ index 1d54701..51ebd0b 100644
  
  apply plugin: 'com.google.gms.google-services'
 diff --git a/TMessagesProj_AppStandalone/google-services.json b/TMessagesProj_AppStandalone/google-services.json
-index 640e841..b74d7ca 100644
+index 640e841..bd9732a 100644
 --- a/TMessagesProj_AppStandalone/google-services.json
 +++ b/TMessagesProj_AppStandalone/google-services.json
-@@ -92,6 +92,35 @@
+@@ -92,6 +92,21 @@
            ]
          }
        }
 +    },
 +    {
 +      "client_info": {
-+        "mobilesdk_app_id": "1:760348033671:android:7396e651423888c3f66e22",
++        "mobilesdk_app_id": "1:100000000000:android:0000000000000000",
 +        "android_client_info": {
 +          "package_name": "org.astragram.messenger"
 +        }
 +      },
-+      "oauth_client": [
-+        {
-+          "client_id": "760348033671-2hh8ebmuflsnjoc0kldkfells9rhtfni.apps.googleusercontent.com",
-+          "client_type": 3
-+        }
-+      ],
++      "oauth_client": [],
 +      "api_key": [
 +        {
-+          "current_key": "AIzaSyA-t0jLPjUt2FxrA8VPK2EiYHcYcboIR6k"
++          "current_key": "AIzaSyAstraGramHasNoFirebaseProject0000"
 +        }
 +      ],
-+      "services": {
-+        "appinvite_service": {
-+          "other_platform_oauth_client": [
-+            {
-+              "client_id": "760348033671-2hh8ebmuflsnjoc0kldkfells9rhtfni.apps.googleusercontent.com",
-+              "client_type": 3
-+            }
-+          ]
-+        }
-+      }
++      "services": {}
      }
    ],
    "configuration_version": "1"
+diff --git a/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioRecord.java b/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioRecord.java
+index 2a59e36..ffbffc6 100644
+--- a/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioRecord.java
++++ b/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioRecord.java
+@@ -141,6 +141,9 @@ class WebRtcAudioRecord {
+           if (microphoneMute) {
+             byteBuffer.clear();
+             byteBuffer.put(emptyBytes);
++          } else if (AstraAudioHook.CURRENT[0] != null) {
++            AstraAudioHook.CURRENT[0].onCapture(
++                byteBuffer, bytesRead, audioRecord.getSampleRate(), audioRecord.getChannelCount());
+           }
+           // It's possible we've been shut down during the read, and stopRecording() tried and
+           // failed to join this thread. To be a bit safer, try to avoid calling any native methods
+diff --git a/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioTrack.java b/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioTrack.java
+index 58f2743..7be043c 100644
+--- a/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioTrack.java
++++ b/TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio/WebRtcAudioTrack.java
+@@ -118,6 +118,9 @@ class WebRtcAudioTrack {
+           byteBuffer.clear();
+           byteBuffer.put(emptyBytes);
+           byteBuffer.position(0);
++        } else if (AstraAudioHook.CURRENT[0] != null) {
++          AstraAudioHook.CURRENT[0].onPlayout(
++              byteBuffer, sizeInBytes, audioTrack.getSampleRate(), audioTrack.getChannelCount());
+         }
+         int bytesWritten = audioTrack.write(byteBuffer, sizeInBytes, AudioTrack.WRITE_BLOCKING);
+         if (bytesWritten != sizeInBytes) {
+diff --git a/build.gradle b/build.gradle
+index 73df999..cb9c810 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -3,12 +3,10 @@ buildscript {
+     repositories {
+         mavenCentral()
+         google()
+-        maven { url 'https://developer.huawei.com/repo/' }
+     }
+     dependencies {
+         classpath 'com.android.tools.build:gradle:9.5.2'
+         classpath 'com.google.gms:google-services:4.5.0'
+-        classpath 'com.huawei.agconnect:agcp:1.9.6.301'
+         classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.8'
+         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"
+     }
 diff --git a/gradle.properties b/gradle.properties
 index bc4d48b..85bdb98 100644
 --- a/gradle.properties
@@ -371,3 +987,15 @@ index bc4d48b..85bdb98 100644
  IS_PRIVATE=false
  RELEASE_KEY_PASSWORD=android
  RELEASE_KEY_ALIAS=androidkey
+diff --git a/settings.gradle b/settings.gradle
+index 0b2d7b2..4ccfeb7 100644
+--- a/settings.gradle
++++ b/settings.gradle
+@@ -9,7 +9,6 @@ plugins {
+ 
+ include ':TMessagesProj'
+ include ':TMessagesProj_App'
+-include ':TMessagesProj_AppHuawei'
+ include ':TMessagesProj_AppHockeyApp'
+ include ':TMessagesProj_AppStandalone'
+ include ':TMessagesProj_AppTests'
