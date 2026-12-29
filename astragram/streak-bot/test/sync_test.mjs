@@ -1263,7 +1263,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   r = await plus('C', { buy: 'forever' });
   const offer = sent.find((m) => m.method === 'sendMessage' && m.chat_id === 200);
-  check('plus: forever is no longer sold', [r.status, offer.text.includes('Вместо «навсегда»'), sent.filter((m) => m.method === 'createInvoiceLink').map((m) => m.payload)], [409, true, ['plus:month:100', 'plus:year:250']]);
+  check('plus: forever is no longer sold', [r.status, offer.text.includes('12 месяцев') && !offer.text.includes('авсегда'), sent.filter((m) => m.method === 'createInvoiceLink').map((m) => m.payload)], [409, true, ['plus:month:100', 'plus:year:250']]);
   await pay(200, 'plus:year:250', 250, 'y1');
   check('plus: a year from today', Math.abs((await state('C')).until - seconds() - 365 * 86400) < 5, true);
   q("DELETE FROM plus_payments WHERE charge_id = 'y1'"); q("UPDATE plus_payments SET refunded = 0 WHERE charge_id = 'f1'"); q('UPDATE plus SET forever = 1, until = 0 WHERE tg_id = 200');
