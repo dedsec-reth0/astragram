@@ -1,5 +1,6 @@
 import KNOWLEDGE from './knowledge.txt';
 import SITE_SHELL from './site-shell.html';
+import SITE_SCENE from './site-scene.txt';
 import SITE_CLIENT from './site-client.txt';
 import SITE_ADMIN from './site-admin.txt';
 // AstraGram streak bot (Cloudflare Worker + D1).
@@ -4622,16 +4623,17 @@ const SITE_INFO = (() => {
 
 const sitePages = {};
 
-// One of the two pages: the shell with that site's own script in it, so neither holds anything of the other (the
-// file's opening note stays on the server). The script
-// is allowed by hash, so nothing a person writes can run there.
+// One of the two pages: the shell with the drop behind it and that site's own script, so neither holds anything of the
+// other (a file's opening note stays on the server). The script is allowed by hash, so nothing a person writes can run
+// there.
 async function sitePage(which) {
   if (!sitePages[which]) {
+    const script = (file) => file.replace(/^(?:\/\/.*\n)+/, '');
     const page = which === 'admin' ? SITE_ADMIN
       : SITE_CLIENT.replace('/*INFO*/null', () => JSON.stringify(SITE_INFO).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' '));
-    const html = SITE_SHELL.replace('/*PAGE*/', () => page.replace(/^(?:\/\/.*\n)+/, '')).replace('<title>AstraGram</title>', which === 'admin' ? '<title>AstraGram, админка</title><meta name="robots" content="noindex">' : '<title>AstraGram</title>');
-    const script = (html.match(/<script id="site">([\s\S]*?)<\/script>/) || [])[1] || '';
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script)));
+    const html = SITE_SHELL.replace('/*SCENE*/', () => script(SITE_SCENE)).replace('/*PAGE*/', () => script(page)).replace('<title>AstraGram</title>', which === 'admin' ? '<title>AstraGram, админка</title><meta name="robots" content="noindex">' : '<title>AstraGram</title>');
+    const code = (html.match(/<script id="site">([\s\S]*?)<\/script>/) || [])[1] || '';
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)));
     sitePages[which] = { html, hash: btoa(String.fromCharCode(...digest)) };
   }
   return new Response(sitePages[which].html, { headers: {

@@ -34,7 +34,7 @@ PART.overview = async function (put, fail) {
   var d = await overview();
   if (!d.ok) return fail(d);
   var u = d.users, a = d.activity, r = d.releases, b = d.broadcast, other = Math.max(0, u.all - u.app - u.botOnly - u.stopped);
-  var parts = [['С AstraGram', u.app, 'var(--violet)'], ['Только бот', u.botOnly, 'var(--cyan)'], ['Остановили бота', Math.min(u.stopped, u.all - u.app - u.botOnly), 'var(--red)'], ['Другие', other, '#565073']].filter(function (p) { return p[1] > 0; });
+  var parts = [['С AstraGram', u.app, 'var(--violet)'], ['Только бот', u.botOnly, 'var(--cyan)'], ['Остановили бота', Math.min(u.stopped, u.all - u.app - u.botOnly), 'var(--red)'], ['Другие', other, '#77777f']].filter(function (p) { return p[1] > 0; });
   var nums = function (list) { return h('div', { class: 'nums' }, list.map(function (x) { return h('div', null, h('b', null, num(x[0])), h('span', null, x[1])); })); };
   put(h('div', { class: 'card' }, h('h3', null, num(u.all) + ' ' + many(u.all, 'человек', 'человека', 'человек') + ' знает бот'), h('div', { class: 'split' }, parts.map(function (p) { return h('i', { style: 'flex:' + p[1] + ';background:' + p[2] }); })),
     parts.map(function (p) { return h('div', { class: 'key' }, h('i', { style: 'background:' + p[2] }), p[0], h('b', null, num(p[1]))); })),
