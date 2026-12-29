@@ -65,6 +65,10 @@ private struct AstraPlusState: Equatable {
         self.look.isFirst = object["first"] as? Bool == true ? true : nil
     }
 
+    func store(accountPeerId: EnginePeer.Id) {
+        AstraPlus.setActive(until: self.isActive ? self.until : nil, isForever: self.isActive && self.isForever, accountPeerId: accountPeerId)
+    }
+
     var canBuyYear: Bool {
         return self.isOnSale && !self.isForever && !self.isPaidAhead
     }
@@ -73,6 +77,41 @@ private struct AstraPlusState: Equatable {
     var canBuyMonth: Bool {
         return self.canBuyYear && !self.renews
     }
+}
+
+/// Runs `action` for an account with Plus. Without it says what `feature` is and offers Plus. Main queue only.
+func astraWithPlus(context: AccountContext, title: String, text: String, action: @escaping () -> Void) {
+    let accountPeerId = context.account.peerId
+    if AstraPlus.isActive(accountPeerId: accountPeerId) {
+        action()
+        return
+    }
+    let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    let offer: () -> Void = {
+        astraConfirm(context: context, title: title, text: text, action: strings.plusOpen, isDestructive: false, confirmed: {
+            (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(astraPlusController(context: context))
+        })
+    }
+    guard AstraStreakBot.isAvailable, AstraStreakBot.isLinked(accountPeerId: accountPeerId) else {
+        offer()
+        return
+    }
+    AstraStreakBot.publicRequest(path: "/api/plus", accountPeerId: accountPeerId, body: [:], withErrors: true, completion: { object, status in
+        Queue.mainQueue().async {
+            if let state = object.flatMap(AstraPlusState.init) {
+                state.store(accountPeerId: accountPeerId)
+                if state.isActive {
+                    action()
+                } else {
+                    offer()
+                }
+            } else if status == 401 {
+                offer()
+            } else {
+                astraToast(context: context, strings.plusFailed)
+            }
+        }
+    })
 }
 
 /// The screen's work with the server. Main queue only.
@@ -136,6 +175,7 @@ private final class AstraPlusModel {
         self.statePromise.set(state)
         self.isLinked.set(true)
 
+        state.store(accountPeerId: accountPeerId)
         let first = AstraPlusLook(isFirst: state.look.isFirst)
         AstraPlus.setLook(state.isActive ? state.look : first, userId: accountPeerId.id._internalGetInt64Value(), accountPeerId: accountPeerId)
         if state.isActive {
@@ -894,6 +934,7 @@ public func astraPlusController(context: AccountContext) -> ViewController {
         } else if isLinked {
             about += "\n\n" + strings.plusLoading
         }
+        about += "\n\n" + strings.plusTalk
 
         let background: String
         if let media = look.media {

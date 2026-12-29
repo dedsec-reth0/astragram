@@ -14,6 +14,8 @@ import ChatControllerInteraction
 import ChatSendAudioMessageContextPreview
 import TelegramUIPreferences
 import ChatTextInputPanelNode
+import TextFormat
+import AstraGramUI
 
 extension ChatSendMessageEffect {
     convenience init(_ effect: ChatSendMessageActionSheetController.SendParameters.Effect) {
@@ -257,6 +259,28 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                 }
             }
             
+            // AstraGram: another text inside this one. Only a plain text message can carry it.
+            var astraHideText: (title: String, open: () -> Void)?
+            let astraCover = (textInputView.attributedText?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if mediaPreview == nil, !astraCover.isEmpty, chatComposerSendRoute(content: selfController.presentationInterfaceState.interfaceState.composeInputState.content, isNewMessage: true, sendWithoutFormatting: false) != .rich {
+                if case .customChatContents = selfController.presentationInterfaceState.subject {
+                } else {
+                    astraHideText = (AstraStrings(selfController.presentationData.strings).doubleBottomWrite, { [weak selfController] in
+                        // Once the menu has put the text back into the field.
+                        Queue.mainQueue().after(0.4) {
+                            guard let selfController else {
+                                return
+                            }
+                            astraComposeDoubleBottom(context: selfController.context, cover: astraCover, send: { [weak selfController] tail in
+                                selfController?.presentPaidMessageAlertIfNeeded(count: 1, completion: { [weak selfController] postpone in
+                                    selfController?.chatDisplayNode.astraSendCurrentMessage(tail: tail, postpone: postpone)
+                                })
+                            })
+                        }
+                    })
+                }
+            }
+
             let controller = makeChatSendMessageActionSheetController(
                 initialData: initialData,
                 context: selfController.context,
@@ -284,7 +308,8 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                     hasTimers: false,
                     sendPaidMessageStars: selfController.presentationInterfaceState.sendPaidMessageStars,
                     isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false,
-                    aiRewrite: aiRewrite
+                    aiRewrite: aiRewrite,
+                    astraHideText: astraHideText
                 )),
                 hasEntityKeyboard: hasEntityKeyboard,
                 gesture: gesture,

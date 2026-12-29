@@ -1374,6 +1374,17 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        // AstraGram: the other text inside a message with a second bottom. First, since the message was held for it.
+        if let secret = AstraDoubleBottom.secret(in: message.text) {
+            actions.append(.action(ContextMenuActionItem(text: AstraStrings(chatPresentationInterfaceState.strings).doubleBottomRead, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Eye"), color: theme.actionSheet.primaryTextColor)
+            }, action: { c, _ in
+                c?.dismiss(completion: {
+                    astraShowDoubleBottom(context: context, secret: secret, canCopy: !(chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()))
+                })
+            })))
+        }
+
         // AstraGram: the saved earlier versions of an edited message. A hidden edit mark is not an edit: the server sets
         // one when a reaction or a button changes, and the text stays as it was.
         if message.attributes.contains(where: { ($0 as? EditedMessageAttribute)?.isHidden == false }) {

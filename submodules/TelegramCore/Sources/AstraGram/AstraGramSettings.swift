@@ -269,6 +269,8 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     /// Bots' interactive messages (HTML widgets run by a JavaScript engine inside the bubble). Off: they show as
     /// unsupported media with their caption, and no bot code runs on the phone.
     public var botWidgets: Bool = true
+    /// A dot next to the time of a message with a second bottom (`AstraDoubleBottom`), so that one sees there is one.
+    public var doubleBottomMark: Bool = true
     /// Hide stickers sent by other people.
     public var hideStickersFromOthers: Bool
     /// Hide GIFs sent by other people.
@@ -666,6 +668,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.keyboardSuggestions = try container.decodeIfPresent(Bool.self, forKey: .keyboardSuggestions) ?? d.keyboardSuggestions
         self.serverConnection = try container.decodeIfPresent(Bool.self, forKey: .serverConnection) ?? d.serverConnection
         self.botWidgets = try container.decodeIfPresent(Bool.self, forKey: .botWidgets) ?? d.botWidgets
+        self.doubleBottomMark = try container.decodeIfPresent(Bool.self, forKey: .doubleBottomMark) ?? d.doubleBottomMark
         self.hideStickersFromOthers = try container.decodeIfPresent(Bool.self, forKey: .hideStickersFromOthers) ?? d.hideStickersFromOthers
         self.hideGifsFromOthers = try container.decodeIfPresent(Bool.self, forKey: .hideGifsFromOthers) ?? d.hideGifsFromOthers
         self.messageTemplates = try container.decodeIfPresent([String].self, forKey: .messageTemplates) ?? d.messageTemplates

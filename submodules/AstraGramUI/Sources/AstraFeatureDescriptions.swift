@@ -140,6 +140,7 @@ extension AstraStrings {
         case 194: return ru ? "Сохраняет сразу много фото, видео и файлов из выбранного чата." : "Saves many photos, videos and files from a chosen chat at once."
         case 195: return ru ? "Чаты, которых не видно в списке, поиске и уведомлениях. Открываются по Face ID, Touch ID или коду устройства." : "Chats left out of the list, search and notifications. They open with Face ID, Touch ID or the device passcode."
         case 217: return ru ? "Код, который открывает AstraGram без выбранных чатов." : "A code that opens AstraGram without the chosen chats."
+        case 218: return ru ? "Маленькая точка у времени сообщения, внутри которого спрятан другой текст. Видна только в AstraGram. Без неё прочитать можно так же: удерживайте сообщение." : "A small dot by the time of a message with another text hidden inside. It shows only in AstraGram. Without it you can still read the text: hold the message."
         case 204: return ru ? "Как установить AstraGram и продлить подпись, чтобы приложение не перестало открываться." : "How to install AstraGram and refresh its signature so the app keeps opening."
         case 206: return ru ? "Кнопка в меню вложений: отправляет видео из галереи как кружок." : "A button in the attachment menu that sends a video from the gallery as a round video message."
         case 207: return ru ? "Показывает каналы и чаты, которые Telegram скрывает только в версии из App Store." : "Shows channels and chats that Telegram hides only in the App Store version."

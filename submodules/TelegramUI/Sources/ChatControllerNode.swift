@@ -204,6 +204,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     let controllerInteraction: ChatControllerInteraction
     private weak var controller: ChatControllerImpl?
     private var astraMessageSendConfirmed = false
+    /// AstraGram: the second bottom (`AstraDoubleBottom`) of the message being sent; set only during that call, so a send
+    /// that does not go through cannot leave it to another message.
+    private var astraSecretTail: String?
     /// AstraGram: a message in the field is being translated before it is sent.
     private var astraTranslatingInput = false
     
@@ -5594,6 +5597,16 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
     }
 
+    /// AstraGram: sends the message in the field with `tail` (`AstraDoubleBottom`) at its end.
+    func astraSendCurrentMessage(tail: String, postpone: Bool) {
+        self.astraSecretTail = tail
+        // The text was typed into its own prompt: nothing more to confirm.
+        self.astraMessageSendConfirmed = true
+        self.sendCurrentMessage(silentPosting: false, postpone: postpone)
+        self.astraMessageSendConfirmed = false
+        self.astraSecretTail = nil
+    }
+
     func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, completion: @escaping () -> Void = {}) {
         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
             return
@@ -5634,7 +5647,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         if self.astraTranslatingInput {
             return
         }
-        if scheduleTime == nil, let peerId = self.chatLocation.peerId, let toLang = AstraOutgoingTranslation.language(peerId: peerId), let controller = self.controller {
+        if self.astraSecretTail == nil, scheduleTime == nil, let peerId = self.chatLocation.peerId, let toLang = AstraOutgoingTranslation.language(peerId: peerId), let controller = self.controller {
             var state = self.chatPresentationInterfaceState
             if let panel = self.textInputPanelNode {
                 state = state.updatedInterfaceState { $0.withUpdatedEffectiveInputState(panel.inputTextState) }
@@ -5927,7 +5940,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             
             let trimmedInputText = effectiveInputText.string.trimmingCharacters(in: .whitespacesAndNewlines)
             let peerId = effectivePresentationInterfaceState.chatLocation.peerId
-            if peerId?.namespace != Namespaces.Peer.SecretChat, let interactiveEmojis = self.interactiveEmojis, interactiveEmojis.emojis.contains(trimmedInputText), effectiveInputText.attribute(ChatTextInputAttributes.customEmoji, at: 0, effectiveRange: nil) == nil {
+            if self.astraSecretTail == nil, peerId?.namespace != Namespaces.Peer.SecretChat, let interactiveEmojis = self.interactiveEmojis, interactiveEmojis.emojis.contains(trimmedInputText), effectiveInputText.attribute(ChatTextInputAttributes.customEmoji, at: 0, effectiveRange: nil) == nil {
                 messages.append(.message(text: "", attributes: [], inlineStickers: [:], mediaReference: AnyMediaReference.standalone(media: TelegramMediaDice(emoji: trimmedInputText)), threadId: self.chatLocation.threadId, replyToMessageId: self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
             } else {
                 
@@ -5989,8 +6002,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     // Markdown conversion, trim, the 4096 split and each piece's entities:
                     // `chatComposerTextMessages` (TextFormat), shared with the composer harness's send-path oracle.
                     let textMessages = chatComposerTextMessages(effectiveInputText: effectiveInputText, businessLinkSetup: isBusinessLinkSetup)
-                    for (text, entities) in textMessages.pieces {
+                    for (index, (text, entities)) in textMessages.pieces.enumerated() {
                         do {
+                            // AstraGram: after the text, so its formatting stays in place.
+                            let astraTail = index == textMessages.pieces.count - 1 ? self.astraSecretTail ?? "" : ""
                             var attributes: [MessageAttribute] = []
                             if !entities.isEmpty {
                                 attributes.append(TextEntitiesMessageAttribute(entities: entities))
@@ -6019,7 +6034,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 bubbleUpEmojiOrStickersets.removeAll()
                             }
                             
-                            messages.append(.message(text: text.string, attributes: attributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: self.chatLocation.threadId, replyToMessageId: self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets))
+                            messages.append(.message(text: text.string + astraTail, attributes: attributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: self.chatLocation.threadId, replyToMessageId: self.chatPresentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets))
                             mediaReference = nil
                         }
                     }

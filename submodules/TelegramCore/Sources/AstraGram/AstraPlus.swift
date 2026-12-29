@@ -260,6 +260,28 @@ public enum AstraPlus {
         AstraOwnProfile.notifyChanged()
     }
 
+    private static func activeKey(_ accountPeerId: PeerId) -> String {
+        return "astragram.plus.until.\(accountPeerId.toInt64())"
+    }
+
+    /// Whether the account had Plus running now when the server was last asked; `AstraPlus.look` cannot tell, since the
+    /// owner may wear nothing.
+    public static func isActive(accountPeerId: PeerId) -> Bool {
+        return UserDefaults.standard.double(forKey: AstraPlus.activeKey(accountPeerId)) > Date().timeIntervalSince1970
+    }
+
+    /// `until`: nil without Plus. Plus for good is asked about again in a month, as everything else the server may change.
+    public static func setActive(until: Int32?, isForever: Bool, accountPeerId: PeerId) {
+        let key = AstraPlus.activeKey(accountPeerId)
+        if isForever {
+            UserDefaults.standard.set(Date().timeIntervalSince1970 + 30.0 * 86400.0, forKey: key)
+        } else if let until {
+            UserDefaults.standard.set(Double(until), forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
     public static func look(peerId: PeerId, accountPeerId: PeerId) -> AstraPlusLook? {
         guard peerId.namespace == Namespaces.Peer.CloudUser else {
             return nil

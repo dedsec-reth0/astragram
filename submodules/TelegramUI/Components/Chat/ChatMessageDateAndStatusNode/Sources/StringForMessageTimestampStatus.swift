@@ -258,6 +258,11 @@ public func stringForMessageTimestampStatus(
         }
     }
     
+    // AstraGram: a message with another text inside has a dot here, for those who know what it means.
+    if AstraGramSettings.current.doubleBottomMark && AstraDoubleBottom.secret(in: message.text) != nil {
+        dateText = "· \(dateText)"
+    }
+
     // AstraGram anti-delete: a message the server deleted but AstraGram kept is marked next to its time.
     if message.astraDeletedAt != nil {
         let mark = AstraGramSettings.current.deletedMark.trimmingCharacters(in: .whitespacesAndNewlines)

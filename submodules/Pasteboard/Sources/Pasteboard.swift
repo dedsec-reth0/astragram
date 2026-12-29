@@ -329,7 +329,11 @@ public func messageTextPasteboardItem(_ text: String, entities: [MessageTextEnti
 }
 
 public func storeMessageTextInPasteboard(_ text: String, entities: [MessageTextEntity]?) {
-    UIPasteboard.general.items = [messageTextPasteboardItem(text, entities: entities)]
+    // AstraGram: what is copied is what one sees, without a second bottom: pasted elsewhere, it would go along unnoticed.
+    let visible = AstraDoubleBottom.visible(text)
+    // The formatting is by offsets: it stays right only where nothing was taken from the middle.
+    let isSameStart = text.utf16.starts(with: visible.utf16)
+    UIPasteboard.general.items = [messageTextPasteboardItem(visible, entities: isSameStart ? entities : nil)]
 }
 
 public func storeAttributedTextInPasteboard(_ text: NSAttributedString) {

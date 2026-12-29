@@ -604,7 +604,20 @@ public struct AstraStrings {
     public var ownProfilePhonePrice: String { t("Цена номера", "Number Price") }
     public var ownProfileGiftPrice: String { t("Цена подарка", "Gift Price") }
     public var ownProfilePriceHint: String { t("Сколько TON, например 4100. Видно только вам, с подписью AstraGram. Пустое поле уберёт цену.", "How many TON, such as 4100. Only you see it, with AstraGram's name. An empty field takes the price off.") }
+    // A message with a second bottom.
+    public var doubleBottom: String { t("Двойное дно", "Double Bottom") }
+    public var doubleBottomWrite: String { t("Спрятать другой текст", "Hide Another Text") }
+    public var doubleBottomRead: String { t("Прочитать спрятанное", "Read the Hidden Text") }
+    public var doubleBottomMark: String { t("Точка у «Двойного дна»", "Dot for Double Bottom") }
+    public var doubleBottomPlaceholder: String { t("Спрятанный текст", "Hidden text") }
+    public func doubleBottomPrompt(cover: String) -> String { t("Все увидят «\(cover)». Спрятанное прочитают в AstraGram, если удержат сообщение.", "Everyone sees “\(cover)”. In AstraGram the hidden text is read by holding the message.") }
+    /// Said once: what it hides from, and what not.
+    public var doubleBottomNote: String { t("Это прячет текст от тех, кто смотрит в экран, и от обычного Telegram. Это не шифрование: кто знает способ, сможет прочитать. При пересылке спрятанное уходит вместе с сообщением.", "This hides the text from anyone looking at the screen and from the regular Telegram app. It is not encryption: someone who knows the method can read it. When forwarded, the hidden text goes along.") }
+    public var doubleBottomTooLong: String { t("Не помещается в одно сообщение. Сократите текст", "It doesn't fit in one message. Make the text shorter") }
+    public var doubleBottomNeedsPlus: String { t("Обычное сообщение, внутри которого другой текст. Читают его все с AstraGram бесплатно, а прятать можно с AstraGram Plus.", "An ordinary message with another text inside. Everyone with AstraGram reads it for free; hiding one takes AstraGram Plus.") }
     // AstraGram Plus.
+    public var plusOpen: String { t("Открыть Plus", "Open Plus") }
+    public var plusTalk: String { t("В чатах: «Двойное дно». Напишите обычное сообщение, удержите кнопку отправки и выберите «Спрятать другой текст».", "In chats: Double Bottom. Write an ordinary message, hold the send button and pick “Hide Another Text”.") }
     public var plus: String { "AstraGram Plus" }
     public var plusAbout: String { t("Оформление профиля, которое видят все с AstraGram. В обычном Telegram его не видно. Попробуйте ниже, как это выглядит: до покупки видите только вы.", "A profile look everyone with AstraGram sees. It does not show in the regular Telegram app. Try it below: until you buy it, only you see it.") }
     public var plusActiveForever: String { t("У вас Plus навсегда. Спасибо! Оформление видят все с AstraGram.", "You have Plus forever. Thank you! Everyone with AstraGram sees your look.") }
