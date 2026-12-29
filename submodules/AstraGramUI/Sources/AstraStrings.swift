@@ -600,6 +600,7 @@ public struct AstraStrings {
     public var plusGiftMonth: String { t("1 месяц", "1 Month") }
     public var plusGiftYear: String { t("12 месяцев", "12 Months") }
     public func plusGiftFor(_ price: String) -> String { t("Подарить за \(price)", "Give for \(price)") }
+    public var plusGiftOnlyPeople: String { t("Plus можно подарить только человеку: не боту и не удалённому аккаунту", "Plus can only be given to a person, not to a bot or a deleted account") }
     public var plusGiftHint: String { t("Оплачивается один раз, само не продлевается. Если Plus уже есть, подарок добавит время. В первые 3 дня звёзды можно вернуть на экране AstraGram Plus, один раз на аккаунт.", "Paid once, does not renew. If they already have Plus, the gift adds time. In the first 3 days you can take the Stars back on the AstraGram Plus screen, once per account.") }
     public func plusGiftDone(_ name: String) -> String { t("Plus подарен! Получатель: \(name)", "Plus is given to \(name)!") }
     public func plusRefundGift(_ stars: Int) -> String { t("Вернуть \(stars) ⭐️ за подарок", "Refund \(stars) ⭐️ for the Gift") }
@@ -691,6 +692,7 @@ public struct AstraStrings {
     public var plusTerms: String { t("Условия", "Terms") }
     public var plusCancel: String { t("Отключить продление", "Turn Renewal Off") }
     public var plusCancelText: String { t("Plus будет работать до конца оплаченного месяца.", "Plus works until the end of the paid month.") }
+    public var plusCancelTextGifted: String { t("Списаний больше не будет. Plus будет работать до конца оплаченного месяца, а за ним пойдёт подаренное время.", "There will be no more payments. Plus works until the end of the paid month, and the gifted time follows it.") }
     public var plusCanceled: String { t("Продление отключено", "Renewal is off") }
     public func plusRefund(_ stars: Int) -> String { t("Вернуть \(stars) ⭐️", "Refund \(stars) ⭐️") }
     public var plusRefundText: String { t("Звёзды вернутся вам. Вернуть самому можно один раз на аккаунт.", "The Stars come back to you. You can do this once per account.") }

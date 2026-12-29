@@ -18,11 +18,12 @@ private func astraPlusStrings(_ context: AccountContext) -> AstraStrings {
 func astraPickPlusGift(context: AccountContext, push: (ViewController) -> Void) {
     let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyPrivateChats, .excludeBots, .excludeSavedMessages, .excludeSecretChats, .excludeRecent, .doNotSearchMessages], hasContactSelector: false, title: astraPlusStrings(context).plusGift))
     picker.peerSelected = { [weak picker] peer, _ in
-        picker?.dismiss()
-        // A person, not a bot or Telegram's service account.
-        guard case let .user(user) = peer, user.botInfo == nil, peer.id != context.account.peerId, peer.id.id._internalGetInt64Value() != 777000 else {
+        // A person: not a bot, Telegram's service account or a deleted one. The list stays open to pick another.
+        guard case let .user(user) = peer, user.botInfo == nil, !peer.isDeleted, peer.id != context.account.peerId, peer.id.id._internalGetInt64Value() != 777000 else {
+            astraToast(context: context, astraPlusStrings(context).plusGiftOnlyPeople)
             return
         }
+        picker?.dismiss()
         // After the picker has gone.
         Queue.mainQueue().after(0.4, {
             astraOpenPlusGift(context: context, peer: peer)
@@ -253,7 +254,7 @@ private final class AstraPlusGiftController: UIViewController {
         var body = body
         body["giftTo"] = self.peerId
         body["lang"] = self.presentationData.strings.baseLanguageCode.astraUsesRussianTexts ? "ru" : "en"
-        AstraStreakBot.publicRequest(path: "/api/plus", accountPeerId: self.context.account.peerId, body: body, completion: { object, status in
+        AstraStreakBot.publicRequest(path: "/api/plus", accountPeerId: self.context.account.peerId, body: body, withErrors: true, completion: { object, status in
             Queue.mainQueue().async {
                 completion(object, status)
             }
@@ -290,7 +291,8 @@ private final class AstraPlusGiftController: UIViewController {
             self.footer.text = self.strings.plusGiftHint
         case let .ready(offer):
             self.options.isHidden = false
-            let discount = 100 - offer.year * 100 / (offer.month * 12)
+            // Rounded down: never more than it is.
+            let discount = (offer.month * 12 - offer.year) * 100 / (offer.month * 12)
             self.yearOption.update(title: self.strings.plusGiftYear, price: "\(offer.year) ⭐️", discount: discount > 0 ? "−\(discount)%" : nil, isSelected: self.isYear)
             self.monthOption.update(title: self.strings.plusGiftMonth, price: "\(offer.month) ⭐️", discount: nil, isSelected: !self.isYear)
             self.footer.text = self.strings.plusGiftHint
@@ -359,7 +361,9 @@ private final class AstraPlusGiftController: UIViewController {
                 displaysProgress: isLoading,
                 action: { [weak self] in
                     self?.proceed()
-                }
+                },
+                // The "#" is drawn as a star.
+                accessibility: ComponentAccessibility(label: title.replacingOccurrences(of: "# ", with: "⭐️ "))
             )),
             environment: {},
             containerSize: self.buttonView.bounds.size
