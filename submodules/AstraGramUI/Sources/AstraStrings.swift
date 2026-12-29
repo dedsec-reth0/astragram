@@ -616,9 +616,44 @@ public struct AstraStrings {
     public var doubleBottomNext: String { t("Продолжить", "Continue") }
     public var doubleBottomTooLong: String { t("Не помещается в одно сообщение. Сократите текст", "It doesn't fit in one message. Make the text shorter") }
     public var doubleBottomNeedsPlus: String { t("Обычное сообщение, внутри которого другой текст. Читают его все с AstraGram бесплатно, а прятать можно с AstraGram Plus.", "An ordinary message with another text inside. Everyone with AstraGram reads it for free; hiding one takes AstraGram Plus.") }
+    // Ask Your Chats.
+    public var askChats: String { t("Спроси свои чаты", "Ask Your Chats") }
+    public var askThisChat: String { t("Спросить этот чат", "Ask This Chat") }
+    public var askPlaceholder: String { t("Что найти?", "What are you looking for?") }
+    public var askFind: String { t("Найти", "Find") }
+    public var askAbout: String { t("Спросите своими словами. AstraGram найдёт ответ в сообщениях, а если прочитать голосовые и фото, то и в них.", "Ask in your own words. AstraGram finds the answer in messages, and in voice messages and photos once they are read.") }
+    public var askExamplesHeader: String { t("НАПРИМЕР", "FOR EXAMPLE") }
+    public func askExamples(oneChat: Bool) -> [String] {
+        if oneChat {
+            return isRussian ? ["Какой адрес?", "Когда день рождения?", "Какой пароль от вайфая?"] : ["What is the address?", "When is the birthday?", "What is the wifi password?"]
+        }
+        return isRussian ? ["Когда у Вани день рождения?", "Где тот адрес?", "Какой пароль от вайфая?"] : ["When is Anna's birthday?", "Where is that address?", "What is the wifi password?"]
+    }
+    public var askResultsHeader: String { t("ОТВЕТЫ", "ANSWERS") }
+    public var askSearching: String { t("Ищу…", "Searching…") }
+    public var askNothing: String { t("Ничего не нашлось. Попробуйте другие слова или прочитайте голосовые и фото ниже.", "Nothing found. Try other words, or read voice messages and photos below.") }
+    public var askTooShort: String { t("Напишите, что искать", "Write what to look for") }
+    public func askWish(_ day: String) -> String { t("Поздравляли \(day)", "Congratulated on \(day)") }
+    public var askVoice: String { t("голосовое", "voice message") }
+    public var askPhoto: String { t("на фото", "on a photo") }
+    public var askReadHeader: String { t("ГОЛОСОВЫЕ И ФОТО", "VOICE MESSAGES AND PHOTOS") }
+    public var askRead: String { t("Прочитать голосовые и фото", "Read Voice Messages and Photos") }
+    public var askCounting: String { t("Считаю сообщения… Остановить", "Counting messages… Stop") }
+    public func askReading(done: Int, total: Int) -> String { t("Прочитано \(done) из \(total). Остановить", "\(done) of \(total) read. Stop") }
+    public func askReadOn(left: Int) -> String { t("Продолжить, осталось \(left)", "Continue, \(left) left") }
+    public var askReadAll: String { t("Прочитать новые", "Read New Ones") }
+    public var askForget: String { t("Забыть прочитанное", "Forget What Was Read") }
+    public var askForgetConfirm: String { t("AstraGram сотрёт с этого iPhone всё, что прочитал в голосовых и на фото. Сами сообщения останутся.", "AstraGram erases from this iPhone everything it read in voice messages and photos. The messages themselves stay.") }
+    public func askReadFooter(oneChat: Bool, count: Int) -> String {
+        let scope = oneChat ? t("Последние голосовые и фото этого чата.", "The latest voice messages and photos of this chat.") : t("Последние голосовые и фото из 20 недавних личных чатов. Чтобы прочитать больше в одном чате, откройте профиль человека, «…» и «Спросить этот чат».", "The latest voice messages and photos of 20 recent private chats. To read more of one chat, open the person's profile, “…” and “Ask This Chat”.")
+        let read = count > 0 ? t(" Уже прочитано: \(count).", " Read so far: \(count).") : ""
+        return scope + read + t(" Читает сам iPhone, прочитанное хранится только на нём. Пока экран открыт, чтение продолжается.", " The iPhone reads them itself and keeps the text only here. Reading goes on while this screen is open.")
+    }
+    public func askTrial(left: Int) -> String { t("Бесплатных вопросов осталось: \(left). Дальше с AstraGram Plus.", "Free questions left: \(left). After that, with AstraGram Plus.") }
+    public var askNeedsPlus: String { t("Спросите своими словами, и AstraGram найдёт ответ в сообщениях, голосовых и на фото. Бесплатные вопросы закончились, дальше это часть AstraGram Plus.", "Ask in your own words, and AstraGram finds the answer in messages, voice messages and photos. The free questions are used up; from here it is part of AstraGram Plus.") }
     // AstraGram Plus.
     public var plusOpen: String { t("Открыть Plus", "Open Plus") }
-    public var plusTalk: String { t("В чатах: «Двойное дно». Напишите обычное сообщение, удержите кнопку отправки и выберите «Спрятать другой текст».", "In chats: Double Bottom. Write an ordinary message, hold the send button and pick “Hide Another Text”.") }
+    public var plusTalk: String { t("В чатах: «Двойное дно». Напишите обычное сообщение, удержите кнопку отправки и выберите «Спрятать другой текст».\n\n«Спроси свои чаты»: ищет ответ в переписке, голосовых и на фото. Открывается в настройках AstraGram и в меню «…» профиля.", "In chats: Double Bottom. Write an ordinary message, hold the send button and pick “Hide Another Text”.\n\nAsk Your Chats: finds the answer in messages, voice messages and photos. It is in AstraGram settings and in the “…” menu of a profile.") }
     public var plus: String { "AstraGram Plus" }
     public var plusAbout: String { t("Оформление профиля, которое видят все с AstraGram. В обычном Telegram его не видно. Попробуйте ниже, как это выглядит: до покупки видите только вы.", "A profile look everyone with AstraGram sees. It does not show in the regular Telegram app. Try it below: until you buy it, only you see it.") }
     public var plusActiveForever: String { t("У вас Plus навсегда. Спасибо! Оформление видят все с AstraGram.", "You have Plus forever. Thank you! Everyone with AstraGram sees your look.") }

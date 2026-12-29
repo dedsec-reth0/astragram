@@ -425,6 +425,7 @@ public final class AstraMessageStore {
         self.execute("CREATE INDEX IF NOT EXISTS edit_history_message ON edit_history(peer_id, namespace, message_id)")
         self.createStreakTables()
         self.createHiddenEventsTable()
+        self.createAskTable()
     }
 
     func execute(_ sql: String) {
@@ -816,6 +817,7 @@ public final class AstraMessageStore {
             self.deleteRecords(postbox: account.postbox, where: condition)
             self.execute("DELETE FROM edit_history WHERE \(condition)")
             self.execute("DELETE FROM hidden_events WHERE \(condition)")
+            self.execute("DELETE FROM ask_texts WHERE \(condition)")
             let _ = self.previousTexts.swap([:])
             self.execute("VACUUM")
             self.changesPipe.putNext(Void())
