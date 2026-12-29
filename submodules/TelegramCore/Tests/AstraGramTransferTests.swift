@@ -9,7 +9,7 @@ final class AstraGramTransferTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        for id: Int64 in 987654401 ... 987654404 {
+        for id: Int64 in 987654401 ... 987654405 {
             UserDefaults.standard.removeObject(forKey: "astragram.gramTransfers.\(self.peer(id).toInt64())")
             UserDefaults.standard.removeObject(forKey: "astragram.ownProfile.\(self.peer(id).toInt64())")
         }
@@ -55,7 +55,7 @@ final class AstraGramTransferTests: XCTestCase {
 
     /// The income moved to the wallet is a line of its history, and only once.
     func testWithdrawal() {
-        let account = self.peer(987654403)
+        let account = self.peer(987654405)
         XCTAssertNil(AstraGramTransfer.withdraw(date: 1, accountPeerId: account))
         AstraOwnProfile.update(accountPeerId: account, { values in
             values.nanograms = 30
