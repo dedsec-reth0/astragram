@@ -757,7 +757,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                     if a === self.dragged || b === self.dragged || a.isReturning || b.isReturning {
                         continue
                     }
-                    let sum = (limits[i] + limits[j]) * 1.12
+                    let sum = (limits[i] + limits[j]) * 1.22
                     let distance = hypot(a.position.x - b.position.x, a.position.y - b.position.y)
                     if sum > distance {
                         limits[i] *= distance / sum
@@ -922,29 +922,34 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         }
         // The widest part of the header with enough room to go there and back.
         let isCentral = self.hasAvatar && abs(center.x - area.midX) < area.width * 0.2
-        let neededHeight: CGFloat = isCentral ? 44.0 : 66.0
-        var best = 0 ..< columnCount
-        var bestCount = 0
-        var start: Int?
-        for index in 0 ... columnCount {
-            var fits = false
-            if index < columnCount {
-                fits = columns[index].bottom - columns[index].top >= neededHeight
-                if self.hasAvatar && !isCentral && abs(area.minX + CGFloat(index) * step - center.x) < avatarReach + 6.0 {
-                    fits = false
+        func widest(height: CGFloat) -> Range<Int>? {
+            var best: Range<Int>?
+            var start: Int?
+            for index in 0 ... columnCount {
+                var fits = false
+                if index < columnCount {
+                    fits = columns[index].bottom - columns[index].top >= height
+                    if self.hasAvatar && !isCentral && abs(area.minX + CGFloat(index) * step - center.x) < avatarReach + 6.0 {
+                        fits = false
+                    }
+                }
+                if fits {
+                    if start == nil {
+                        start = index
+                    }
+                } else if let from = start {
+                    if index - from > (best?.count ?? 0) {
+                        best = from ..< index
+                    }
+                    start = nil
                 }
             }
-            if fits {
-                if start == nil {
-                    start = index
-                }
-            } else if let from = start {
-                if index - from > bestCount {
-                    bestCount = index - from
-                    best = from ..< index
-                }
-                start = nil
-            }
+            return best
+        }
+        var best = widest(height: isCentral ? 44.0 : 66.0) ?? 0 ..< columnCount
+        // Beside a short name there is a roomy part: they do not squeeze through the strip under the name as well.
+        if !isCentral, let roomy = widest(height: 96.0), CGFloat(roomy.count) * step >= 140.0 {
+            best = roomy
         }
         let part = Array(columns[best])
         let count = part.count
