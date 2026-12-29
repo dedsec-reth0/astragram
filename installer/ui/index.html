@@ -8,19 +8,22 @@
 </head>
 <body>
 <header>
-  <img src="icon.png" alt="" width="96" height="96">
+  <nav class="glass">
+    <img src="icon.png" alt="" width="34" height="34">
+    <span>Installer</span>
+    <button id="language"></button>
+  </nav>
   <h1>AstraGram</h1>
   <p id="release"></p>
-  <button id="language" class="link"></button>
 </header>
 
 <main>
-  <section id="phone">
+  <section id="phone" class="glass">
     <h2 data-t="phone"></h2>
     <div id="phones"></div>
   </section>
 
-  <section id="account">
+  <section id="account" class="glass">
     <h2>Apple ID</h2>
     <div id="signed-in" hidden>
       <span id="email-shown"></span>
