@@ -1,4 +1,5 @@
-// The liquid chrome drop behind both sites: the shader of the AstraGram site (scene.js, branch tiktok-videos), unchanged.
+// The liquid chrome drop behind both sites: the shader of the AstraGram site (scene.js, branch tiktok-videos), with
+// its outline smoothed (`edge`): on a phone it is drawn at a low resolution.
 // It moves only at the top of the first tab; elsewhere it stands still and dimmed, so a chat or a long list costs no
 // battery. Put into site-shell.html by the server.
 (function scene() {
@@ -13,7 +14,7 @@
   if (!gl) { stage.set = function () {}; return plain(); }
   var FS = `precision highp float;
  uniform vec2 R;uniform float T;uniform vec2 MS;uniform float MO;uniform vec3 POS;uniform float SC;uniform vec2 ROT;uniform float DIM;uniform float SPIN;
- #define STEPS 56
+ #define STEPS 72
  float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
  float dot2(vec3 v){return dot(v,v);}
  float udTri(vec3 p,vec3 a,vec3 b,vec3 c){vec3 ba=b-a,pa=p-a,cb=c-b,pb=p-b,ac=a-c,pc=p-c;vec3 nor=cross(ba,ac);
@@ -58,7 +59,9 @@
   vec3 oc=ro-POS;float br=2.0*SC;float b=dot(oc,rd),c=dot(oc,oc)-br*br,h=b*b-c;
   if(h>0.&&DIM>.01){
    float t=max(-b-sqrt(h),0.),tm=-b+sqrt(h);bool hit=false;
-   for(int i=0;i<STEPS;i++){vec3 p=ro+rd*t;float d=map(p);if(d<.0015){hit=true;break;}t+=d*.85;if(t>tm)break;}
+   float px=1.3/(R.y*1.75),near=1e5,at=t,edge=1.;
+   for(int i=0;i<STEPS;i++){vec3 p=ro+rd*t;float d=map(p);if(d<.0015){hit=true;break;}if(d/t<near){near=d/t;at=t;}t+=d*.85;if(t>tm)break;}
+   if(!hit&&near<px){hit=true;t=at;edge=1.-near/px;}
    if(hit){vec3 p=ro+rd*t;vec3 n=nrm(p);vec3 r=reflect(rd,n);float fr=pow(1.-max(dot(n,-rd),0.),3.);
     vec3 e=env(r);
     col=e*(.55+.45*fr)+vec3(.02);
@@ -67,7 +70,7 @@
     vec3 paper=vec3(.86,.88,.95)*(.28+.72*dif)+vec3(.46,.40,.98)*.22*back+vec3(.22,.74,.97)*.35*fr;
     col=mix(col,paper*(.75+.25*e),smoothstep(.3,1.,MO)*.62);
     col+=vec3(1.)*pow(max(dot(r,normalize(vec3(.4,.8,.6))),0.),60.)*.8;
-    col*=DIM;}
+    col*=DIM*edge;}
   }
   // soft halo behind object (cool tones only)
   vec2 sp=POS.xy/(4.2-POS.z)*1.75;float g=length(uv-sp);
@@ -88,7 +91,7 @@
   gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
   var U = {};
   ['R', 'T', 'MS', 'MO', 'POS', 'SC', 'ROT', 'DIM', 'SPIN'].forEach(function (n) { U[n] = gl.getUniformLocation(program, n); });
-  var still = matchMedia('(prefers-reduced-motion:reduce)').matches, quality = .5, t = 5, before = 0, spent = [], mouse = [0, 0], soft = [0, 0], asked = 0;
+  var still = matchMedia('(prefers-reduced-motion:reduce)').matches, quality = .6, t = 5, before = 0, spent = [], mouse = [0, 0], soft = [0, 0], asked = 0;
   var paint = function () {
     var k = Math.min(window.devicePixelRatio || 1, 2) * quality, w = Math.max(2, Math.round(innerWidth * k)), height = Math.max(2, Math.round(innerHeight * k)), wide = innerWidth >= 900;
     if (canvas.width !== w || canvas.height !== height) { canvas.width = w; canvas.height = height; gl.viewport(0, 0, w, height); }

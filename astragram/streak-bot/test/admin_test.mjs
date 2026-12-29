@@ -1,0 +1,60 @@
+// Checks the admin's overview (POST /api/admin) on a real SQLite with the bot's schema: it must answer without waiting
+// for GitHub. No network, no secrets. usage: node astragram/streak-bot/test/admin_test.mjs
+import { createHmac } from 'node:crypto';
+import { readFile, writeFile, rm } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+
+const here = new URL('./', import.meta.url);
+const source = (await readFile(new URL('../worker.js', here), 'utf8'))
+  .replace("import KNOWLEDGE from './knowledge.txt';", "const KNOWLEDGE = '';")
+  .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';") + '\nexport { ADMIN_ID };\n';
+const copy = new URL('./worker.admin.mjs', here);
+await writeFile(copy, source);
+const { default: worker, ADMIN_ID } = await import(copy.href).finally(() => rm(copy));
+
+const db = new DatabaseSync(':memory:');
+db.exec(await readFile(new URL('../schema.sql', here), 'utf8'));
+const statement = (sql, args = []) => ({
+  bind: (...a) => statement(sql, a),
+  first: async () => db.prepare(sql).get(...args) || null,
+  all: async () => ({ results: db.prepare(sql).all(...args) }),
+  run: async () => db.prepare(sql).run(...args),
+});
+const env = { BOT_TOKEN: 'x', DB: { prepare: (sql) => statement(sql) } };
+const t = Math.floor(Date.now() / 1000);
+const body = `${ADMIN_ID}.${t + 3600}.1`;
+const pass = `${body}.${createHmac('sha256', 'x:admin').update(body).digest('hex')}`;
+db.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (1, ?, 0), (2, ?, 1)').run(t, t);
+
+let github = null;   // answers GitHub's request when called
+let asked = 0;
+globalThis.fetch = () => { asked++; return new Promise((done) => { github = done; }); };
+const releases = [{ tag_name: 'v1', name: 'AstraGram 1', published_at: new Date().toISOString(), assets: [{ name: 'a.ipa', download_count: 7 }] }];
+let later = [];
+const overview = async () => {
+  const res = await worker.fetch(new Request('https://bot.test/api/admin', { method: 'POST', body: JSON.stringify({ action: 'overview', pass }) }), env, { waitUntil: (p) => later.push(p) });
+  return res.json();
+};
+let failed = 0;
+const check = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` -> ${JSON.stringify(got)}`}`);
+};
+const age = () => db.prepare("UPDATE kv SET value = json_set(value, '$.at', ?) WHERE key = 'admin_releases'").run(t - 3600);
+
+const first = await Promise.race([overview(), new Promise((done) => setTimeout(done, 2000, null))]);
+check('answers while GitHub is silent', first && [first.ok, first.releases.ready, first.users.all, first.users.stopped, first.queued], [true, false, 2, 1, 0]);
+github(new Response(JSON.stringify(releases)));
+await Promise.all(later);
+const second = await overview();
+check('the numbers read meanwhile', [second.releases.ready, second.releases.downloads, second.releases.list.length], [true, 7, 1]);
+check('fresh numbers are not read again', asked, 1);
+age(); later = [];
+check('old numbers show at once', (await overview()).releases.downloads, 7);
+check('and are read again', asked, 2);
+github(new Response('{}', { status: 403 }));
+await Promise.all(later);
+check('a refusal keeps the last numbers', (await overview()).releases.downloads, 7);
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);
