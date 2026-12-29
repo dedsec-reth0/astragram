@@ -1234,6 +1234,12 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('plus: renewed quietly', [(await state('A')).until > seconds() + 29 * 86400, sent.some((m) => m.chat_id === 100)], [true, false]);
 
   check('plus: look and number', [(await plus('A', { look: { name: [255, 65280], badge: 'plus', frame: 'Bad Name', x: 1 }, number: 777 })).body.look, (await state('A')).number], [{ name: [255, 65280], badge: 'plus' }, 777]);
+  const layout = { avatar: 'none', name: 'right', entrance: 'type' };
+  const setLook = async (look) => (await plus('A', { look })).body.look;
+  check('plus: a layout', await setLook({ frame: 'gold', layout: { ...layout, gifts: 'Bad Name', x: 'left' } }), { frame: 'gold', layout });
+  check('plus: an older app leaves it', await setLook({ frame: 'ice' }), { frame: 'ice', layout });
+  check('plus: the usual layout again', await setLook({ frame: 'ice', layout: {} }), { frame: 'ice' });
+  await setLook({ name: [255, 65280], badge: 'plus' });
   r = await seen('C', 100);
   check('plus: others see it', [r.plus[100], r.first], [{ name: [255, 65280], badge: 'plus', number: 777 }, [100, 200]]);
 
