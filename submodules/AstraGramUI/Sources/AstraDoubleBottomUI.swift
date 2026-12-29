@@ -46,6 +46,8 @@ private func astraPromptDoubleBottom(context: AccountContext, cover: String, sen
             context: context,
             placeholder: strings.doubleBottomPlaceholder,
             characterLimit: astraDoubleBottomMaxLength,
+            // A long text scrolls inside: the buttons stay above the keyboard.
+            maxHeight: 120.0,
             isInitiallyFocused: true,
             externalState: inputState
         )))
