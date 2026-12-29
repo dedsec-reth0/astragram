@@ -22,10 +22,10 @@ function outside() { return true; }
 
 // ---- Home
 VIEWS.home = function (put) {
-  var hero = h('header', { class: 'hero' }, h('img', { src: ICON, alt: '', width: 76, height: 76 }), h('h1', null, 'AstraGram'),
-    h('p', null, me ? T('Огоньки, ответы на вопросы и поддержка. Всё, что раньше было командами бота.', 'Streaks, answers and support: everything that used to be bot commands.')
-      : T('Telegram для iPhone с режимом призрака, удалёнными сообщениями и плагинами.', 'Telegram for iPhone with ghost mode, deleted messages and plugins.')),
-    !me && h('a', { class: 'btn', href: BOT, target: '_blank', rel: 'noopener' }, icon('plane'), T('Открыть в Telegram', 'Open in Telegram')));
+  var hero = h('header', { class: 'hero' + (me ? '' : ' tall') }, h('div', { class: 'brand' }, h('img', { src: ICON, alt: '', width: 34, height: 34 }), '@infoastragram_bot'), h('h1', null, 'AstraGram'),
+    me ? h('p', null, T('Огоньки, ответы ', 'Streaks, answers '), h('b', null, T('и поддержка.', 'and support.')))
+      : h('p', null, T('Telegram для iPhone с режимом призрака, удалёнными сообщениями ', 'Telegram for iPhone with ghost mode, deleted messages '), h('b', null, T('и плагинами.', 'and plugins.'))),
+    !me && h('div', { class: 'btns' }, h('a', { class: 'btn', href: BOT, target: '_blank', rel: 'noopener' }, icon('plane'), T('Открыть в Telegram', 'Open in Telegram')), h('a', { class: 'btn quiet', href: SITE + 'install/', target: '_blank', rel: 'noopener' }, icon('load'), T('Установить', 'Install'))));
   if (!me) {
     put(hero, h('p', { class: 'muted', style: 'margin:16px 4px 0' }, T('Ваши огоньки и переписка с поддержкой видны, когда страница открыта из бота: так Telegram подтверждает, что это вы.', 'Your streaks and support chat show when the page is opened from the bot: that is how Telegram confirms it is you.')), howStreaks(), shortcuts());
     return;
