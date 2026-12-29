@@ -182,7 +182,8 @@ private func removeMessages(postbox: Postbox, network: Network, stateManager: Ac
             return .complete()
         }
     } else if isQuickReply {
-        if let threadId = operation.threadId {
+        // AstraGram: the server does not have the quick replies kept on this device.
+        if let threadId = operation.threadId, !AstraLocalQuickReplies.isLocal(Int32(clamping: threadId)) {
             var signal: Signal<Void, NoError> = .complete()
             for s in stride(from: 0, to: operation.messageIds.count, by: 100) {
                 let ids = Array(operation.messageIds[s ..< min(s + 100, operation.messageIds.count)])
@@ -437,7 +438,7 @@ private func requestClearHistory(postbox: Postbox, network: Network, stateManage
 private func _internal_clearHistory(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peer: Peer, operation: CloudChatClearHistoryOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
     if peer.id.namespace == Namespaces.Peer.CloudGroup || peer.id.namespace == Namespaces.Peer.CloudUser {
         if case .quickReplyMessages = operation.type {
-            guard let threadId = operation.threadId else {
+            guard let threadId = operation.threadId, !AstraLocalQuickReplies.isLocal(Int32(clamping: threadId)) else {
                 return .complete()
             }
             

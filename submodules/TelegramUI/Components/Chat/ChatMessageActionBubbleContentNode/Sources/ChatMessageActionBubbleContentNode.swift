@@ -263,7 +263,7 @@ public class ChatMessageActionBubbleContentNode: ChatMessageBubbleContentNode {
                 }
                 
                 // AstraGram: "Show service message time".
-                if AstraGramSettings.current.showServiceMessageTime, let currentString = updatedAttributedString, currentString.length > 0 {
+                if AstraGramSettings.current.showServiceMessageTime, item.message.timestamp > 10, let currentString = updatedAttributedString, currentString.length > 0 {
                     let mutableString = NSMutableAttributedString(attributedString: currentString)
                     let attributes = currentString.attributes(at: currentString.length - 1, effectiveRange: nil)
                     let timeText = stringForMessageTimestamp(timestamp: item.message.timestamp, dateTimeFormat: item.presentationData.dateTimeFormat, withSeconds: AstraGramSettings.current.showMessageSeconds)

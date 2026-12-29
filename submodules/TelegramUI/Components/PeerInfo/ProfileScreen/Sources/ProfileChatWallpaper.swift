@@ -18,9 +18,10 @@ func profileChatLook(context: AccountContext, peerId: EnginePeer.Id, cache: Chat
     }
     // Every change of the peer's cached data emits here: only a new theme or wallpaper may re-theme the tabs (a chat
     // theme makes a new theme object each time; the chat screen de-duplicates its inputs as well; the final review's I3).
-    let peerLook = context.engine.data.subscribe(
-        TelegramEngine.EngineData.Item.Peer.ChatTheme(id: peerId),
-        TelegramEngine.EngineData.Item.Peer.Wallpaper(id: peerId)
+    // AstraGram: a gift's theme set on this device covers the chat's own, as on the chat screen.
+    let peerLook = combineLatest(
+        AstraChatTheme.shown(over: context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.ChatTheme(id: peerId)), peerId: peerId, accountPeerId: context.account.peerId),
+        AstraChatTheme.shownWallpaper(over: context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Wallpaper(id: peerId)), peerId: peerId, accountPeerId: context.account.peerId)
     )
     |> distinctUntilChanged(isEqual: { lhs, rhs in
         return lhs.0 == rhs.0 && lhs.1 == rhs.1

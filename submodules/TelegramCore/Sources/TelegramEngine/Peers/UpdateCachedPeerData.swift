@@ -412,6 +412,17 @@ func _internal_fetchAndUpdateCachedPeerData(accountPeerId: PeerId, peerId rawPee
                                             mappedBusinessIntro = TelegramBusinessIntro(apiBusinessIntro: businessIntro)
                                         }
                                     
+                                        // AstraGram: with Local Premium the business settings are the ones kept on this device.
+                                        var shownConnectedBot = mappedConnectedBot
+                                        if peerId == accountPeerId, AstraLocalBusiness.isLocal(transaction: transaction, accountPeerId: accountPeerId) {
+                                            mappedBusinessHours = AstraLocalBusiness.shown(over: mappedBusinessHours, field: .hours, accountPeerId: accountPeerId)
+                                            mappedBusinessLocation = AstraLocalBusiness.shown(over: mappedBusinessLocation, field: .location, accountPeerId: accountPeerId)
+                                            mappedGreetingMessage = AstraLocalBusiness.shown(over: mappedGreetingMessage, field: .greeting, accountPeerId: accountPeerId)
+                                            mappedAwayMessage = AstraLocalBusiness.shown(over: mappedAwayMessage, field: .away, accountPeerId: accountPeerId)
+                                            mappedBusinessIntro = AstraLocalBusiness.shown(over: mappedBusinessIntro, field: .intro, accountPeerId: accountPeerId)
+                                            shownConnectedBot = AstraLocalBusiness.shown(over: mappedConnectedBot, field: .connectedBot, accountPeerId: accountPeerId)
+                                        }
+                                    
                                         var mappedBirthday: TelegramBirthday?
                                         if let birthday {
                                             mappedBirthday = TelegramBirthday(apiBirthday: birthday)
@@ -499,7 +510,7 @@ func _internal_fetchAndUpdateCachedPeerData(accountPeerId: PeerId, peerId rawPee
                                             .withUpdatedBusinessLocation(mappedBusinessLocation)
                                             .withUpdatedGreetingMessage(mappedGreetingMessage)
                                             .withUpdatedAwayMessage(mappedAwayMessage)
-                                            .withUpdatedConnectedBot(mappedConnectedBot)
+                                            .withUpdatedConnectedBot(shownConnectedBot)
                                             .withUpdatedBusinessIntro(mappedBusinessIntro)
                                             .withUpdatedBirthday(mappedBirthday)
                                             .withUpdatedPersonalChannel(personalChannel)

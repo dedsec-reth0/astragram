@@ -526,6 +526,10 @@ func updateChatPresentationInterfaceStateImpl(
     var forceLayout = false
     
     if var chatTitleContent = selfController.contentData?.state.chatTitleContent, let chatTitleView = selfController.chatTitleView {
+        // AstraGram: a business link's name and address as last saved: the address of one kept on this device has its text in it.
+        if case let .customChatContents(customChatContents) = selfController.subject, case let .businessLinkSetup(link) = customChatContents.kind {
+            chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(link.title ?? selfController.presentationData.strings.Business_Links_EditLinkTitle))], subtitle: link.url.replacingOccurrences(of: "https://", with: ""), isEnabled: false)
+        }
         // With the side list, the header's right avatar gives way to the list's button, so the title carries the chat's
         // icon before it: a sub-chat's peer, a topic's icon. Saved Messages shows its title alone (the list replaces "Tap
         // to view as chats"). A channel's direct messages name the channel below.

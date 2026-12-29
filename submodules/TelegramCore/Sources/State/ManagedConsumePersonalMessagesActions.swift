@@ -677,10 +677,12 @@ func synchronizeSavedMessageTags(postbox: Postbox, network: Network, peerId: Pee
                 }
                 
                 return postbox.transaction { transaction -> Void in
+                    // AstraGram: with Local Premium the tags put here are not on the server and are counted by this device.
+                    let keepsLocalTags = AstraLocalReactions.isLocal(transaction: transaction, accountPeerId: peerId)
                     if threadId == nil {
                         _internal_setSavedMessageTags(transaction: transaction, savedMessageTags: SavedMessageTags(
                             hash: 0,
-                            tags: parsedTags
+                            tags: AstraLocalReactions.mergedTags(transaction: transaction, accountPeerId: peerId, server: parsedTags)
                         ))
                     }
                     
@@ -695,7 +697,7 @@ func synchronizeSavedMessageTags(postbox: Postbox, network: Network, peerId: Pee
                         transaction.replaceMessageTagSummary(peerId: peerId, threadId: threadId, tagMask: [], namespace: Namespaces.Message.Cloud, customTag: customTag, count: Int32(tag.count), maxId: topMessageId)
                     }
                     for tag in previousTags {
-                        if !validTags.contains(tag) {
+                        if !validTags.contains(tag) && !keepsLocalTags {
                             transaction.replaceMessageTagSummary(peerId: peerId, threadId: threadId, tagMask: [], namespace: Namespaces.Message.Cloud, customTag: tag, count: 0, maxId: topMessageId)
                         }
                     }

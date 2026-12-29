@@ -1114,7 +1114,8 @@ extension PeerInfoGiftsCoverComponent.View {
         }
         // The name starts 9 points under the avatar.
         bubbles.nameTop = avatarCenter.y + component.avatarSize.height / 2.0 + 8.0
-        bubbles.keepOut = peerInfoGiftsCoverSideExclusionRects(width: availableSize.width, height: component.defaultHeight, statusBarHeight: component.statusBarHeight, topLeftButtonsSize: CGSize(width: component.astraButtonWidths.left, height: 48.0), topRightButtonsSize: CGSize(width: component.astraButtonWidths.right, height: 48.0), sideInsets: component.sideInsets)
+        // The buttons end 54 points below the status bar.
+        bubbles.keepOut = peerInfoGiftsCoverSideExclusionRects(width: availableSize.width, height: component.defaultHeight, statusBarHeight: component.statusBarHeight, topLeftButtonsSize: CGSize(width: component.astraButtonWidths.left, height: 54.0), topRightButtonsSize: CGSize(width: component.astraButtonWidths.right, height: 54.0), sideInsets: component.sideInsets)
         bubbles.frameOutset = component.astraFrameOutset
         bubbles.isUnderAvatar = component.astraIsUnderAvatar
         bubbles.update(

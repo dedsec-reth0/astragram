@@ -31,8 +31,12 @@ public final class LocalMessageTranscription {
     /// no Transcribe where this is false), with the models, a device that runs tinyasr, and no dictation killswitch. Any
     /// queue.
     public static func isEnabled(context: AccountContext, peerId: EnginePeer.Id) -> Bool {
+        return LocalMessageTranscription.isEnabled(context: context, peerId: peerId, setting: LocalMessageTranscription.settingSaysDevice(context: context))
+    }
+
+    private static func isEnabled(context: AccountContext, peerId: EnginePeer.Id, setting: Bool) -> Bool {
         return LocalMessageTranscriptionGate.isEnabled(
-            setting: LocalMessageTranscription.settingSaysDevice(context: context),
+            setting: setting,
             isSecretChat: peerId.namespace == Namespaces.Peer.SecretChat,
             killswitchValue: context.getAppConfigValue(ChatInputDictationModels.killswitchKey),
             speechToTextAllows: ChatInputDictationModels.speechToTextAllows(context: context),
@@ -44,7 +48,23 @@ public final class LocalMessageTranscription {
     /// The speech settings' switch. AstraGram: Local Premium doesn't count as Premium here, or its default (the server)
     /// would spend the few free transcriptions of an account without real Premium.
     private static func settingSaysDevice(context: AccountContext) -> Bool {
-        return ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: AstraLocalPremium.isPremiumOnServer(isPremium: context.isPremium, accountPeerId: context.account.peerId))
+        return ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: LocalMessageTranscription.isPremiumOnServer(context: context))
+    }
+
+    /// AstraGram: whether the account has real Premium, whatever Local Premium shows.
+    public static func isPremiumOnServer(context: AccountContext) -> Bool {
+        return AstraLocalPremium.isPremiumOnServer(isPremium: context.isPremium, accountPeerId: context.account.peerId)
+    }
+
+    /// AstraGram: whether Telegram's server is asked for the message first and the device writes what it can't
+    /// (`transcribeOnServer`).
+    public static func deviceIsSpare(context: AccountContext, message: EngineMessage) -> Bool {
+        return LocalTranscriptionWay.deviceIsSpare(
+            isPremiumOnServer: LocalMessageTranscription.isPremiumOnServer(context: context),
+            switchSaysDevice: LocalMessageTranscription.settingSaysDevice(context: context) || message.id.peerId.namespace == Namespaces.Peer.SecretChat,
+            deviceCanRun: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId, setting: true),
+            fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message)
+        )
     }
 
     /// AstraGram: whether the system's recognizer is asked for a message Telegram's models did not write ("Apple's
@@ -304,6 +324,30 @@ public final class LocalMessageTranscription {
             return EmptyDisposable
         }
         |> runOn(Queue.mainQueue())
+    }
+
+    /// AstraGram: seconds Telegram's server is waited for (offline it never answers).
+    private static let serverWait = 20.0
+
+    /// AstraGram: Telegram's transcription, and the device's where the server fails or doesn't answer; `.local` for both,
+    /// the text stored on the message. A text the device wrote before stays when the server fails again.
+    public func transcribeOnServer(context: AccountContext, message: EngineMessage) -> Signal<Outcome, NoError> {
+        return context.engine.messages.transcribeAudio(messageId: message.id, storesError: false)
+        |> timeout(LocalMessageTranscription.serverWait, queue: Queue.mainQueue(), alternate: .single(.error))
+        |> deliverOnMainQueue
+        |> mapToSignal { [weak self] result -> Signal<Outcome, NoError> in
+            switch result {
+            case .success:
+                LocalMessageTranscription.forgetOnDevice(context: context, messageId: message.id)
+                return .single(.local)
+            case .error:
+                guard let self, !LocalMessageTranscription.hasFinishedText(message) else {
+                    return .single(.local)
+                }
+                transcriptionLog("\(message.id.id): the server didn't transcribe it: on the device")
+                return self.transcribe(context: context, message: message)
+            }
+        }
     }
 
     // MARK: - Main queue

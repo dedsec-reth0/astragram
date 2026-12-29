@@ -168,6 +168,9 @@ func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Po
         return .immediate(.content(PendingMessageUploadedContentAndReuploadInfo(content: .forward(forwardInfo), reuploadInfo: nil, cacheReferenceKey: nil)), .text)
     } else if let contextResult = contextResult {
         return .immediate(.content(PendingMessageUploadedContentAndReuploadInfo(content: .chatContextResult(contextResult), reuploadInfo: nil, cacheReferenceKey: nil)), .text)
+    } else if media.first is TelegramMediaTodo, let listText = AstraLocalContent.listText(attributes: attributes) {
+        // AstraGram: the server refuses a checklist without Premium, it goes as a plain list.
+        return .immediate(.content(PendingMessageUploadedContentAndReuploadInfo(content: .text(listText), reuploadInfo: nil, cacheReferenceKey: nil)), .text)
     } else if let media = media.first as? TelegramMediaStory {
         return .signal(postbox.transaction { transaction -> PendingMessageUploadedContentResult in
             guard let inputPeer = transaction.getPeer(media.storyId.peerId).flatMap(apiInputPeer) else {

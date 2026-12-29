@@ -497,6 +497,8 @@ public final class PendingReactionsMessageAttribute: MessageAttribute {
     public let isLarge: Bool
     public let storeAsRecentlyUsed: Bool
     public let isTags: Bool
+    /// AstraGram: the server refused these (they take Premium), Local Premium keeps them on this device (`AstraLocalReactions`).
+    public let isLocal: Bool
     
     public var associatedPeerIds: [PeerId] {
         var peerIds: [PeerId] = []
@@ -533,12 +535,13 @@ public final class PendingReactionsMessageAttribute: MessageAttribute {
         return result
     }
     
-    public init(accountPeerId: PeerId?, reactions: [PendingReaction], isLarge: Bool, storeAsRecentlyUsed: Bool, isTags: Bool) {
+    public init(accountPeerId: PeerId?, reactions: [PendingReaction], isLarge: Bool, storeAsRecentlyUsed: Bool, isTags: Bool, isLocal: Bool = false) {
         self.accountPeerId = accountPeerId
         self.reactions = reactions
         self.isLarge = isLarge
         self.storeAsRecentlyUsed = storeAsRecentlyUsed
         self.isTags = isTags
+        self.isLocal = isLocal
     }
     
     required public init(decoder: PostboxDecoder) {
@@ -547,6 +550,7 @@ public final class PendingReactionsMessageAttribute: MessageAttribute {
         self.isLarge = decoder.decodeInt32ForKey("l", orElse: 0) != 0
         self.storeAsRecentlyUsed = decoder.decodeInt32ForKey("used", orElse: 0) != 0
         self.isTags = decoder.decodeBoolForKey("itag", orElse: false)
+        self.isLocal = decoder.decodeBoolForKey("astraLocal", orElse: false)
     }
     
     public func encode(_ encoder: PostboxEncoder) {
@@ -561,6 +565,9 @@ public final class PendingReactionsMessageAttribute: MessageAttribute {
         encoder.encodeInt32(self.isLarge ? 1 : 0, forKey: "l")
         encoder.encodeInt32(self.storeAsRecentlyUsed ? 1 : 0, forKey: "used")
         encoder.encodeBool(self.isTags, forKey: "itag")
+        if self.isLocal {
+            encoder.encodeBool(true, forKey: "astraLocal")
+        }
     }
 }
 

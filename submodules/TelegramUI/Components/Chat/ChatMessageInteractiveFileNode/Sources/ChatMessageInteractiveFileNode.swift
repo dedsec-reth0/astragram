@@ -495,7 +495,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         // (`LocalMessageTranscription`, which asks the system's recognizer for what they don't write); where they can't
         // run, the system's recognizer writes the message.
         let telegramOnDevice = LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId)
-        let astraOnDevice = !telegramOnDevice && message.id.peerId.namespace != Namespaces.Peer.SecretChat && AstraGramSettings.current.onDeviceTranscription
+        // With real Premium Telegram's server comes before the system's recognizer, and the device writes what it can't.
+        let deviceIsSpare = !telegramOnDevice && LocalMessageTranscription.deviceIsSpare(context: context, message: EngineMessage(message))
+        let astraOnDevice = !telegramOnDevice && !LocalMessageTranscription.isPremiumOnServer(context: context) && message.id.peerId.namespace != Namespaces.Peer.SecretChat && AstraGramSettings.current.onDeviceTranscription
         if !context.isPremium && !AstraGramSettings.current.onDeviceTranscription, case .inProgress = self.audioTranscriptionState {
             return
         }
@@ -540,10 +542,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
                 
-                if telegramOnDevice {
+                if telegramOnDevice || deviceIsSpare {
                     // On the device with tinyasr, never the server (the user, 2026-11-24; a secret chat always): a message the device doesn't
                     // write keeps why, which the bubble says. The job outlives this node.
-                    self.transcribeDisposable = (LocalMessageTranscription.shared.transcribe(context: context, message: EngineMessage(message))
+                    self.transcribeDisposable = ((deviceIsSpare ? LocalMessageTranscription.shared.transcribeOnServer(context: context, message: EngineMessage(message)) : LocalMessageTranscription.shared.transcribe(context: context, message: EngineMessage(message)))
                     |> deliverOnMainQueue).startStrict(next: { [weak self] outcome in
                         guard let strongSelf = self else {
                             return

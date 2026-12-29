@@ -237,7 +237,26 @@ public struct AstraStrings {
     public var registrationDate: String { t("Регистрация", "Registered") }
     public var localPremium: String { t("Локальный Premium", "Local Premium") }
     public var showRegistrationDate: String { t("Дата регистрации", "Registration Date") }
-    public var localPremiumFooter: String { t("Premium только на этом устройстве: открывает функции интерфейса, но не серверные возможности.", "Premium on this device only: unlocks interface features, not server ones.") }
+    public var localPremiumFooter: String { t("Открывает функции Premium и Telegram для бизнеса. Они работают на этом устройстве: другим эмодзи придут обычными, список дел придёт текстом. Приветствие и «нет на месте» уходят, пока AstraGram работает. Если у аккаунта есть настоящий Premium, переключатель ничего не меняет.", "Unlocks Premium features and Telegram Business. They work on this device: others get ordinary emoji and checklists as text. Greeting and away messages are sent while AstraGram is running. If the account has real Premium, the switch changes nothing.") }
+    public var hiddenMenus: String { t("Скрытые меню Telegram", "Hidden Telegram Menus") }
+    var hiddenMenuNewProfile: String { t("Новый экран профиля", "New Profile Screen") }
+    var hiddenMenuNewSettings: String { t("Новый экран настроек", "New Settings Screen") }
+    var hiddenMenuSpringSend: String { t("Пружинная отправка сообщений", "Spring Send Animation") }
+    var hiddenMenuKeepChats: String { t("Не закрывать предыдущий чат", "Keep Previous Chat Open") }
+    var hiddenMenuClearGlass: String { t("Прозрачное стекло в чате", "Clear Glass in Chats") }
+    var hiddenMenuSwitchesFooter: String { t("Эти функции есть в Telegram, но разработчики держат их выключенными, поэтому в них бывают недоделки. Новый экран настроек появится после перезапуска.", "Telegram has these but keeps them off, so some may be unfinished. The new settings screen appears after a restart.") }
+    var hiddenMenuGestures: String { t("МЕНЮ, КОТОРЫЕ ОТКРЫВАЮТСЯ ЖЕСТОМ", "MENUS OPENED BY A GESTURE") }
+    var hiddenMenuGestureList: [(title: String, text: String)] {
+        return [
+            (t("Удерживать кнопку отправки", "Hold the send button"), t("Отправка без звука, по расписанию и с эффектом.", "Send silently, on schedule or with an effect.")),
+            (t("Удерживать чат в списке", "Hold a chat in the list"), t("Просмотр чата без отметки о прочтении.", "Look into a chat without reading it.")),
+            (t("Удерживать кнопку «Назад»", "Hold the back button"), t("Список открытых перед этим чатов.", "The chats opened before this one.")),
+            (t("Удерживать вкладку «Настройки»", "Hold the Settings tab"), t("Быстрая смена аккаунта.", "Switch accounts.")),
+            (t("Десять раз нажать вкладку «Настройки»", "Tap the Settings tab ten times"), t("Меню разработчиков Telegram.", "Telegram's debug menu."))
+        ]
+    }
+    var hiddenMenuDebug: String { t("Меню разработчиков", "Debug Menu") }
+    var hiddenMenuDebugFooter: String { t("То же меню, что открывают десять нажатий на вкладку «Настройки». Оно сделано для разработчиков, на английском, и некоторые кнопки удаляют данные.", "The same menu ten taps on the Settings tab open. It is made for developers, and some of its buttons delete data.") }
     public var apiCredentials: String { t("API ID и Hash", "API ID and Hash") }
     public var viewHeader: String { t("ВИД СООБЩЕНИЙ", "MESSAGES") }
     public var wideMessages: String { t("Широкие сообщения", "Wide Messages") }
@@ -590,12 +609,25 @@ public struct AstraStrings {
     public var plusAbout: String { t("Оформление профиля, которое видят все с AstraGram. В обычном Telegram его не видно. Попробуйте ниже, как это выглядит: до покупки видите только вы.", "A profile look everyone with AstraGram sees. It does not show in the regular Telegram app. Try it below: until you buy it, only you see it.") }
     public var plusActiveForever: String { t("У вас Plus навсегда. Спасибо! Оформление видят все с AstraGram.", "You have Plus forever. Thank you! Everyone with AstraGram sees your look.") }
     public func plusActiveUntil(_ date: String, renews: Bool) -> String {
-        return renews ? t("Plus включён, следующее списание \(date). Оформление видят все с AstraGram.", "Plus is on, the next payment is on \(date). Everyone with AstraGram sees your look.") : t("Plus включён до \(date), продление отключено.", "Plus is on until \(date), renewal is off.")
+        return renews ? t("Plus включён, следующее списание \(date). Оформление видят все с AstraGram.", "Plus is on, the next payment is on \(date). Everyone with AstraGram sees your look.") : t("Plus включён до \(date), сам не продлится.", "Plus is on until \(date) and does not renew by itself.")
     }
+    /// A subscriber who was given Plus too: the gift goes on after the paid month.
+    public func plusActiveGifted(until: String, payment: String) -> String { t("Plus включён до \(until), вместе с подарком. Следующее списание \(payment). Оформление видят все с AstraGram.", "Plus is on until \(until), with the gift. The next payment is on \(payment). Everyone with AstraGram sees your look.") }
+    public var plusGift: String { t("Подарить Plus", "Give Plus as a Gift") }
+    public var plusGiftTitle: String { t("Подарить AstraGram Plus", "Give AstraGram Plus") }
+    public func plusGiftText(_ name: String) -> String { t("Кому: \(name). Значок, цвета имени, рамка, эффекты, фон профиля и личный номер.", "To: \(name). A badge, name colors, a frame, effects, a profile background and a personal number.") }
+    public var plusGiftMonth: String { t("1 месяц", "1 Month") }
+    public var plusGiftYear: String { t("12 месяцев", "12 Months") }
+    public func plusGiftFor(_ price: String) -> String { t("Подарить за \(price)", "Give for \(price)") }
+    public var plusGiftOnlyPeople: String { t("Plus можно подарить только человеку: не боту и не удалённому аккаунту", "Plus can only be given to a person, not to a bot or a deleted account") }
+    public var plusGiftHint: String { t("Оплачивается один раз, само не продлевается. Если Plus уже есть, подарок добавит время. В первые 3 дня звёзды можно вернуть на экране AstraGram Plus, один раз на аккаунт.", "Paid once, does not renew. If they already have Plus, the gift adds time. In the first 3 days you can take the Stars back on the AstraGram Plus screen, once per account.") }
+    public func plusGiftDone(_ name: String) -> String { t("Plus подарен! Получатель: \(name)", "Plus is given to \(name)!") }
+    public func plusRefundGift(_ stars: Int) -> String { t("Вернуть \(stars) ⭐️ за подарок", "Refund \(stars) ⭐️ for the Gift") }
+    public var plusRefundGiftText: String { t("Звёзды вернутся вам, а подаренное время у получателя пропадёт. Вернуть самому можно один раз на аккаунт.", "The Stars come back to you, and the recipient loses the gifted time. You can do this once per account.") }
     public func plusMonth(_ stars: Int) -> String { t("Месяц · \(stars) ⭐️", "Month · \(stars) ⭐️") }
-    public func plusForever(_ stars: Int) -> String { t("Навсегда · \(stars) ⭐️", "Forever · \(stars) ⭐️") }
-    public func plusEarly(price: Int, later: Int, left: Int) -> String { t("«Навсегда» стоит \(price) ⭐️ для первых 50 покупателей, потом \(later) ⭐️. Осталось мест: \(left).", "\"Forever\" is \(price) ⭐️ for the first 50 buyers, then \(later) ⭐️. Places left: \(left).") }
-    public var plusPaymentHint: String { t("Оплата звёздами Telegram. Месяц продлевается сам каждые 30 дней, отключить можно здесь. В первые 3 дня звёзды можно вернуть, один раз на аккаунт.", "Paid in Telegram Stars. The month renews every 30 days until you turn it off here. In the first 3 days you can take the Stars back, once per account.") }
+    public func plusYear(_ stars: Int) -> String { t("12 месяцев · \(stars) ⭐️", "12 months · \(stars) ⭐️") }
+    public func plusEarly(price: Int, later: Int, left: Int) -> String { t("12 месяцев стоят \(price) ⭐️ для первых 50 покупателей, потом \(later) ⭐️. Осталось мест: \(left).", "12 months are \(price) ⭐️ for the first 50 buyers, then \(later) ⭐️. Places left: \(left).") }
+    public var plusPaymentHint: String { t("Оплата звёздами Telegram. Месяц продлевается сам каждые 30 дней, отключить можно здесь. 12 месяцев оплачиваются один раз. В первые 3 дня звёзды можно вернуть, один раз на аккаунт.", "Paid in Telegram Stars. The month renews every 30 days until you turn it off here. 12 months are paid once. In the first 3 days you can take the Stars back, once per account.") }
     public var plusLookHeader: String { t("ОФОРМЛЕНИЕ", "LOOK") }
     public var plusBadge: String { t("Значок Plus", "Plus Badge") }
     public var plusName: String { t("Цвета имени", "Name Colors") }
@@ -610,6 +642,9 @@ public struct AstraStrings {
     public var plusEffect: String { t("Эффект", "Effect") }
     public var plusOwnColor: String { t("Свой цвет", "Custom Color") }
     public var plusMedia: String { t("Фото, GIF или видео", "Photo, GIF or Video") }
+    public var plusMediaCrop: String { t("Размер и положение", "Size and Position") }
+    public var plusMediaCropHint: String { t("Сдвигайте и растягивайте фон пальцами. Двойное нажатие вернёт обычный размер.", "Drag and pinch the background. Double-tap for the usual size.") }
+    public var plusMediaCropZoom: String { t("Размер фона", "Background size") }
     public var plusMediaPhoto: String { t("Фото", "Photo") }
     public var plusMediaVideo: String { t("Видео", "Video") }
     public var plusMediaHint: String { t("Видео на фоне идёт без звука, первые 10 секунд по кругу. Фон видят все с AstraGram и разработчик, поэтому не ставьте личное.", "A video background plays its first 10 seconds in a loop, without sound. Everyone with AstraGram and the developer can see it, so don't use anything private.") }
@@ -676,6 +711,7 @@ public struct AstraStrings {
     public var plusTerms: String { t("Условия", "Terms") }
     public var plusCancel: String { t("Отключить продление", "Turn Renewal Off") }
     public var plusCancelText: String { t("Plus будет работать до конца оплаченного месяца.", "Plus works until the end of the paid month.") }
+    public var plusCancelTextGifted: String { t("Списаний больше не будет. Plus будет работать до конца оплаченного месяца, а за ним пойдёт подаренное время.", "There will be no more payments. Plus works until the end of the paid month, and the gifted time follows it.") }
     public var plusCanceled: String { t("Продление отключено", "Renewal is off") }
     public func plusRefund(_ stars: Int) -> String { t("Вернуть \(stars) ⭐️", "Refund \(stars) ⭐️") }
     public var plusRefundText: String { t("Звёзды вернутся вам. Вернуть самому можно один раз на аккаунт.", "The Stars come back to you. You can do this once per account.") }
@@ -698,13 +734,13 @@ public struct AstraStrings {
     public var moneyOperations: String { t("Операции", "Transactions") }
     public var moneyCollectibles: String { t("Коллекционное", "Collectibles") }
     public var moneyNoOperations: String { t("Операций пока нет.", "No transactions yet.") }
-    public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки AstraGram.", "Your number and upgraded AstraGram gifts will be here.") }
+    public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки.", "Your number and upgraded gifts will be here.") }
     public var moneyFooter: String { t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram.") }
     public var moneyMayNotReachTitle: String { t("Gram могут не дойти", "The Gram may not arrive") }
     public func moneyMayNotReachText(name: String) -> String { t("AstraGram не видит, что \(name) им пользуется. В обычном Telegram придёт только текст, без карточки и без Gram на балансе. Они появятся, если открыть этот аккаунт в новой версии AstraGram с подключённым сервером.", "AstraGram does not see \(name) using it. Telegram's own app gets only a text, with no card and no Gram on a balance. They appear once this account is opened in a new version of AstraGram with the server connected.") }
     public var moneySendAnyway: String { t("Всё равно отправить", "Send Anyway") }
-    public var moneyTopUpHint: String { t("Сколько Gram добавить. Баланс виден в вашем профиле, другие пользователи AstraGram увидят его с пометкой.", "How many Gram to add. The balance shows on your profile; other AstraGram users see it marked.") }
-    public func moneySendHint(_ balance: String) -> String { t("Доступно \(balance). В чат уйдёт карточка перевода с подписью AstraGram.", "\(balance) available. The chat gets a transfer card with AstraGram's name.") }
+    public var moneyTopUpHint: String { t("Сколько Gram добавить.", "How many Gram to add.") }
+    public func moneySendHint(_ balance: String) -> String { t("Доступно \(balance).", "\(balance) available.") }
     public var moneyEmpty: String { t("Сначала пополните баланс", "Add funds first") }
     public var moneyNotEnough: String { t("На балансе столько нет", "The balance does not have that much") }
     public var moneyFailed: String { t("Не получилось отправить, Gram вернулись на баланс. Проверьте интернет и попробуйте ещё раз", "Couldn't send, the Gram is back on the balance. Check the connection and try again") }
@@ -712,6 +748,31 @@ public struct AstraStrings {
     public var moneyConnectTitle: String { t("Подключить сервер AstraGram?", "Connect the AstraGram server?") }
     public func moneyConnectText(bot: String, name: String) -> String { t("Перевод идёт через бота огоньков @\(bot) (без сообщений в его чат). Сервер получит ваш Telegram ID, ID \(name) и сумму.", "The transfer goes through the streak bot @\(bot) (with no message in its chat). The server gets your Telegram ID, \(name)'s ID and the amount.") }
     public var moneyConnect: String { t("Подключить", "Connect") }
+    public var moneyQrCode: String { t("QR-код профиля", "Profile QR Code") }
+    public var moneyQrCodeText: String { t("Покажите код, и вас откроют в Telegram, чтобы написать или отправить Gram.", "Show the code, and it opens you in Telegram to write or to send Gram.") }
+    // The history of the AstraGram Stars.
+    public var starsHistory: String { t("История звёзд", "Stars History") }
+    var starsHistoryEmpty: String { t("Операций пока нет. Здесь появятся пополнения и покупки за звёзды.", "No transactions yet. Top-ups and what you buy with Stars will be here.") }
+    var starsGift: String { t("Подарок", "Gift") }
+    func starsOperation(_ kind: AstraStarsOperation.Kind) -> String {
+        switch kind {
+        case .topUp:
+            return self.moneyToppedUp
+        case .reduced:
+            return t("Баланс уменьшен", "Balance Lowered")
+        case .bought:
+            return t("Покупка подарка", "Gift Purchase")
+        case .given:
+            return t("Подарок человеку", "Gift to a Person")
+        case .returned:
+            return t("Возврат за подарок", "Gift Refund")
+        case .number:
+            return self.giftNumber
+        }
+    }
+    // What an upgraded gift can do besides.
+    var giftNotReady: String { t("Не получилось загрузить подарок. Проверьте интернет и попробуйте ещё раз", "Couldn't load the gift. Check the connection and try again") }
+    func giftShareText(_ gift: String) -> String { t("🎁 Мой подарок в AstraGram: \(gift)\nЭто подарок приложения AstraGram, его видно там в моём профиле", "🎁 My gift in AstraGram: \(gift)\nIt is a gift of the AstraGram app, shown there on my profile") }
     // The cards of the operations, the usernames, the check mark and the awards.
     var cardOperation: String { t("Операция", "Transaction") }
     var cardService: String { t("Сервис", "Service") }
@@ -719,15 +780,15 @@ public struct AstraStrings {
     /// On what somebody sent: always there.
     var cardPlayGram: String { t("Это игровые Gram", "This is play Gram") }
     var cardChange: String { t("Изменить", "Change") }
-    var cardOwnCheck: String { t("Показывается рядом с именем в вашем профиле AstraGram.", "Shown beside the name on your AstraGram profile.") }
-    var cardOwnAward: String { t("Показывается в вашем профиле AstraGram.", "Shown on your AstraGram profile.") }
+    var cardOwnCheck: String { t("Показывается рядом с именем в вашем профиле.", "Shown beside the name on your profile.") }
+    var cardOwnAward: String { t("Показывается в вашем профиле.", "Shown on your profile.") }
     public func cardOwnUsernameTitle(_ name: String) -> String { t("@\(name) — юзернейм в профиле", "@\(name) is a username in the profile of") }
-    public var cardOwnUsername: String { t("Показан в вашем профиле AstraGram.", "Shown on your AstraGram profile.") }
+    public var cardOwnUsername: String { t("Показан в вашем профиле.", "Shown on your profile.") }
     func cardStarsNeeded(_ stars: String) -> String { t("Не хватает звёзд: \(stars)", "\(stars) Stars Needed") }
-    func cardStarsNeededText(price: String, balance: String) -> String { t("Подарок стоит \(price) звёзд AstraGram, на балансе \(balance).", "The gift costs \(price) AstraGram Stars, the balance has \(balance).") }
+    func cardStarsNeededText(price: String, balance: String) -> String { t("Подарок стоит \(price) звёзд, на балансе \(balance).", "The gift costs \(price) Stars, the balance has \(balance).") }
     public var giftNumber: String { t("Номер подарка", "Gift Number") }
-    public func giftNumberHint(balance: String) -> String { t("От 1 до 1 000 000. Цена в звёздах AstraGram: одна цифра 10 000, две 5 000, три 2 500, длиннее 500. У вас \(balance).", "From 1 to 1,000,000. In AstraGram Stars: one digit 10,000, two 5,000, three 2,500, longer 500. You have \(balance).") }
-    public func giftNumberNotEnough(price: String, balance: String) -> String { t("Этот номер стоит \(price) звёзд AstraGram, у вас \(balance)", "This number costs \(price) AstraGram Stars, you have \(balance)") }
+    public func giftNumberHint(balance: String) -> String { t("От 1 до 1 000 000. Цена в звёздах: одна цифра 10 000, две 5 000, три 2 500, длиннее 500. У вас \(balance).", "From 1 to 1,000,000. In Stars: one digit 10,000, two 5,000, three 2,500, longer 500. You have \(balance).") }
+    public func giftNumberNotEnough(price: String, balance: String) -> String { t("Этот номер стоит \(price) звёзд, у вас \(balance)", "This number costs \(price) Stars, you have \(balance)") }
     public var giftNumberTaken: String { t("Этот номер уже занят, звёзды вернулись. Выберите другой", "This number is taken, the stars are back. Pick another") }
     public var giftNumberFailed: String { t("Не получилось, звёзды вернулись. Проверьте интернет и попробуйте ещё раз", "It didn't work, the stars are back. Check the connection and try again") }
     public func giftNumberDone(_ number: Int32) -> String { t("Теперь у подарка номер #\(number)", "The gift now has number #\(number)") }
@@ -801,7 +862,7 @@ public struct AstraStrings {
         // "~" is drawn as the TON sign.
         return t("Цена: ~\(price). \(self.ownProfilePhoneText)", "Price: ~\(price). \(self.ownProfilePhoneText)")
     }
-    private var ownProfilePhoneText: String { t("Показан в вашем профиле AstraGram, виден только вам.", "Shown on your AstraGram profile, only to you.") }
+    private var ownProfilePhoneText: String { t("Показан в вашем профиле.", "Shown on your profile.") }
     public func ownProfileBalanceExplanation(real: String) -> String { t("С этого баланса покупаются подарки AstraGram. Покупки в Telegram идут с баланса Telegram: \(real).", "This balance buys AstraGram gifts. Purchases on Telegram use the Telegram balance: \(real).") }
     /// Empty on one's own card, which then reads as Telegram's.
     public func customRatingExplanation(isOwn: Bool, realLevel: Int32?) -> String {

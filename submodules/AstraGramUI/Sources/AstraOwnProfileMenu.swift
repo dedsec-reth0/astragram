@@ -276,6 +276,7 @@ public func astraOwnProfileController(context: AccountContext) -> ViewController
                     let hadRating = AstraOwnProfile.values(accountPeerId: accountPeerId).rating != nil
                     AstraOwnProfile.update(accountPeerId: accountPeerId, { $0 = AstraOwnProfileValues() })
                     AstraGramTransfer.reset(accountPeerId: accountPeerId)
+                    AstraStarsHistory.reset(accountPeerId: accountPeerId)
                     if hadRating {
                         AstraVisualGifts.sendRating(context: context)
                     }
@@ -357,10 +358,15 @@ func astraEditOwnStars(context: AccountContext) {
         guard let stars = AstraOwnProfile.parseStars(text) else {
             return false
         }
+        // As it is now: a purchase may have gone through while the question was open.
+        let previous = AstraVisualStars.balance(accountPeerId: accountPeerId)
         AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = stars })
+        AstraStarsHistory.noteBalance(from: previous, to: stars, date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
         return true
     }, clear: {
+        let previous = AstraVisualStars.balance(accountPeerId: accountPeerId)
         AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.stars = nil })
+        AstraStarsHistory.noteBalance(from: previous, to: 0, date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
     })
 }
 

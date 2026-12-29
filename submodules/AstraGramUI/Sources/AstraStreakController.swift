@@ -515,9 +515,10 @@ public enum AstraStreakBot {
 
     /// `statusCompletion` also gets the HTTP status (0 without an answer).
     /// A call that needs no streak-bot link (feedback, donations); the account's token goes along when there is one.
-    static func publicRequest(path: String, accountPeerId: EnginePeer.Id?, body: [String: Any], completion: @escaping ([String: Any]?, Int) -> Void) {
+    /// `withErrors`: the server's refusal comes too, with its reason in `message`; without it a refusal is nil.
+    static func publicRequest(path: String, accountPeerId: EnginePeer.Id?, body: [String: Any], withErrors: Bool = false, completion: @escaping ([String: Any]?, Int) -> Void) {
         let token = accountPeerId.flatMap { AstraStreakBot.token(accountPeerId: $0) }
-        AstraStreakBot.request(path: path, token: token ?? "", body: body, statusCompletion: completion)
+        AstraStreakBot.request(path: path, token: token ?? "", body: body, withErrors: withErrors, statusCompletion: completion)
     }
 
     private static func url(path: String) -> URL? {
@@ -544,6 +545,9 @@ public enum AstraStreakBot {
         request.setValue(media.kind == .photo ? "image/jpeg" : "video/mp4", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("\(media.color)", forHTTPHeaderField: "X-Color")
+        if let crop = media.crop?.thousandths {
+            request.setValue("\(crop.zoom),\(crop.x),\(crop.y)", forHTTPHeaderField: "X-Crop")
+        }
         URLSession.shared.uploadTask(with: request, fromFile: file, completionHandler: { data, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             let object = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
@@ -551,7 +555,7 @@ public enum AstraStreakBot {
         }).resume()
     }
 
-    private static func request(path: String, token: String, body: [String: Any], statusCompletion completion: @escaping ([String: Any]?, Int) -> Void) {
+    private static func request(path: String, token: String, body: [String: Any], withErrors: Bool = false, statusCompletion completion: @escaping ([String: Any]?, Int) -> Void) {
         guard let url = AstraStreakBot.url(path: path), let data = try? JSONSerialization.data(withJSONObject: body) else {
             completion(nil, 0)
             return
@@ -570,7 +574,7 @@ public enum AstraStreakBot {
                     AstraStreakBot.dataWasDeleted(token: token)
                 }
             }
-            if status == 200, let data = data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            if status == 200 || withErrors, let data = data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                 completion(object, status)
             } else {
                 completion(nil, status)
@@ -983,7 +987,11 @@ public enum AstraStreakBot {
         let name = (item["name"] as? [NSNumber])?.map { Int32(clamping: $0.int64Value) }
         var media: AstraPlusMedia?
         if let item = item["media"] as? [String: Any], let id = item["id"] as? String, let kind = (item["kind"] as? String).flatMap(AstraPlusMedia.Kind.init(rawValue:)), let color = item["color"] as? NSNumber {
-            media = AstraPlusMedia(id: id, kind: kind, color: Int32(clamping: color.int64Value))
+            var crop: AstraPlusCrop?
+            if let zoom = item["zoom"] as? NSNumber, let x = item["x"] as? NSNumber, let y = item["y"] as? NSNumber {
+                crop = AstraPlusCrop(thousandths: zoom.intValue, x.intValue, y.intValue)
+            }
+            media = AstraPlusMedia(id: id, kind: kind, color: Int32(clamping: color.int64Value), crop: crop)
         }
         return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, tint: (item["tint"] as? NSNumber).map { Int32(clamping: $0.int64Value) }, media: media, effect: item["effect"] as? String, number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
     }

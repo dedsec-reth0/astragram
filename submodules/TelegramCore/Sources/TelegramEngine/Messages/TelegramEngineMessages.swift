@@ -1046,8 +1046,9 @@ public extension TelegramEngine {
             }
         }
 
-        public func transcribeAudio(messageId: MessageId) -> Signal<EngineAudioTranscriptionResult, NoError> {
-            return _internal_transcribeAudio(postbox: self.account.postbox, network: self.account.network, messageId: messageId)
+        /// AstraGram: `storesError` false leaves the message as it is when the server fails, for another way to write it.
+        public func transcribeAudio(messageId: MessageId, storesError: Bool = true) -> Signal<EngineAudioTranscriptionResult, NoError> {
+            return _internal_transcribeAudio(postbox: self.account.postbox, network: self.account.network, messageId: messageId, storesError: storesError)
         }
                 
         public func storeLocallyTranscribedAudio(messageId: MessageId, text: String, isFinal: Bool, error: AudioTranscriptionMessageAttribute.TranscriptionError?) -> Signal<Never, NoError> {
