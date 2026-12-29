@@ -258,14 +258,21 @@ public func astraAskController(context: AccountContext, peerId: EnginePeer.Id? =
     var dismissInputImpl: (() -> Void)?
     var navigationControllerImpl: (() -> NavigationController?)?
 
-    let search: (AstraAskQuestion) -> Void = { question in
+    // A question without an answer does not use up a free one.
+    let search: (AstraAskQuestion, Bool) -> Void = { question, isTrial in
+        var isTrialUsed = !isTrial
         updateState { state in
             state.results = []
             state.isSearching = true
         }
         searchDisposable.set((AstraAskSearch.results(account: context.account, question: question, peerId: peerId, excluded: astraConcealedPeerIds())
         |> deliverOnMainQueue).start(next: { found in
+            if !isTrialUsed && !found.results.isEmpty {
+                isTrialUsed = true
+                AstraAskTrial.use(accountPeerId: accountPeerId)
+            }
             updateState { state in
+                state.revision += 1
                 state.results = found.results
                 state.isSearching = !found.isFinal
             }
@@ -280,12 +287,10 @@ public func astraAskController(context: AccountContext, peerId: EnginePeer.Id? =
         }
         dismissInputImpl?()
         if !AstraPlus.isActive(accountPeerId: accountPeerId), AstraAskTrial.left(accountPeerId: accountPeerId) > 0 {
-            AstraAskTrial.use(accountPeerId: accountPeerId)
-            updateState { $0.revision += 1 }
-            search(question)
+            search(question, true)
         } else {
             astraWithPlus(context: context, title: strings.askChats, text: strings.askNeedsPlus, action: {
-                search(question)
+                search(question, false)
             })
         }
     }
@@ -313,7 +318,8 @@ public func astraAskController(context: AccountContext, peerId: EnginePeer.Id? =
             guard let peer else {
                 return
             }
-            context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: .message(id: .id(result.messageId), highlight: nil, timecode: nil, setupReply: false), keepStack: .always))
+            // A new screen even if the chat is open below: "back" returns to the answers.
+            context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: .message(id: .id(result.messageId), highlight: nil, timecode: nil, setupReply: false), keepStack: .always, useExisting: false))
         })
     }, read: {
         reader.toggle()

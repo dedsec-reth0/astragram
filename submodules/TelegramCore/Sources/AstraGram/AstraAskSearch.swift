@@ -55,6 +55,8 @@ public struct AstraReadText: Equatable {
 /// Finds the messages that answer a question: among those on this device, through Telegram's own search, and in what was
 /// read from voice messages and photos. Nothing goes anywhere but to Telegram, as with its usual search.
 public enum AstraAskSearch {
+    /// One thing after another: on a concurrent queue a signal's end can overtake its value, and the value is lost.
+    private static let queue = Queue(name: "org.astragram.AskSearch")
     private static let maxResults = 30
     /// Of one chat asked about, and of each of many.
     private static let messagesOfOneChat = 4000
@@ -96,7 +98,7 @@ public enum AstraAskSearch {
                     }
                 }
             }
-            return combineLatest(queue: Queue.concurrentDefaultQueue(), [local, read])
+            return combineLatest(queue: self.queue, [local, read])
             |> take(1)
             |> mapToSignal { found -> Signal<(results: [AstraAskResult], isFinal: Bool), NoError> in
                 let near = found.flatMap { $0 }
@@ -104,7 +106,7 @@ public enum AstraAskSearch {
                     return .single((results: self.best(near), isFinal: true))
                 }
                 return .single((results: self.best(near), isFinal: false))
-                |> then(combineLatest(queue: Queue.concurrentDefaultQueue(), remote)
+                |> then(combineLatest(queue: self.queue, remote)
                 |> take(1)
                 |> map { far -> (results: [AstraAskResult], isFinal: Bool) in
                     return (results: self.best(near + far.flatMap { $0 }), isFinal: true)
@@ -157,7 +159,7 @@ public enum AstraAskSearch {
     /// The messages already on the device, whatever form their words have. A chat at a time, so that the database is not
     /// held for long.
     private static func local(account: Account, chats: [Chat], limit: Int) -> Signal<[AstraAskResult], NoError> {
-        return combineLatest(queue: Queue.concurrentDefaultQueue(), chats.map { chat -> Signal<[AstraAskResult], NoError> in
+        return combineLatest(queue: self.queue, chats.map { chat -> Signal<[AstraAskResult], NoError> in
             return account.postbox.transaction { transaction -> [Message] in
                 var messages: [Message] = []
                 transaction.scanTopMessages(peerId: chat.id, namespace: chat.id.namespace == Namespaces.Peer.SecretChat ? Namespaces.Message.SecretIncoming : Namespaces.Message.Cloud, limit: limit, { message in
@@ -166,7 +168,7 @@ public enum AstraAskSearch {
                 })
                 return messages
             }
-            |> deliverOn(Queue.concurrentDefaultQueue())
+            |> deliverOn(self.queue)
             |> map { messages -> [AstraAskResult] in
                 return messages.compactMap { self.result(question: chat.question, message: $0) }
             }
@@ -183,7 +185,7 @@ public enum AstraAskSearch {
             return result.messages.filter { !excluded.contains($0.id.peerId) }.compactMap { self.result(question: question, message: $0) }
         }
         // Offline, what the device has is shown.
-        |> timeout(12.0, queue: Queue.concurrentDefaultQueue(), alternate: .single([]))
+        |> timeout(12.0, queue: self.queue, alternate: .single([]))
     }
 
     private static func result(question: AstraAskQuestion, message: Message) -> AstraAskResult? {

@@ -120,9 +120,10 @@ final class AstraAskReader {
         }
         let message = self.queue.removeFirst()
         // A download that hangs (no network, a model on its way) is left for the next time.
+        let wait = message.media.contains(where: { $0 is TelegramMediaImage }) ? 30.0 : 120.0
         self.disposable.set((self.read(message)
         |> take(1)
-        |> timeout(120.0, queue: .mainQueue(), alternate: .single(nil))
+        |> timeout(wait, queue: .mainQueue(), alternate: .single(nil))
         |> deliverOnMainQueue).start(next: { [weak self] text in
             guard let self, self.run == run else {
                 return
@@ -241,7 +242,7 @@ private func astraAskStored(context: AccountContext, id: EngineMessage.Id) -> Si
         return .single(message)
     }
     |> take(1)
-    |> timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
+    |> timeout(20.0, queue: .mainQueue(), alternate: .single(nil))
 }
 
 /// The latest `limit` messages of the kind in a chat, by Telegram's search.
@@ -250,7 +251,7 @@ private func astraAskMessages(context: AccountContext, peerId: EnginePeer.Id, ta
     return context.engine.messages.searchMessages(location: location, query: "", state: state, limit: Int32(min(100, limit)))
     |> take(1)
     |> map(Optional.init)
-    |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
+    |> timeout(15.0, queue: .mainQueue(), alternate: .single(nil))
     |> mapToSignal { found -> Signal<[EngineMessage], NoError> in
         guard let (result, updatedState) = found else {
             return .single([])
