@@ -38,7 +38,7 @@ func astraOpenVisualGiftMessage(context: AccountContext, gift: StarGift.Gift, gi
     let controller = GiftViewScreen(
         context: context,
         subject: .profileGift(ownerId, item),
-        customAction: GiftViewScreen.CustomAction(title: isRussian ? "Подарок AstraGram — понятно" : "AstraGram Gift — OK", action: {}, menu: astraGiftMessageMenu(context: context, peerId: ownerId, gift: gift.id, date: date).map {
+        customAction: GiftViewScreen.CustomAction(title: ownerId == context.account.peerId ? (isRussian ? "Подарок AstraGram — понятно" : "AstraGram Gift — OK") : context.sharedContext.currentPresentationData.with { $0 }.strings.Common_OK, action: {}, menu: astraGiftMessageMenu(context: context, peerId: ownerId, gift: gift.id, date: date).map {
             GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action)
         })
     )

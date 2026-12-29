@@ -806,6 +806,33 @@ final class StarsTransactionsScreenComponent: Component {
             }
             
             let premiumConfiguration = PremiumConfiguration.with(appConfiguration: component.context.currentAppConfiguration.with { $0 })
+            var astraHistoryItems: [AnyComponentWithIdentity<Empty>] = []
+            if astraBalance != nil && !isTon {
+                // AstraGram: what its Stars were spent on. Telegram's list below stays Telegram's.
+                astraHistoryItems.append(AnyComponentWithIdentity(id: 1, component: AnyComponent(ListActionItemComponent(
+                    theme: environment.theme,
+                    style: .glass,
+                    title: AnyComponent(MultilineTextComponent(
+                        text: .plain(NSAttributedString(
+                            string: AstraStrings(environment.strings).starsHistory,
+                            font: Font.regular(17.0),
+                            textColor: environment.theme.list.itemPrimaryTextColor
+                        )),
+                        maximumNumberOfLines: 1
+                    )),
+                    leftIcon: .custom(AnyComponentWithIdentity(id: "icon", component: AnyComponent(Image(
+                        image: PresentationResourcesSettings.stars,
+                        size: CGSize(width: 30.0, height: 30.0)
+                    ))), false),
+                    accessory: .arrow,
+                    action: { [weak self] _ in
+                        guard let self, let component = self.component else {
+                            return
+                        }
+                        self.controller?()?.push(astraStarsHistoryController(context: component.context))
+                    }
+                ))))
+            }
             let balanceSize = self.balanceView.update(
                 transition: .immediate,
                 component: AnyComponent(ListSectionComponent(
@@ -839,6 +866,10 @@ final class StarsTransactionsScreenComponent: Component {
                                     } else {
                                         component.withdraw()
                                     }
+                                } else if astraBalance != nil {
+                                    // AstraGram: the balance on the screen is the made-up one, so that is the one topped up,
+                                    // and the App Store is not reached.
+                                    astraTopUpStars(context: component.context)
                                 } else {
                                     component.buy()
                                 }
@@ -873,7 +904,7 @@ final class StarsTransactionsScreenComponent: Component {
                             ) : nil,
                             astraExplainBalance: astraExplainBalance
                         )
-                    ))]
+                    ))] + astraHistoryItems
                 )),
                 environment: {},
                 containerSize: CGSize(width: availableSize.width - sideInsets, height: availableSize.height)

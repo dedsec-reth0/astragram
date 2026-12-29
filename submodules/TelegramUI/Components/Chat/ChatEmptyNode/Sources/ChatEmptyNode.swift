@@ -612,7 +612,12 @@ private final class ChatEmptyNodeCloudChatContent: ASDisplayNode, ChatEmptyNodeC
             }
         }
         
-        if self.currentTheme !== interfaceState.theme || self.currentStrings !== interfaceState.strings {
+        // AstraGram: the address of a business link kept on this device changes with its text.
+        var shownLinkUrl: String?
+        if case let .customChatContents(customChatContents) = interfaceState.subject, case let .businessLinkSetup(link) = customChatContents.kind {
+            shownLinkUrl = link.url
+        }
+        if self.currentTheme !== interfaceState.theme || self.currentStrings !== interfaceState.strings || self.businessLink?.url != shownLinkUrl {
             self.currentTheme = interfaceState.theme
             self.currentStrings = interfaceState.strings
             

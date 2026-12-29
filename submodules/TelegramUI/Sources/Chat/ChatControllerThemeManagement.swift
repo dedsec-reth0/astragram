@@ -158,7 +158,7 @@ extension ChatControllerImpl {
             return animatedEmojiStickers
         }
         
-        let _ = (combineLatest(queue: Queue.mainQueue(), self.chatThemePromise.get(), animatedEmojiStickers)
+        let _ = (combineLatest(queue: Queue.mainQueue(), AstraChatTheme.shown(over: self.chatThemePromise.get(), peerId: peerId, accountPeerId: context.account.peerId), animatedEmojiStickers)
         |> take(1)).startStandalone(next: { [weak self] chatTheme, animatedEmojiStickers in
             guard let strongSelf = self, let peer = strongSelf.presentationInterfaceState.renderedPeer?.peer else {
                 return
@@ -255,6 +255,16 @@ extension ChatControllerImpl {
                 },
                 completion: { [weak self] chatTheme in
                     guard let self, let peerId else {
+                        return
+                    }
+                    // AstraGram: any choice takes a gift's theme set on this device off. "Reset" of such a theme sends
+                    // nothing: the chat's own theme comes back.
+                    if AstraChatTheme.isLocal(chatTheme) {
+                        strongSelf.chatThemeAndDarkAppearancePreviewPromise.set(.single((nil, nil)))
+                        return
+                    }
+                    if AstraChatTheme.remove(peerId: peerId, accountPeerId: context.account.peerId) && chatTheme == nil {
+                        strongSelf.chatThemeAndDarkAppearancePreviewPromise.set(.single((nil, nil)))
                         return
                     }
                     if canResetWallpaper && chatTheme != nil {

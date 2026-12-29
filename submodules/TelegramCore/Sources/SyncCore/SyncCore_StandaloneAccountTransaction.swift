@@ -186,6 +186,8 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
             if let previousEphemeralReplacement, !updated.contains(where: { $0 is EphemeralReplacementMessageAttribute }) {
                 updated.append(previousEphemeralReplacement)
             }
+            // AstraGram: reactions and tags kept on this device outlive the server's copy of the message.
+            AstraLocalReactions.keep(previous: previous, in: &updated)
         },
         decodeMessageThreadInfo: { entry in
             guard let data = entry.get(MessageHistoryThreadData.self) else {
@@ -304,7 +306,8 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
         },
         // AstraGram: opened view-once media the server no longer has stays, whichever way its copy of the message comes.
         messageVersionOverStored: { message, stored in
-            return AstraSelfDestructingMedia.version(of: message, over: stored)
+            // So do the Premium emoji and checklists sent with Local Premium.
+            return AstraLocalContent.version(of: AstraSelfDestructingMedia.version(of: message, over: stored), over: stored)
         }
     )
 }()

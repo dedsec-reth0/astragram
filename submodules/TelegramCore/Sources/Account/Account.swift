@@ -1299,6 +1299,7 @@ public class Account {
     private let managedServiceViewsActionDisposable = MetaDisposable()
     private let managedOperationsDisposable = DisposableSet()
     private var astraDeletedMediaRescue: AstraDeletedMediaRescue?
+    private var astraLocalAutoReplies: AstraLocalAutoReplies?
     private var storageSettingsDisposable: Disposable?
     private var automaticCacheEvictionContext: AutomaticCacheEvictionContext?
     
@@ -1443,6 +1444,9 @@ public class Account {
         }
         self.pendingUpdateMessageManager = PendingUpdateMessageManager(postbox: postbox, network: network, stateManager: self.stateManager, messageMediaPreuploadManager: self.messageMediaPreuploadManager, mediaReferenceRevalidationContext: self.mediaReferenceRevalidationContext)
         self.pendingPeerMediaUploadManager = PendingPeerMediaUploadManager(postbox: postbox, network: network, stateManager: self.stateManager, accountPeerId: self.peerId)
+        if !supplementary {
+            self.astraLocalAutoReplies = AstraLocalAutoReplies(account: self)
+        }
         
         self.network.loggedOut = { [weak self] in
             Logger.shared.log("Account", "network logged out")

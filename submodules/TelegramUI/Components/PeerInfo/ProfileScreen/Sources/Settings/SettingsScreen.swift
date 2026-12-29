@@ -109,6 +109,8 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
     let twoStepAccessConfiguration = Promise<TwoStepVerificationAccessConfiguration?>(nil)
     /// The QR key's expansion (`openQrCode(fromNavigationButton:)`).
     var isPreparingQrCode = false
+    /// AstraGram: follows the made-up values (`AstraOwnProfile.changes`).
+    private var astraOwnProfileDisposable: Disposable?
     /// The account's photo setup: profile v2's (`ProfileAvatarSetup`) over an action environment hosted by this screen.
     private(set) var actionEnvironment: ProfileActionEnvironment?
     private(set) var profileAvatarSetup: ProfileAvatarSetup?
@@ -216,6 +218,11 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
         self.orbitIntro.land()
 
         self.startData()
+        // AstraGram: redraws the page when a made-up value on it changes.
+        self.astraOwnProfileDisposable = (AstraOwnProfile.changes
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.pageView?.state?.updated(transition: .immediate)
+        })
 
         #if DEBUG
         // `SIMCTL_CHILD_TG_SETTINGS_V2_OFFSCREEN_PHOTO_SETUP=1`: 8 s after launch, while another tab shows, the chat list's
@@ -306,6 +313,8 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // AstraGram: the ghost mode label and the hidden number follow AstraGram's settings.
+        self.pageView?.state?.updated(transition: .immediate)
         preheatQrCode()
         self.refreshPersonalChannelsIfNeeded()
     }
@@ -432,6 +441,7 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
 
     deinit {
         self.dataDisposable?.dispose()
+        self.astraOwnProfileDisposable?.dispose()
         self.tabBarItemDisposable?.dispose()
         self.accountsAndPeersDisposable?.dispose()
         self.supportPeerDisposable.dispose()

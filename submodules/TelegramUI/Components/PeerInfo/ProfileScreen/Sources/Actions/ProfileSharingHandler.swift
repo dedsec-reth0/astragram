@@ -14,6 +14,8 @@ import TextProcessingScreen
 import ChatRichTextEditorComposer
 import ProfileModel
 import LocationUI
+import AstraGramUI
+import CollectibleItemInfoScreen
 
 /// Sharing and copying the user (report I §3 item 3, §4): Share Contact, the phone's collectible and `tel:`, the
 /// username's share sheet and collectible, the QR code, every row's Copy, and the bio's Translate. Ported from today's
@@ -120,11 +122,22 @@ final class ProfileSharingHandler: ProfileActionHandler {
 
     // MARK: - Phone
 
+    /// AstraGram: the values the person made up on their own profile; nil on anybody else's.
+    private var astraOwnValues: AstraOwnProfileValues? {
+        let accountPeerId = self.environment.context.account.peerId
+        return self.environment.userPeer?.id == accountPeerId ? AstraOwnProfile.values(accountPeerId: accountPeerId) : nil
+    }
+
     /// An anonymous (+888) number's collectible screen, or fragment.com when it has none (today's `openPhone` tap and
     /// the anonymous number's tip). The lookup is for the user (a secret chat's user).
     private func openPhoneCollectible() {
         let environment = self.environment
         let context = environment.context
+        if let customPhone = self.astraOwnValues?.phone, let peer = environment.userPeer {
+            let strings = AstraStrings(environment.presentationData.strings)
+            environment.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: peer, astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText(price: astraPhonePriceText(context: context)))))
+            return
+        }
         guard case let .user(user) = environment.userPeer, let phone = user.phone else {
             return
         }
@@ -184,6 +197,11 @@ final class ProfileSharingHandler: ProfileActionHandler {
 
     private func copyPhone() {
         let environment = self.environment
+        if let customPhone = self.astraOwnValues?.phone {
+            UIPasteboard.general.string = customPhone
+            self.copyToast(environment.presentationData.strings.Conversation_PhoneCopied)
+            return
+        }
         guard case let .user(user) = environment.userPeer, let phone = user.phone else {
             return
         }
@@ -212,6 +230,12 @@ final class ProfileSharingHandler: ProfileActionHandler {
     private func openUsername(_ value: String, isMainUsername: Bool) {
         let environment = self.environment
         let context = environment.context
+        // AstraGram: a made-up username never opens by the name itself: somebody else may have it on Telegram.
+        if !isMainUsername, let peer = environment.userPeer, self.astraOwnValues?.usernames?.contains(value) == true {
+            let strings = AstraStrings(environment.presentationData.strings)
+            environment.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: peer, astraUsername: value, title: strings.cardOwnUsernameTitle(value), text: strings.cardOwnUsername)))
+            return
+        }
         let url = value.hasPrefix("https://") ? value : "https://t.me/\(value)"
         let openShare: (TelegramCollectibleItemInfo?) -> Void = { [weak self] collectibleItemInfo in
             self?.presentLinkShare(url: url, collectibleItemInfo: collectibleItemInfo)

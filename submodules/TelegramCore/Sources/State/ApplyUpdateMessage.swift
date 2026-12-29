@@ -311,7 +311,7 @@ func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, mes
                 }
                 
                 attributes = updatedAttributes
-                text = currentMessage.text
+                text = AstraLocalContent.listText(attributes: updatedAttributes) ?? currentMessage.text
                 
                 forwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
                 threadId = currentMessage.threadId
@@ -443,7 +443,9 @@ func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, mes
                 }
             }
 
-            let updatedMessageValue = StoreMessage(id: storedId, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: updatedTimestamp ?? currentMessage.timestamp, flags: [], tags: tags, globalTags: globalTags, localTags: localTags, forwardInfo: forwardInfo, authorId: currentMessage.author?.id, text: text, attributes: attributes, media: media)
+            var updatedMessageValue = StoreMessage(id: storedId, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: updatedTimestamp ?? currentMessage.timestamp, flags: [], tags: tags, globalTags: globalTags, localTags: localTags, forwardInfo: forwardInfo, authorId: currentMessage.author?.id, text: text, attributes: attributes, media: media)
+            // AstraGram: the Premium emoji and checklists sent with Local Premium stay on this device.
+            updatedMessageValue = AstraLocalContent.version(of: updatedMessageValue, over: { currentMessage })
             updatedMessage = updatedMessageValue
             
             return .update(updatedMessageValue)
@@ -692,7 +694,7 @@ func applyUpdateGroupMessages(postbox: Postbox, stateManager: AccountStateManage
                     storedId = currentMessage.id
                 }
 
-                return .update(StoreMessage(id: storedId, customStableId: nil, globallyUniqueId: nil, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: updatedMessage.timestamp, flags: [], tags: tags, globalTags: globalTags, localTags: localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: text, attributes: storedAttributes, media: media))
+                return .update(AstraLocalContent.version(of: StoreMessage(id: storedId, customStableId: nil, globallyUniqueId: nil, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: updatedMessage.timestamp, flags: [], tags: tags, globalTags: globalTags, localTags: localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: text, attributes: storedAttributes, media: media), over: { currentMessage }))
             })
         }
         

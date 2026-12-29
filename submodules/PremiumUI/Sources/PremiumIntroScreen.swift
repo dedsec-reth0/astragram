@@ -4031,7 +4031,7 @@ private final class PremiumIntroScreenComponent: CombinedComponent {
     }
 }
 
-public final class PremiumIntroScreen: ViewControllerComponentContainer {
+public final class PremiumIntroScreen: ViewControllerComponentContainer, AstraPremiumScreen {
     public enum ScreenContext {
         case accountContext(AccountContext)
         case sharedContext(SharedAccountContext, TelegramEngineUnauthorized, InAppPurchaseManager)
