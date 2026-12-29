@@ -1516,6 +1516,15 @@ function donationLink(env, stars, ru) {
 
 async function handlePreCheckout(env, query) {
   const plus = String(query.invoice_payload || '').match(PLUS_PAYLOAD);
+  const gift = String(query.invoice_payload || '').match(PLUS_GIFT_PAYLOAD);
+  if (gift) {
+    const ru = isRussian(query.from);
+    const problem = query.currency === 'XTR' && Number(gift[2]) === query.total_amount
+      ? await plusGiftProblem(env, query.from.id, Number(gift[3]), gift[1], query.total_amount, ru, now())
+      : (ru ? 'Счёт устарел, попробуйте ещё раз' : 'This invoice is out of date, try again');
+    await tg(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: query.id, ok: !problem, ...(problem ? { error_message: problem } : {}) });
+    return;
+  }
   if (plus) {
     const ru = isRussian(query.from);
     const problem = query.currency === 'XTR' && Number(plus[2]) === query.total_amount
@@ -1536,6 +1545,11 @@ async function handleSuccessfulPayment(env, message) {
   const plus = String(payment.invoice_payload || '').match(PLUS_PAYLOAD);
   if (plus && payment.currency === 'XTR') {
     await handlePlusPayment(env, message, plus);
+    return;
+  }
+  const gift = String(payment.invoice_payload || '').match(PLUS_GIFT_PAYLOAD);
+  if (gift && payment.currency === 'XTR') {
+    await handlePlusGiftPayment(env, message, gift);
     return;
   }
   const match = String(payment.invoice_payload || '').match(/^donate:(\d+)$/);
@@ -1568,13 +1582,15 @@ const PLUS_PAYMENT_KEEP_DAYS = 365;  // ended months
 const PLUS_NUMBER_MAX = 999999;
 const PLUS_GIFTS_NOTICE = 30 * 86400; // showing gifts stays free this long after /plus gifts on
 const PLUS_PAYLOAD = /^plus:(month|year|forever):(\d+)$/;
+const PLUS_GIFT_PAYLOAD = /^plusgift:(month|year):(\d+):(\d{1,16})$/;  // the last one: for whom
+const PLUS_GIFT_AHEAD = 2 * 365 * 86400; // nobody is given more than this at once
 
 async function plusOnSale(env, tgId) {
   return isAdmin(tgId) || (await kvGet(env, 'plus_sales')) === '1';
 }
 
 async function plusPrices(env) {
-  const sold = (await env.DB.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE kind IN ('year', 'forever') AND refunded = 0").first()).c;
+  const sold = (await env.DB.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE kind IN ('year', 'forever', 'gift_year') AND refunded = 0").first()).c;
   const early = Math.max(0, PLUS_EARLY_BUYERS - sold);
   const year = early > 0 ? PLUS_YEAR_EARLY : PLUS_YEAR;
   // `forever`, `early`: for 1.0.117 and older, which show no prices without the first and praise "forever" by the second.
@@ -1592,17 +1608,29 @@ async function plusRow(env, tgId) {
   return row || recomputePlus(env, tgId);
 }
 
-// The account's Plus from its payments that were not refunded. One statement, so two payments at once cannot lose one.
+// The account's Plus from its payments that were not refunded, in the order they came. A paid month is the time Telegram
+// charged for, so it goes first; a year and a gift are lengths, and what is left of them waits until the month ends. One
+// statement, so two payments at once cannot lose one.
 async function recomputePlus(env, tgId) {
-  return env.DB.prepare(`INSERT INTO plus (tg_id, forever, until, updated_at)
-    SELECT ?1, COALESCE(MAX(kind IN ('forever', 'gift')), 0), COALESCE(MAX(expires_at), 0), ?2 FROM plus_payments WHERE tg_id = ?1 AND refunded = 0 HAVING COUNT(*) > 0 OR EXISTS (SELECT 1 FROM plus WHERE tg_id = ?1)
+  return env.DB.prepare(`WITH RECURSIVE
+    paid AS (SELECT kind, created_at AS date, expires_at AS ends, ROW_NUMBER() OVER (ORDER BY created_at, rowid) AS n
+      FROM plus_payments WHERE tg_id = ?1 AND refunded = 0 AND kind IN ('month', 'year', 'gift_month', 'gift_year')),
+    run(n, until, month) AS (SELECT 0, 0, 0 UNION ALL
+      SELECT paid.n, CASE paid.kind WHEN 'month' THEN paid.ends + MAX(0, run.until - MAX(paid.date, run.month))
+          WHEN 'gift_month' THEN MAX(run.until, paid.date) + ${PLUS_PERIOD} ELSE MAX(run.until, paid.date) + ${PLUS_YEAR_LENGTH} END,
+        CASE paid.kind WHEN 'month' THEN paid.ends ELSE run.month END
+      FROM run JOIN paid ON paid.n = run.n + 1)
+    INSERT INTO plus (tg_id, forever, until, updated_at)
+    SELECT ?1, COALESCE(MAX(kind IN ('forever', 'gift')), 0), (SELECT MAX(until) FROM run), ?2 FROM plus_payments WHERE tg_id = ?1 AND refunded = 0 HAVING COUNT(*) > 0 OR EXISTS (SELECT 1 FROM plus WHERE tg_id = ?1)
     ON CONFLICT (tg_id) DO UPDATE SET forever = excluded.forever, until = excluded.until, updated_at = excluded.updated_at RETURNING *`).bind(tgId, now()).first();
 }
 
-// The purchase whose monthly renewal is still on: Telegram knows a subscription by its first charge.
+// The purchase whose monthly renewal is still on: Telegram knows a subscription by its first charge. `ends`: when its
+// paid month does, which is not when Plus does if there are gifts.
 function plusSubscription(env, tgId, t) {
-  return env.DB.prepare(`SELECT charge_id, stars FROM plus_payments WHERE tg_id = ?1 AND kind = 'month' AND first = 1 AND refunded = 0 AND canceled = 0
-    AND (SELECT MAX(expires_at) FROM plus_payments WHERE tg_id = ?1 AND refunded = 0) > ?2 ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(tgId, t - PLUS_GRACE).first();
+  return env.DB.prepare(`SELECT charge_id, stars, (SELECT MAX(expires_at) FROM plus_payments WHERE tg_id = ?1 AND kind = 'month' AND refunded = 0) AS ends
+    FROM plus_payments WHERE tg_id = ?1 AND kind = 'month' AND first = 1 AND refunded = 0 AND canceled = 0 AND ends > ?2
+    ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(tgId, t - PLUS_GRACE).first();
 }
 
 async function plusStopRenewal(env, tgId, t) {
@@ -1614,20 +1642,42 @@ async function plusStopRenewal(env, tgId, t) {
   return true;
 }
 
+// Who paid: a gift is on the recipient's account (`tg_id`), and its Stars are the giver's (`from_id`).
+const PLUS_PAYER = 'CASE from_id WHEN 0 THEN tg_id ELSE from_id END';
+
 // The payment its buyer may take back without asking: the last one, in the first days, once per account.
-function plusRefundable(env, tgId, t) {
-  return env.DB.prepare(`SELECT charge_id, stars, kind FROM plus_payments WHERE tg_id = ?1 AND stars > 0 AND refunded = 0 AND created_at > ?2
-    AND NOT EXISTS (SELECT 1 FROM plus_payments WHERE tg_id = ?1 AND refunded = 2) ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(tgId, t - PLUS_REFUND_DAYS * 86400).first();
+function plusRefundable(env, payer, t) {
+  return env.DB.prepare(`SELECT charge_id, tg_id, from_id, stars, kind FROM plus_payments WHERE ${PLUS_PAYER} = ?1 AND stars > 0 AND refunded = 0 AND created_at > ?2
+    AND NOT EXISTS (SELECT 1 FROM plus_payments WHERE ${PLUS_PAYER} = ?1 AND refunded = 2) ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(payer, t - PLUS_REFUND_DAYS * 86400).first();
 }
 
-async function plusRefund(env, tgId, payment, mark, t) {
+// `payment`: a row with charge_id, tg_id, from_id and kind.
+async function plusRefund(env, payment, mark, t) {
   // First the renewal: a subscription refunded but not stopped would charge again next month.
-  if (payment.kind === 'month' && !(await plusStopRenewal(env, tgId, t))) return false;
-  const reply = await tg(env, 'refundStarPayment', { user_id: tgId, telegram_payment_charge_id: payment.charge_id });
+  if (payment.kind === 'month' && !(await plusStopRenewal(env, payment.tg_id, t))) return false;
+  const reply = await tg(env, 'refundStarPayment', { user_id: payment.from_id || payment.tg_id, telegram_payment_charge_id: payment.charge_id });
   if (!reply.ok && !/ALREADY_REFUNDED/i.test(reply.description || '')) return false;
+  await plusRefunded(env, payment.charge_id, mark);
+  // Telegram's own word of the refund may have come first, and it does not know whose request it was.
   await env.DB.prepare('UPDATE plus_payments SET refunded = ? WHERE charge_id = ?').bind(mark, payment.charge_id).run();
-  await recomputePlus(env, tgId);
   return true;
+}
+
+// Writes a refund down, however it was made, and tells the person whose gift it was.
+async function plusRefunded(env, charge, mark) {
+  const paid = await env.DB.prepare('UPDATE plus_payments SET refunded = ? WHERE charge_id = ? AND refunded = 0 RETURNING tg_id, from_id').bind(mark, charge).first();
+  if (!paid) return;
+  const row = await recomputePlus(env, paid.tg_id);
+  if (!paid.from_id) return;
+  const ru = await plusSpeaksRussian(env, paid.tg_id);
+  const active = plusActive(row, now());
+  const rest = !active ? '' : row.forever ? (ru ? ' Plus остаётся у вас навсегда.' : ' You keep Plus forever.') : (ru ? ` Plus работает до ${plusDate(row.until)}.` : ` Plus works until ${plusDate(row.until)}.`);
+  await tg(env, 'sendMessage', { chat_id: paid.tg_id, text: (ru ? 'Подарок AstraGram Plus отменён: звёзды вернулись тому, кто его подарил.' : 'An AstraGram Plus gift was cancelled: the Stars went back to the person who gave it.') + rest }).catch(() => null);
+}
+
+async function plusSpeaksRussian(env, tgId) {
+  const row = await env.DB.prepare('SELECT lang FROM friend_lang WHERE tg_id = ?').bind(tgId).first();
+  return !row || row.lang !== 'en';
 }
 
 function plusInvoice(env, kind, stars, ru) {
@@ -1651,7 +1701,7 @@ async function plusPaymentProblem(env, tgId, kind, stars, ru, t) {
   if (kind === 'month') {
     const sub = await plusSubscription(env, tgId, t);
     // A renewal keeps its price and goes through even with sales off.
-    if (sub && sub.stars === stars && row.until - t < PLUS_RENEW_EARLY) return null;
+    if (sub && sub.stars === stars && sub.ends - t < PLUS_RENEW_EARLY) return null;
     if (sub) return ru ? 'Подписка уже оформлена, она продлится сама' : 'You are already subscribed, it renews by itself';
   }
   if (kind === 'forever') return ru ? 'AstraGram Plus продаётся на месяц и на 12 месяцев: /plus' : 'AstraGram Plus is sold by the month and for 12 months: /plus';
@@ -1661,14 +1711,95 @@ async function plusPaymentProblem(env, tgId, kind, stars, ru, t) {
   return null;
 }
 
+// Plus for someone else, paid once: neither a month nor a year of it renews.
+function plusGiftInvoice(env, kind, stars, to, name, ru) {
+  const title = kind === 'month' ? (ru ? 'AstraGram Plus в подарок на месяц' : 'AstraGram Plus gift, 1 month') : (ru ? 'AstraGram Plus в подарок на год' : 'AstraGram Plus gift, a year');
+  return tg(env, 'createInvoiceLink', {
+    title,
+    description: ru
+      ? `Подарок для ${name}: оформление профиля, которое видят пользователи AstraGram, на ${kind === 'month' ? '30 дней' : '12 месяцев'}. Сам не продлевается.`
+      : `A gift for ${name}: a profile look that AstraGram users see, for ${kind === 'month' ? '30 days' : '12 months'}. Does not renew by itself.`,
+    payload: `plusgift:${kind}:${stars}:${to}`,
+    currency: 'XTR',
+    prices: [{ label: title, amount: stars }],
+  });
+}
+
+// The recipient's name as the server knows it; null for someone who has not connected AstraGram.
+async function plusRecipient(env, id) {
+  const row = await env.DB.prepare(`SELECT COALESCE((SELECT name FROM owners WHERE tg_id = ?1 ORDER BY last_sync DESC LIMIT 1), (SELECT first_name FROM profiles WHERE tg_id = ?1), '') AS name
+    WHERE EXISTS (SELECT 1 FROM owners WHERE tg_id = ?1) OR EXISTS (SELECT 1 FROM account_left WHERE tg_id = ?1)`).bind(id).first();
+  return row ? { name: cleanName(row.name) } : null;
+}
+
+// Why `to` cannot be given Plus by `from`, or null. `stars` is left out while nothing is being paid yet.
+async function plusGiftProblem(env, from, to, kind, stars, ru, t) {
+  if (from === to) return ru ? 'Себе Plus можно купить на экране AstraGram Plus' : 'Buy Plus for yourself on the AstraGram Plus screen';
+  if (!(await plusRecipient(env, to))) return ru ? 'Этот человек ещё не подключил AstraGram, а Plus работает только в нём' : 'This person has not connected AstraGram yet, and Plus works only there';
+  const row = await plusRow(env, to);
+  if (row && row.forever) return ru ? 'У этого человека Plus навсегда' : 'This person has Plus forever';
+  if (row && row.until > t + PLUS_GIFT_AHEAD) return ru ? 'У этого человека Plus уже оплачен больше чем на два года' : 'This person already has more than two years of Plus';
+  if (!(await plusOnSale(env, from))) return ru ? 'AstraGram Plus пока не продаётся' : 'AstraGram Plus is not on sale yet';
+  if (stars !== undefined && stars !== (await plusPrices(env))[kind]) return ru ? 'Цена изменилась, откройте покупку ещё раз' : 'The price has changed, open the purchase again';
+  return null;
+}
+
+// How many gifts of `from` to `to` are paid for: the giver's app waits for one more.
+async function plusGiven(env, from, to) {
+  return (await env.DB.prepare('SELECT COUNT(*) AS c FROM plus_payments WHERE from_id = ? AND tg_id = ? AND refunded = 0').bind(from, to).first()).c;
+}
+
+// Writes a paid gift down once and tells the recipient; null when it is already known, else whether they were told.
+async function plusGiftRecord(env, { charge, from, name, to, kind, stars, date }) {
+  if (!(await plusRecord(env, { charge, tgId: to, from, kind: `gift_${kind}`, stars, date }))) return null;
+  // Someone who never set a look up gets the badge: the gift shows at once.
+  await env.DB.prepare("UPDATE plus SET look = ? WHERE tg_id = ? AND look = ''").bind(JSON.stringify({ badge: 'plus' }), to).run();
+  const t = now();
+  const ru = await plusSpeaksRussian(env, to);
+  const row = await plusRow(env, to);
+  const sub = await plusSubscription(env, to, t);
+  const term = kind === 'month' ? (ru ? '30 дней' : '30 days') : (ru ? '12 месяцев' : '12 months');
+  const until = row && !row.forever ? (ru ? ` Plus работает до ${plusDate(row.until)}.` : ` Plus works until ${plusDate(row.until)}.`) : '';
+  const renews = sub ? (ru ? '\n\nВаша подписка тоже действует и продлевается сама: подаренное время начнётся после неё. Отключить продление: /plus' : '\n\nYour own subscription is still on and renews by itself: the gifted time starts after it. Turn the renewal off: /plus') : '';
+  const reply = await tg(env, 'sendMessage', {
+    chat_id: to,
+    text: ru
+      ? `🎁 Вам подарили AstraGram Plus на ${term}!\nОт кого: ${name}.${until}\n\nОформление профиля: AstraGram → Настройки → AstraGram Plus.${renews}`
+      : `🎁 You were given AstraGram Plus for ${term}!\nFrom: ${name}.${until}\n\nSet up your profile's look: AstraGram → Settings → AstraGram Plus.${renews}`,
+  }).catch(() => null);
+  return Boolean(reply && reply.ok);
+}
+
+async function handlePlusGiftPayment(env, message, match) {
+  const payment = message.successful_payment;
+  const from = message.from;
+  const [kind, to] = [match[1], Number(match[3])];
+  const told = await plusGiftRecord(env, {
+    charge: payment.telegram_payment_charge_id, from: from.id, name: cleanName(from.first_name), to, kind, stars: payment.total_amount, date: message.date || now(),
+  });
+  if (told === null) return;
+  const recipient = await plusRecipient(env, to);
+  const name = recipient && recipient.name;
+  const uname = from.username ? ` @${from.username}` : '';
+  await sendInbox(env, 'donate', { text: `🎁 Plus в подарок на ${kind === 'month' ? 'месяц' : '12 месяцев'}: ${payment.total_amount} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id}) для ${name || '?'} (id ${to})` });
+  const ru = isRussian(from);
+  const term = kind === 'month' ? (ru ? '30 дней' : '30 days') : (ru ? '12 месяцев' : '12 months');
+  await tg(env, 'sendMessage', {
+    chat_id: from.id,
+    text: ru
+      ? `🎁 Подарок отправлен! AstraGram Plus на ${term}, получатель: ${name || to}.${told ? '' : ' Бот не смог написать получателю, скажите о подарке сами.'}\n\nВернуть звёзды в первые ${PLUS_REFUND_DAYS} дня: /plus`
+      : `🎁 The gift is sent! AstraGram Plus for ${term}, to ${name || to}.${told ? '' : ' The bot could not write to them, so tell them yourself.'}\n\nRefund within ${PLUS_REFUND_DAYS} days: /plus`,
+  });
+}
+
 // Records a charge; false when it is already known (Telegram repeats an update it got no answer to, and plusReconcile
 // sees every charge once more).
-async function plusRecord(env, { charge, tgId, kind, stars, expires, date, renewal }) {
-  // A year starts where what is paid already ends.
-  const added = await env.DB.prepare(`INSERT INTO plus_payments (charge_id, tg_id, kind, stars, first, expires_at, created_at)
-    SELECT ?1, ?2, ?3, ?4, ?5, CASE ?3 WHEN 'month' THEN ?6 WHEN 'year' THEN MAX(?7, COALESCE((SELECT MAX(expires_at) FROM plus_payments WHERE tg_id = ?2 AND refunded = 0), 0)) + ${PLUS_YEAR_LENGTH} ELSE 0 END, ?7
-    WHERE true ON CONFLICT (charge_id) DO NOTHING RETURNING charge_id`)
-    .bind(charge, tgId, kind, stars, renewal ? 0 : 1, expires || 0, date).first();
+async function plusRecord(env, { charge, tgId, from, kind, stars, expires, date, renewal }) {
+  // The end written here is of the payment alone; recomputePlus puts them after one another.
+  const added = await env.DB.prepare(`INSERT INTO plus_payments (charge_id, tg_id, from_id, kind, stars, first, expires_at, created_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (charge_id) DO NOTHING RETURNING charge_id`)
+    .bind(charge, tgId, from || 0, kind, stars, renewal ? 0 : 1,
+      kind === 'month' ? expires || 0 : kind === 'year' || kind === 'gift_year' ? date + PLUS_YEAR_LENGTH : kind === 'gift_month' ? date + PLUS_PERIOD : 0, date).first();
   await recomputePlus(env, tgId);
   return Boolean(added);
 }
@@ -1709,8 +1840,7 @@ async function plusReconcile(env) {
   for (const x of list) {
     const source = x.source && x.source.type === 'user' ? x.source : null;
     if (!source && x.receiver && x.receiver.type === 'user') {
-      const paid = await env.DB.prepare('UPDATE plus_payments SET refunded = 1 WHERE charge_id = ? AND refunded = 0 RETURNING tg_id').bind(x.id).first();
-      if (paid) await recomputePlus(env, paid.tg_id);
+      await plusRefunded(env, x.id, 1);
       continue;
     }
     if (!source || !source.user) continue;
@@ -1720,6 +1850,9 @@ async function plusReconcile(env) {
       const earlier = plus[1] === 'month' && await env.DB.prepare("SELECT 1 FROM plus_payments WHERE tg_id = ? AND kind = 'month' AND refunded = 0 AND canceled = 0 AND created_at < ? AND expires_at > ?")
         .bind(source.user.id, x.date, x.date - PLUS_GRACE - 86400).first();
       await plusRecord(env, { charge: x.id, tgId: source.user.id, kind: plus[1], stars: x.amount, expires: x.date + PLUS_PERIOD, date: x.date, renewal: Boolean(earlier) });
+    } else if (PLUS_GIFT_PAYLOAD.test(payload)) {
+      const [, kind, , to] = payload.match(PLUS_GIFT_PAYLOAD);
+      await plusGiftRecord(env, { charge: x.id, from: source.user.id, name: cleanName(source.user.first_name), to: Number(to), kind, stars: x.amount, date: x.date });
     } else if (launched && x.date < launched && payload.startsWith('donate:')) {
       await plusRecord(env, { charge: `donor:${source.user.id}`, tgId: source.user.id, kind: 'gift', stars: 0, date: x.date });
     }
@@ -1847,15 +1980,19 @@ async function plusState(env, tgId, t) {
   const row = await plusRow(env, tgId);
   const active = plusActive(row, t);
   const refund = await plusRefundable(env, tgId, t);
+  const sub = await plusSubscription(env, tgId, t);
   return {
     sales: await plusOnSale(env, tgId),
     prices: await plusPrices(env),
     active,
     forever: Boolean(row && row.forever),
     until: row && !row.forever ? row.until : 0,
-    renews: Boolean(await plusSubscription(env, tgId, t)),
+    renews: Boolean(sub),
+    // When the subscription charges next: with gifts, before `until`.
+    nextPayment: sub ? sub.ends : 0,
     paidAhead: plusPaidAhead(row, t),
     refund: refund ? refund.stars : 0,
+    refundIsGift: Boolean(refund && refund.from_id),
     number: row && row.number ? row.number : 0,
     look: row && row.look ? plusLook(JSON.parse(row.look)) : null,
     giftsPaidFrom: Number(await kvGet(env, 'plus_gifts')) || 0,
@@ -1864,7 +2001,8 @@ async function plusState(env, tgId, t) {
 }
 
 // The app's Plus screen: {} reads the state; {buy, lang} makes an invoice link; {look} and {number} set what others see;
-// {cancel} stops the renewal; {refund} takes the last payment back.
+// {cancel} stops the renewal; {refund} takes the last payment back. {giftTo} asks whether this person can be given Plus
+// (`gift`: {problem, given}), with {buy} it makes the gift's invoice; {gifted} counts the gifts paid for them.
 async function handlePlus(request, env) {
   const owner = await ownerFromRequest(request, env);
   if (!owner) return notLinked(request, env);
@@ -1874,7 +2012,26 @@ async function handlePlus(request, env) {
   const id = owner.tg_id;
   const ru = body.lang !== 'en';
   let link;
-  if (body.buy !== undefined) {
+  let gift;
+  const giftTo = body.giftTo === undefined ? 0 : Number(body.giftTo);
+  if (body.giftTo !== undefined) {
+    if (!Number.isSafeInteger(giftTo) || giftTo < 1) return json({ error: 'bad recipient' }, 400);
+    // The answer tells who uses AstraGram, so it is counted like any other question about people.
+    if (!(await takeCheckBudget(env, id, 1, t))) return json({ error: 'too often' }, 429);
+    const kind = body.buy;
+    if (kind !== undefined && kind !== 'month' && kind !== 'year') return json({ error: 'bad kind' }, 400);
+    const problem = await plusGiftProblem(env, id, giftTo, kind, undefined, ru, t);
+    gift = { problem, given: await plusGiven(env, id, giftTo) };
+    if (kind) {
+      if (problem) return json({ error: 'not for sale', message: problem }, 409);
+      const { name } = await plusRecipient(env, giftTo);
+      const reply = await plusGiftInvoice(env, kind, (await plusPrices(env))[kind], giftTo, name || giftTo, ru);
+      if (!reply.ok || typeof reply.result !== 'string') return json({ error: 'telegram' }, 502);
+      link = reply.result;
+    }
+  } else if (body.gifted !== undefined) {
+    gift = { given: await plusGiven(env, id, int(body.gifted, 1, Number.MAX_SAFE_INTEGER, 0)) };
+  } else if (body.buy !== undefined) {
     if (!['month', 'year', 'forever'].includes(body.buy)) return json({ error: 'bad kind' }, 400);
     // 1.0.117 and older ask for 'forever' only: they get the invoice for 12 months, which says so in its title.
     const kind = body.buy === 'forever' ? 'year' : body.buy;
@@ -1910,15 +2067,15 @@ async function handlePlus(request, env) {
   if (body.refund === true) {
     const payment = await plusRefundable(env, id, t);
     if (!payment) return json({ error: 'nothing to refund' }, 409);
-    if (!(await plusRefund(env, id, payment, 2, t))) return json({ error: 'telegram' }, 502);
+    if (!(await plusRefund(env, payment, 2, t))) return json({ error: 'telegram' }, 502);
   }
-  return json({ ...(await plusState(env, id, t)), ...(link ? { link } : {}) });
+  return json({ ...(await plusState(env, id, t)), ...(link ? { link } : {}), ...(gift ? { gift } : {}) });
 }
 
 function plusTerms(ru, gifts) {
   return ru
-    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
-    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. 12 months are paid once and do not renew.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
+    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются.\n• Plus можно подарить тому, кто подключил AstraGram. Подарок оплачивается один раз, не продлевается и добавляется к сроку, который уже есть у получателя. Вернуть звёзды за подарок может только тот, кто платил: подаренное время тогда снимается.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
+    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. 12 months are paid once and do not renew.\n• You can give Plus to someone who has connected AstraGram. A gift is paid once, does not renew and is added to the time the recipient already has. Only the person who paid can take the Stars back: the gifted time then goes away.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
 }
 
 // /plus in the bot: the state, and buttons to buy, stop the renewal and take the Stars back.
@@ -1935,11 +2092,11 @@ async function sendPlusMenu(env, chatId, ru) {
     await buy('year', ru ? `12 месяцев · ${s.prices.year} ⭐` : `12 months · ${s.prices.year} ⭐`);
   }
   if (s.renews) rows.push([{ text: ru ? 'Отключить продление' : 'Turn renewal off', callback_data: 'u:plus_cancel' }]);
-  if (s.refund) rows.push([{ text: ru ? `Вернуть ${s.refund} ⭐` : `Refund ${s.refund} ⭐`, callback_data: 'u:plus_refund' }]);
+  if (s.refund) rows.push([{ text: ru ? `Вернуть ${s.refund} ⭐${s.refundIsGift ? ' за подарок' : ''}` : `Refund ${s.refund} ⭐${s.refundIsGift ? ' for the gift' : ''}`, callback_data: 'u:plus_refund' }]);
   const date = plusDate(s.until);
   const state = !s.active ? (ru ? 'Оформление профиля, которое видят пользователи AstraGram: значок, цвета имени, рамка, фон и личный номер. В обычном Telegram его не видно.' : 'A profile look that AstraGram users see: a badge, name colours, a frame, a background and a personal number. It does not show in the regular Telegram app.')
     : s.forever ? (ru ? 'У вас Plus навсегда. Спасибо!' : 'You have Plus forever. Thank you!')
-      : s.renews ? (ru ? `Plus включён, следующее списание ${date}.` : `Plus is on, the next payment is on ${date}.`)
+      : s.renews ? (ru ? `Plus включён, следующее списание ${plusDate(s.nextPayment)}.` : `Plus is on, the next payment is on ${plusDate(s.nextPayment)}.`)
         : (ru ? `Plus включён до ${date}, сам не продлится.` : `Plus is on until ${date} and does not renew by itself.`);
   const early = forSale && s.prices.yearEarly > 0
     ? (ru ? `\n\n12 месяцев стоят ${s.prices.year} ⭐ для первых ${PLUS_EARLY_BUYERS} покупателей, потом ${s.prices.yearLater} ⭐. Осталось мест: ${s.prices.yearEarly}.` : `\n\n12 months are ${s.prices.year} ⭐ for the first ${PLUS_EARLY_BUYERS} buyers, then ${s.prices.yearLater} ⭐. Places left: ${s.prices.yearEarly}.`) : '';
@@ -1961,7 +2118,7 @@ async function handlePlusCallback(env, callback, ru) {
   } else {
     const payment = await plusRefundable(env, id, t);
     text = !payment ? (ru ? 'Вернуть самому уже нельзя. Напишите в /paysupport.' : 'This can no longer be refunded here. Write to /paysupport.')
-      : (await plusRefund(env, id, payment, 2, t)) ? (ru ? `Готово, ${payment.stars} ⭐ вернулись вам.` : `Done, ${payment.stars} ⭐ are back with you.`) : null;
+      : (await plusRefund(env, payment, 2, t)) ? (ru ? `Готово, ${payment.stars} ⭐ вернулись вам.` : `Done, ${payment.stars} ⭐ are back with you.`) : null;
   }
   await tg(env, 'sendMessage', { chat_id: id, text: text || (ru ? 'Telegram не ответил, попробуйте позже или напишите в /paysupport.' : 'Telegram did not answer, try later or write to /paysupport.') });
 }
@@ -2005,9 +2162,9 @@ async function handlePlusAdmin(env, args) {
     return say(`Подаренный Plus у ${id} снят. Купленное не тронуто.`);
   }
   if (action === 'refund' && id) {
-    const payment = await env.DB.prepare('SELECT charge_id, stars, kind FROM plus_payments WHERE tg_id = ? AND stars > 0 AND refunded = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(id).first();
+    const payment = await env.DB.prepare(`SELECT charge_id, tg_id, from_id, stars, kind FROM plus_payments WHERE ${PLUS_PAYER} = ? AND stars > 0 AND refunded = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(id).first();
     if (!payment) return say('У этого человека нет платежей за Plus.');
-    return say((await plusRefund(env, id, payment, 1, t)) ? `Вернули ${payment.stars} ⭐ (id ${id}).` : '⚠️ Telegram не вернул звёзды, попробуйте позже.');
+    return say((await plusRefund(env, payment, 1, t)) ? `Вернули ${payment.stars} ⭐ (id ${id}).` : '⚠️ Telegram не вернул звёзды, попробуйте позже.');
   }
   const c = await env.DB.prepare(`SELECT COUNT(CASE WHEN forever THEN 1 END) AS forever, COUNT(CASE WHEN NOT forever AND until + ${PLUS_GRACE} > ? THEN 1 END) AS month FROM plus`).bind(t).first();
   const stars = (await env.DB.prepare('SELECT COALESCE(SUM(stars), 0) AS s FROM plus_payments WHERE refunded = 0').first()).s;
@@ -2266,8 +2423,7 @@ async function handleMessage(env, message) {
     return;
   }
   if (message.refunded_payment) {
-    const paid = await env.DB.prepare('UPDATE plus_payments SET refunded = 1 WHERE charge_id = ? AND refunded = 0 RETURNING tg_id').bind(String(message.refunded_payment.telegram_payment_charge_id)).first();
-    if (paid) await recomputePlus(env, paid.tg_id);
+    await plusRefunded(env, String(message.refunded_payment.telegram_payment_charge_id), 1);
     return;
   }
 
@@ -2325,8 +2481,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Сообщения, которые бот прислал вам, 48 часов — чтобы удалить ошибочные.\n• Покупки AstraGram Plus: ваш ID, номер платежа Telegram, сумма и дата, а также выбранные оформление и номер, которые видят другие пользователи.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются записи о платежах за Plus (для возврата и восстановления покупки), действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• Messages the bot sent you, for 48 hours — to delete ones sent by mistake.\n• AstraGram Plus purchases: your ID, Telegram\'s payment number, the amount and date, and the look and number you chose, which other users can see.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: records of Plus payments (for refunds and restoring a purchase), a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Сообщения, которые бот прислал вам, 48 часов — чтобы удалить ошибочные.\n• Покупки AstraGram Plus: ваш ID, номер платежа Telegram, сумма и дата, у подарка ещё и ID получателя, а также выбранные оформление и номер, которые видят другие пользователи.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются записи о платежах за Plus (для возврата и восстановления покупки), действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• Messages the bot sent you, for 48 hours — to delete ones sent by mistake.\n• AstraGram Plus purchases: your ID, Telegram\'s payment number, the amount and date, for a gift the recipient\'s ID too, and the look and number you chose, which other users can see.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: records of Plus payments (for refunds and restoring a purchase), a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -4118,7 +4274,8 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM custom_profile WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare(`UPDATE plus SET number = NULL, look = '' WHERE forever = 0 AND until < ? AND (number IS NOT NULL OR look != '')`).bind(t - PLUS_KEEP),
     env.DB.prepare(`UPDATE plus_media SET id = NULL, file_id = '' WHERE id IS NOT NULL AND tg_id NOT IN (SELECT tg_id FROM plus WHERE look LIKE '%"media"%')`),
-    env.DB.prepare("DELETE FROM plus_payments WHERE kind IN ('month', 'year') AND expires_at < ?").bind(t - PLUS_PAYMENT_KEEP_DAYS * 86400),
+    // Only once all of the account's Plus has long ended: what runs now is worked out from the earlier ones too.
+    env.DB.prepare("DELETE FROM plus_payments WHERE kind IN ('month', 'year', 'gift_month', 'gift_year') AND expires_at < ?1 AND tg_id NOT IN (SELECT tg_id FROM plus WHERE until >= ?1)").bind(t - PLUS_PAYMENT_KEEP_DAYS * 86400),
     env.DB.prepare('DELETE FROM premium_look WHERE updated_at < ? AND tg_id NOT IN (SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left WHERE left_at >= ?)').bind(gone, gone),
     // Gifts on the profile of an account that left, and old ones between people neither of whom is connected. A gift to
     // someone without AstraGram stays while its sender uses it.
