@@ -4451,28 +4451,38 @@ async function releaseStats(env, ctx, t) {
   return value ? { ...value, ready: true } : { ready: false, total: 0, week: 0, downloads: 0, downloadsWeek: 0, latest: null, list: [] };
 }
 
+// A script keeps downloading every file of builds 103847 to 103854: on 29 December 2026 each of the 16 files stood at 95
+// or more, and all 16 grew by 4 in the same five hours, while files of other builds stood still. So what all 16 share (the
+// smallest count among them) is taken for the script's and left out. The Home Screen widget counts the same way.
+const ROBOT_RELEASE = /^v13\.2-1038(4[7-9]|5[0-4])$/;
+
 async function refreshReleases(env, t) {
   const weekAgo = (t - 7 * 86400) * 1000;
   const value = { at: t, total: 0, week: 0, downloads: 0, downloadsWeek: 0, latest: null, list: [] };
+  const all = [];
   for (let page = 1; page <= 3; page++) {
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers: { 'user-agent': 'astragram-streak-bot', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) }).catch(() => null);
     // Half a list would show too few downloads: the last full one stays.
     if (!res || !res.ok) return;
     const releases = await res.json();
-    for (const release of releases) {
-      if (release.draft || !/^v\d/.test(release.tag_name || '')) continue;
-      const published = Date.parse(release.published_at || '') || 0;
-      const downloads = (release.assets || []).filter((a) => /\.ipa$/.test(a.name)).reduce((sum, a) => sum + (a.download_count || 0), 0);
-      value.total += 1;
-      value.downloads += downloads;
-      if (published >= weekAgo) {
-        value.week += 1;
-        value.downloadsWeek += downloads;
-      }
-      if (value.list.length < 10) value.list.push({ name: clip(release.name, 80), published: Math.floor(published / 1000), downloads });
-      if (!value.latest) value.latest = clip(release.name, 80);
-    }
+    all.push(...releases.filter((release) => !release.draft && /^v\d/.test(release.tag_name || '')));
     if (releases.length < 100) break;
+  }
+  const counts = (release) => (release.assets || []).filter((a) => /\.ipa$/.test(a.name)).map((a) => a.download_count || 0);
+  const robots = all.filter((release) => ROBOT_RELEASE.test(release.tag_name)).flatMap(counts);
+  const floor = robots.length ? Math.min(...robots) : 0;
+  for (const release of all) {
+    const published = Date.parse(release.published_at || '') || 0;
+    const extra = ROBOT_RELEASE.test(release.tag_name) ? floor : 0;
+    const downloads = counts(release).reduce((sum, n) => sum + n - extra, 0);
+    value.total += 1;
+    value.downloads += downloads;
+    if (published >= weekAgo) {
+      value.week += 1;
+      value.downloadsWeek += downloads;
+    }
+    if (value.list.length < 10) value.list.push({ name: clip(release.name, 80), published: Math.floor(published / 1000), downloads });
+    if (!value.latest) value.latest = clip(release.name, 80);
   }
   await kvSet(env, 'admin_releases', JSON.stringify(value));
 }
