@@ -1,6 +1,8 @@
 import Foundation
 import UIKit
 import AVFoundation
+import CoreImage
+import ImageIO
 import SwiftSignalKit
 import Display
 import TelegramCore
@@ -44,6 +46,10 @@ public final class AstraPlusSceneView: UIView {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    /// The account's own profile as it stood last: the size of its background, and the avatar over it. The screen that
+    /// chooses the part of a background shows the same.
+    public static var ownProfile: (size: CGSize, avatar: CGRect)?
 
     public static func isNeeded(for look: AstraPlusLook?) -> Bool {
         return look?.media != nil || look?.effect.flatMap(AstraScreenEffect.init(plusEffect:)) != nil
@@ -101,9 +107,9 @@ private final class AstraPlusEffectView: UIView {
         super.init(frame: frame)
 
         self.isUserInteractionEnabled = false
-        // The particles thin out towards the bottom, where the background ends.
-        self.fade.colors = [UIColor.white.cgColor, UIColor.white.cgColor, UIColor.clear.cgColor]
-        self.fade.locations = [0.0, 0.78, 1.0]
+        // The particles thin out behind the status bar, and end above the name: there they would mix with white texts.
+        self.fade.colors = [UIColor(white: 1.0, alpha: 0.25).cgColor, UIColor.white.cgColor, UIColor.white.cgColor, UIColor.clear.cgColor]
+        self.fade.locations = [0.1, 0.26, 0.46, 0.66]
         self.layer.mask = self.fade
         self.layer.addSublayer(self.emitter)
     }
@@ -160,24 +166,52 @@ private final class AstraPlayerView: UIView {
     }
 }
 
+/// Where a picture of `content` size stands in `size`, by what its owner chose. Never leaves the space without a part of it.
+func astraPlusCropRect(content: CGSize, in size: CGSize, crop: AstraPlusCrop) -> CGRect {
+    guard content.width > 0.0, content.height > 0.0, size.width > 0.0, size.height > 0.0 else {
+        return CGRect(origin: CGPoint(), size: size)
+    }
+    let zoom = max(astraPlusMinZoom(content: content, in: size), min(CGFloat(AstraPlusCrop.maxZoom), CGFloat(crop.zoom)))
+    let scale = max(size.width / content.width, size.height / content.height) * zoom
+    let scaled = CGSize(width: content.width * scale, height: content.height * scale)
+    return CGRect(origin: CGPoint(x: (size.width - scaled.width) * CGFloat(crop.x), y: (size.height - scaled.height) * CGFloat(crop.y)), size: scaled)
+}
+
+/// The zoom that shows all of the picture.
+func astraPlusMinZoom(content: CGSize, in size: CGSize) -> CGFloat {
+    let sides = [size.width / max(1.0, content.width), size.height / max(1.0, content.height)]
+    return sides.min()! / max(0.0001, sides.max()!)
+}
+
 /// A photo, or a clip that plays round and round without sound (its file has none).
-private final class AstraPlusMediaView: UIView {
+final class AstraPlusMediaView: UIView {
+    /// Behind a picture smaller than the space: its own blurred copy.
+    private let backdropView = UIImageView()
     private let imageView = UIImageView()
     private let playerView = AstraPlayerView()
     private let shade = CAGradientLayer()
     private var player: AVQueuePlayer?
     private var looper: AVPlayerLooper?
     private var media: AstraPlusMedia?
+    private var path: String?
     private let fileDisposable = MetaDisposable()
     private var observers: [NSObjectProtocol] = []
+
+    /// Of the photo or the clip, once its file is here.
+    private(set) var contentSize: CGSize?
+    var contentSizeUpdated: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
 
         self.isUserInteractionEnabled = false
+        self.clipsToBounds = true
+        self.backdropView.contentMode = .scaleAspectFill
+        self.backdropView.clipsToBounds = true
         self.imageView.contentMode = .scaleAspectFill
         self.imageView.clipsToBounds = true
         self.playerView.playerLayer.videoGravity = .resizeAspectFill
+        self.addSubview(self.backdropView)
         self.addSubview(self.imageView)
         self.addSubview(self.playerView)
         self.layer.addSublayer(self.shade)
@@ -213,31 +247,59 @@ private final class AstraPlusMediaView: UIView {
         self.shade.colors = [UIColor(white: 0.0, alpha: 0.28).cgColor, UIColor(white: 0.0, alpha: 0.12).cgColor, color.withAlphaComponent(0.55).cgColor, color.cgColor]
         self.shade.locations = [0.0, 0.35, 0.78, 1.0]
         if isSameFile {
+            self.updateBackdrop()
+            self.setNeedsLayout()
             return
         }
 
+        self.path = nil
+        self.contentSize = nil
+        self.backdropView.image = nil
         self.player?.pause()
         self.looper = nil
         self.player = nil
         self.playerView.playerLayer.player = nil
         self.imageView.image = nil
         self.fileDisposable.set((AstraPlusMediaStore.file(media)
-        |> mapToSignal { path -> Signal<(String, UIImage?), NoError> in
+        |> mapToSignal { path -> Signal<(String, UIImage?, CGSize?), NoError> in
             guard media.kind == .photo else {
-                return .single((path, nil))
+                let track = AVURLAsset(url: URL(fileURLWithPath: path)).tracks(withMediaType: .video).first
+                let size = track.map { CGRect(origin: CGPoint(), size: $0.naturalSize).applying($0.preferredTransform).size }
+                return .single((path, nil, size))
             }
-            return .single((path, UIImage(contentsOfFile: path)?.preparingForDisplay()))
+            let image = UIImage(contentsOfFile: path)?.preparingForDisplay()
+            return .single((path, image, image?.size))
         }
-        |> deliverOnMainQueue).start(next: { [weak self] path, image in
+        |> deliverOnMainQueue).start(next: { [weak self] path, image, size in
             guard let self, self.media?.id == media.id else {
                 return
             }
+            self.path = path
+            self.contentSize = size
+            self.updateBackdrop()
+            self.setNeedsLayout()
+            self.contentSizeUpdated?()
             if media.kind == .photo {
                 self.imageView.image = image
             } else {
                 self.play(path: path)
             }
         }))
+    }
+
+    /// Made only for a picture that leaves a part of the space free.
+    private func updateBackdrop() {
+        guard let media = self.media, let path = self.path, (media.crop?.zoom ?? 1.0) < 1.0, self.backdropView.image == nil else {
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let image = astraPlusBackdrop(path: path, kind: media.kind)
+            DispatchQueue.main.async {
+                if let self, self.media?.id == media.id {
+                    self.backdropView.image = image
+                }
+            }
+        }
     }
 
     private func play(path: String) {
@@ -274,9 +336,38 @@ private final class AstraPlusMediaView: UIView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        self.imageView.frame = self.bounds
-        self.playerView.frame = self.bounds
+        let crop = self.media?.crop ?? .standard
+        let contentFrame = self.contentSize.map { astraPlusCropRect(content: $0, in: self.bounds.size, crop: crop) } ?? self.bounds
+        self.backdropView.frame = self.bounds
+        self.backdropView.isHidden = crop.zoom >= 1.0
+        self.imageView.frame = contentFrame
+        self.playerView.frame = contentFrame
         self.shade.frame = self.bounds
         CATransaction.commit()
     }
+}
+
+private func astraPlusBackdrop(path: String, kind: AstraPlusMedia.Kind) -> UIImage? {
+    let side: CGFloat = 96.0
+    let small: CGImage?
+    if kind == .photo {
+        small = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil).flatMap { source in
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: side
+            ] as CFDictionary)
+        }
+    } else {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: side, height: side)
+        small = try? generator.copyCGImage(at: .zero, actualTime: nil)
+    }
+    guard let small else {
+        return nil
+    }
+    let image = CIImage(cgImage: small)
+    let blurred = image.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 7.0])
+    return CIContext().createCGImage(blurred, from: image.extent).map { UIImage(cgImage: $0) }
 }

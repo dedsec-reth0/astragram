@@ -82,6 +82,8 @@ private final class AstraPlusModel {
     /// A photo or clip only this device has so far.
     private var ownMedia: AstraPlusMedia?
     private var isUploading = false
+    /// The ids the server gave to this device's files.
+    private var uploaded: [String: String] = [:]
     /// Ends the wait for a payment when another one starts or the screen goes.
     private var paymentWait = 0
     private var isBusy = false
@@ -219,19 +221,46 @@ private final class AstraPlusModel {
                     astraToast(context: self.context, self.strings.plusMediaUnreadable)
                     return
                 }
-                self.ownMedia = media
-                self.tryOn {
-                    $0.media = media
-                    $0.background = nil
-                    $0.tint = nil
-                }
-                self.upload()
+                astraPresentPlusCrop(context: self.context, media: media, completion: { [weak self] crop in
+                    guard let self else {
+                        return
+                    }
+                    var media = media
+                    media.crop = crop
+                    self.ownMedia = media
+                    self.tryOn {
+                        $0.media = media
+                        $0.background = nil
+                        $0.tint = nil
+                    }
+                    self.upload()
+                })
             })
         })
     }
 
+    /// Another part of the background there is, without sending the file again.
+    func cropMedia() {
+        guard let media = self.draft.media else {
+            return
+        }
+        astraPresentPlusCrop(context: self.context, media: media, completion: { [weak self] crop in
+            // The file may have got its server's id meanwhile, or gone.
+            guard let self, let current = self.draft.media, current.id == media.id || current.id == self.uploaded[media.id], current.crop != crop else {
+                return
+            }
+            self.tryOn { $0.media?.crop = crop }
+            if self.ownMedia?.id == current.id {
+                // It goes with the file, or right after it.
+                self.ownMedia?.crop = crop
+            } else {
+                self.saveIfActive()
+            }
+        })
+    }
+
     private func upload() {
-        guard self.state?.isActive == true, !self.isUploading, let media = self.ownMedia, self.draft.media == media else {
+        guard self.state?.isActive == true, !self.isUploading, let media = self.ownMedia, self.draft.media?.id == media.id else {
             return
         }
         self.isUploading = true
@@ -241,17 +270,25 @@ private final class AstraPlusModel {
                     return
                 }
                 self.isUploading = false
-                let isWanted = self.draft.media == media
-                if self.ownMedia == media {
+                let isWanted = self.draft.media?.id == media.id
+                let crop = self.draft.media?.crop
+                if self.ownMedia?.id == media.id {
                     self.ownMedia = nil
                 }
                 if let state = object.flatMap(AstraPlusState.init), let uploaded = state.look.media {
                     AstraPlusMediaStore.rename(media, to: uploaded)
+                    self.uploaded[media.id] = uploaded.id
                     if isWanted {
-                        self.tryOn { $0.media = uploaded }
+                        self.tryOn {
+                            $0.media = uploaded
+                            $0.media?.crop = crop
+                        }
                     }
                     self.apply(state)
                     if isWanted {
+                        if crop != media.crop {
+                            self.save()
+                        }
                         AstraHaptics.success()
                         astraToast(context: self.context, self.strings.plusMediaDone)
                     }
@@ -263,7 +300,7 @@ private final class AstraPlusModel {
                     }
                     astraToast(context: self.context, status == 429 ? self.strings.plusMediaLimit : self.strings.plusFailed)
                 }
-                if let ownMedia = self.ownMedia, self.draft.media == ownMedia {
+                if let ownMedia = self.ownMedia, self.draft.media?.id == ownMedia.id {
                     // Another one was picked meanwhile.
                     self.upload()
                 } else if !isWanted {
@@ -291,7 +328,10 @@ private final class AstraPlusModel {
         look["tint"] = self.draft.tint.map { NSNumber(value: $0) }
         look["effect"] = self.draft.effect
         var body: [String: Any] = ["look": look]
-        if self.draft.media == nil {
+        if let media = self.draft.media {
+            let crop = (media.crop ?? .standard).thousandths
+            body["crop"] = ["id": media.id, "zoom": crop.zoom, "x": crop.x, "y": crop.y] as [String: Any]
+        } else {
             body["media"] = false
         }
         self.request(body, completion: { [weak self] state, _, _ in
@@ -311,7 +351,7 @@ private final class AstraPlusModel {
                 // Back to what others really see.
                 if var look = self.state?.look {
                     look.isFirst = nil
-                    if let ownMedia = self.ownMedia, self.draft.media == ownMedia {
+                    if let ownMedia = self.ownMedia, self.draft.media?.id == ownMedia.id {
                         look.media = ownMedia
                         look.background = nil
                         look.tint = nil
@@ -632,7 +672,12 @@ public func astraPlusController(context: AccountContext) -> ViewController {
                 [
                     AstraPlusMenuChoice(title: strings.plusMedia, isSelected: look.media != nil, icon: astraPlusMenuIcon(look.media != nil ? "Check" : "Image"), action: {
                         model.pickMedia()
-                    }),
+                    })
+                ] + (look.media == nil ? [] : [
+                    AstraPlusMenuChoice(title: strings.plusMediaCrop, isSelected: false, icon: astraPlusMenuIcon("MediaSizeExpand"), action: {
+                        model.cropMedia()
+                    })
+                ]) + [
                     AstraPlusMenuChoice(title: strings.plusOwnColor, isSelected: look.media == nil && look.tint != nil, icon: astraPlusMenuIcon(look.media == nil && look.tint != nil ? "Check" : "Palette"), action: {
                         astraPickPlusColor(context: context, title: strings.plusBackground, current: look.tint.map { UInt32(bitPattern: $0) }, changed: { color in
                             model.tryOn {

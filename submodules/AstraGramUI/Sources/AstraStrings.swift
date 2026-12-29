@@ -610,6 +610,9 @@ public struct AstraStrings {
     public var plusEffect: String { t("Эффект", "Effect") }
     public var plusOwnColor: String { t("Свой цвет", "Custom Color") }
     public var plusMedia: String { t("Фото, GIF или видео", "Photo, GIF or Video") }
+    public var plusMediaCrop: String { t("Размер и положение", "Size and Position") }
+    public var plusMediaCropHint: String { t("Сдвигайте и растягивайте фон пальцами. Двойное нажатие вернёт обычный размер.", "Drag and pinch the background. Double-tap for the usual size.") }
+    public var plusMediaCropZoom: String { t("Размер фона", "Background size") }
     public var plusMediaPhoto: String { t("Фото", "Photo") }
     public var plusMediaVideo: String { t("Видео", "Video") }
     public var plusMediaHint: String { t("Видео на фоне идёт без звука, первые 10 секунд по кругу. Фон видят все с AstraGram и разработчик, поэтому не ставьте личное.", "A video background plays its first 10 seconds in a loop, without sound. Everyone with AstraGram and the developer can see it, so don't use anything private.") }
