@@ -30,6 +30,12 @@ private struct AstraPlusState: Equatable {
     var isPaidAhead: Bool
     /// Stars the last payment can still give back; 0: nothing.
     var refund: Int
+    /// That payment was for a gift to someone else.
+    var isRefundOfGift: Bool
+    /// Which payment that is, for the server to give back this one and no newer one.
+    var refundId: Int
+    /// When the subscription charges next: before `until` for those who were given Plus too.
+    var nextPayment: Int32
     var giftsPaidFrom: Int32
     var look: AstraPlusLook
 
@@ -51,6 +57,9 @@ private struct AstraPlusState: Equatable {
         self.renews = object["renews"] as? Bool ?? false
         self.isPaidAhead = object["paidAhead"] as? Bool ?? false
         self.refund = int(object["refund"])
+        self.isRefundOfGift = object["refundIsGift"] as? Bool ?? false
+        self.refundId = int(object["refundId"])
+        self.nextPayment = Int32(clamping: int(object["nextPayment"]))
         self.giftsPaidFrom = Int32(clamping: int(object["giftsPaidFrom"]))
         self.look = AstraStreakBot.plusLook(object["look"] as? [String: Any] ?? [:], number: Int64(int(object["number"])))
         self.look.isFirst = object["first"] as? Bool == true ? true : nil
@@ -113,7 +122,7 @@ private final class AstraPlusModel {
             completion(nil, nil, 0)
             return
         }
-        AstraStreakBot.publicRequest(path: "/api/plus", accountPeerId: self.context.account.peerId, body: body, completion: { object, status in
+        AstraStreakBot.publicRequest(path: "/api/plus", accountPeerId: self.context.account.peerId, body: body, withErrors: true, completion: { object, status in
             Queue.mainQueue().async {
                 completion(object.flatMap(AstraPlusState.init), object, status)
             }
@@ -460,7 +469,7 @@ private final class AstraPlusModel {
                 return
             }
             self.isBusy = true
-            self.request(body, completion: { [weak self] state, _, _ in
+            self.request(body, completion: { [weak self] state, object, status in
                 guard let self else {
                     return
                 }
@@ -469,7 +478,11 @@ private final class AstraPlusModel {
                     self.apply(state)
                     astraToast(context: self.context, done)
                 } else {
-                    astraToast(context: self.context, self.strings.plusFailed)
+                    astraToast(context: self.context, (object?["message"] as? String) ?? self.strings.plusFailed)
+                    if status == 409 {
+                        // What there is to give back has changed.
+                        self.load()
+                    }
                 }
             })
         })
@@ -477,15 +490,17 @@ private final class AstraPlusModel {
 
     func cancelRenewal() {
         let strings = self.strings
-        self.confirm(title: strings.plusCancel, text: strings.plusCancelText, isDestructive: false, body: ["cancel": true], done: strings.plusCanceled)
+        // Gifted time goes on after the paid month.
+        let isGiftedAhead = self.state.map { $0.nextPayment > 0 && $0.until > $0.nextPayment + 86400 } ?? false
+        self.confirm(title: strings.plusCancel, text: isGiftedAhead ? strings.plusCancelTextGifted : strings.plusCancelText, isDestructive: false, body: ["cancel": true], done: strings.plusCanceled)
     }
 
     func refund() {
-        guard let stars = self.state?.refund, stars > 0 else {
+        guard let state = self.state, state.refund > 0 else {
             return
         }
         let strings = self.strings
-        self.confirm(title: strings.plusRefund(stars), text: strings.plusRefundText, isDestructive: true, body: ["refund": true], done: strings.plusRefunded)
+        self.confirm(title: state.isRefundOfGift ? strings.plusRefundGift(state.refund) : strings.plusRefund(state.refund), text: state.isRefundOfGift ? strings.plusRefundGiftText : strings.plusRefundText, isDestructive: true, body: ["refund": true, "refundId": state.refundId, "lang": strings.isRussian ? "ru" : "en"], done: strings.plusRefunded)
     }
 }
 
@@ -506,6 +521,7 @@ extension AstraPlusRow: ItemListItemTag {
 }
 
 private enum AstraPlusCommand: Int {
+    case gift
     case connect
     case terms
     case cancel
@@ -547,10 +563,12 @@ private enum AstraPlusEntry: ItemListNodeEntry {
         switch self {
         case .preview, .about:
             return 0
-        case .lookHeader, .badge, .row, .lookFooter:
+        case .command(.gift, _):
             return 1
-        case .command, .footer:
+        case .lookHeader, .badge, .row, .lookFooter:
             return 2
+        case .command, .footer:
+            return 3
         }
     }
 
@@ -560,10 +578,12 @@ private enum AstraPlusEntry: ItemListNodeEntry {
             return 0
         case .about:
             return 1
-        case .lookHeader:
+        case .command(.gift, _):
             return 2
-        case .badge:
+        case .lookHeader:
             return 3
+        case .badge:
+            return 4
         case let .row(kind, _, _):
             return 10 + kind.rawValue
         case .lookFooter:
@@ -725,6 +745,8 @@ public func astraPlusController(context: AccountContext) -> ViewController {
         model.change { $0.badge = value ? AstraPlus.badge : nil }
     }, run: { command in
         switch command {
+        case .gift:
+            astraPickPlusGift(context: context, push: { model.navigationController?()?.pushViewController($0) })
         case .connect:
             model.connect()
         case .terms:
@@ -762,7 +784,13 @@ public func astraPlusController(context: AccountContext) -> ViewController {
         var about = strings.plusAbout
         if let state {
             if state.isActive {
-                about = state.isForever ? strings.plusActiveForever : strings.plusActiveUntil(date(state.until), renews: state.renews)
+                if state.isForever {
+                    about = strings.plusActiveForever
+                } else if state.renews && state.nextPayment > 0 && state.until > state.nextPayment + 86400 {
+                    about = strings.plusActiveGifted(until: date(state.until), payment: date(state.nextPayment))
+                } else {
+                    about = strings.plusActiveUntil(date(state.until), renews: state.renews)
+                }
             } else if !state.isOnSale {
                 about = strings.plusNotOnSale
             }
@@ -794,6 +822,10 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             .row(kind: .number, title: strings.plusNumber, value: look.number.map { "№\($0)" } ?? strings.plusNone),
             .lookFooter(text: strings.plusMediaHint + "\n\n" + strings.plusNumberHint)
         ]
+        if state?.isOnSale == true {
+            // Under what the screen says of Plus, before the look.
+            entries.insert(.command(kind: .gift, title: strings.plusGift), at: 2)
+        }
         if !isLinked {
             entries.append(.command(kind: .connect, title: strings.moneyConnect))
         }
@@ -804,7 +836,7 @@ public func astraPlusController(context: AccountContext) -> ViewController {
                 entries.append(.command(kind: .cancel, title: strings.plusCancel))
             }
             if state.refund > 0 {
-                entries.append(.command(kind: .refund, title: strings.plusRefund(state.refund)))
+                entries.append(.command(kind: .refund, title: state.isRefundOfGift ? strings.plusRefundGift(state.refund) : strings.plusRefund(state.refund)))
             }
             if !buttons.isEmpty {
                 footer.append(strings.plusPaymentHint)

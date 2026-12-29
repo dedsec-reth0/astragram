@@ -184,7 +184,10 @@ public func mergedMessageReactions(attributes: [MessageAttribute], isTags: Bool)
         if let attribute = attribute as? ReactionsMessageAttribute {
             current = attribute
         } else if let attribute = attribute as? PendingReactionsMessageAttribute {
-            pending = attribute
+            // AstraGram: the ones only this device keeps go with Local Premium.
+            if AstraLocalReactions.isShown(attribute) {
+                pending = attribute
+            }
         } else if let attribute = attribute as? PendingStarsReactionsMessageAttribute {
             pendingStars = attribute
         }

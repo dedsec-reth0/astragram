@@ -8,7 +8,7 @@ import Postbox
 /// Used by edit updates and by feed pages, which refresh posts the account may already store.
 func mergedServerMessageUpdate(previous previousMessage: Message, updated message: StoreMessage) -> StoreMessage {
     // AstraGram: opened view-once media the server no longer has stays.
-    let message = AstraSelfDestructingMedia.version(of: message, over: { previousMessage })
+    let message = AstraLocalContent.version(of: AstraSelfDestructingMedia.version(of: message, over: { previousMessage }), over: { previousMessage })
     var updatedFlags = message.flags
     var updatedLocalTags = message.localTags
     var updatedAttributes = message.attributes

@@ -180,6 +180,9 @@ final class BusinessLinksSetupScreenComponent: Component {
                     errorText = presentationData.strings.Login_UnknownError
                 case .tooManyLinks:
                     errorText = presentationData.strings.Business_Links_ErrorTooManyLinks
+                case .usernameRequired:
+                    // AstraGram: with Local Premium the link is made of the account's username.
+                    errorText = presentationData.strings.baseLanguageCode == "ru" ? "Чтобы создать ссылку, выберите имя пользователя в настройках." : "Choose a username in Settings to create a link."
                 }
                 
                 environment.controller()?.present(textAlertController(context: component.context, title: nil, text: errorText, actions: [

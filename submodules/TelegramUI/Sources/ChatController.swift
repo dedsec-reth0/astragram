@@ -6815,7 +6815,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             })
         }
         
-        let chatTheme: Signal<ChatTheme?, NoError> = self.chatThemePromise.get()
+        // AstraGram: a gift's theme set on this device covers the chat's own.
+        let chatTheme: Signal<ChatTheme?, NoError> = AstraChatTheme.shown(over: self.chatThemePromise.get(), peerId: self.chatLocation.peerId, accountPeerId: self.context.account.peerId)
         |> distinctUntilChanged
     
         let uploadingChatWallpaper: Signal<TelegramWallpaper?, NoError>
@@ -6833,7 +6834,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             uploadingChatWallpaper = .single(nil)
         }
         
-        let chatWallpaper: Signal<TelegramWallpaper?, NoError> = combineLatest(self.chatWallpaperPromise.get(), uploadingChatWallpaper)
+        let chatWallpaper: Signal<TelegramWallpaper?, NoError> = combineLatest(AstraChatTheme.shownWallpaper(over: self.chatWallpaperPromise.get(), peerId: self.chatLocation.peerId, accountPeerId: self.context.account.peerId), uploadingChatWallpaper)
         |> map { chatWallpaper, uploadingChatWallpaper in
             return uploadingChatWallpaper ?? chatWallpaper
         }

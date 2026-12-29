@@ -68,7 +68,8 @@ extension ReplayContext {
             }
         }
 
-        var messages = messages
+        // AstraGram: a scheduled message the server has sent keeps what Local Premium sent it as.
+        var messages = atTheTop ? AstraLocalContent.sentFromSchedule(transaction: transaction, messages: messages) : messages
 
         if atTheTop {
             // A stored draft's row goes to the first message by its author that replaces it, once per replay
@@ -296,8 +297,9 @@ extension ReplayContext {
     func applyAddScheduledMessages(_ messages: [StoreMessage]) {
         for message in messages {
             if case let .Id(id) = message.id, let _ = transaction.getMessage(id) {
-                transaction.updateMessage(id) { _ -> PostboxUpdateMessage in
-                    return .update(message)
+                transaction.updateMessage(id) { currentMessage -> PostboxUpdateMessage in
+                    // AstraGram: what Local Premium sent it as stays (the update of the account's own send comes here too).
+                    return .update(AstraLocalContent.version(of: message, over: { currentMessage }))
                 }
             } else {
                 let _ = transaction.addMessages(messages, location: .Random)
@@ -350,6 +352,7 @@ extension ReplayContext {
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
+        AstraLocalContent.noteScheduledRemoval(transaction: transaction, ids: ids)
         // AstraGram anti-delete: see applyDeleteMessagesWithGlobalIds.
         let ids = AstraAntiDelete.interceptReceivedDeletion(transaction: transaction, mediaBox: mediaBox, ids: ids)
         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in

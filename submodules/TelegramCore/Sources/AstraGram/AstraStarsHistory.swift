@@ -1,0 +1,104 @@
+import Foundation
+import Postbox
+import SwiftSignalKit
+
+/// One line of the history of the AstraGram Stars.
+public struct AstraStarsOperation: Codable, Equatable {
+    public enum Kind: String, Codable {
+        /// The user raised or lowered the balance by hand.
+        case topUp
+        case reduced
+        /// A gift bought for the own profile, and one given to a person.
+        case bought
+        case given
+        /// A given gift taken back: its Stars returned.
+        case returned
+        /// A number for an upgraded gift.
+        case number
+    }
+
+    public var kind: Kind
+    /// Always above zero: `isIncome` tells the direction.
+    public var amount: Int64
+    public var date: Int32
+    /// The other person's Telegram ID.
+    public var user: Int64?
+    /// The gift's name, where Telegram gives it one.
+    public var gift: String?
+
+    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, gift: String? = nil) {
+        self.kind = kind
+        self.amount = amount
+        self.date = date
+        self.user = user
+        self.gift = gift
+    }
+
+    public var isIncome: Bool {
+        switch self.kind {
+        case .topUp, .returned:
+            return true
+        case .reduced, .bought, .given, .number:
+            return false
+        }
+    }
+}
+
+/// AstraGram: what the AstraGram Stars (`AstraOwnProfileValues.stars`) were spent on. It is kept apart from Telegram's own
+/// list of Star transactions, on this device only, and holds only what really happened in AstraGram.
+public enum AstraStarsHistory {
+    private static let maxOperations = 200
+    private static let cached = Atomic<[PeerId: [AstraStarsOperation]]>(value: [:])
+
+    private static func key(_ accountPeerId: PeerId) -> String {
+        return "astragram.starsHistory.\(accountPeerId.toInt64())"
+    }
+
+    /// Newest first.
+    public static func operations(accountPeerId: PeerId) -> [AstraStarsOperation] {
+        if let operations = AstraStarsHistory.cached.with({ $0[accountPeerId] }) {
+            return operations
+        }
+        var operations: [AstraStarsOperation] = []
+        if let data = UserDefaults.standard.data(forKey: AstraStarsHistory.key(accountPeerId)), let value = try? JSONDecoder().decode([AstraStarsOperation].self, from: data) {
+            operations = value
+        }
+        let _ = AstraStarsHistory.cached.modify { all in
+            var all = all
+            all[accountPeerId] = operations
+            return all
+        }
+        return operations
+    }
+
+    private static func store(_ operations: [AstraStarsOperation], accountPeerId: PeerId) {
+        let _ = AstraStarsHistory.cached.modify { all in
+            var all = all
+            all[accountPeerId] = operations
+            return all
+        }
+        if let data = try? JSONEncoder().encode(operations) {
+            UserDefaults.standard.set(data, forKey: AstraStarsHistory.key(accountPeerId))
+        }
+    }
+
+    /// Adds an operation that went through (main queue).
+    public static func note(_ operation: AstraStarsOperation, accountPeerId: PeerId) {
+        guard operation.amount > 0 else {
+            return
+        }
+        let operations = [operation] + AstraStarsHistory.operations(accountPeerId: accountPeerId)
+        AstraStarsHistory.store(Array(operations.prefix(AstraStarsHistory.maxOperations)), accountPeerId: accountPeerId)
+        AstraOwnProfile.redraw()
+    }
+
+    /// The user typed a new balance.
+    public static func noteBalance(from previous: Int64, to balance: Int64, date: Int32, accountPeerId: PeerId) {
+        AstraStarsHistory.note(AstraStarsOperation(kind: balance > previous ? .topUp : .reduced, amount: abs(balance - previous), date: date), accountPeerId: accountPeerId)
+    }
+
+    /// The user took every made-up value off.
+    public static func reset(accountPeerId: PeerId) {
+        AstraStarsHistory.store([], accountPeerId: accountPeerId)
+    }
+}

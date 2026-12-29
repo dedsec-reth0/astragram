@@ -89,6 +89,7 @@ func astraPickGiftNumber(context: AccountContext, ref: String) {
         AstraVisualGifts.setNumber(context: context, entry: entry, number: number, completion: { result in
             switch result {
             case .done:
+                astraNoteStars(.number, price, gift: "\(AstraGiftMessage.gift(id: entry.gift)?.title ?? look.model) #\(number)", accountPeerId: accountPeerId)
                 AstraHaptics.success()
                 astraToast(context: context, strings.giftNumberDone(number))
             case .pinLimit:
@@ -427,7 +428,9 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
         }
 
         let listPresentationData = ItemListPresentationData(presentationData)
-        let controllerState = ItemListControllerState(presentationData: listPresentationData, title: .text(strings.money), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let controllerState = ItemListControllerState(presentationData: listPresentationData, title: .text(strings.money), leftNavigationButton: nil, rightNavigationButton: ItemListNavigationButton(content: .text(presentationData.strings.Settings_Title), style: .regular, enabled: true, action: {
+            pushImpl?(astraMoneySettingsController(context: context))
+        }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: listPresentationData, entries: entries, style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }

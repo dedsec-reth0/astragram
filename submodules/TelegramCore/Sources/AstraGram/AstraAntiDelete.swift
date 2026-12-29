@@ -146,6 +146,8 @@ enum AstraAntiDelete {
         guard settings.saveEditHistory, id.namespace == Namespaces.Message.Cloud, let previous = transaction.getMessage(id) else {
             return
         }
+        // The emoji and the checklist kept on this device are not an edit.
+        let updated = AstraLocalContent.version(of: updated, over: { previous })
         var updatedEditDate: Int32?
         for attribute in updated.attributes {
             if let attribute = attribute as? EditedMessageAttribute {

@@ -64,14 +64,14 @@ enum AstraVisualStars {
         let strings = AstraStrings(presentationData.strings)
         let title = strings.cardStarsNeeded(number(price - balance))
         let message = strings.cardStarsNeededText(price: number(price), balance: number(balance))
-        // Telegram opens its purchase here. This balance is not bought: adding to it asks for the number, as the settings do.
+        // Telegram opens its purchase from here, and so does this, for this balance (`astraTopUpStars`).
         guard let top = astraGiftSheet() else {
             astraShowCard(context: context, AstraCard(
                 header: .icon(name: "Premium/Stars/StarLarge", color: UIColor(rgb: 0xffb200)),
                 title: title,
                 text: message,
                 button: AstraCard.Action(title: strings.moneyTopUp, run: {
-                    astraEditOwnStars(context: context)
+                    astraTopUpStars(context: context, requiredStars: price)
                 })
             ))
             return false
@@ -86,7 +86,7 @@ enum AstraVisualStars {
                 lowest = below
             }
             lowest?.presentingViewController?.dismiss(animated: true, completion: {
-                astraEditOwnStars(context: context)
+                astraTopUpStars(context: context, requiredStars: price)
             })
         }))
         alert.astraFollowTheme(context)
@@ -133,19 +133,21 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId)
         if !ids.contains(gift.id) {
             AstraVisualGifts.setMine(context: context, ids: ids + [gift.id], completion: { _ in })
+            astraNoteStars(.bought, gift.price, gift: gift.title, accountPeerId: accountPeerId)
             AstraHaptics.success()
             completion(true)
             return
         }
         AstraVisualGifts.addAnother(context: context, gift: gift.id, completion: { result in
             if case .done = result {
+                astraNoteStars(.bought, gift.price, gift: gift.title, accountPeerId: accountPeerId)
                 AstraHaptics.success()
                 completion(true)
                 return
             }
             AstraVisualStars.giveBack(gift.price, accountPeerId: accountPeerId)
             if case .limit = result {
-                astraSay(context: context, isRussian ? "В профиле нет места: можно до 100 купленных и подаренных подарков AstraGram" : "No room on the profile: up to 100 bought and given AstraGram gifts")
+                astraSay(context: context, isRussian ? "В профиле нет места: можно до 100 купленных и подаренных подарков" : "No room on the profile: up to 100 bought and given gifts")
             } else {
                 astraSay(context: context, isRussian ? "Не получилось купить, звёзды вернулись. Проверьте интернет и попробуйте ещё раз" : "Couldn't buy it, the stars are back. Check the connection and try again")
             }
@@ -158,7 +160,7 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         return
     }
     if !ids.contains(gift.id) && ids.count >= AstraVisualGifts.maxGifts {
-        astraSay(context: context, isRussian ? "В профиле уже \(AstraVisualGifts.maxGifts) подарков AstraGram" : "Your profile has \(AstraVisualGifts.maxGifts) AstraGram gifts already")
+        astraSay(context: context, isRussian ? "В профиле уже \(AstraVisualGifts.maxGifts) подарков" : "Your profile has \(AstraVisualGifts.maxGifts) gifts already")
         completion(false)
         return
     }

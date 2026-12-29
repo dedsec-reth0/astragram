@@ -515,9 +515,10 @@ public enum AstraStreakBot {
 
     /// `statusCompletion` also gets the HTTP status (0 without an answer).
     /// A call that needs no streak-bot link (feedback, donations); the account's token goes along when there is one.
-    static func publicRequest(path: String, accountPeerId: EnginePeer.Id?, body: [String: Any], completion: @escaping ([String: Any]?, Int) -> Void) {
+    /// `withErrors`: the server's refusal comes too, with its reason in `message`; without it a refusal is nil.
+    static func publicRequest(path: String, accountPeerId: EnginePeer.Id?, body: [String: Any], withErrors: Bool = false, completion: @escaping ([String: Any]?, Int) -> Void) {
         let token = accountPeerId.flatMap { AstraStreakBot.token(accountPeerId: $0) }
-        AstraStreakBot.request(path: path, token: token ?? "", body: body, statusCompletion: completion)
+        AstraStreakBot.request(path: path, token: token ?? "", body: body, withErrors: withErrors, statusCompletion: completion)
     }
 
     private static func url(path: String) -> URL? {
@@ -554,7 +555,7 @@ public enum AstraStreakBot {
         }).resume()
     }
 
-    private static func request(path: String, token: String, body: [String: Any], statusCompletion completion: @escaping ([String: Any]?, Int) -> Void) {
+    private static func request(path: String, token: String, body: [String: Any], withErrors: Bool = false, statusCompletion completion: @escaping ([String: Any]?, Int) -> Void) {
         guard let url = AstraStreakBot.url(path: path), let data = try? JSONSerialization.data(withJSONObject: body) else {
             completion(nil, 0)
             return
@@ -573,7 +574,7 @@ public enum AstraStreakBot {
                     AstraStreakBot.dataWasDeleted(token: token)
                 }
             }
-            if status == 200, let data = data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            if status == 200 || withErrors, let data = data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                 completion(object, status)
             } else {
                 completion(nil, status)

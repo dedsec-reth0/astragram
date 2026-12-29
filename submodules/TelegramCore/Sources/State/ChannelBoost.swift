@@ -106,10 +106,51 @@ func _internal_getChannelBoostStatus(account: Account, peerId: PeerId) -> Signal
                 return ChannelBoostStatus(level: Int(level), boosts: Int(boosts), giftBoosts: giftBoosts.flatMap(Int.init), currentLevelBoosts: Int(currentLevelBoosts), nextLevelBoosts: nextLevelBoosts.flatMap(Int.init), premiumAudience: premiumAudience.flatMap({ StatsPercentValue(apiPercentValue: $0) }), url: boostUrl, prepaidGiveaways: prepaidGiveaways?.map({ PrepaidGiveaway(apiPrepaidGiveaway: $0) }) ?? [], boostedByMe: (flags & (1 << 2)) != 0)
             }
         }
+        |> mapToSignal { status -> Signal<ChannelBoostStatus?, NoError> in
+            // AstraGram: the boosts given with Local Premium are counted on this device.
+            let accountPeerId = account.peerId
+            guard let status, AstraLocalBoosts.count(peerId: peerId, accountPeerId: accountPeerId) != 0 else {
+                return .single(status)
+            }
+            return account.postbox.transaction { transaction -> ChannelBoostStatus? in
+                guard AstraLocalReactions.isLocal(transaction: transaction, accountPeerId: accountPeerId) else {
+                    return status
+                }
+                return AstraLocalBoosts.adding(AstraLocalBoosts.count(peerId: peerId, accountPeerId: accountPeerId), to: status)
+            }
+        }
     }
 }
 
 func _internal_applyChannelBoost(account: Account, peerId: PeerId, slots: [Int32]) -> Signal<MyBoostStatus?, NoError> {
+    // AstraGram: with Local Premium the account's boosts are on this device; the ones the server gave it go there.
+    let accountPeerId = account.peerId
+    return account.postbox.transaction { transaction -> Bool in
+        guard AstraLocalReactions.isLocal(transaction: transaction, accountPeerId: accountPeerId) else {
+            return false
+        }
+        guard slots.isEmpty || slots.contains(where: AstraLocalBoosts.isLocal) else {
+            return false
+        }
+        AstraLocalBoosts.assign(slots, to: peerId, accountPeerId: accountPeerId, now: Int32(Date().timeIntervalSince1970))
+        return true
+    }
+    |> mapToSignal { isLocal -> Signal<MyBoostStatus?, NoError> in
+        guard isLocal else {
+            return applyChannelBoostOnServer(account: account, peerId: peerId, slots: slots)
+        }
+        let serverSlots = slots.filter { !AstraLocalBoosts.isLocal($0) }
+        if serverSlots.isEmpty {
+            return _internal_getMyBoostStatus(account: account)
+        }
+        return applyChannelBoostOnServer(account: account, peerId: peerId, slots: serverSlots)
+        |> mapToSignal { _ in
+            return _internal_getMyBoostStatus(account: account)
+        }
+    }
+}
+
+private func applyChannelBoostOnServer(account: Account, peerId: PeerId, slots: [Int32]) -> Signal<MyBoostStatus?, NoError> {
     return account.postbox.transaction { transaction -> Api.InputPeer? in
         return transaction.getPeer(peerId).flatMap(apiInputPeer)
     }
@@ -159,11 +200,10 @@ func _internal_getMyBoostStatus(account: Account) -> Signal<MyBoostStatus?, NoEr
         return .single(nil)
     }
     |> mapToSignal { result -> Signal<MyBoostStatus?, NoError> in
-        guard let result = result else {
-            return .single(nil)
-        }
         return account.postbox.transaction { transaction -> MyBoostStatus? in
-            return MyBoostStatus(apiMyBoostStatus: result, accountPeerId: account.peerId, transaction: transaction)
+            let status = result.flatMap { MyBoostStatus(apiMyBoostStatus: $0, accountPeerId: account.peerId, transaction: transaction) }
+            // AstraGram: with Local Premium, the boosts Premium gives.
+            return AstraLocalBoosts.status(over: status, transaction: transaction, accountPeerId: account.peerId, now: Int32(Date().timeIntervalSince1970))
         }
     }
 }

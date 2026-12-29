@@ -1996,9 +1996,11 @@ public final class CachedUserData: CachedPeerData {
     }
 }
 
-public enum AddBusinessChatLinkError {
+public enum AddBusinessChatLinkError: Error {
     case generic
     case tooManyLinks
+    /// AstraGram: a link made with Local Premium goes by the account's username.
+    case usernameRequired
 }
 
 func _internal_updateBusinessChatLinks(transaction: Transaction, _ f: ([TelegramBusinessChatLinks.Link]) -> [TelegramBusinessChatLinks.Link]) {
@@ -2019,7 +2021,7 @@ func _internal_createBusinessChatLink(account: Account, message: String, entitie
         flags |= 1 << 1
     }
     
-    return account.network.request(Api.functions.account.createBusinessChatLink(link: .inputBusinessChatLink(.init(flags: flags, message: message, entities: apiEntities, title: title))))
+    let remote: Signal<TelegramBusinessChatLinks.Link, AddBusinessChatLinkError> = account.network.request(Api.functions.account.createBusinessChatLink(link: .inputBusinessChatLink(.init(flags: flags, message: message, entities: apiEntities, title: title))))
     |> mapError { error -> AddBusinessChatLinkError in
         if error.errorDescription == "CHATLINKS_TOO_MUCH" {
             return .tooManyLinks
@@ -2044,6 +2046,22 @@ func _internal_createBusinessChatLink(account: Account, message: String, entitie
         }
         |> castError(AddBusinessChatLinkError.self)
     }
+    
+    // AstraGram: with Local Premium the link is made on this device.
+    return account.postbox.transaction { transaction in
+        return AstraLocalBusiness.updateLink(transaction: transaction, accountPeerId: account.peerId, url: nil, message: message, entities: entities, title: title)
+    }
+    |> castError(AddBusinessChatLinkError.self)
+    |> mapToSignal { local -> Signal<TelegramBusinessChatLinks.Link, AddBusinessChatLinkError> in
+        switch local {
+        case let .success(link):
+            return .single(link)
+        case let .failure(error):
+            return .fail(error)
+        case nil:
+            return remote
+        }
+    }
 }
 
 func _internal_editBusinessChatLink(account: Account, url: String, message: String, entities: [MessageTextEntity], title: String?) -> Signal<TelegramBusinessChatLinks.Link, AddBusinessChatLinkError> {
@@ -2059,7 +2077,7 @@ func _internal_editBusinessChatLink(account: Account, url: String, message: Stri
         flags |= 1 << 1
     }
     
-    return account.network.request(Api.functions.account.editBusinessChatLink(slug: url, link: .inputBusinessChatLink(.init(flags: flags, message: message, entities: apiEntities, title: title))))
+    let remote: Signal<TelegramBusinessChatLinks.Link, AddBusinessChatLinkError> = account.network.request(Api.functions.account.editBusinessChatLink(slug: url, link: .inputBusinessChatLink(.init(flags: flags, message: message, entities: apiEntities, title: title))))
     |> mapError { _ -> AddBusinessChatLinkError in
         return .generic
     }
@@ -2081,10 +2099,27 @@ func _internal_editBusinessChatLink(account: Account, url: String, message: Stri
         }
         |> castError(AddBusinessChatLinkError.self)
     }
+    
+    // AstraGram: with Local Premium the link is made on this device.
+    return account.postbox.transaction { transaction in
+        return AstraLocalBusiness.updateLink(transaction: transaction, accountPeerId: account.peerId, url: url, message: message, entities: entities, title: title)
+    }
+    |> castError(AddBusinessChatLinkError.self)
+    |> mapToSignal { local -> Signal<TelegramBusinessChatLinks.Link, AddBusinessChatLinkError> in
+        switch local {
+        case let .success(link):
+            return .single(link)
+        case let .failure(error):
+            return .fail(error)
+        case nil:
+            return remote
+        }
+    }
 }
 
 func _internal_deleteBusinessChatLink(account: Account, url: String) -> Signal<Never, NoError> {
-    let remoteApply = account.network.request(Api.functions.account.deleteBusinessChatLink(slug: url))
+    // AstraGram: the server does not know a link made on this device.
+    let remoteApply: Signal<Never, NoError> = AstraLocalBusiness.linkId(url) != nil ? .complete() : account.network.request(Api.functions.account.deleteBusinessChatLink(slug: url))
     |> `catch` { _ -> Signal<Api.Bool, NoError> in
         return .single(.boolFalse)
     }
@@ -2118,8 +2153,9 @@ func _internal_refreshBusinessChatLinks(postbox: Postbox, network: Network, acco
             let peers = AccumulatedPeers(transaction: transaction, chats: parsedResult.chats, users: parsedResult.users)
             updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
             
-            _internal_updateBusinessChatLinks(transaction: transaction, { _ in
-                return parsedResult.result.links
+            _internal_updateBusinessChatLinks(transaction: transaction, { current in
+                // AstraGram: the links made on this device stay.
+                return AstraLocalBusiness.mergedLinks(server: parsedResult.result.links, current: current)
             })
         }
         |> ignoreValues

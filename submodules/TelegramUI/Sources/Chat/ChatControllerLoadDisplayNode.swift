@@ -581,7 +581,12 @@ extension ChatControllerImpl {
             presentationInterfaceState = presentationInterfaceState.updatedInterfaceState { interfaceState in
                 var interfaceState = interfaceState
                 if let initialInterfaceState {
+                    let linkInputState = interfaceState.composeInputState
                     interfaceState = initialInterfaceState.interfaceState
+                    // AstraGram: the text of the business link being edited was put in the field before this state was loaded.
+                    if case let .customChatContents(customChatContents) = self.subject, case .businessLinkSetup = customChatContents.kind {
+                        interfaceState = interfaceState.withUpdatedComposeInputState(linkInputState)
+                    }
                 }
                 if let initialTextInputState {
                     interfaceState = interfaceState.withUpdatedComposeInputState(initialTextInputState)

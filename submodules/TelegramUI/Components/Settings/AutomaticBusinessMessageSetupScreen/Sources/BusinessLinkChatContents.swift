@@ -75,13 +75,7 @@ final class BusinessLinkChatContents: ChatCustomContentsProtocol {
     
     func businessLinkUpdate(message: String, entities: [MessageTextEntity], title: String?) {
         if case let .businessLinkSetup(link) = self.kind {
-            self.kind = .businessLinkSetup(link: TelegramBusinessChatLinks.Link(
-                url: link.url,
-                message: message,
-                entities: entities,
-                title: title,
-                viewCount: link.viewCount
-            ))
+            self.kind = .businessLinkSetup(link: link.astraEdited(message: message, entities: entities, title: title))
         }
     }
     

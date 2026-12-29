@@ -200,7 +200,9 @@ func managedSynchronizeSavedMessageTags(postbox: Postbox, network: Network, acco
                     return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: customFileIds)
                     |> mapToSignal { _ -> Signal<Never, NoError> in
                         return postbox.transaction { transaction in
-                            _internal_setSavedMessageTags(transaction: transaction, savedMessageTags: savedMessageTags)
+                            // AstraGram: the names given to tags with Local Premium stay.
+                            let tags = AstraLocalReactions.mergedTags(transaction: transaction, accountPeerId: accountPeerId, server: savedMessageTags.tags)
+                            _internal_setSavedMessageTags(transaction: transaction, savedMessageTags: SavedMessageTags(hash: savedMessageTags.hash, tags: tags))
                         }
                         |> ignoreValues
                     }

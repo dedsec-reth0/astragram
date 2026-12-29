@@ -15,6 +15,7 @@ import AlertComponent
 import WalletContext
 import WalletSendScreen
 import PeerInfoData
+import AstraGramUI
 
 extension PeerInfoScreenNode {
     func performButtonAction(key: PeerInfoHeaderButtonKey, buttonNode: PeerInfoHeaderButtonNode?, gesture: ContextGesture?) {
@@ -647,6 +648,18 @@ extension PeerInfoScreenNode {
                                 }
                             })))
                         }
+                    }
+                    // AstraGram: AstraGram Plus for this person, beside Telegram's own gifts.
+                    if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser, user.id != strongSelf.context.account.peerId, !user.isDeleted, user.botInfo == nil, !user.flags.contains(.isSupport), AstraPlus.isOffered(accountPeerId: strongSelf.context.account.peerId) {
+                        items.append(.action(ContextMenuActionItem(text: AstraStrings(presentationData.strings).plusGift, icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Gift"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, f in
+                            f(.dismissWithoutContent)
+
+                            if let self, let peer = self.data?.peer {
+                                astraOpenPlusGift(context: self.context, peer: peer)
+                            }
+                        })))
                     }
 
                     if WalletConfiguration.with(appConfiguration: strongSelf.context.currentAppConfiguration.with { $0 }).isAvailable, strongSelf.peerId.namespace == Namespaces.Peer.CloudUser, user.id != strongSelf.context.account.peerId, !user.isDeleted, user.botInfo == nil, !user.flags.contains(.isSupport) {

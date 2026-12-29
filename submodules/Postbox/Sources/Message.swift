@@ -1068,6 +1068,10 @@ final class InternalStoreMessage {
         self.media = media
     }
 
+    func withUpdatedCustomTags(_ customTags: [MemoryBuffer]) -> InternalStoreMessage {
+        return InternalStoreMessage(id: self.id, customStableId: self.customStableId, timestamp: self.timestamp, globallyUniqueId: self.globallyUniqueId, groupingKey: self.groupingKey, threadId: self.threadId, flags: self.flags, tags: self.tags, globalTags: self.globalTags, localTags: self.localTags, customTags: customTags, forwardInfo: self.forwardInfo, authorId: self.authorId, text: self.text, attributes: self.attributes, media: self.media)
+    }
+
     func withUpdatedAttributesAndMedia(attributes: [MessageAttribute], media: [Media]) -> InternalStoreMessage {
         return InternalStoreMessage(id: self.id, customStableId: self.customStableId, timestamp: self.timestamp, globallyUniqueId: self.globallyUniqueId, groupingKey: self.groupingKey, threadId: self.threadId, flags: self.flags, tags: self.tags, globalTags: self.globalTags, localTags: self.localTags, customTags: self.customTags, forwardInfo: self.forwardInfo, authorId: self.authorId, text: self.text, attributes: attributes, media: media)
     }
