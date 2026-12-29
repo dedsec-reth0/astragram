@@ -56,5 +56,16 @@ check('and are read again', asked, 2);
 github(new Response('{}', { status: 403 }));
 await Promise.all(later);
 check('a refusal keeps the last numbers', (await overview()).releases.downloads, 7);
+
+// Builds a script downloads: what all their files share is left out, what people added stays, other builds are untouched.
+age(); later = [];
+await overview();
+const ipa = (...counts) => counts.map((n, i) => ({ name: `${i}.ipa`, download_count: n }));
+const old = '2026-12-16T12:00:00Z';
+github(new Response(JSON.stringify([...releases, { tag_name: 'v13.2-103854', name: 'b', published_at: old, assets: ipa(99, 110) },
+  { tag_name: 'v13.2-103847', name: 'a', published_at: old, assets: ipa(95, 95) }, { tag_name: 'v13.2-103846', name: 'c', published_at: old, assets: ipa(100) }])));
+await Promise.all(later);
+const human = (await overview()).releases;
+check('a script\'s downloads are left out', [human.downloads, human.total, human.list.map((x) => x.downloads)], [7 + 19 + 100, 4, [7, 19, 0, 100]]);
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);
