@@ -28,6 +28,23 @@ final class AstraGiftDisplayTests: XCTestCase {
         XCTAssertEqual(AstraWornGifts.redraw(stored: nil, new: nil, previous: nil, shown: nil), .keep)
     }
 
+    /// Each filter of a profile's gifts keeps the AstraGram gifts it asks for.
+    func testFilters() {
+        let gifts: [(ProfileGiftsContext.Filters, Bool)] = [(.unlimited, true), (.limitedUpgradable, true), (.limitedNonUpgradable, true), (.unique, false)]
+        func kept(_ filter: ProfileGiftsContext.Filters) -> [Bool] {
+            return gifts.map { filter.astraIncludes(kind: $0.0, isDisplayed: $0.1) }
+        }
+        let everything = ProfileGiftsContext.Filters.All
+        XCTAssertEqual(kept(everything), [true, true, true, true])
+        XCTAssertEqual(kept(everything.subtracting(.unlimited)), [false, true, true, true])
+        XCTAssertEqual(kept(everything.subtracting(.limitedUpgradable)), [true, false, true, true])
+        XCTAssertEqual(kept(everything.subtracting(.limitedNonUpgradable)), [true, true, false, true])
+        XCTAssertEqual(kept(everything.subtracting(.unique)), [true, true, true, false])
+        XCTAssertEqual(kept(everything.subtracting(.hidden)), [true, true, true, false])
+        XCTAssertEqual(kept(everything.subtracting(.displayed)), [false, false, false, true])
+        XCTAssertEqual(kept(everything.union(.onTonSale)), [false, false, false, false])
+    }
+
     /// The card always says that it is an AstraGram gift, with the giver's words too.
     func testCardText() {
         for isRussian in [true, false] {

@@ -231,7 +231,7 @@ final class ProfileSharingHandler: ProfileActionHandler {
         let environment = self.environment
         let context = environment.context
         // AstraGram: a made-up username never opens by the name itself: somebody else may have it on Telegram.
-        if !isMainUsername, let peer = environment.userPeer, self.astraOwnValues?.usernames?.contains(value) == true {
+        if let peer = environment.userPeer, value != peer.addressName, self.astraOwnValues?.usernames?.contains(value) == true {
             let strings = AstraStrings(environment.presentationData.strings)
             environment.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: peer, astraUsername: value, title: strings.cardOwnUsernameTitle(value), text: strings.cardOwnUsername)))
             return
@@ -264,7 +264,7 @@ final class ProfileSharingHandler: ProfileActionHandler {
     }
 
     private func copyUsername() {
-        guard let username = self.environment.userPeer?.addressName else {
+        guard let username = self.environment.userPeer?.addressName ?? self.astraOwnValues?.usernames?.first else {
             return
         }
         UIPasteboard.general.string = "@\(username)"

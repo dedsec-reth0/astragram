@@ -213,4 +213,19 @@ final class AstraOwnProfileTests: XCTestCase {
         AstraOwnProfile.setOthersProfile(nil, userId: 5, accountPeerId: account)
         XCTAssertTrue(AstraOwnProfile.drawn(peerId: self.peer(5), accountPeerId: account).isEmpty)
     }
+
+    /// A hidden or replaced real number is never what the own screens copy.
+    func testRealPhoneStaysHidden() {
+        func copied(_ custom: String?, _ isHidden: Bool, real: String? = "123") -> String? {
+            return AstraOwnProfile.phoneToCopy(real: real, custom: custom, isHidden: isHidden, format: { "+" + $0 })
+        }
+        XCTAssertEqual(copied(nil, false), "+123")
+        XCTAssertNil(copied(nil, true))
+        XCTAssertNil(copied(nil, false, real: ""))
+        XCTAssertEqual(copied("+888 1", false), "+888 1")
+        XCTAssertEqual(copied("+888 1", true), "+888 1")
+        XCTAssertFalse(AstraOwnProfile.hidesRealPhone(custom: nil, isHidden: false))
+        XCTAssertTrue(AstraOwnProfile.hidesRealPhone(custom: nil, isHidden: true))
+        XCTAssertTrue(AstraOwnProfile.hidesRealPhone(custom: "+888 1", isHidden: false))
+    }
 }

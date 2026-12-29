@@ -11,6 +11,7 @@ import ProfileModel
 import PeerWalletScreen
 import PeerInfoVisualMediaPaneNode
 import WalletSendScreen
+import AstraGramUI
 
 /// The header's taps (report I §6): the level badge's sheet, the name badge's Premium intro (an emoji status's with its
 /// pack) and a collectible status's gift. Ported from today's header actions, `displayPremiumIntro` and
@@ -73,6 +74,15 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
         guard let peer = environment.userPeer else {
             return
         }
+        // AstraGram: one's own balance opens its card, as on the usual profile; its button opens Money.
+        if peer.id == context.account.peerId, let balance = AstraOwnProfile.values(accountPeerId: peer.id).wallet {
+            let showsMark = AstraOwnProfile.showsMark(isOwn: true)
+            let visual = PeerWalletScreen.AstraVisual(balance: balance, name: showsMark ? AstraOwnProfile.mark : "", text: showsMark ? AstraStrings(environment.presentationData.strings).visualWalletNotice : "", gifts: nil)
+            environment.push(PeerWalletScreen(context: context, updatedPresentationData: environment.updatedPresentationData, peer: peer, card: nil, astraVisual: visual, sourceView: sourceView, sendMoney: { peerWalletScreen in
+                peerWalletScreen.openScreen(astraMoneyController(context: context))
+            }))
+            return
+        }
         let card = (environment.data?.cachedData as? CachedUserData)?.walletCard
         let screen = PeerWalletScreen(context: context, updatedPresentationData: environment.updatedPresentationData, peer: peer, card: card, sourceView: sourceView, sendMoney: { [weak environment] peerWalletScreen in
             guard let environment, let walletContext = context.walletContext else {
@@ -94,6 +104,13 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
 
     private func openLevelInfo() {
         let environment = self.environment
+        // AstraGram: one's own rating opens the same card, which says where it came from.
+        if let peer = environment.userPeer, peer.id == environment.context.account.peerId, let level = AstraOwnProfile.values(accountPeerId: peer.id).rating {
+            let realLevel = (environment.data?.cachedData as? CachedUserData)?.starRating?.level
+            let note = (AstraOwnProfile.showsMark(isOwn: true) ? "\(AstraOwnProfile.mark) " : "") + AstraStrings(environment.presentationData.strings).customRatingExplanation(isOwn: true, realLevel: realLevel)
+            environment.push(ProfileLevelInfoScreen(context: environment.context, peer: peer, starRating: AstraOwnProfile.starRating(level: level, progress: AstraOwnProfile.ratingProgress(accountPeerId: peer.id)), pendingStarRating: nil, customTheme: environment.presentationData.theme, astraNote: note))
+            return
+        }
         guard let peer = environment.userPeer, let cachedUserData = environment.data?.cachedData as? CachedUserData, let starRating = cachedUserData.starRating else {
             return
         }

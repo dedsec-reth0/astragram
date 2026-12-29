@@ -100,7 +100,6 @@ final class AstraGramAmountController: ViewController {
         self.commentButton.titleLabel?.font = Font.regular(15.0)
         self.commentButton.titleLabel?.lineBreakMode = .byTruncatingTail
         self.commentButton.tintColor = theme.list.itemAccentColor
-        self.commentButton.contentEdgeInsets = UIEdgeInsets(top: 0.0, left: 14.0, bottom: 0.0, right: 14.0)
         self.commentButton.backgroundColor = theme.list.itemModalBlocksBackgroundColor
         self.commentButton.layer.cornerRadius = 17.0
         self.commentButton.addTarget(self, action: #selector(self.commentPressed), for: .touchUpInside)
@@ -307,7 +306,7 @@ final class AstraGramAmountController: ViewController {
                 self.commentButton.setTitle(self.comment ?? self.presentationData.strings.Wallet_Send_AddComment, for: .normal)
                 self.commentButton.layoutIfNeeded()
             }
-            let commentWidth = min(contentWidth, ceil(self.commentButton.sizeThatFits(CGSize(width: contentWidth, height: commentHeight)).width))
+            let commentWidth = min(contentWidth, ceil(self.commentButton.sizeThatFits(CGSize(width: contentWidth, height: commentHeight)).width) + 28.0)
             self.commentButton.frame = CGRect(x: contentOriginX + floor((contentWidth - commentWidth) / 2.0), y: amountBottom - 12.0 - commentHeight, width: commentWidth, height: commentHeight)
             amountBottom = self.commentButton.frame.minY
         }

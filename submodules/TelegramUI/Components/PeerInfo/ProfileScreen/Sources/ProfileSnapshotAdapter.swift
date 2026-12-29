@@ -148,6 +148,9 @@ extension ProfileSnapshot {
                 additional.append(name)
             }
             usernames = ProfileUsernames(main: mainUsername, additional: additional)
+        } else if let names = astraOwnValues?.usernames, let first = names.first {
+            // AstraGram: with no username on Telegram, the ones the person added stand as real ones do.
+            usernames = ProfileUsernames(main: first, additional: Array(names.dropFirst()))
         }
 
         // Today's mute menu reads the thread's settings, else the peer's: a `.none` message sound is sound off.
@@ -253,7 +256,7 @@ extension ProfileSnapshot {
         }
         self.hasVerification = cachedUserData?.verification != nil
         self.isHiddenStatus = data.status?.isHiddenStatus ?? false
-        self.walletBalanceNano = cachedUserData?.walletCard?.balance
+        self.walletBalanceNano = astraOwnValues?.wallet ?? cachedUserData?.walletCard?.balance
         self.isSuspiciousPeer = cachedUserData?.isSuspiciousPeer ?? false
         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
         self.emojiStatusFileId = badges.emojiStatusFileId
