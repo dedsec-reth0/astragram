@@ -1531,8 +1531,8 @@ function plusInvoice(env, kind, stars, ru) {
   return tg(env, 'createInvoiceLink', {
     title,
     description: ru
-      ? `Оформление профиля, которое видят пользователи AstraGram. В обычном Telegram его не видно.${kind === 'month' ? ' Продлевается каждые 30 дней, отключить можно в любой момент.' : ' Сам не продлевается.'}`
-      : `A profile look that AstraGram users see. It does not show in the regular Telegram app.${kind === 'month' ? ' Renews every 30 days, cancel at any time.' : ' Does not renew by itself.'}`,
+      ? `Оформление профиля, которое видят пользователи AstraGram. В обычном Telegram его не видно.${kind === 'month' ? ' Продлевается каждые 30 дней, отключить можно в любой момент.' : ' Срок: 12 месяцев, сам не продлевается.'}`
+      : `A profile look that AstraGram users see. It does not show in the regular Telegram app.${kind === 'month' ? ' Renews every 30 days, cancel at any time.' : ' Lasts 12 months, does not renew by itself.'}`,
     payload: `plus:${kind}:${stars}`,
     currency: 'XTR',
     prices: [{ label: title, amount: stars }],
@@ -1763,12 +1763,12 @@ async function handlePlus(request, env) {
   let link;
   if (body.buy !== undefined) {
     if (!['month', 'year', 'forever'].includes(body.buy)) return json({ error: 'bad kind' }, 400);
-    const stars = (await plusPrices(env))[body.buy];
-    const problem = await plusPaymentProblem(env, id, body.buy, stars, ru, t);
-    // 1.0.117 and older do not show the reason: the bot sends what is on sale.
-    if (problem && body.buy === 'forever') await sendPlusMenu(env, id, ru).catch(() => null);
+    // 1.0.117 and older ask for 'forever' only: they get the invoice for 12 months, which says so in its title.
+    const kind = body.buy === 'forever' ? 'year' : body.buy;
+    const stars = (await plusPrices(env))[kind];
+    const problem = await plusPaymentProblem(env, id, kind, stars, ru, t);
     if (problem) return json({ error: 'not for sale', message: problem }, 409);
-    const reply = await plusInvoice(env, body.buy, stars, ru);
+    const reply = await plusInvoice(env, kind, stars, ru);
     if (!reply.ok || typeof reply.result !== 'string') return json({ error: 'telegram' }, 502);
     link = reply.result;
   }
