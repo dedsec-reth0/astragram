@@ -40,6 +40,8 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         var orbitRadius: CGFloat = 0.0
         /// Its resting place from the avatar's centre, clear of everything (`updateRest`).
         var rest: CGPoint = .zero
+        /// Seconds on the way to the resting place; nil once there. Nothing pushes the bubble meanwhile (`step`).
+        var homeTime: CGFloat?
         var depth: CGFloat = 0.0
         var inFront = false
         var position: CGPoint = .zero
@@ -144,6 +146,10 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private var restKey: [CGFloat] = []
     /// Smaller where not all of them fit at full size.
     private var restScale: CGFloat = 1.0
+    /// This far from its resting place a bubble is still on the way there.
+    private static let homeTolerance: CGFloat = 4.0
+    /// Seconds it may take to fly there; after that it is brought there straight.
+    private static let homeTimeLimit: CGFloat = 2.0
     /// How much of the way from the ring to the resting places: 1 at rest, 0 while they go round.
     private var restAmount: CGFloat = 0.0
     private var dragPoint: CGPoint = .zero
@@ -532,6 +538,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         for bubble in self.bubbles {
             var force = CGPoint.zero
             if bubble === self.dragged {
+                bubble.homeTime = nil
                 // Follows the finger through a stiff spring, so it lags a little and wobbles.
                 // Held above the finger, so the finger never covers it (the bigger it grows, the higher).
                 let lift = self.dragMoved ? bubble.radius * AstraGiftBubblesView.eggHeight + 16.0 : 0.0
@@ -559,7 +566,22 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                 let target: CGPoint
                 if self.isResting {
                     target = CGPoint(x: self.avatarCenter.x + bubble.rest.x + sin(t * 0.9) * 1.5, y: self.avatarCenter.y + bubble.rest.y + sin(t * 0.7 + 1.0) * 1.5)
+                    // Past the others, the buttons and the avatar: pushed by them on the way it would get stuck between
+                    // them. Its place is clear of them all. A held bubble does shove the rest aside, until it is let go.
+                    if self.dragged == nil && hypot(target.x - bubble.position.x, target.y - bubble.position.y) > AstraGiftBubblesView.homeTolerance {
+                        let time = (bubble.homeTime ?? 0.0) + dt
+                        bubble.homeTime = time
+                        if time > AstraGiftBubblesView.homeTimeLimit {
+                            bubble.velocity = .zero
+                            bubble.position.x += (target.x - bubble.position.x) * min(1.0, dt * 6.0)
+                            bubble.position.y += (target.y - bubble.position.y) * min(1.0, dt * 6.0)
+                            continue
+                        }
+                    } else {
+                        bubble.homeTime = nil
+                    }
                 } else {
+                    bubble.homeTime = nil
                     target = self.outsideButtons(CGPoint(x: self.avatarCenter.x + cos(bubble.orbitAngle) * bubble.orbitRadius + sin(t * 0.9) * 2.0, y: self.avatarCenter.y + sin(bubble.orbitAngle) * height + sin(t * 0.7 + 1.0) * 2.0), radius: self.reach(bubble))
                 }
                 // Follows its place closely; let go, it flies back with a bounce.
@@ -579,6 +601,9 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         for i in 0 ..< self.bubbles.count {
             for j in (i + 1) ..< self.bubbles.count {
                 let a = self.bubbles[i], b = self.bubbles[j]
+                if a.homeTime != nil || b.homeTime != nil {
+                    continue
+                }
                 let dx = b.position.x - a.position.x
                 let dy = b.position.y - a.position.y
                 let distance = max(0.001, sqrt(dx * dx + dy * dy))
@@ -615,6 +640,9 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             for i in 0 ..< self.bubbles.count {
                 for j in (i + 1) ..< self.bubbles.count {
                     let a = self.bubbles[i], b = self.bubbles[j]
+                    if a.homeTime != nil || b.homeTime != nil {
+                        continue
+                    }
                     let dx = b.position.x - a.position.x
                     let dy = b.position.y - a.position.y
                     let distance = max(0.001, sqrt(dx * dx + dy * dy))
@@ -635,7 +663,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         // Off the name and the buttons, unless a finger holds it or it is still flying back. Not at once, so that a
         // bubble the others pushed there glides out.
         let share = min(1.0, dt * 20.0)
-        for bubble in self.bubbles where bubble !== self.dragged && self.time >= bubble.snapUntil {
+        for bubble in self.bubbles where bubble !== self.dragged && bubble.homeTime == nil && self.time >= bubble.snapUntil {
             let reach = self.reach(bubble)
             var free = self.outsideButtons(bubble.position, radius: reach)
             if let nameTop = self.nameTop {
