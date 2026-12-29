@@ -171,6 +171,9 @@ public enum AstraAskSearch {
                 return messages.compactMap { self.result(question: chat.question, message: $0) }
             }
         })
+        |> map { found -> [AstraAskResult] in
+            return found.flatMap { $0 }
+        }
     }
 
     private static func search(account: Account, location: SearchMessagesLocation, query: String, question: AstraAskQuestion, excluded: Set<PeerId>) -> Signal<[AstraAskResult], NoError> {
