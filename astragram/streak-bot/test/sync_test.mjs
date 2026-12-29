@@ -1328,7 +1328,16 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
     check('plus media: served', await file(first), [200, 'P', 'image/jpeg']);
     check('plus media: others see it', (await seen('A', 200)).plus[200].media.id, first);
     check('plus media: a new look keeps it', (await plus('C', { look: { frame: 'ice' } })).body.look.media.id, first);
+    const crop = async (c) => { const { zoom, x, y } = (await plus('C', { look: { frame: 'ice' }, ...(c ? { crop: c } : {}) })).body.look.media; return [zoom, x, y]; };
+    check('plus media: the part that shows', await crop({ id: first, zoom: 400, x: 0, y: 1000 }), [400, 0, 1000]);
+    check('plus media: others see the same part', (({ zoom, x, y }) => [zoom, x, y])((await seen('A', 200)).plus[200].media), [400, 0, 1000]);
+    check('plus media: a look without a part keeps it', await crop(null), [400, 0, 1000]);
+    check('plus media: a part of another media is not taken', await crop({ id: 'f'.repeat(32), zoom: 2000, x: 1, y: 1 }), [400, 0, 1000]);
+    check('plus media: a wrong part fills from the middle', await crop({ id: first, zoom: 9e9, x: -1, y: 0.5 }), [undefined, undefined, undefined]);
+    check('plus media: a part sent with the file', (({ zoom, x, y }) => [zoom, x, y])((await upload('C', jpeg, { 'x-crop': '1500,250,0' })).body.look.media), [1500, 250, 0]);
+    posts.length = 1;
     m = (await upload('C', mp4)).body.look;
+    check('plus media: a new one starts from the middle', m.media.zoom, undefined);
     check('plus media: a clip takes its place', [m.media.kind, await file(m.media.id), (await file(first))[0]], ['video', [200, 'V', 'video/mp4'], 404]);
     const press = (from, data) => update2({ id: 'cb', from, data, message: { chat: { id: admin.id }, message_id: 1 } });
     const update2 = (callback_query) => worker.fetch({ url: 'https://bot.example/tg', method: 'POST', headers: { get: () => WEBHOOK }, json: async () => ({ callback_query }) }, env);
@@ -1336,6 +1345,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
     await press(person(100), button);
     check('plus media: only the admin takes it down', Boolean((await state('C')).look.media), true);
     await press(admin, button);
+    check('plus media: taken down for the owner and others at once', [(await seen('C', 200)).plus[200], (await seen('A', 200)).plus[200]].map((l) => [l.frame, l.media]), [['ice', undefined], ['ice', undefined]]);
     check('plus media: taken down', [(await state('C')).look, (await file(m.media.id))[0]], [{ frame: 'ice' }, 404]);
     await upload('C', jpeg);
     m = (await plus('C', { look: { background: 'rose' }, media: false })).body.look;
