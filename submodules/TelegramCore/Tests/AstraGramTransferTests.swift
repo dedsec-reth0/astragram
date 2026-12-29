@@ -46,6 +46,15 @@ final class AstraGramTransferTests: XCTestCase {
             XCTAssertEqual(AstraGramTransfer.reference(in: text)?.id, 42)
             XCTAssertEqual(AstraGramTransfer.reference(in: text)?.amount, 5)
         }
+        // Every digit next to a mark, in a text as the message store gives it: a search by characters missed some of them.
+        for id in Int64(1) ... 64 {
+            for amount in [Int64(1), 4, 1_000_000_000, 9_024_740_000_000] {
+                let text = AstraGramTransfer.text(id: id, amount: amount, comment: "Hi", isRussian: true)
+                XCTAssertEqual(AstraGramTransfer.commentText(in: text), "Hi", "\(id), \(amount)")
+                XCTAssertEqual(AstraGramTransfer.commentText(in: NSString(string: text) as String), "Hi", "\(id), \(amount)")
+                XCTAssertNil(AstraGramTransfer.commentText(in: AstraGramTransfer.text(id: id, amount: amount, isRussian: true)))
+            }
+        }
         // Somebody else's transfer pasted as a comment leaves no hidden characters.
         let pasted = AstraGramTransfer.text(id: 1, amount: 2, comment: AstraGramTransfer.text(id: 3, amount: 4, isRussian: false), isRussian: false)
         XCTAssertEqual(AstraGramTransfer.reference(in: pasted)?.id, 1)

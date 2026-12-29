@@ -99,13 +99,27 @@ public enum AstraGramTransfer {
     }
 
     /// The comment a transfer's message carries: what follows the last mark, when that is not the one after the amount.
+    /// By scalars, as `reference`: a search by characters misses a mark beside some digits in a text that came from
+    /// Objective-C, as a stored message's does.
     static func commentText(in text: String) -> String? {
-        let mark = String(String.UnicodeScalarView(AstraGramTransfer.mark))
-        let parts = text.components(separatedBy: mark)
-        guard parts.count == 5 else {
+        let mark = AstraGramTransfer.mark
+        let scalars = Array(text.unicodeScalars)
+        var ends: [Int] = []
+        var index = 0
+        while index + mark.count <= scalars.count {
+            if Array(scalars[index ..< index + mark.count]) == mark {
+                index += mark.count
+                ends.append(index)
+            } else {
+                index += 1
+            }
+        }
+        guard ends.count == 4 else {
             return nil
         }
-        return AstraGramTransfer.comment(parts[4])
+        var comment = String.UnicodeScalarView()
+        comment.append(contentsOf: scalars[ends[3]...])
+        return AstraGramTransfer.comment(String(comment))
     }
 
     /// The message's text, which other apps show: it says itself that this is no money. A comment stands under that, after

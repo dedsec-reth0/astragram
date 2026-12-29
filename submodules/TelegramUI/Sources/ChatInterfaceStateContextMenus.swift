@@ -1246,8 +1246,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
         
-        // AstraGram: the same item under a play transfer; it sends play Gram too.
-        if let astraPeer = message.peers[message.id.peerId].flatMap(EnginePeer.init), message.media.contains(where: { media in
+        // AstraGram: the same item under a play transfer; it sends play Gram too. The stored message is a text: the
+        // transfer is only in what is drawn.
+        if let astraPeer = message.peers[message.id.peerId].flatMap(EnginePeer.init), let astraDisplayed = AstraGiftMessage.displayed(message, accountPeerId: context.account.peerId), astraDisplayed.media.contains(where: { media in
             if let action = media as? TelegramMediaAction, case let .gramTransfer(_, peerAddress, _, _, _, _) = action.action {
                 return peerAddress == AstraGramTransfer.address
             }
