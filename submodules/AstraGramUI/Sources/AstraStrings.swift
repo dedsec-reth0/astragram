@@ -611,6 +611,18 @@ public struct AstraStrings {
     public func plusActiveUntil(_ date: String, renews: Bool) -> String {
         return renews ? t("Plus включён, следующее списание \(date). Оформление видят все с AstraGram.", "Plus is on, the next payment is on \(date). Everyone with AstraGram sees your look.") : t("Plus включён до \(date), сам не продлится.", "Plus is on until \(date) and does not renew by itself.")
     }
+    /// A subscriber who was given Plus too: the gift goes on after the paid month.
+    public func plusActiveGifted(until: String, payment: String) -> String { t("Plus включён до \(until), вместе с подарком. Следующее списание \(payment). Оформление видят все с AstraGram.", "Plus is on until \(until), with the gift. The next payment is on \(payment). Everyone with AstraGram sees your look.") }
+    public var plusGift: String { t("Подарить Plus", "Give Plus as a Gift") }
+    public var plusGiftTitle: String { t("Подарить AstraGram Plus", "Give AstraGram Plus") }
+    public func plusGiftText(_ name: String) -> String { t("Кому: \(name). Значок, цвета имени, рамка, эффекты, фон профиля и личный номер.", "To: \(name). A badge, name colors, a frame, effects, a profile background and a personal number.") }
+    public var plusGiftMonth: String { t("1 месяц", "1 Month") }
+    public var plusGiftYear: String { t("12 месяцев", "12 Months") }
+    public func plusGiftFor(_ price: String) -> String { t("Подарить за \(price)", "Give for \(price)") }
+    public var plusGiftHint: String { t("Оплачивается один раз, само не продлевается. Если Plus уже есть, подарок добавит время. В первые 3 дня звёзды можно вернуть на экране AstraGram Plus, один раз на аккаунт.", "Paid once, does not renew. If they already have Plus, the gift adds time. In the first 3 days you can take the Stars back on the AstraGram Plus screen, once per account.") }
+    public func plusGiftDone(_ name: String) -> String { t("Plus подарен! Получатель: \(name)", "Plus is given to \(name)!") }
+    public func plusRefundGift(_ stars: Int) -> String { t("Вернуть \(stars) ⭐️ за подарок", "Refund \(stars) ⭐️ for the Gift") }
+    public var plusRefundGiftText: String { t("Звёзды вернутся вам, а подаренное время у получателя пропадёт. Вернуть самому можно один раз на аккаунт.", "The Stars come back to you, and the recipient loses the gifted time. You can do this once per account.") }
     public func plusMonth(_ stars: Int) -> String { t("Месяц · \(stars) ⭐️", "Month · \(stars) ⭐️") }
     public func plusYear(_ stars: Int) -> String { t("12 месяцев · \(stars) ⭐️", "12 months · \(stars) ⭐️") }
     public func plusEarly(price: Int, later: Int, left: Int) -> String { t("12 месяцев стоят \(price) ⭐️ для первых 50 покупателей, потом \(later) ⭐️. Осталось мест: \(left).", "12 months are \(price) ⭐️ for the first 50 buyers, then \(later) ⭐️. Places left: \(left).") }
