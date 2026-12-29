@@ -160,6 +160,8 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private var pathShares: [CGFloat] = []
     /// What the way was found for.
     private var pathKey: [CGFloat] = []
+    /// How far from the avatar's frame the ring's middle line goes.
+    private static let ringWidth: CGFloat = 85.0
     /// This far from its resting place a bubble is still on the way there.
     private static let homeTolerance: CGFloat = 4.0
     /// Seconds it may take to fly there; after that it is brought there straight.
@@ -983,8 +985,13 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             let half = max(0.0, min(46.0, height / 2.0 - reach - 2.0))
             return (max(top + reach + 2.0 + half, min(bottom - reach - 2.0 - half, wantedMiddle)), half, reach)
         }
-        let left = minX + min(largest, lane(minX + largest).reach) + 4.0
-        let right = maxX - min(largest, lane(maxX - largest).reach) - 4.0
+        var left = minX + min(largest, lane(minX + largest).reach) + 4.0
+        var right = maxX - min(largest, lane(maxX - largest).reach) - 4.0
+        if isCentral {
+            // A ring close round the avatar, not strewn over the header.
+            left = max(left, center.x - avatarReach - AstraGiftBubblesView.ringWidth)
+            right = min(right, center.x + avatarReach + AstraGiftBubblesView.ringWidth)
+        }
         let pointCount = 240
         var points = (0 ..< pointCount).map { index -> CGPoint in
             let angle = CGFloat(index) * 2.0 * .pi / CGFloat(pointCount)
