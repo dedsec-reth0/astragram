@@ -171,6 +171,7 @@ public enum AstraGramSettingsPage: Equatable {
 private enum AstraGramSettingsRootTarget: Equatable {
     case page(AstraGramSettingsPage)
     case plus
+    case askChats
     case streaks
     case giftShop
     case plugins
@@ -223,6 +224,7 @@ enum AstraGramSettingsIcons {
     static let notifications = bundled("Notifications", UIColor(rgb: 0xFF453A))
     static let streaks = symbol("flame.fill", UIColor(rgb: 0xFF6A00))
     static let plus = symbol("sparkles", UIColor(rgb: 0xB07BFF))
+    static let askChats = symbol("text.magnifyingglass", UIColor(rgb: 0x5856D6))
     static let giftShop = symbol("gift.fill", UIColor(rgb: 0xFF2D55))
     static let tools = bundled("AITools", UIColor(rgb: 0xAF52DE))
     static let plugins = bundled("Bot", UIColor(rgb: 0x00C7BE))
@@ -368,7 +370,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
     private static let displayOrder: [Int32: Int] = {
         let ids: [Int32] = [
             0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 187, 188, 189,
-            20, 21, 22, 23, 24, 27, 216, 25, 28, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 37, 3, 4, 5,
+            20, 21, 22, 23, 24, 27, 216, 25, 28, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 218, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 215, 179, 180, 181, 182, 183, 45, 46, 47, 208,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 79, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
@@ -514,6 +516,8 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                     arguments.openPage(page)
                 case .plus:
                     arguments.openTool(.plus)
+                case .askChats:
+                    arguments.openTool(.askChats)
                 case .streaks:
                     arguments.openTool(.streaks)
                 case .giftShop:
@@ -538,7 +542,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .installation:
+            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .askChats, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .installation:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -602,6 +606,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case telegramPrivacy
     case clearBadge
     case plus
+    case askChats
     case streaks
     case giftShop
     case feedback
@@ -636,11 +641,12 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     // Hidden until the server says there is something to buy.
     if offersPlus {
         entries.append(.rootRow(id: 1019, section: .rootExtras, icon: AstraGramSettingsIcons.plus, title: strings.plus, label: "", target: .plus))
+        entries.append(.rootRow(id: 1020, section: .rootExtras, icon: AstraGramSettingsIcons.askChats, title: strings.askChats, label: "", target: .askChats))
     }
-    entries.append(.rootRow(id: 1020, section: .rootExtras, icon: AstraGramSettingsIcons.streaks, title: strings.pageStreaks, label: "", target: .streaks))
-    entries.append(.rootRow(id: 1021, section: .rootExtras, icon: AstraGramSettingsIcons.giftShop, title: strings.pageGiftShop, label: "", target: .giftShop))
-    entries.append(.rootRow(id: 1022, section: .rootExtras, icon: AstraGramSettingsIcons.tools, title: strings.pageTools, label: "", target: .page(.tools)))
-    entries.append(.rootRow(id: 1023, section: .rootExtras, icon: AstraGramSettingsIcons.plugins, title: strings.plugins, label: pluginCount > 0 ? "\(pluginCount)" : "", target: .plugins))
+    entries.append(.rootRow(id: 1021, section: .rootExtras, icon: AstraGramSettingsIcons.streaks, title: strings.pageStreaks, label: "", target: .streaks))
+    entries.append(.rootRow(id: 1022, section: .rootExtras, icon: AstraGramSettingsIcons.giftShop, title: strings.pageGiftShop, label: "", target: .giftShop))
+    entries.append(.rootRow(id: 1023, section: .rootExtras, icon: AstraGramSettingsIcons.tools, title: strings.pageTools, label: "", target: .page(.tools)))
+    entries.append(.rootRow(id: 1024, section: .rootExtras, icon: AstraGramSettingsIcons.plugins, title: strings.plugins, label: pluginCount > 0 ? "\(pluginCount)" : "", target: .plugins))
 
     entries.append(.rootRow(id: 1030, section: .rootAbout, icon: AstraGramSettingsIcons.feedback, title: strings.pageFeedback, label: "", target: .feedback))
     entries.append(.rootRow(id: 1032, section: .rootAbout, icon: AstraGramSettingsIcons.donate, title: strings.pageDonate, label: "", target: .donate))
@@ -759,6 +765,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 34, section: .privacy, title: strings.removeCopyRestrictions, value: settings.removeCopyRestrictions, enabled: true, keyPath: \.removeCopyRestrictions))
     entries.append(.flag(id: 35, section: .privacy, title: strings.allowScreenshots, value: settings.allowScreenshots, enabled: true, keyPath: \.allowScreenshots))
     entries.append(.flag(id: 36, section: .privacy, title: strings.streamerMode, value: settings.streamerMode, enabled: true, keyPath: \.streamerMode))
+    entries.append(.flag(id: 218, section: .privacy, title: strings.doubleBottomMark, value: settings.doubleBottomMark, enabled: true, keyPath: \.doubleBottomMark))
     entries.append(.footer(id: 37, section: .privacy, text: strings.privacyFooter))
 
     entries.append(.appearanceHeader(strings.appearanceHeader))
@@ -1447,6 +1454,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 pushControllerImpl?(astraStreaksListController(context: context))
             case .plus:
                 pushControllerImpl?(astraPlusController(context: context))
+            case .askChats:
+                pushControllerImpl?(astraAskController(context: context))
             case .giftShop:
                 astraOpenGiftShop(context: context)
             case .feedback:

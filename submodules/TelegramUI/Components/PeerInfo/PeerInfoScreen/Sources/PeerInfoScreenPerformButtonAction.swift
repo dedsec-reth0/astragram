@@ -649,6 +649,19 @@ extension PeerInfoScreenNode {
                             })))
                         }
                     }
+                    // AstraGram: a question about this chat, answered from its messages, voice messages and photos.
+                    if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser, user.botInfo == nil, !user.isDeleted, AstraPlus.isOffered(accountPeerId: strongSelf.context.account.peerId) {
+                        items.append(.action(ContextMenuActionItem(text: AstraStrings(presentationData.strings).askThisChat, icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Search"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, f in
+                            f(.dismissWithoutContent)
+
+                            if let self, let navigationController = self.controller?.navigationController as? NavigationController {
+                                navigationController.pushViewController(astraAskController(context: self.context, peerId: self.peerId))
+                            }
+                        })))
+                    }
+
                     // AstraGram: AstraGram Plus for this person, beside Telegram's own gifts.
                     if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser, user.id != strongSelf.context.account.peerId, !user.isDeleted, user.botInfo == nil, !user.flags.contains(.isSupport), AstraPlus.isOffered(accountPeerId: strongSelf.context.account.peerId) {
                         items.append(.action(ContextMenuActionItem(text: AstraStrings(presentationData.strings).plusGift, icon: { theme in

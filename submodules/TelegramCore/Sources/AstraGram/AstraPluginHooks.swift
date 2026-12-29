@@ -55,7 +55,8 @@ public enum AstraPluginHooks {
         return nil
     }
 
-    /// Applies the templates and plugins to messages about to be sent.
+    /// Applies the templates and plugins to messages about to be sent. A message with a second bottom goes as it is: a
+    /// changed text would lose it, and a plugin has no business with it.
     static func transformOutgoing(_ messages: [EnqueueMessage], peerId: PeerId) -> [EnqueueMessage] {
         let templateHook: (String, PeerId) -> AstraPluginOutgoingResult? = { text, _ in
             if let templateText = AstraPluginHooks.templateText(text) {
@@ -72,7 +73,7 @@ public enum AstraPluginHooks {
         }
         var result: [EnqueueMessage] = []
         for message in messages {
-            if case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty {
+            if case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty, AstraDoubleBottom.secret(in: text) == nil {
                 switch hook(text, peerId) {
                 case .none:
                     result.append(message)

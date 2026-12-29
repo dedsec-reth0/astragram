@@ -650,6 +650,18 @@ final class ChatSendMessageContextScreenComponent: Component {
                         }
                     )))
                 }
+                if let astraHideText = sendMessage.astraHideText {
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("astraHideText"),
+                        text: astraHideText.title,
+                        icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/EyeLocked"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, _ in
+                            astraHideText.open()
+                            self?.environment?.controller()?.dismiss()
+                        }
+                    )))
+                }
                 if canMakePaidContent {
                     let title: String
                     let titleLayout: ContextMenuActionItemTextLayout

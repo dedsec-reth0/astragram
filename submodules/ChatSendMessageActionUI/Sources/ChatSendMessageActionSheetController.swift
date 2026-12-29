@@ -40,6 +40,8 @@ public enum SendMessageActionSheetControllerParams {
         public let sendPaidMessageStars: StarsAmount?
         public let isMonoforum: Bool
         public let aiRewrite: AIRewrite?
+        /// AstraGram: hiding another text inside this one (its title and what it does once the menu is gone).
+        public let astraHideText: (title: String, open: () -> Void)?
         
         public init(
             isScheduledMessages: Bool,
@@ -54,7 +56,8 @@ public enum SendMessageActionSheetControllerParams {
             hasTimers: Bool,
             sendPaidMessageStars: StarsAmount?,
             isMonoforum: Bool,
-            aiRewrite: AIRewrite? = nil
+            aiRewrite: AIRewrite? = nil,
+            astraHideText: (title: String, open: () -> Void)? = nil
         ) {
             self.isScheduledMessages = isScheduledMessages
             self.mediaPreview = mediaPreview
@@ -69,6 +72,7 @@ public enum SendMessageActionSheetControllerParams {
             self.sendPaidMessageStars = sendPaidMessageStars
             self.isMonoforum = isMonoforum
             self.aiRewrite = aiRewrite
+            self.astraHideText = astraHideText
         }
     }
     
