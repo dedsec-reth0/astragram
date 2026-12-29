@@ -42,6 +42,8 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         var orbitRadius: CGFloat = 0.0
         /// The largest radius it may be drawn with where it is now: nothing covers it and it covers nothing.
         var limit: CGFloat = 0.0
+        /// On the ring round the avatar: 1 is the nearest, in front of the photo, -1 the farthest, behind it.
+        var depth: CGFloat = 0.0
         /// Where it was to be a moment ago, to keep up with its place on the way round.
         var lastTarget: CGPoint?
         /// Let go by a finger and flying back, over the avatar if need be.
@@ -160,8 +162,14 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private var pathShares: [CGFloat] = []
     /// What the way was found for.
     private var pathKey: [CGFloat] = []
+    /// The way is a ring seen a little from above: they pass in front of the photo and go back behind it.
+    private var pathHasDepth = false
     /// How far from the avatar's frame the ring's middle line goes.
-    private static let ringWidth: CGFloat = 85.0
+    private static let ringWidth: CGFloat = 52.0
+    /// The same where the avatar covers them on both ways (Settings): wider, so that they are seen beside it.
+    private static let coveredRingWidth: CGFloat = 85.0
+    /// How much bigger the nearest is than one at the side, and the farthest smaller.
+    private static let depthSize: CGFloat = 0.16
     /// This far from its resting place a bubble is still on the way there.
     private static let homeTolerance: CGFloat = 4.0
     /// Seconds it may take to fly there; after that it is brought there straight.
@@ -607,7 +615,8 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                     // Round the avatar, all together.
                     bubble.homeTime = nil
                     let place = self.pathPoint(share: self.ringAngle / (2.0 * .pi) + bubble.orbitSlot / (2.0 * .pi))
-                    target = CGPoint(x: self.avatarCenter.x + place.x + sin(t * 0.9) * 1.5, y: self.avatarCenter.y + place.y + sin(t * 0.7 + 1.0) * 1.5)
+                    bubble.depth = place.depth
+                    target = CGPoint(x: self.avatarCenter.x + place.point.x + sin(t * 0.9) * 1.5, y: self.avatarCenter.y + place.point.y + sin(t * 0.7 + 1.0) * 1.5)
                 }
                 // Follows its place closely; let go, it flies back with a bounce.
                 let snapping = self.time < bubble.snapUntil
@@ -723,16 +732,19 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// How far `point` is from everything the bubbles keep off: the avatar with its frame, the buttons, the name, the edges.
-    private func clearance(_ point: CGPoint) -> CGFloat {
+    /// `inFront`: it passes over the photo.
+    private func clearance(_ point: CGPoint, inFront: Bool) -> CGFloat {
         let bottom = min(self.area.maxY, self.nameTop ?? self.area.maxY)
         var result = min(point.x - self.area.minX - 2.0, self.area.maxX - 2.0 - point.x, point.y - self.area.minY, bottom - point.y)
-        if self.hasAvatar {
+        if self.hasAvatar && !inFront {
             result = min(result, hypot(point.x - self.avatarCenter.x, point.y - self.avatarCenter.y) - self.avatarRadius - self.frameOutset)
         }
         for rect in self.keepOut {
-            let dx = max(rect.minX - point.x, 0.0, point.x - rect.maxX)
-            let dy = max(rect.minY - point.y, 0.0, point.y - rect.maxY)
-            result = min(result, hypot(dx, dy))
+            // The buttons are round.
+            let corner = min(22.0, rect.width / 2.0, rect.height / 2.0)
+            let dx = max(rect.minX + corner - point.x, 0.0, point.x - rect.maxX + corner)
+            let dy = max(rect.minY + corner - point.y, 0.0, point.y - rect.maxY + corner)
+            result = min(result, max(0.0, hypot(dx, dy) - corner))
         }
         return max(0.0, result - 2.0)
     }
@@ -748,7 +760,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             if self.places != nil {
                 return .greatestFiniteMagnitude
             }
-            return min(bubble.radius, self.clearance(bubble.position) / AstraGiftBubblesView.eggHeight)
+            return min(bubble.radius * self.depthScale(bubble), self.clearance(bubble.position, inFront: self.isPassingInFront(bubble)) / AstraGiftBubblesView.eggHeight)
         }
         if self.places == nil {
             for i in 0 ..< self.bubbles.count {
@@ -773,13 +785,24 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             if self.places != nil {
                 bubble.limit = .greatestFiniteMagnitude
             } else if bubble === self.dragged || bubble.isReturning {
-                bubble.limit = bubble.radius
+                bubble.limit = bubble.radius * self.depthScale(bubble)
             } else {
                 // Gliding there from a larger size (it was held, or stood in a place of its own).
-                let current = min(bubble.limit, bubble.radius)
+                let current = min(bubble.limit, bubble.radius * self.depthScale(bubble))
                 bubble.limit = max(min(limit, current + 150.0 * dt), current - 150.0 * dt)
             }
         }
+    }
+
+    private func isPassingInFront(_ bubble: Bubble) -> Bool {
+        return self.places == nil && self.pathHasDepth && bubble.depth > 0.0
+    }
+
+    private func depthScale(_ bubble: Bubble) -> CGFloat {
+        guard self.places == nil && self.pathHasDepth && bubble !== self.dragged else {
+            return 1.0
+        }
+        return 1.0 + AstraGiftBubblesView.depthSize * bubble.depth
     }
 
     private func layoutBubbles() {
@@ -788,7 +811,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             let kick = self.beatEnergy * self.beatKick
             view.bounds = CGRect(origin: .zero, size: CGSize(width: bubble.baseRadius * 2.0, height: bubble.baseRadius * 2.0 * AstraGiftBubblesView.eggHeight))
             view.center = bubble.position
-            let front = bubble === self.dragged || bubble.isReturning
+            let front = bubble === self.dragged || bubble.isReturning || self.isPassingInFront(bubble)
             if front != bubble.inFront || view.superview == nil {
                 bubble.inFront = front
                 (front ? self.frontContainer : self.backContainer).addSubview(view)
@@ -796,7 +819,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             view.alpha = bubble === self.dragged ? 1.0 : 0.91
             // Stretch along the deformation's direction, squeeze across it, keeping the area.
             let amount = min(0.16, sqrt(bubble.deform.x * bubble.deform.x + bubble.deform.y * bubble.deform.y))
-            var scale = bubble.radius / bubble.baseRadius * (1.0 + 0.1 * kick)
+            var scale = bubble.radius / bubble.baseRadius * (1.0 + 0.1 * kick) * self.depthScale(bubble)
             if bubble !== self.dragged && !bubble.isReturning && self.places == nil {
                 scale = max(0.01, min(scale, bubble.limit / bubble.baseRadius / (1.0 + amount)))
                 // Too small to be seen well: it fades.
@@ -886,7 +909,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         let area = self.area
         let bottom = min(area.maxY, self.nameTop ?? area.maxY)
         let avatarReach = self.avatarRadius + self.frameOutset
-        var key: [CGFloat] = [center.x, center.y, avatarReach, self.hasAvatar ? 1.0 : 0.0, CGFloat(self.bubbles.count), area.minX, area.minY, area.maxX, bottom]
+        var key: [CGFloat] = [center.x, center.y, avatarReach, self.hasAvatar ? 1.0 : 0.0, self.isUnderAvatar ? 1.0 : 0.0, CGFloat(self.bubbles.count), area.minX, area.minY, area.maxX, bottom]
         for rect in self.keepOut {
             key.append(contentsOf: [rect.minX, rect.minY, rect.maxX, rect.maxY])
         }
@@ -895,6 +918,9 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             return
         }
         self.pathKey = key
+        // In the middle of the header; not under the avatar, as in Settings.
+        let isCentral = self.hasAvatar && abs(center.x - area.midX) < area.width * 0.2
+        self.pathHasDepth = isCentral && !self.isUnderAvatar
 
         let step: CGFloat = 4.0
         let columnCount = max(2, Int(area.width / step) + 1)
@@ -921,7 +947,6 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             return free.max(by: { $0.bottom - $0.top < $1.bottom - $1.top }) ?? (0.0, 0.0)
         }
         // The widest part of the header with enough room to go there and back.
-        let isCentral = self.hasAvatar && abs(center.x - area.midX) < area.width * 0.2
         func widest(height: CGFloat) -> Range<Int>? {
             var best: Range<Int>?
             var start: Int?
@@ -994,8 +1019,9 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         var right = maxX - min(largest, lane(maxX - largest).reach) - 4.0
         if isCentral {
             // A ring close round the avatar, not strewn over the header.
-            left = max(left, center.x - avatarReach - AstraGiftBubblesView.ringWidth)
-            right = min(right, center.x + avatarReach + AstraGiftBubblesView.ringWidth)
+            let width = self.pathHasDepth ? AstraGiftBubblesView.ringWidth : AstraGiftBubblesView.coveredRingWidth
+            left = max(left, center.x - avatarReach - width)
+            right = min(right, center.x + avatarReach + width)
         }
         let pointCount = 240
         var points = (0 ..< pointCount).map { index -> CGPoint in
@@ -1021,7 +1047,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             let next = points[(index + 1) % pointCount]
             return max(0.001, hypot(next.x - points[index].x, next.y - points[index].y))
         }
-        let isSeen = points.map { self.clearance($0) / AstraGiftBubblesView.eggHeight >= 9.0 }
+        let isSeen = points.indices.map { self.clearance(points[$0], inFront: self.pathHasDepth && $0 < pointCount / 2) / AstraGiftBubblesView.eggHeight >= 9.0 }
         if let firstSeen = isSeen.firstIndex(of: true) {
             var hidden: [Int] = []
             for offset in 0 ... pointCount {
@@ -1037,7 +1063,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                 }
             }
         }
-        if isCentral {
+        if isCentral && !self.pathHasDepth {
             // Even both ways, they would pass each other left and right of the avatar at the same moment, all of them small.
             // A little slower along the top than along the bottom, they do so by turns.
             let half = pointCount / 2
@@ -1059,9 +1085,9 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// The point `share` of the way round (whole turns do not matter).
-    private func pathPoint(share: CGFloat) -> CGPoint {
+    private func pathPoint(share: CGFloat) -> (point: CGPoint, depth: CGFloat) {
         guard self.path.count > 1 else {
-            return .zero
+            return (.zero, 0.0)
         }
         let share = share - floor(share)
         var low = 0
@@ -1078,7 +1104,8 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         let end = next == 0 ? 1.0 : self.pathShares[next]
         let part = max(0.0, min(1.0, (share - self.pathShares[low]) / max(0.000001, end - self.pathShares[low])))
         let from = self.path[low], to = self.path[next]
-        return CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)
+        let depth = sin((CGFloat(low) + part) * 2.0 * .pi / CGFloat(self.path.count))
+        return (CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part), depth)
     }
 
     /// Turns all the bubbles around the avatar by `angle`.
