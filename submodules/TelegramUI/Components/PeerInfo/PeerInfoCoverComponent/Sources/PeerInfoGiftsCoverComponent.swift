@@ -1132,7 +1132,7 @@ extension PeerInfoGiftsCoverComponent.View {
         let placement = component.astraPlacement
         if placement?.places != nil {
             // By the screen's edge few places are found around the avatar, and a gift without one would not show:
-            // it sets out for the middle of the header, and its resting place is found there (`updateRest`).
+            // it sets out for the middle of the header, and joins the others on their way round (`updatePath`).
             while homes.count < self.astraBubbleItems.count {
                 homes.append(CGPoint(x: availableSize.width / 2.0, y: avatarCenter.y))
             }
@@ -1191,7 +1191,6 @@ extension PeerInfoGiftsCoverComponent.View {
         }
         bubbles.hasAvatar = hasAvatar
         bubbles.places = gifts
-        bubbles.staysInside = placement?.places != nil
         bubbles.isScrolled = isScrolled
         bubbles.update(
             context: component.context,
