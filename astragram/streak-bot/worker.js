@@ -192,13 +192,115 @@ function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-async function tg(env, method, body) {
+// `log`: a loop that sends many messages passes an array here and writes it once with logSent.
+async function tg(env, method, body, log = null) {
   const response = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return response.json().catch(() => ({ ok: false }));
+  const res = await response.json().catch(() => ({ ok: false }));
+  const row = sentRow(method, body, res);
+  if (row && log) log.push(row);
+  else if (row) await logSent(env, [row]);
+  return res;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What the bot sent to people (bot_sent), so that a message sent by mistake can be deleted in everyone's chat. Kept for
+// 48 hours: Telegram deletes nothing older. The admin's chat and the inbox group are left out.
+const SENT_KEEP = 48 * 3600;
+const SENT_METHODS = new Set(['sendMessage', 'sendInvoice', 'copyMessage', 'editMessageText', 'editMessageReplyMarkup']);
+const UNDO_BATCH = 20;   // chats cleared per minute
+const UNDO_MIN_TEXT = 8;
+
+function sentRow(method, body, res) {
+  if (!SENT_METHODS.has(method) || !res.ok || !res.result || !res.result.message_id) return null;
+  if (!Number.isSafeInteger(body.chat_id) || body.chat_id <= 0 || body.chat_id === ADMIN_ID) return null;
+  const m = res.result;
+  return { chat: body.chat_id, id: m.message_id, at: m.date || now(), text: m.text || m.caption || body.text || body.description || '' };
+}
+
+// Never throws: the message is already sent, and a failed note about it must not break what comes after.
+async function logSent(env, rows) {
+  if (!rows.length) return;
+  // An edited message has the new text and the old date: Telegram counts the 48 hours from sending.
+  const statement = (r) => env.DB.prepare('INSERT INTO bot_sent (chat_id, message_id, created_at, text) VALUES (?, ?, ?, ?) ON CONFLICT (chat_id, message_id) DO UPDATE SET text = excluded.text')
+    .bind(r.chat, r.id, r.at, r.text);
+  try {
+    if (rows.length === 1) await statement(rows[0]).run();
+    else await env.DB.batch(rows.map(statement));
+  } catch (error) {
+    console.error('sent messages not noted', error && error.message);
+  }
+}
+
+// The messages an undo is about: those with this exact piece of text, or the copies of one broadcast.
+function undoWhere(body, t) {
+  const post = int(body.post, 0, Number.MAX_SAFE_INTEGER);
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!post && text.length < UNDO_MIN_TEXT) return null;
+  const until = int(body.at, 0, Number.MAX_SAFE_INTEGER) || t;
+  // Two minutes to spare, so that nothing passes the 48 hours while it waits for the cron.
+  return { sql: `doomed = 0 AND created_at > ? AND created_at <= ? AND ${post ? 'text = ?' : 'instr(text, ?) > 0'}`, args: [t - SENT_KEEP + 120, until, post ? postMark(post) : text], post };
+}
+
+function postMark(id) {
+  return `#post${id}`;
+}
+
+// How many messages an undo would delete. Texts and people are not returned.
+async function undoCount(env, where) {
+  return env.DB.prepare(`SELECT COUNT(*) AS count, COUNT(DISTINCT chat_id) AS people, MIN(created_at) AS first, MAX(created_at) AS last FROM bot_sent WHERE ${where.sql}`).bind(...where.args).first();
+}
+
+async function undoState(env) {
+  try {
+    return JSON.parse((await kvGet(env, 'undo')) || 'null') || { deleted: 0, failed: 0, active: false };
+  } catch {
+    return { deleted: 0, failed: 0, active: false };
+  }
+}
+
+// Marks the messages; the cron deletes them, UNDO_BATCH chats a minute.
+async function undoStart(env, where) {
+  const state = await undoState(env);
+  if (!state.active) await kvSet(env, 'undo', JSON.stringify({ deleted: 0, failed: 0, active: true }));
+  const statements = [env.DB.prepare(`UPDATE bot_sent SET doomed = 1 WHERE ${where.sql}`).bind(...where.args)];
+  // A broadcast still under way stops here.
+  if (where.post) {
+    statements.push(env.DB.prepare('DELETE FROM broadcast_queue WHERE broadcast_id = ?').bind(where.post),
+      env.DB.prepare('UPDATE broadcasts SET done = 1 WHERE id = ?').bind(where.post));
+  }
+  await env.DB.batch(statements);
+}
+
+// One minute's part of the deletion. Returns whether there was anything to do.
+async function drainUndo(env) {
+  const rows = (await env.DB.prepare(`SELECT chat_id, message_id FROM bot_sent WHERE doomed = 1 AND chat_id IN
+    (SELECT chat_id FROM bot_sent WHERE doomed = 1 GROUP BY chat_id ORDER BY MIN(created_at) LIMIT ?)`).bind(UNDO_BATCH).all()).results || [];
+  if (!rows.length) return false;
+  const chats = new Map();
+  for (const r of rows) chats.set(r.chat_id, [...(chats.get(r.chat_id) || []), r.message_id]);
+  const state = await undoState(env);
+  const statements = [];
+  for (const [chat, all] of chats) {
+    const ids = all.slice(0, 100);   // Telegram's limit for one call
+    const res = await tg(env, 'deleteMessages', { chat_id: chat, message_ids: ids }).catch(() => ({ ok: false }));
+    // Rate limited, or Telegram did not answer properly: the rest waits for the next minute.
+    if (!res.ok && (!res.error_code || res.error_code === 429 || res.error_code >= 500)) break;
+    if (res.ok) state.deleted += ids.length;
+    else state.failed += ids.length;
+    statements.push(env.DB.prepare('DELETE FROM bot_sent WHERE chat_id = ? AND message_id IN (SELECT value FROM json_each(?))').bind(chat, JSON.stringify(ids)));
+  }
+  if (!statements.length) return true;
+  await env.DB.batch(statements);
+  state.active = (await env.DB.prepare('SELECT COUNT(*) AS c FROM bot_sent WHERE doomed = 1').first()).c > 0;
+  await kvSet(env, 'undo', JSON.stringify(state));
+  if (!state.active) {
+    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: `🗑 Ошибочные сообщения бота удалены у людей: ${state.deleted}.${state.failed ? `\nНе удалось: ${state.failed} (Telegram отказал).` : ''}` });
+  }
+  return true;
 }
 
 // Telegram names may carry invisible characters (AstraGram's badge marker is made of them). They are dropped.
@@ -370,6 +472,7 @@ async function handleSync(request, env) {
     // The friend IDs come from the owner's app, so the bot tells at most NOTIFY_PER_DAY new people a day about one
     // owner; the rest hear about it on a later day (they are not marked notified until told).
     const later = [];
+    const told = [];
     let budget = NOTIFY_PER_DAY - (await env.DB.prepare('SELECT COUNT(*) AS c FROM notify_log WHERE owner_id = ? AND created_at > ?').bind(owner.tg_id, t - 86400).first()).c;
     for (let i = 0; i < fresh.length; i += D1_CHUNK) {
       const chunk = fresh.slice(i, i + D1_CHUNK);
@@ -395,9 +498,10 @@ async function handleSync(request, env) {
         // Whoever does not know this person can say so: the bot then never names them here again.
         const mute = [{ text: ru ? `🔕 Я не знаю ${name}` : `🔕 I don't know ${name}`, callback_data: `m:${owner.tg_id}` }];
         reply.reply_markup = { inline_keyboard: [...((reply.reply_markup && reply.reply_markup.inline_keyboard) || []), mute] };
-        await tg(env, 'sendMessage', { chat_id: row.tg_id, ...reply });
+        await tg(env, 'sendMessage', { chat_id: row.tg_id, ...reply }, told);
       }
     }
+    await logSent(env, told);
     if (later.length > 0) {
       await env.DB.batch(later.map((id) => env.DB.prepare('INSERT OR IGNORE INTO notify_pending (owner_id, friend_id, created_at) VALUES (?, ?, ?)').bind(owner.tg_id, id, t)));
     }
@@ -1448,13 +1552,14 @@ async function handleSuccessfulPayment(env, message) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // AstraGram Plus: a look other AstraGram users see, sold for Telegram Stars by the month (Telegram renews it) or
-// forever. Off until the admin sends /plus on; the admin can buy before that, to try it. The app only draws what this
+// for a year, once. The admin can give it forever. Off until the admin sends /plus on; the admin can buy before that, to try it. The app only draws what this
 // server says: the app's code is open, so a check there would stop nobody.
 const PLUS_MONTH = 100;
-const PLUS_FOREVER_EARLY = 250;
-const PLUS_FOREVER = 500;
+const PLUS_YEAR_EARLY = 250;
+const PLUS_YEAR = 500;
 const PLUS_EARLY_BUYERS = 50;
 const PLUS_PERIOD = 30 * 86400;     // the only period Telegram allows
+const PLUS_YEAR_LENGTH = 365 * 86400;
 const PLUS_GRACE = 12 * 3600;       // the renewal's payment may come a little after the month's end
 const PLUS_RENEW_EARLY = 2 * 86400; // a payment this close to the end is a renewal, not a second subscription
 const PLUS_REFUND_DAYS = 3;
@@ -1462,19 +1567,25 @@ const PLUS_KEEP = 30 * 86400;       // how long the number and the look wait for
 const PLUS_PAYMENT_KEEP_DAYS = 365;  // ended months
 const PLUS_NUMBER_MAX = 999999;
 const PLUS_GIFTS_NOTICE = 30 * 86400; // showing gifts stays free this long after /plus gifts on
-const PLUS_PAYLOAD = /^plus:(month|forever):(\d+)$/;
+const PLUS_PAYLOAD = /^plus:(month|year|forever):(\d+)$/;
 
 async function plusOnSale(env, tgId) {
   return isAdmin(tgId) || (await kvGet(env, 'plus_sales')) === '1';
 }
 
 async function plusPrices(env) {
-  const sold = (await env.DB.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE kind = 'forever' AND refunded = 0").first()).c;
+  const sold = (await env.DB.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE kind IN ('year', 'forever') AND refunded = 0").first()).c;
   const early = Math.max(0, PLUS_EARLY_BUYERS - sold);
-  return { month: PLUS_MONTH, forever: early > 0 ? PLUS_FOREVER_EARLY : PLUS_FOREVER, foreverLater: PLUS_FOREVER, early };
+  const year = early > 0 ? PLUS_YEAR_EARLY : PLUS_YEAR;
+  // `forever`, `early`: for 1.0.117 and older, which show no prices without the first and praise "forever" by the second.
+  return { month: PLUS_MONTH, year, yearLater: PLUS_YEAR, yearEarly: early, forever: year, foreverLater: PLUS_YEAR, early: 0 };
 }
 
 const plusActive = (row, t) => Boolean(row && (row.forever || row.until + PLUS_GRACE > t));
+
+// A year is running with more than a month to go: there is nothing to buy yet.
+const plusPaidAhead = (row, t) => Boolean(row && !row.forever && row.until > t + PLUS_PERIOD + 86400);
+const plusDate = (until) => new Date(until * 1000).toISOString().slice(0, 10).split('-').reverse().join('.');
 
 async function plusRow(env, tgId) {
   const row = await env.DB.prepare('SELECT * FROM plus WHERE tg_id = ?').bind(tgId).first();
@@ -1520,12 +1631,12 @@ async function plusRefund(env, tgId, payment, mark, t) {
 }
 
 function plusInvoice(env, kind, stars, ru) {
-  const title = kind === 'month' ? (ru ? 'AstraGram Plus на месяц' : 'AstraGram Plus, monthly') : (ru ? 'AstraGram Plus навсегда' : 'AstraGram Plus forever');
+  const title = kind === 'month' ? (ru ? 'AstraGram Plus на месяц' : 'AstraGram Plus, monthly') : (ru ? 'AstraGram Plus на 12 месяцев' : 'AstraGram Plus for 12 months');
   return tg(env, 'createInvoiceLink', {
     title,
     description: ru
-      ? `Оформление профиля, которое видят пользователи AstraGram. В обычном Telegram его не видно.${kind === 'month' ? ' Продлевается каждые 30 дней, отключить можно в любой момент.' : ''}`
-      : `A profile look that AstraGram users see. It does not show in the regular Telegram app.${kind === 'month' ? ' Renews every 30 days, cancel at any time.' : ''}`,
+      ? `Оформление профиля, которое видят пользователи AstraGram. В обычном Telegram его не видно.${kind === 'month' ? ' Продлевается каждые 30 дней, отключить можно в любой момент.' : ' Срок: 12 месяцев, сам не продлевается.'}`
+      : `A profile look that AstraGram users see. It does not show in the regular Telegram app.${kind === 'month' ? ' Renews every 30 days, cancel at any time.' : ' Lasts 12 months, does not renew by itself.'}`,
     payload: `plus:${kind}:${stars}`,
     currency: 'XTR',
     prices: [{ label: title, amount: stars }],
@@ -1543,6 +1654,8 @@ async function plusPaymentProblem(env, tgId, kind, stars, ru, t) {
     if (sub && sub.stars === stars && row.until - t < PLUS_RENEW_EARLY) return null;
     if (sub) return ru ? 'Подписка уже оформлена, она продлится сама' : 'You are already subscribed, it renews by itself';
   }
+  if (kind === 'forever') return ru ? 'AstraGram Plus продаётся на месяц и на 12 месяцев: /plus' : 'AstraGram Plus is sold by the month and for 12 months: /plus';
+  if (plusPaidAhead(row, t)) return ru ? `Plus уже оплачен до ${plusDate(row.until)}` : `Plus is already paid until ${plusDate(row.until)}`;
   if (!(await plusOnSale(env, tgId))) return ru ? 'AstraGram Plus пока не продаётся' : 'AstraGram Plus is not on sale yet';
   if (stars !== (await plusPrices(env))[kind]) return ru ? 'Цена изменилась, откройте покупку ещё раз' : 'The price has changed, open the purchase again';
   return null;
@@ -1551,8 +1664,11 @@ async function plusPaymentProblem(env, tgId, kind, stars, ru, t) {
 // Records a charge; false when it is already known (Telegram repeats an update it got no answer to, and plusReconcile
 // sees every charge once more).
 async function plusRecord(env, { charge, tgId, kind, stars, expires, date, renewal }) {
-  const added = await env.DB.prepare('INSERT INTO plus_payments (charge_id, tg_id, kind, stars, first, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (charge_id) DO NOTHING RETURNING charge_id')
-    .bind(charge, tgId, kind, stars, renewal ? 0 : 1, kind === 'month' ? expires : 0, date).first();
+  // A year starts where what is paid already ends.
+  const added = await env.DB.prepare(`INSERT INTO plus_payments (charge_id, tg_id, kind, stars, first, expires_at, created_at)
+    SELECT ?1, ?2, ?3, ?4, ?5, CASE ?3 WHEN 'month' THEN ?6 WHEN 'year' THEN MAX(?7, COALESCE((SELECT MAX(expires_at) FROM plus_payments WHERE tg_id = ?2 AND refunded = 0), 0)) + ${PLUS_YEAR_LENGTH} ELSE 0 END, ?7
+    WHERE true ON CONFLICT (charge_id) DO NOTHING RETURNING charge_id`)
+    .bind(charge, tgId, kind, stars, renewal ? 0 : 1, expires || 0, date).first();
   await recomputePlus(env, tgId);
   return Boolean(added);
 }
@@ -1567,17 +1683,17 @@ async function handlePlusPayment(env, message, match) {
     expires: payment.subscription_expiration_date || t + PLUS_PERIOD, date: message.date || t, renewal,
   });
   if (!added) return;
-  // Forever bought over a month: the month must not be charged again.
-  const stopped = match[1] === 'forever' ? await plusStopRenewal(env, from.id, t).catch(() => false) : true;
+  // A year bought over a month: the month must not be charged again.
+  const stopped = match[1] !== 'month' ? await plusStopRenewal(env, from.id, t).catch(() => false) : true;
   const uname = from.username ? ` @${from.username}` : '';
-  await sendInbox(env, 'donate', { text: `✨ Plus ${match[1] === 'month' ? (renewal ? 'продлён' : 'на месяц') : 'навсегда'}: ${payment.total_amount} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id})${stopped ? '' : '\n⚠️ Прежняя подписка не отключилась, проверьте.'}` });
+  await sendInbox(env, 'donate', { text: `✨ Plus ${match[1] === 'month' ? (renewal ? 'продлён' : 'на месяц') : match[1] === 'year' ? 'на 12 месяцев' : 'навсегда'}: ${payment.total_amount} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id})${stopped ? '' : '\n⚠️ Прежняя подписка не отключилась, проверьте.'}` });
   if (renewal) return;
   const ru = isRussian(from);
   await tg(env, 'sendMessage', {
     chat_id: from.id,
     text: ru
-      ? `✨ AstraGram Plus ${match[1] === 'month' ? 'включён на 30 дней и продлится сам' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram.\n\nУправление и возврат: /plus`
-      : `✨ AstraGram Plus is ${match[1] === 'month' ? 'on for 30 days and renews by itself' : 'yours forever'}. Thank you! Set up the look in AstraGram.\n\nManage or refund: /plus`,
+      ? `✨ AstraGram Plus ${match[1] === 'month' ? 'включён на 30 дней и продлится сам' : match[1] === 'year' ? 'включён на 12 месяцев' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram.\n\nУправление и возврат: /plus`
+      : `✨ AstraGram Plus is ${match[1] === 'month' ? 'on for 30 days and renews by itself' : match[1] === 'year' ? 'on for 12 months' : 'yours forever'}. Thank you! Set up the look in AstraGram.\n\nManage or refund: /plus`,
   });
 }
 
@@ -1623,8 +1739,16 @@ function plusLook(v) {
   // A background colour of the owner's own.
   if (isColor(v.tint)) out.tint = v.tint;
   const m = v.media;
-  if (m && typeof m === 'object' && PLUS_MEDIA_ID.test(m.id) && PLUS_MEDIA_KINDS.includes(m.kind) && isColor(m.color)) out.media = { id: m.id, kind: m.kind, color: m.color };
+  if (m && typeof m === 'object' && PLUS_MEDIA_ID.test(m.id) && PLUS_MEDIA_KINDS.includes(m.kind) && isColor(m.color)) out.media = { id: m.id, kind: m.kind, color: m.color, ...plusCrop(m) };
   return out;
+}
+
+// Which part of the media shows, in thousandths: `zoom` over filling the space (less than 1000: smaller than it), and
+// `x`, `y`: where the picture stands, from 0 (its start at the start) to 1000. Without them it fills from the middle.
+function plusCrop(v) {
+  const within = (n, from, to) => Number.isInteger(n) && n >= from && n <= to;
+  if (!within(v.zoom, 10, 5000) || !within(v.x, 0, 1000) || !within(v.y, 0, 1000)) return {};
+  return v.zoom === 1000 && v.x === 500 && v.y === 500 ? {} : { zoom: v.zoom, x: v.x, y: v.y };
 }
 
 const isColor = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff;
@@ -1658,6 +1782,7 @@ async function handlePlusUpload(request, env) {
   if (!plusActive(await plusRow(env, id), t)) return json({ error: 'no plus' }, 403);
   const color = Number(request.headers.get('x-color'));
   if (!isColor(color)) return json({ error: 'bad color' }, 400);
+  const [zoom, x, y] = String(request.headers.get('x-crop') || '').split(',').map(Number);
   if (Number(request.headers.get('content-length')) > PLUS_MEDIA_MAX) return json({ error: 'too big' }, 413);
   const data = await request.arrayBuffer();
   if (data.byteLength > PLUS_MEDIA_MAX) return json({ error: 'too big' }, 413);
@@ -1691,7 +1816,7 @@ async function handlePlusUpload(request, env) {
   await env.DB.prepare('UPDATE plus_media SET id = ?, file_id = ?, kind = ?, created_at = ? WHERE tg_id = ?').bind(mediaId, file.file_id, kind, t, id).run();
   // Read again: the look may have changed while the file was on its way. The media stands instead of the colours.
   const { background, tint, ...look } = storedLook(await plusRow(env, id));
-  await plusSaveLook(env, id, { ...look, media: { id: mediaId, kind, color } }, t);
+  await plusSaveLook(env, id, { ...look, media: { id: mediaId, kind, color, ...plusCrop({ zoom, x, y }) } }, t);
   return json(await plusState(env, id, t));
 }
 
@@ -1729,6 +1854,7 @@ async function plusState(env, tgId, t) {
     forever: Boolean(row && row.forever),
     until: row && !row.forever ? row.until : 0,
     renews: Boolean(await plusSubscription(env, tgId, t)),
+    paidAhead: plusPaidAhead(row, t),
     refund: refund ? refund.stars : 0,
     number: row && row.number ? row.number : 0,
     look: row && row.look ? plusLook(JSON.parse(row.look)) : null,
@@ -1749,11 +1875,13 @@ async function handlePlus(request, env) {
   const ru = body.lang !== 'en';
   let link;
   if (body.buy !== undefined) {
-    if (body.buy !== 'month' && body.buy !== 'forever') return json({ error: 'bad kind' }, 400);
-    const stars = (await plusPrices(env))[body.buy];
-    const problem = await plusPaymentProblem(env, id, body.buy, stars, ru, t);
+    if (!['month', 'year', 'forever'].includes(body.buy)) return json({ error: 'bad kind' }, 400);
+    // 1.0.117 and older ask for 'forever' only: they get the invoice for 12 months, which says so in its title.
+    const kind = body.buy === 'forever' ? 'year' : body.buy;
+    const stars = (await plusPrices(env))[kind];
+    const problem = await plusPaymentProblem(env, id, kind, stars, ru, t);
     if (problem) return json({ error: 'not for sale', message: problem }, 409);
-    const reply = await plusInvoice(env, body.buy, stars, ru);
+    const reply = await plusInvoice(env, kind, stars, ru);
     if (!reply.ok || typeof reply.result !== 'string') return json({ error: 'telegram' }, 502);
     link = reply.result;
   }
@@ -1764,7 +1892,10 @@ async function handlePlus(request, env) {
       if (!look) return json({ error: 'bad look' }, 400);
       // The media comes only from an upload. A look without word of it (an older app's too) leaves it as it is.
       if (body.media === false) await plusDropMedia(env, id, null, t);
-      const { media } = storedLook(await plusRow(env, id));
+      let { media } = storedLook(await plusRow(env, id));
+      // The part of it that shows, only for the media it was chosen for.
+      const crop = body.crop;
+      if (media && crop && typeof crop === 'object' && crop.id === media.id) media = { id: media.id, kind: media.kind, color: media.color, ...plusCrop(crop) };
       delete look.media;
       await plusSaveLook(env, id, { ...look, ...(media ? { media } : {}) }, t);
     }
@@ -1786,8 +1917,8 @@ async function handlePlus(request, env) {
 
 function plusTerms(ru, gifts) {
   return ru
-    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». «Навсегда» значит, пока работает AstraGram.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
-    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. "Forever" means for as long as AstraGram works.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
+    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
+    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. 12 months are paid once and do not renew.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
 }
 
 // /plus in the bot: the state, and buttons to buy, stop the renewal and take the Stars back.
@@ -1798,19 +1929,20 @@ async function sendPlusMenu(env, chatId, ru) {
     const reply = await plusInvoice(env, kind, s.prices[kind], ru).catch(() => null);
     if (reply && reply.ok && typeof reply.result === 'string') rows.push([{ text, url: reply.result }]);
   };
-  if (s.sales && !s.forever) {
+  const forSale = s.sales && !s.forever && !s.paidAhead;
+  if (forSale) {
     if (!s.renews) await buy('month', ru ? `Месяц · ${s.prices.month} ⭐` : `Monthly · ${s.prices.month} ⭐`);
-    await buy('forever', ru ? `Навсегда · ${s.prices.forever} ⭐` : `Forever · ${s.prices.forever} ⭐`);
+    await buy('year', ru ? `12 месяцев · ${s.prices.year} ⭐` : `12 months · ${s.prices.year} ⭐`);
   }
   if (s.renews) rows.push([{ text: ru ? 'Отключить продление' : 'Turn renewal off', callback_data: 'u:plus_cancel' }]);
   if (s.refund) rows.push([{ text: ru ? `Вернуть ${s.refund} ⭐` : `Refund ${s.refund} ⭐`, callback_data: 'u:plus_refund' }]);
-  const date = new Date(s.until * 1000).toISOString().slice(0, 10).split('-').reverse().join('.');
+  const date = plusDate(s.until);
   const state = !s.active ? (ru ? 'Оформление профиля, которое видят пользователи AstraGram: значок, цвета имени, рамка, фон и личный номер. В обычном Telegram его не видно.' : 'A profile look that AstraGram users see: a badge, name colours, a frame, a background and a personal number. It does not show in the regular Telegram app.')
     : s.forever ? (ru ? 'У вас Plus навсегда. Спасибо!' : 'You have Plus forever. Thank you!')
       : s.renews ? (ru ? `Plus включён, следующее списание ${date}.` : `Plus is on, the next payment is on ${date}.`)
-        : (ru ? `Plus включён до ${date}, продление отключено.` : `Plus is on until ${date}, renewal is off.`);
-  const early = s.sales && !s.forever && s.prices.early > 0
-    ? (ru ? `\n\n«Навсегда» стоит ${s.prices.forever} ⭐ для первых ${PLUS_EARLY_BUYERS} покупателей, потом ${s.prices.foreverLater} ⭐. Осталось мест: ${s.prices.early}.` : `\n\n"Forever" is ${s.prices.forever} ⭐ for the first ${PLUS_EARLY_BUYERS} buyers, then ${s.prices.foreverLater} ⭐. Places left: ${s.prices.early}.`) : '';
+        : (ru ? `Plus включён до ${date}, сам не продлится.` : `Plus is on until ${date} and does not renew by itself.`);
+  const early = forSale && s.prices.yearEarly > 0
+    ? (ru ? `\n\n12 месяцев стоят ${s.prices.year} ⭐ для первых ${PLUS_EARLY_BUYERS} покупателей, потом ${s.prices.yearLater} ⭐. Осталось мест: ${s.prices.yearEarly}.` : `\n\n12 months are ${s.prices.year} ⭐ for the first ${PLUS_EARLY_BUYERS} buyers, then ${s.prices.yearLater} ⭐. Places left: ${s.prices.yearEarly}.`) : '';
   await tg(env, 'sendMessage', {
     chat_id: chatId,
     text: `✨ AstraGram Plus\n\n${state}${early}\n\n${ru ? 'Условия: /terms' : 'Terms: /terms'}`,
@@ -1880,7 +2012,7 @@ async function handlePlusAdmin(env, args) {
   const c = await env.DB.prepare(`SELECT COUNT(CASE WHEN forever THEN 1 END) AS forever, COUNT(CASE WHEN NOT forever AND until + ${PLUS_GRACE} > ? THEN 1 END) AS month FROM plus`).bind(t).first();
   const stars = (await env.DB.prepare('SELECT COALESCE(SUM(stars), 0) AS s FROM plus_payments WHERE refunded = 0').first()).s;
   const prices = await plusPrices(env);
-  return say(`✨ AstraGram Plus: продажи ${(await kvGet(env, 'plus_sales')) === '1' ? 'включены' : 'выключены'}\n\nНавсегда: ${c.forever}\nНа месяц: ${c.month}\nПолучено: ${stars} ⭐\nМест по ${PLUS_FOREVER_EARLY} ⭐: ${prices.early}\n\n/plus on, /plus off — продажи\n/plus gifts — платный показ подарков\n/plus buy — как видит клиент\n/plus give ID — подарить\n/plus take ID — снять подаренный\n/plus refund ID — вернуть последний платёж`);
+  return say(`✨ AstraGram Plus: продажи ${(await kvGet(env, 'plus_sales')) === '1' ? 'включены' : 'выключены'}\n\nНавсегда: ${c.forever}\nНа месяц или год: ${c.month}\nПолучено: ${stars} ⭐\nГод по ${PLUS_YEAR_EARLY} ⭐, осталось мест: ${prices.yearEarly}\n\n/plus on, /plus off — продажи\n/plus gifts — платный показ подарков\n/plus buy — как видит клиент\n/plus give ID — подарить\n/plus take ID — снять подаренный\n/plus refund ID — вернуть последний платёж`);
 }
 
 // The texts one account wrote on the gifts it gave (kept with the recipient's gift).
@@ -1977,6 +2109,7 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM notify_log WHERE owner_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM feedback WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM support WHERE user_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM bot_sent WHERE chat_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM broadcast_queue WHERE chat_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`sup:${tgId}`),
     env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`aih:${tgId}`),
@@ -2192,8 +2325,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Покупки AstraGram Plus: ваш ID, номер платежа Telegram, сумма и дата, а также выбранные оформление и номер, которые видят другие пользователи.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются записи о платежах за Plus (для возврата и восстановления покупки), действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• AstraGram Plus purchases: your ID, Telegram\'s payment number, the amount and date, and the look and number you chose, which other users can see.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: records of Plus payments (for refunds and restoring a purchase), a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Сообщения, которые бот прислал вам, 48 часов — чтобы удалить ошибочные.\n• Покупки AstraGram Plus: ваш ID, номер платежа Telegram, сумма и дата, а также выбранные оформление и номер, которые видят другие пользователи.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются записи о платежах за Plus (для возврата и восстановления покупки), действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• Messages the bot sent you, for 48 hours — to delete ones sent by mistake.\n• AstraGram Plus purchases: your ID, Telegram\'s payment number, the amount and date, and the look and number you chose, which other users can see.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: records of Plus payments (for refunds and restoring a purchase), a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -3351,9 +3484,12 @@ async function drainBroadcast(env) {
   const counts = new Map();
   const stopped = [];
   let unsent = [];
+  const log = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const res = await tg(env, 'copyMessage', { chat_id: row.chat_id, from_chat_id: row.from_chat, message_id: row.msg_id });
+    const res = await tg(env, 'copyMessage', { chat_id: row.chat_id, from_chat_id: row.from_chat, message_id: row.msg_id }, log);
+    // A copy comes back without its text: it is found by the broadcast it belongs to.
+    if (res.ok && log.length) log[log.length - 1].text = postMark(row.broadcast_id);
     if (!res.ok && res.error_code === 429) {
       // Rate limited: stop and put the rest back for the next drain (the cron runs every minute).
       unsent = rows.slice(i);
@@ -3383,6 +3519,7 @@ async function drainBroadcast(env) {
       .bind(r.id, r.broadcast_id, r.chat_id, r.from_chat, r.msg_id, r.created_at));
   }
   if (statements.length) await env.DB.batch(statements);
+  await logSent(env, log);
   // Report each broadcast that has now fully drained, once: marking it done is one statement, so two drains at once
   // do not both report it. A row another drain has claimed is no longer in the queue while it is being sent, so an
   // empty queue alone is not enough: every recipient must also be counted.
@@ -3937,6 +4074,7 @@ async function remind(env) {
   if (due.length === 0) return;
   // Marked first, in one batch: a run cut short sends nothing twice.
   await env.DB.batch(due.map((row) => env.DB.prepare('UPDATE pairs SET reminded_day = ? WHERE owner_id = ? AND friend_id = ?').bind(row.day, row.owner_id, row.friend_id)));
+  const log = [];
   for (const row of due) {
     row.owner_name = cleanName(row.owner_name);
     const left = row.need - row.theirs;
@@ -3946,8 +4084,9 @@ async function remind(env) {
       text: row.lang === 'en'
         ? `🔥 ${plural(shown, false)} with ${row.owner_name}: write ${left} more today to keep the streak alive.`
         : `🔥 ${plural(shown, true)} с ${row.owner_name}: напиши сегодня ещё ${left}, чтобы огонёк не погас.`,
-    });
+    }, log);
   }
+  await logSent(env, log);
 }
 
 // Removal of stale data, hourly, on its own (a failed reminder run must not keep it from running).
@@ -3979,7 +4118,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM custom_profile WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare(`UPDATE plus SET number = NULL, look = '' WHERE forever = 0 AND until < ? AND (number IS NOT NULL OR look != '')`).bind(t - PLUS_KEEP),
     env.DB.prepare(`UPDATE plus_media SET id = NULL, file_id = '' WHERE id IS NOT NULL AND tg_id NOT IN (SELECT tg_id FROM plus WHERE look LIKE '%"media"%')`),
-    env.DB.prepare("DELETE FROM plus_payments WHERE kind = 'month' AND expires_at < ?").bind(t - PLUS_PAYMENT_KEEP_DAYS * 86400),
+    env.DB.prepare("DELETE FROM plus_payments WHERE kind IN ('month', 'year') AND expires_at < ?").bind(t - PLUS_PAYMENT_KEEP_DAYS * 86400),
     env.DB.prepare('DELETE FROM premium_look WHERE updated_at < ? AND tg_id NOT IN (SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left WHERE left_at >= ?)').bind(gone, gone),
     // Gifts on the profile of an account that left, and old ones between people neither of whom is connected. A gift to
     // someone without AstraGram stays while its sender uses it.
@@ -3992,6 +4131,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM notified WHERE owner_id IN (SELECT tg_id FROM account_left WHERE left_at < ?)').bind(gone),
     env.DB.prepare('DELETE FROM account_left WHERE left_at < ?').bind(gone),
     env.DB.prepare('DELETE FROM support WHERE created_at < ?').bind(t - 30 * 86400),
+    env.DB.prepare('DELETE FROM bot_sent WHERE created_at < ?').bind(t - SENT_KEEP),
     env.DB.prepare('DELETE FROM broadcast_queue WHERE created_at < ?').bind(t - 2 * 86400),
     env.DB.prepare('DELETE FROM broadcasts WHERE done = 1 AND created_at < ?').bind(t - 2 * 86400),
     // The daily gift limit looks back one day; the hourly check budget one hour.
@@ -4062,14 +4202,14 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
-      // Every minute: move the broadcast queue along. Cleanup hourly at minute 8, a run of its own, as it
+      // Every minute: delete messages sent by mistake, or else move the broadcast queue along. Cleanup hourly at minute 8, a run of its own, as it
       // makes many queries; reminders every ten minutes from
       // minute 5 (each run sends at most REMIND_BATCH, the evening hour's later runs send the rest).
       const minute = new Date(event.scheduledTime).getUTCMinutes();
       try {
-        await drainBroadcast(env);
+        if (!(await drainUndo(env))) await drainBroadcast(env);
       } catch (error) {
-        console.error('broadcast failed', error && error.message);
+        console.error('undo or broadcast failed', error && error.message);
       }
       if (minute === 8) {
         try {
@@ -4630,6 +4770,8 @@ async function siteAdminAction(env, ctx, action, body, t) {
 // SUPPORT_AGENT_KEY (without the secret the route does not exist). It can only list the clients still waiting, read
 // the conversation of one of them and answer one of them, so a leaked key reaches nobody else. Every answer says that
 // an AI wrote it and is shown in the admin's inbox; the bot's own AI goes on answering the client after it.
+// It can also take back what the bot sent by mistake (undo_*), found by an exact piece of its text or by broadcast:
+// only counts come back, never texts or people, and the admin is told what was deleted.
 const AGENT_REPLY = 7;   // ai_log.handed_off of such an answer
 const AGENT_WAIT = 7 * 86400;
 const AGENT_KEY_MIN = 32;
@@ -4658,6 +4800,21 @@ async function handleAgentApi(request, env) {
   const body = await request.json().catch(() => null);
   if (!body) return json({ error: 'bad json' }, 400);
   const t = now();
+  if (body.action === 'undo_status') {
+    const left = (await env.DB.prepare('SELECT COUNT(*) AS c FROM bot_sent WHERE doomed = 1').first()).c;
+    const posts = (await env.DB.prepare('SELECT id, total, delivered, done, created_at AS at FROM broadcasts WHERE created_at > ? ORDER BY id DESC').bind(t - SENT_KEEP).all()).results || [];
+    return json({ ok: true, at: t, left, ...(await undoState(env)), posts });
+  }
+  if (body.action === 'undo_find' || body.action === 'undo') {
+    const where = undoWhere(body, t);
+    if (!where) return json({ ok: false, error: `text of ${UNDO_MIN_TEXT}+ characters or post needed` }, 400);
+    const found = await undoCount(env, where);
+    if (body.action === 'undo_find') return json({ ok: true, at: t, ...found });
+    // Deletes exactly what undo_find counted: its `at` and `count` come back here.
+    if (!int(body.at, 0, Number.MAX_SAFE_INTEGER) || !found.count || found.count !== body.count) return json({ ok: false, error: 'not what undo_find counted', count: found.count }, 409);
+    await undoStart(env, where);
+    return json({ ok: true, ...found });
+  }
   const waiting = await agentWaiting(env, t);
   if (body.action === 'waiting') return json({ ok: true, at: t, list: waiting });
   const client = waiting.find((c) => c.id === Number(body.id));

@@ -15,7 +15,7 @@ private enum InternalAudioTranscriptionResult {
     case limitExceeded(Int32)
 }
 
-func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: MessageId) -> Signal<EngineAudioTranscriptionResult, NoError> {
+func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: MessageId, storesError: Bool = true) -> Signal<EngineAudioTranscriptionResult, NoError> {
     return postbox.transaction { transaction -> Api.InputPeer? in
         return transaction.getPeer(messageId.peerId).flatMap(apiInputPeer)
     }
@@ -67,8 +67,15 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
                         }
                     }
                 case let .error(error):
+                    if !storesError {
+                        return .error
+                    }
                     updatedAttribute = AudioTranscriptionMessageAttribute(id: 0, text: "", isPending: false, didRate: false, error: error)
                 case let .limitExceeded(timeout):
+                    // Not a trial's end to keep where another way writes the message: the lock would hide its text.
+                    if !storesError {
+                        return .error
+                    }
                     let cooldownTime = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) + timeout
                     _internal_updateAudioTranscriptionTrialState(transaction: transaction) { current in
                         var updated = current

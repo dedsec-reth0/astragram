@@ -86,6 +86,20 @@ CREATE TABLE IF NOT EXISTS support (
   created_at INTEGER NOT NULL
 );
 
+-- What the bot sent to people, for 48 hours: Telegram lets a bot delete its message only that long, and a message sent by
+-- mistake is deleted everywhere by these numbers. text: as shown, or '#post<id>' for a broadcast's copy. doomed: 1 while
+-- the message waits for the cron to delete it.
+CREATE TABLE IF NOT EXISTS bot_sent (
+  chat_id INTEGER NOT NULL,
+  message_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  doomed INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS bot_sent_created ON bot_sent(created_at);
+CREATE INDEX IF NOT EXISTS bot_sent_doomed ON bot_sent(chat_id) WHERE doomed = 1;
+
 -- Broadcast queue: the admin's post is copied to each recipient. Drained in batches (webhook + the cron), so a large
 -- broadcast never exceeds a single invocation's limits.
 CREATE TABLE IF NOT EXISTS broadcast_queue (
@@ -335,7 +349,7 @@ CREATE TABLE IF NOT EXISTS plus_media (
   uploads INTEGER NOT NULL DEFAULT 0
 );
 
--- What was paid for Plus with Telegram Stars, one row per charge. kind: month | forever | gift (given by the admin or
+-- What was paid for Plus with Telegram Stars, one row per charge. kind: month | year | forever | gift (given by the admin or
 -- for an earlier donation, 0 stars). Outlives "delete my data": a refund and restoring a purchase need the charge ID.
 CREATE TABLE IF NOT EXISTS plus_payments (
   charge_id TEXT PRIMARY KEY,
@@ -343,7 +357,7 @@ CREATE TABLE IF NOT EXISTS plus_payments (
   kind TEXT NOT NULL,
   stars INTEGER NOT NULL,
   first INTEGER NOT NULL DEFAULT 1,       -- 1: a purchase, 0: Telegram's automatic renewal
-  expires_at INTEGER NOT NULL DEFAULT 0,  -- a month's end
+  expires_at INTEGER NOT NULL DEFAULT 0,  -- a month's or a year's end
   created_at INTEGER NOT NULL,
   refunded INTEGER NOT NULL DEFAULT 0,    -- 1: refunded by us or by Telegram, 2: by the buyer's own request
   canceled INTEGER NOT NULL DEFAULT 0     -- 1: we turned this subscription's renewal off

@@ -1213,18 +1213,18 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('plus: only the admin turns it on', (await state('A')).sales, false);
   await update({ message_id: 902, from: admin, chat: { id: admin.id, type: 'private' }, text: '/plus on' });
   r = await state('A');
-  check('plus: on, early price, one of the first', [r.sales, r.prices, r.first], [true, { month: 100, forever: 250, foreverLater: 500, early: 50 }, true]);
+  check('plus: on, early price, one of the first', [r.sales, r.prices, r.first], [true, { month: 100, year: 250, yearLater: 500, yearEarly: 50, forever: 250, foreverLater: 500, early: 0 }, true]);
   sent.length = 0;
   r = await plus('A', { buy: 'month' });
   const invoice = sent.find((m) => m.method === 'createInvoiceLink');
   check('plus: a monthly invoice', [r.body.link, invoice.payload, invoice.subscription_period, invoice.currency], ['https://t.me/$invoice', 'plus:month:100', 2592000, 'XTR']);
-  check('plus: wrong price refused', [await pre(100, 'plus:month:1', 1), await pre(100, 'plus:month:100', 1), await pre(100, 'plus:forever:500', 500), await pre(100, 'plus:month:100', 100)], [false, false, false, true]);
+  check('plus: wrong price refused', [await pre(100, 'plus:month:1', 1), await pre(100, 'plus:month:100', 1), await pre(100, 'plus:year:500', 500), await pre(100, 'plus:month:100', 100)], [false, false, false, true]);
 
   await pay(100, 'plus:month:100', 100, 'c1', month(30));
   await pay(100, 'plus:month:100', 100, 'c1', month(30));
   r = await state('A');
   check('plus: a month, the repeated update counted once', [r.active, r.forever, r.renews, r.refund, q('SELECT COUNT(*) AS c FROM plus_payments')[0].c], [true, false, true, 100, 1]);
-  check('plus: a second subscription refused, forever allowed', [await pre(100, 'plus:month:100', 100), await pre(100, 'plus:forever:250', 250)], [false, true]);
+  check('plus: a second subscription refused, a year allowed, forever no more', [await pre(100, 'plus:month:100', 100), await pre(100, 'plus:year:250', 250), await pre(100, 'plus:forever:250', 250)], [false, true, false]);
   q('UPDATE plus_payments SET expires_at = ?', [seconds() + 60]); q('UPDATE plus SET until = ?', [seconds() + 60]);
   await kvOff(false);
   check('plus: the renewal passes with sales off', [await pre(100, 'plus:month:100', 100), await pre(200, 'plus:month:100', 100)], [true, false]);
@@ -1240,18 +1240,33 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await pay(200, 'plus:forever:250', 250, 'f1');
   check('plus: a taken number refused', [(await plus('C', { number: 777 })).status, (await plus('C', { number: 0 })).status, (await plus('C', { number: 778 })).status], [409, 400, 200]);
   r = await state('C');
-  check('plus: forever', [r.active, r.forever, r.until, r.prices.early], [true, true, 0, 49]);
+  check('plus: forever', [r.active, r.forever, r.until, r.prices.yearEarly], [true, true, 0, 49]);
   check('plus: forever needs nothing more', [await pre(200, 'plus:month:100', 100), await pre(200, 'plus:forever:250', 250)], [false, false]);
 
-  // Forever over a month: the month's renewal is stopped by its first charge.
+  // A year over a month: it starts at the month's end, and the month's renewal is stopped by its first charge.
   sent.length = 0;
-  await pay(100, 'plus:forever:250', 250, 'f2');
+  const monthEnd = (await state('A')).until;
+  await pay(100, 'plus:year:250', 250, 'f2');
+  await pay(100, 'plus:year:250', 250, 'f2');
   const edit = sent.find((m) => m.method === 'editUserStarSubscription');
+  r = await state('A');
+  check('plus: a year on top of the month', [r.until - monthEnd, r.forever, r.paidAhead, r.refund], [365 * 86400, false, true, 250]);
+  check('plus: nothing more to buy', [await pre(100, 'plus:month:100', 100), await pre(100, 'plus:year:250', 250), (await plus('A', { buy: 'year' })).body.message.includes('уже оплачен до')], [false, false, true]);
   check('plus: the month is not charged again', [edit && edit.telegram_payment_charge_id, edit && edit.is_canceled, (await state('A')).renews], ['c1', true, false]);
   sent.length = 0;
   r = (await plus('A', { refund: true })).body;
   check('plus: refund gives the month back', [sent.find((m) => m.method === 'refundStarPayment').telegram_payment_charge_id, r.active, r.forever, r.refund], ['f2', true, false, 0]);
   check('plus: one refund per account', (await plus('A', { refund: true })).status, 409);
+
+  // 1.0.117's second button asks for "forever": the invoice is for 12 months and says so, and the bot writes nothing.
+  q('UPDATE plus_payments SET refunded = 1 WHERE charge_id = ?', ['f1']); q('UPDATE plus SET forever = 0 WHERE tg_id = 200');
+  sent.length = 0;
+  r = await plus('C', { buy: 'forever' });
+  const offer = sent.find((m) => m.method === 'createInvoiceLink');
+  check('plus: the old button sells 12 months', [r.status, Boolean(r.body.link), offer.payload, offer.title, offer.description.includes('12 месяцев'), sent.some((m) => m.method === 'sendMessage')], [200, true, 'plus:year:250', 'AstraGram Plus на 12 месяцев', true, false]);
+  await pay(200, 'plus:year:250', 250, 'y1');
+  check('plus: a year from today', Math.abs((await state('C')).until - seconds() - 365 * 86400) < 5, true);
+  q("DELETE FROM plus_payments WHERE charge_id = 'y1'"); q("UPDATE plus_payments SET refunded = 0 WHERE charge_id = 'f1'"); q('UPDATE plus SET forever = 1, until = 0 WHERE tg_id = 200');
 
   // Ended: hidden at once, the number kept for a month, then free.
   q('UPDATE plus_payments SET expires_at = ? WHERE tg_id = 100', [seconds() - 2 * 86400]); q('UPDATE plus SET until = ? WHERE tg_id = 100', [seconds() - 2 * 86400]);
@@ -1313,7 +1328,16 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
     check('plus media: served', await file(first), [200, 'P', 'image/jpeg']);
     check('plus media: others see it', (await seen('A', 200)).plus[200].media.id, first);
     check('plus media: a new look keeps it', (await plus('C', { look: { frame: 'ice' } })).body.look.media.id, first);
+    const crop = async (c) => { const { zoom, x, y } = (await plus('C', { look: { frame: 'ice' }, ...(c ? { crop: c } : {}) })).body.look.media; return [zoom, x, y]; };
+    check('plus media: the part that shows', await crop({ id: first, zoom: 400, x: 0, y: 1000 }), [400, 0, 1000]);
+    check('plus media: others see the same part', (({ zoom, x, y }) => [zoom, x, y])((await seen('A', 200)).plus[200].media), [400, 0, 1000]);
+    check('plus media: a look without a part keeps it', await crop(null), [400, 0, 1000]);
+    check('plus media: a part of another media is not taken', await crop({ id: 'f'.repeat(32), zoom: 2000, x: 1, y: 1 }), [400, 0, 1000]);
+    check('plus media: a wrong part fills from the middle', await crop({ id: first, zoom: 9e9, x: -1, y: 0.5 }), [undefined, undefined, undefined]);
+    check('plus media: a part sent with the file', (({ zoom, x, y }) => [zoom, x, y])((await upload('C', jpeg, { 'x-crop': '1500,250,0' })).body.look.media), [1500, 250, 0]);
+    posts.length = 1;
     m = (await upload('C', mp4)).body.look;
+    check('plus media: a new one starts from the middle', m.media.zoom, undefined);
     check('plus media: a clip takes its place', [m.media.kind, await file(m.media.id), (await file(first))[0]], ['video', [200, 'V', 'video/mp4'], 404]);
     const press = (from, data) => update2({ id: 'cb', from, data, message: { chat: { id: admin.id }, message_id: 1 } });
     const update2 = (callback_query) => worker.fetch({ url: 'https://bot.example/tg', method: 'POST', headers: { get: () => WEBHOOK }, json: async () => ({ callback_query }) }, env);
@@ -1321,6 +1345,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
     await press(person(100), button);
     check('plus media: only the admin takes it down', Boolean((await state('C')).look.media), true);
     await press(admin, button);
+    check('plus media: taken down for the owner and others at once', [(await seen('C', 200)).plus[200], (await seen('A', 200)).plus[200]].map((l) => [l.frame, l.media]), [['ice', undefined], ['ice', undefined]]);
     check('plus media: taken down', [(await state('C')).look, (await file(m.media.id))[0]], [{ frame: 'ice' }, 404]);
     await upload('C', jpeg);
     m = (await plus('C', { look: { background: 'rose' }, media: false })).body.look;

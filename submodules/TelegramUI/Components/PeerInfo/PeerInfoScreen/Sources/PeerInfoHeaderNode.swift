@@ -2820,6 +2820,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             } else {
                 transition.updateFrame(view: backgroundCoverView, frame: CGRect(origin: CGPoint(x: -bannerInset, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize))
             }
+            if (self.isSettings || self.isMyProfile) && contentOffset == 0.0 && !self.isAvatarExpanded && !state.isEditing {
+                AstraPlusSceneView.ownProfile = (backgroundCoverSize, apparentAvatarFrame.offsetBy(dx: bannerInset, dy: bannerInset))
+            }
             self.astraUpdatePlusScene(coverSize: backgroundCoverSize, bannerHeight: bannerFrame.height, x: -bannerInset, isAtRest: contentOffset == 0.0 && !self.isAvatarExpanded, above: backgroundCoverView, isOnDark: hasBackground || presentationData.theme.overallDarkAppearance, additive: additive, transition: transition)
             if backgroundCoverAnimateIn {
                 if !self.isAvatarExpanded {

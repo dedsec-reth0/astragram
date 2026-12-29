@@ -27,6 +27,10 @@ final class AstraTelegramOriginalsTests: XCTestCase {
         }
     }
 
+    private func user(_ id: EnginePeer.Id, flags: UserInfoFlags) -> TelegramUser {
+        return TelegramUser(id: id, accessHash: nil, firstName: nil, lastName: nil, username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: flags, emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+    }
+
     /// Local Premium must not pass for the server's: transcription would go to its limited trial.
     func testServerPremiumIsNotLocalPremium() {
         let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(987654321))
@@ -39,6 +43,12 @@ final class AstraTelegramOriginalsTests: XCTestCase {
         AstraGramSettings.update { $0.localPremium = true }
         XCTAssertFalse(AstraLocalPremium.isPremiumOnServer(isPremium: true, accountPeerId: peerId))
         XCTAssertFalse(AstraLocalPremium.isPremiumOnServer(isPremium: false, accountPeerId: peerId))
+
+        // Real Premium counts beside Local Premium, and stops counting when it ends.
+        AstraLocalPremium.noteServerPremium(.user(self.user(peerId, flags: [.isPremium])))
+        XCTAssertTrue(AstraLocalPremium.isPremiumOnServer(isPremium: true, accountPeerId: peerId))
+        AstraLocalPremium.noteServerPremium(.user(self.user(peerId, flags: [])))
+        XCTAssertFalse(AstraLocalPremium.isPremiumOnServer(isPremium: true, accountPeerId: peerId))
 
         AstraGramSettings.update { $0.localPremium = false }
         XCTAssertTrue(AstraLocalPremium.isPremiumOnServer(isPremium: true, accountPeerId: peerId))
