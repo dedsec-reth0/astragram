@@ -66,6 +66,10 @@ public enum AstraOutgoingTranslation {
         if AstraPluginManager.shared.isCommand(text) {
             return nil
         }
+        // A translation would drop the text hidden in the message ("Double Bottom").
+        if AstraDoubleBottom.secret(in: text) != nil {
+            return nil
+        }
         let expanded = AstraPluginHooks.templateText(text) ?? text
         return AstraOutgoingTranslation.isAlready(expanded, in: language) ? nil : expanded
     }

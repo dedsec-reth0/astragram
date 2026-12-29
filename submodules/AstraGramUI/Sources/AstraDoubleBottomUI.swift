@@ -25,7 +25,10 @@ public func astraComposeDoubleBottom(context: AccountContext, cover: String, sen
         } else {
             astraConfirm(context: context, title: strings.doubleBottom, text: strings.doubleBottomNote, action: strings.doubleBottomNext, isDestructive: false, confirmed: {
                 UserDefaults.standard.set(true, forKey: astraDoubleBottomNoteKey)
-                astraPromptDoubleBottom(context: context, cover: cover, send: send)
+                // While the note is still closing, the keyboard would close with it.
+                Queue.mainQueue().after(0.4, {
+                    astraPromptDoubleBottom(context: context, cover: cover, send: send)
+                })
             })
         }
     })
