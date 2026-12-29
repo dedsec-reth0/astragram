@@ -1647,9 +1647,13 @@ const PLUS_PAYER = 'CASE from_id WHEN 0 THEN tg_id ELSE from_id END';
 
 // The payment its buyer may take back without asking: the last one, in the first days, once per account.
 function plusRefundable(env, payer, t) {
-  return env.DB.prepare(`SELECT charge_id, tg_id, from_id, stars, kind FROM plus_payments WHERE ${PLUS_PAYER} = ?1 AND stars > 0 AND refunded = 0 AND created_at > ?2
+  return env.DB.prepare(`SELECT charge_id, tg_id, from_id, stars, kind, created_at FROM plus_payments WHERE ${PLUS_PAYER} = ?1 AND stars > 0 AND refunded = 0 AND created_at > ?2
     AND NOT EXISTS (SELECT 1 FROM plus_payments WHERE ${PLUS_PAYER} = ?1 AND refunded = 2) ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(payer, t - PLUS_REFUND_DAYS * 86400).first();
 }
+
+// `id`: the payment the person saw on the screen or button (its time; none from an older app or button). A newer payment
+// must not go back instead of it.
+const plusRefundMatches = (payment, id) => !id || payment.created_at === id;
 
 // `payment`: a row with charge_id, tg_id, from_id and kind.
 async function plusRefund(env, payment, mark, t) {
@@ -1993,6 +1997,7 @@ async function plusState(env, tgId, t) {
     paidAhead: plusPaidAhead(row, t),
     refund: refund ? refund.stars : 0,
     refundIsGift: Boolean(refund && refund.from_id),
+    refundId: refund ? refund.created_at : 0,
     number: row && row.number ? row.number : 0,
     look: row && row.look ? plusLook(JSON.parse(row.look)) : null,
     giftsPaidFrom: Number(await kvGet(env, 'plus_gifts')) || 0,
@@ -2066,7 +2071,8 @@ async function handlePlus(request, env) {
   if (body.cancel === true && !(await plusStopRenewal(env, id, t))) return json({ error: 'telegram' }, 502);
   if (body.refund === true) {
     const payment = await plusRefundable(env, id, t);
-    if (!payment) return json({ error: 'nothing to refund' }, 409);
+    if (!payment) return json({ error: 'nothing to refund', message: ru ? 'Вернуть самому уже нельзя. Напишите боту: /paysupport' : 'This can no longer be refunded here. Write to the bot: /paysupport' }, 409);
+    if (!plusRefundMatches(payment, int(body.refundId, 0, Number.MAX_SAFE_INTEGER, 0))) return json({ error: 'another payment', message: ru ? 'После этого была ещё одна оплата, вернуть можно только последнюю' : 'There was another payment after this one, only the last one can be refunded' }, 409);
     if (!(await plusRefund(env, payment, 2, t))) return json({ error: 'telegram' }, 502);
   }
   return json({ ...(await plusState(env, id, t)), ...(link ? { link } : {}), ...(gift ? { gift } : {}) });
@@ -2092,7 +2098,7 @@ async function sendPlusMenu(env, chatId, ru) {
     await buy('year', ru ? `12 месяцев · ${s.prices.year} ⭐` : `12 months · ${s.prices.year} ⭐`);
   }
   if (s.renews) rows.push([{ text: ru ? 'Отключить продление' : 'Turn renewal off', callback_data: 'u:plus_cancel' }]);
-  if (s.refund) rows.push([{ text: ru ? `Вернуть ${s.refund} ⭐${s.refundIsGift ? ' за подарок' : ''}` : `Refund ${s.refund} ⭐${s.refundIsGift ? ' for the gift' : ''}`, callback_data: 'u:plus_refund' }]);
+  if (s.refund) rows.push([{ text: ru ? `Вернуть ${s.refund} ⭐${s.refundIsGift ? ' за подарок' : ''}` : `Refund ${s.refund} ⭐${s.refundIsGift ? ' for the gift' : ''}`, callback_data: `u:plus_refund:${s.refundId}` }]);
   const date = plusDate(s.until);
   const state = !s.active ? (ru ? 'Оформление профиля, которое видят пользователи AstraGram: значок, цвета имени, рамка, фон и личный номер. В обычном Telegram его не видно.' : 'A profile look that AstraGram users see: a badge, name colours, a frame, a background and a personal number. It does not show in the regular Telegram app.')
     : s.forever ? (ru ? 'У вас Plus навсегда. Спасибо!' : 'You have Plus forever. Thank you!')
@@ -2113,11 +2119,12 @@ async function handlePlusCallback(env, callback, ru) {
   let text;
   if (callback.data === 'u:plus_cancel') {
     text = (await plusStopRenewal(env, id, t))
-      ? (ru ? 'Продление отключено. Plus работает до конца оплаченного месяца.' : 'Renewal is off. Plus works until the end of the paid month.')
+      ? (ru ? 'Продление отключено. Plus работает до конца оплаченного месяца. Если вам дарили Plus, подаренное время пойдёт после него.' : 'Renewal is off. Plus works until the end of the paid month. If you were given Plus, the gifted time follows it.')
       : null;
   } else {
     const payment = await plusRefundable(env, id, t);
     text = !payment ? (ru ? 'Вернуть самому уже нельзя. Напишите в /paysupport.' : 'This can no longer be refunded here. Write to /paysupport.')
+      : !plusRefundMatches(payment, Number(callback.data.split(':')[2]) || 0) ? (ru ? 'После этого была ещё одна оплата, вернуть можно только последнюю: /plus' : 'There was another payment after this one, only the last one can be refunded: /plus')
       : (await plusRefund(env, payment, 2, t)) ? (ru ? `Готово, ${payment.stars} ⭐ вернулись вам.` : `Done, ${payment.stars} ⭐ are back with you.`) : null;
   }
   await tg(env, 'sendMessage', { chat_id: id, text: text || (ru ? 'Telegram не ответил, попробуйте позже или напишите в /paysupport.' : 'Telegram did not answer, try later or write to /paysupport.') });
@@ -2619,7 +2626,7 @@ async function takeSupportMode(env, userId, t) {
 async function handleUserCallback(env, callback, ru) {
   const from = callback.from;
   await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id });
-  switch (callback.data) {
+  switch (callback.data.replace(/^(u:plus_refund):\d+$/, '$1')) {
     case 'u:support':
       await openSupport(env, from.id, ru);
       return;
