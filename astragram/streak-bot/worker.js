@@ -1739,8 +1739,16 @@ function plusLook(v) {
   // A background colour of the owner's own.
   if (isColor(v.tint)) out.tint = v.tint;
   const m = v.media;
-  if (m && typeof m === 'object' && PLUS_MEDIA_ID.test(m.id) && PLUS_MEDIA_KINDS.includes(m.kind) && isColor(m.color)) out.media = { id: m.id, kind: m.kind, color: m.color };
+  if (m && typeof m === 'object' && PLUS_MEDIA_ID.test(m.id) && PLUS_MEDIA_KINDS.includes(m.kind) && isColor(m.color)) out.media = { id: m.id, kind: m.kind, color: m.color, ...plusCrop(m) };
   return out;
+}
+
+// Which part of the media shows, in thousandths: `zoom` over filling the space (less than 1000: smaller than it), and
+// `x`, `y`: where the picture stands, from 0 (its start at the start) to 1000. Without them it fills from the middle.
+function plusCrop(v) {
+  const within = (n, from, to) => Number.isInteger(n) && n >= from && n <= to;
+  if (!within(v.zoom, 10, 5000) || !within(v.x, 0, 1000) || !within(v.y, 0, 1000)) return {};
+  return v.zoom === 1000 && v.x === 500 && v.y === 500 ? {} : { zoom: v.zoom, x: v.x, y: v.y };
 }
 
 const isColor = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff;
@@ -1774,6 +1782,7 @@ async function handlePlusUpload(request, env) {
   if (!plusActive(await plusRow(env, id), t)) return json({ error: 'no plus' }, 403);
   const color = Number(request.headers.get('x-color'));
   if (!isColor(color)) return json({ error: 'bad color' }, 400);
+  const [zoom, x, y] = String(request.headers.get('x-crop') || '').split(',').map(Number);
   if (Number(request.headers.get('content-length')) > PLUS_MEDIA_MAX) return json({ error: 'too big' }, 413);
   const data = await request.arrayBuffer();
   if (data.byteLength > PLUS_MEDIA_MAX) return json({ error: 'too big' }, 413);
@@ -1807,7 +1816,7 @@ async function handlePlusUpload(request, env) {
   await env.DB.prepare('UPDATE plus_media SET id = ?, file_id = ?, kind = ?, created_at = ? WHERE tg_id = ?').bind(mediaId, file.file_id, kind, t, id).run();
   // Read again: the look may have changed while the file was on its way. The media stands instead of the colours.
   const { background, tint, ...look } = storedLook(await plusRow(env, id));
-  await plusSaveLook(env, id, { ...look, media: { id: mediaId, kind, color } }, t);
+  await plusSaveLook(env, id, { ...look, media: { id: mediaId, kind, color, ...plusCrop({ zoom, x, y }) } }, t);
   return json(await plusState(env, id, t));
 }
 
@@ -1883,7 +1892,10 @@ async function handlePlus(request, env) {
       if (!look) return json({ error: 'bad look' }, 400);
       // The media comes only from an upload. A look without word of it (an older app's too) leaves it as it is.
       if (body.media === false) await plusDropMedia(env, id, null, t);
-      const { media } = storedLook(await plusRow(env, id));
+      let { media } = storedLook(await plusRow(env, id));
+      // The part of it that shows, only for the media it was chosen for.
+      const crop = body.crop;
+      if (media && crop && typeof crop === 'object' && crop.id === media.id) media = { id: media.id, kind: media.kind, color: media.color, ...plusCrop(crop) };
       delete look.media;
       await plusSaveLook(env, id, { ...look, ...(media ? { media } : {}) }, t);
     }
