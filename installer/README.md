@@ -25,6 +25,9 @@ and the `nsis` languages of `tauri.conf.json`. The privacy policy is in the same
 stores or sends. `ui/license.txt` is a copy of `LICENSE`; `licenses.py` writes `ui/licenses.txt` after a change of libraries.
 The "Source code" link in `src/app.rs` names this branch: point it at `master` once this is merged.
 
+The files people get are built only by GitHub (`.github/workflows/installer.yml`), never on somebody's computer, and GitHub
+signs where each came from. A tag `installer-VERSION` publishes them.
+
 `cargo test` runs the tests, `cargo tauri build` makes the `.dmg` or the `.exe` (for Mac add
 `--target universal-apple-darwin`). The page in `ui/` has no build step. On
 Windows the iPhone is seen only with iTunes installed.

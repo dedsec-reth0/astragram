@@ -1,10 +1,14 @@
 name: AstraGram Installer
 
-# The Windows and Mac program that installs AstraGram on an iPhone. It never publishes: the files are run artifacts.
+# The Windows and Mac program that installs AstraGram on an iPhone. Every file people get is built here from the public
+# code, and GitHub signs a statement of that: `gh attestation verify FILE --repo dedsec-reth0/astragram`.
+# A push only makes run artifacts. A tag installer-VERSION publishes them, so push one only when Narek has said so.
 
 on:
   workflow_dispatch:
   push:
+    branches: ['**']
+    tags: ['installer-*']
     paths:
       - 'installer/**'
       - '.github/workflows/installer.yml'
@@ -32,9 +36,13 @@ jobs:
             target: ''
             files: installer/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     timeout-minutes: 60
-    # GitHub often has no Mac to give. The Mac file is then built on a Mac by hand, see installer/README.md.
-    continue-on-error: ${{ matrix.name == 'mac' }}
+    # GitHub often has no Mac to give. That must not hold up the Windows file, except when both are published.
+    continue-on-error: ${{ matrix.name == 'mac' && github.ref_type != 'tag' }}
     defaults:
       run:
         working-directory: installer
@@ -69,6 +77,9 @@ jobs:
           name: AstraGram-Installer-${{ matrix.name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: ${{ matrix.files }}
       # The built file installs and its window opens and stays open.
       - if: matrix.name == 'windows'
         shell: pwsh
@@ -98,3 +109,36 @@ jobs:
           sleep 25
           kill -0 $pid
           kill $pid
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          sparse-checkout: installer
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version installer/tauri.conf.json)
+          [ "$GITHUB_REF_NAME" = "installer-$version" ] || { echo "the tag is $GITHUB_REF_NAME, the program is $version"; exit 1; }
+          gh run download "$GITHUB_RUN_ID" --dir files
+          cd files
+          mv AstraGram-Installer-mac/*.dmg "AstraGram-Installer-$version-mac.dmg"
+          mv AstraGram-Installer-windows/*.exe "AstraGram-Installer-$version-windows.exe"
+          sha256sum AstraGram-Installer-*.dmg AstraGram-Installer-*.exe | tee SHA256SUMS.txt
+          {
+            echo "Built by GitHub from commit $GITHUB_SHA: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo "To check a file: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`"
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+          # Not "latest": that is the newest AstraGram for the iPhone.
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --title "AstraGram Installer $version" --notes-file notes.md \
+            AstraGram-Installer-*.dmg AstraGram-Installer-*.exe SHA256SUMS.txt
