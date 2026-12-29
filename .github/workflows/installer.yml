@@ -26,9 +26,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The Intel pool: Apple silicon machines were not given to this job twice in a row. The build is universal.
+          # Two pools, because GitHub often has no Mac to give. Either build is universal and one is enough.
           - os: macos-15-intel
-            name: mac
+            name: mac-1
+            target: --target universal-apple-darwin
+            files: installer/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - os: macos-26
+            name: mac-2
             target: --target universal-apple-darwin
             files: installer/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           - os: windows-latest
@@ -41,8 +45,7 @@ jobs:
       id-token: write
       attestations: write
     timeout-minutes: 60
-    # GitHub often has no Mac to give. That must not hold up the Windows file, except when both are published.
-    continue-on-error: ${{ matrix.name == 'mac' && github.ref_type != 'tag' }}
+    continue-on-error: ${{ matrix.name != 'windows' }}
     defaults:
       run:
         working-directory: installer
@@ -60,7 +63,7 @@ jobs:
           key: installer-${{ matrix.name }}-${{ hashFiles('installer/Cargo.lock') }}
           restore-keys: installer-${{ matrix.name }}-
       - run: rustup update stable --no-self-update && rustup default stable
-      - if: matrix.name == 'mac'
+      - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: cargo test --locked
       # Does Apple still talk to the program at all? It sends a sign-in for a made-up account, so only when asked for.
@@ -95,7 +98,7 @@ jobs:
           "window: '$($app.MainWindowTitle)'"
           if ($app.MainWindowTitle -ne 'AstraGram Installer') { throw 'no window' }
           Stop-Process $app
-      - if: matrix.name == 'mac'
+      - if: runner.os == 'macOS'
         run: |
           dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg)
           shasum -a 256 "$dmg"
@@ -128,7 +131,8 @@ jobs:
           [ "$GITHUB_REF_NAME" = "installer-$version" ] || { echo "the tag is $GITHUB_REF_NAME, the program is $version"; exit 1; }
           gh run download "$GITHUB_RUN_ID" --dir files
           cd files
-          mv AstraGram-Installer-mac/*.dmg "AstraGram-Installer-$version-mac.dmg"
+          # Fails here, before anything is published, if neither Mac came.
+          mv "$(ls AstraGram-Installer-mac-*/*.dmg | head -1)" "AstraGram-Installer-$version-mac.dmg"
           mv AstraGram-Installer-windows/*.exe "AstraGram-Installer-$version-windows.exe"
           sha256sum AstraGram-Installer-*.dmg AstraGram-Installer-*.exe | tee SHA256SUMS.txt
           {
