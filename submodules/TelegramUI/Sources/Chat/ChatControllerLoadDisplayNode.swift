@@ -1295,6 +1295,23 @@ extension ChatControllerImpl {
                     if case let .customChatContents(customChatContents) = strongSelf.subject {
                         customChatContents.businessLinkUpdate(message: text, entities: entities, title: link.title)
                     }
+                    // AstraGram: the address of a link kept on this device has the text in it, so it changes on the screen too.
+                    let updatedUrl = link.astraEdited(message: text, entities: entities, title: link.title).url
+                    if updatedUrl != link.url {
+                        let _ = strongSelf.chatTitleView?.update(
+                            context: strongSelf.context,
+                            theme: strongSelf.presentationData.theme,
+                            preferClearGlass: strongSelf.presentationInterfaceState.preferredGlassType == .clear,
+                            wallpaper: strongSelf.presentationInterfaceState.chatWallpaper,
+                            strings: strongSelf.presentationData.strings,
+                            dateTimeFormat: strongSelf.presentationData.dateTimeFormat,
+                            nameDisplayOrder: strongSelf.presentationData.nameDisplayOrder,
+                            content: .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(link.title ?? strongSelf.presentationData.strings.Business_Links_EditLinkTitle))], subtitle: updatedUrl.replacingOccurrences(of: "https://", with: ""), isEnabled: false),
+                            labelsWithoutGlass: !strongSelf.presentationData.chatBubbleCorners.bubbleMode,
+                            transition: .immediate
+                        )
+                        strongSelf.requestLayout(transition: .immediate)
+                    }
                     
                     strongSelf.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .succeed(text: strongSelf.presentationData.strings.Business_Links_EditLinkToastSaved, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
                 }

@@ -270,7 +270,8 @@ final class AstraLocalAutoReplies {
                 if messages.isEmpty {
                     return .complete()
                 }
-                return enqueueMessages(account: account, peerId: peerId, messages: messages)
+                // With "Send via schedule" the reply does not show the account online either.
+                return astraEnqueueMessagesViaSchedule(account: account, peerId: peerId, messages: messages)
                 |> ignoreValues
             }
         }

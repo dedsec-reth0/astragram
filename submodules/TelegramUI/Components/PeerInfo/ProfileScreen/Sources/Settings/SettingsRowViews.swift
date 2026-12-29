@@ -78,8 +78,24 @@ enum SettingsRowBuilder {
         let accountsAndPeers = data.globalSettings?.accountsAndPeers ?? []
         let bots = data.globalSettings?.bots ?? []
 
+        // AstraGram: the balances the user made up stand in for the real ones, as on the usual Settings screen.
+        let astraOwnValues = AstraOwnProfile.values(accountPeerId: context.account.peerId)
+        func astraMarked(_ text: NSAttributedString, isCustom: Bool) -> NSAttributedString {
+            guard isCustom, AstraOwnProfile.showsMark(isOwn: true) else {
+                return text
+            }
+            let result = NSMutableAttributedString(attributedString: text)
+            result.append(NSAttributedString(string: AstraOwnProfile.markSuffix(isOwn: true), font: Font.regular(c.fontSize), textColor: c.colors.label))
+            return result
+        }
+
         for (section, rows) in model {
             var cardRows: [ProfileInfoCardView.Row] = []
+            if case .advanced = section {
+                // AstraGram settings, first in the section.
+                let ghostText = strings.baseLanguageCode.astraUsesRussianTexts ? "Призрак" : "Ghost"
+                cardRows.append(disclosure("astraGram", icon: PresentationResourcesSettings.astraGram, title: "AstraGram", value: AstraGramSettings.current.isGhostModePartiallyEnabled ? .text(ghostText) : .none, destination: .astraGram))
+            }
             for row in rows {
                 switch row {
                 case let .setEmojiStatus(hasStatus):
@@ -169,7 +185,9 @@ enum SettingsRowBuilder {
                     cardRows.append(disclosure("myProfile", icon: PresentationResourcesSettings.myProfile, title: strings.Settings_MyProfile, destination: .profile))
                 case let .wallet(showsBalance):
                     let value: ProfileDisclosureRowContent.Value
-                    if showsBalance, let balance = data.globalSettings?.walletBalance {
+                    if !WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable, let balance = astraOwnValues.wallet {
+                        value = .attributed(astraMarked(walletBalanceText(balance, fontSize: c.fontSize, color: c.colors.label, dateTimeFormat: dateTimeFormat), isCustom: true))
+                    } else if showsBalance, let balance = data.globalSettings?.walletBalance {
                         value = .attributed(walletBalanceText(balance, fontSize: c.fontSize, color: c.colors.label, dateTimeFormat: dateTimeFormat))
                     } else {
                         value = .none
@@ -224,13 +242,17 @@ enum SettingsRowBuilder {
                     cardRows.append(disclosure("premium", icon: PresentationResourcesSettings.premium, title: strings.Settings_Premium, destination: .premium))
                 case let .stars(showsBalance):
                     var value: ProfileDisclosureRowContent.Value = .none
-                    if showsBalance, let starsState = data.starsState {
+                    if let stars = astraOwnValues.stars {
+                        value = .attributed(astraMarked(balanceText(formatStarsAmountText(StarsAmount(value: stars, nanos: 0), dateTimeFormat: dateTimeFormat), fontSize: c.fontSize, color: c.colors.label, dateTimeFormat: dateTimeFormat), isCustom: true))
+                    } else if showsBalance, let starsState = data.starsState {
                         value = .attributed(balanceText(formatStarsAmountText(starsState.balance, dateTimeFormat: dateTimeFormat), fontSize: c.fontSize, color: c.colors.label, dateTimeFormat: dateTimeFormat))
                     }
                     cardRows.append(disclosure("stars", icon: PresentationResourcesSettings.stars, title: strings.Settings_Stars, value: value, destination: .stars))
                 case .ton:
                     var value: ProfileDisclosureRowContent.Value = .none
-                    if let tonState = data.tonState {
+                    if let nanograms = astraOwnValues.nanograms {
+                        value = .attributed(astraMarked(balanceText(formatTonAmountText(nanograms, dateTimeFormat: dateTimeFormat), fontSize: c.fontSize, color: c.colors.label, dateTimeFormat: dateTimeFormat), isCustom: true))
+                    } else if let tonState = data.tonState {
                         value = .attributed(balanceText(formatTonAmountText(tonState.balance.value, dateTimeFormat: dateTimeFormat), fontSize: c.fontSize, color: c.colors.label, dateTimeFormat: dateTimeFormat))
                     }
                     cardRows.append(disclosure("ton", icon: PresentationResourcesSettings.gramEarnings, title: strings.Settings_MyTon, value: value, destination: .ton))
@@ -320,6 +342,17 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
     }
     if let tonState = data.tonState {
         f.tonValue = tonState.balance.value
+    }
+    // AstraGram: a made-up balance has its row even where Telegram would show none.
+    let astraOwnValues = AstraOwnProfile.values(accountPeerId: context.account.peerId)
+    if let stars = astraOwnValues.stars {
+        f.starsValue = stars
+    }
+    if let nanograms = astraOwnValues.nanograms {
+        f.tonValue = nanograms
+    }
+    if astraOwnValues.wallet != nil {
+        f.walletAvailable = true
     }
     return f
 }

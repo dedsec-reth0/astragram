@@ -170,11 +170,17 @@ final class SettingsScreenComponent: Component {
                 return ""
             }
             var parts: [String] = []
-            if let phone = user.phone, !phone.isEmpty {
+            // AstraGram: the made-up number stands in for the real one, which can also be hidden, as on the usual screen.
+            let astraOwnValues = AstraOwnProfile.values(accountPeerId: context.account.peerId)
+            if let customPhone = astraOwnValues.phone {
+                parts.append("\(customPhone)\(AstraOwnProfile.markSuffix(isOwn: true))")
+            } else if !AstraGramSettings.current.hideOwnPhone, let phone = user.phone, !phone.isEmpty {
                 parts.append(formatPhoneNumber(context: context, number: phone))
             }
             if let username = user.addressName, !username.isEmpty {
                 parts.append("@\(username)")
+            } else if let visualUsername = astraOwnValues.usernames?.first {
+                parts.append("@\(visualUsername)\(AstraOwnProfile.markSuffix(isOwn: true))")
             }
             return parts.joined(separator: " • ")
         }

@@ -150,6 +150,61 @@ enum AstraLocalContent {
         return self.applying(used, to: message)
     }
 
+    // MARK: Scheduled messages
+
+    /// What the scheduled messages removed lately were sent as: the removal may come before the message sent in their place.
+    private static let removedScheduled = Atomic<[(peerId: PeerId, content: AstraLocalContentMessageAttribute, date: Double)]>(value: [])
+
+    static func noteScheduledRemoval(transaction: Transaction, ids: [MessageId]) {
+        for id in ids where id.namespace == Namespaces.Message.ScheduledCloud {
+            guard let message = transaction.getMessage(id), let content = self.stored(message.attributes) else {
+                continue
+            }
+            let date = CFAbsoluteTimeGetCurrent()
+            let _ = self.removedScheduled.modify { removed in
+                return removed.filter { date - $0.date < 60.0 } + [(peerId: id.peerId, content: content, date: date)]
+            }
+        }
+    }
+
+    /// The server sends a scheduled message as a new one ("Send via schedule" sends all of them so): the account's new
+    /// messages with what their scheduled originals were sent as.
+    static func sentFromSchedule(transaction: Transaction, messages: [StoreMessage]) -> [StoreMessage] {
+        guard AstraGramSettings.current.localPremium else {
+            return messages
+        }
+        var used = Set<MessageId>()
+        return messages.map { message -> StoreMessage in
+            guard case let .Id(id) = message.id, id.namespace == Namespaces.Message.Cloud, !message.flags.contains(.Incoming), !message.text.isEmpty, !message.media.contains(where: { !($0 is TelegramMediaWebpage) }), !transaction.messageExists(id: id) else {
+                return message
+            }
+            var scheduled: (id: MessageId, timestamp: Int32, content: AstraLocalContentMessageAttribute)?
+            transaction.withAllMessages(peerId: id.peerId, namespace: Namespaces.Message.ScheduledCloud, { candidate in
+                if let content = self.stored(candidate.attributes), content.text == message.text, !used.contains(candidate.id), candidate.timestamp < scheduled?.timestamp ?? Int32.max {
+                    scheduled = (candidate.id, candidate.timestamp, content)
+                }
+                return true
+            })
+            var content = scheduled?.content
+            if let scheduled {
+                used.insert(scheduled.id)
+            } else {
+                let date = CFAbsoluteTimeGetCurrent()
+                let _ = self.removedScheduled.modify { removed in
+                    var removed = removed
+                    if let index = removed.firstIndex(where: { $0.peerId == id.peerId && $0.content.text == message.text && date - $0.date < 60.0 }) {
+                        content = removed.remove(at: index).content
+                    }
+                    return removed
+                }
+            }
+            guard let content, AstraLocalPremium.keepsLocal(accountPeerId: content.accountPeerId) else {
+                return message
+            }
+            return self.applying(content, to: message)
+        }
+    }
+
     // MARK: Editing
 
     struct Edit {

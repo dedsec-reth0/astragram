@@ -20,6 +20,8 @@ import WalletContext
 import UndoUI
 import PeerNameColorScreen
 import SettingsModel
+import AstraGramUI
+import PeerWalletScreen
 
 /// Where a Settings row (or one of its actions) goes: today's `PeerInfoSettingsSection` (`PeerInfoScreen.swift`), for
 /// the Settings tab.
@@ -61,6 +63,7 @@ enum SettingsDestination {
     case stars
     case ton
     case wallet
+    case astraGram
 }
 
 /// Today's Settings destinations (`PeerInfoScreenSettingsActions.swift`'s `openSettings(section:)`, ported to the Settings
@@ -318,6 +321,11 @@ extension SettingsScreen {
             }
         case .wallet:
             guard WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable else {
+                // AstraGram: the visual wallet's row opens its card.
+                if let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet, let peer = self.currentData?.peer {
+                    self.astraOpenOwnVisualWallet(balance: balance, peer: peer)
+                    return
+                }
                 // `wallet_available` can be stale: the server is asked once before saying so (e777572b6c).
                 if self.isRefreshingWalletAvailability {
                     return
@@ -341,7 +349,39 @@ extension SettingsScreen {
                 return
             }
             self.trimPush(context.sharedContext.makeWalletScreen(context: context))
+        case .astraGram:
+            // AstraGram security: its settings open after Face ID when that is asked for.
+            if AstraGramSettings.current.biometricForAstraGram && !AstraChatLock.settingsUnlocked {
+                let isRussian = self.presentationData.strings.baseLanguageCode.astraUsesRussianTexts
+                AstraBiometrics.authenticate(reason: isRussian ? "Открыть настройки AstraGram" : "Open AstraGram settings", completion: { [weak self] success in
+                    if success {
+                        AstraChatLock.settingsUnlocked = true
+                        self?.openSettings(.astraGram)
+                    }
+                })
+                return
+            }
+            self.trimPush(astraGramSettingsController(context: context, makeLinked: { section in
+                switch section {
+                case .appearance:
+                    return themeSettingsController(context: context)
+                case .language:
+                    return LocalizationListController(context: context)
+                case .privacy:
+                    return privacyAndSecurityController(context: context)
+                }
+            }))
         }
+    }
+
+    /// AstraGram: the account's own visual balance, as the usual Settings screen opens it.
+    private func astraOpenOwnVisualWallet(balance: Int64, peer: EnginePeer) {
+        let context = self.context
+        let showsMark = AstraOwnProfile.showsMark(isOwn: true)
+        let visual = PeerWalletScreen.AstraVisual(balance: balance, name: showsMark ? AstraOwnProfile.mark : "", text: showsMark ? AstraStrings(self.presentationData.strings).visualWalletNotice : "")
+        self.push(PeerWalletScreen(context: context, updatedPresentationData: nil, peer: peer, card: nil, astraVisual: visual, sourceView: nil, sendMoney: { peerWalletScreen in
+            peerWalletScreen.openScreen(astraMoneyController(context: context))
+        }))
     }
 
     /// Today's Add Account (PSA:225-263): the Premium limit screen at the limit (`settingsAddAccountLimit`), else a new

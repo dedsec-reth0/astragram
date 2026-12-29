@@ -159,6 +159,29 @@ final class AstraLocalContentTests: XCTestCase {
         XCTAssertEqual(try self.message().textEntitiesAttribute?.entities ?? [], [])
     }
 
+    /// The server sends a scheduled message as a new one, and tells of the scheduled one's removal before or after it.
+    func testScheduledMessageKeepsContent() throws {
+        try self.setUp(realPremium: false)
+        let scheduledId = MessageId(peerId: self.accountPeerId, namespace: Namespaces.Message.ScheduledCloud, id: 3)
+        let accountPeerId = self.accountPeerId
+        for removedFirst in [false, true] {
+            let _ = try self.value(self.postbox.transaction { transaction in
+                let scheduled = StoreMessage(id: scheduledId, customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: 1000, flags: [], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: accountPeerId, text: "hi 😀", attributes: [TextEntitiesMessageAttribute(entities: [self.emoji])], media: [])
+                let _ = transaction.addMessages(AstraLocalContent.prepared(transaction: transaction, accountPeerId: accountPeerId, messages: [scheduled]), location: .Random)
+                if removedFirst {
+                    AstraLocalContent.noteScheduledRemoval(transaction: transaction, ids: [scheduledId])
+                    transaction.deleteMessages([scheduledId], forEachMedia: nil)
+                }
+                let sent = AstraLocalContent.sentFromSchedule(transaction: transaction, messages: [self.outgoing(text: "hi 😀", attributes: [], media: []), self.outgoing(text: "other", attributes: [], media: [])])
+                XCTAssertEqual((sent[0].attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute)?.entities, [self.emoji])
+                XCTAssertTrue(sent[1].attributes.isEmpty)
+                transaction.deleteMessages([scheduledId], forEachMedia: nil)
+                // Used once.
+                XCTAssertTrue(AstraLocalContent.sentFromSchedule(transaction: transaction, messages: [self.outgoing(text: "hi 😀", attributes: [], media: [])])[0].attributes.isEmpty)
+            })
+        }
+    }
+
     func testRealPremiumIsTelegrams() throws {
         try self.setUp(realPremium: true)
         defer { self.noteOnServer(premium: false) }

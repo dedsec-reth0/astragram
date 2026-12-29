@@ -122,7 +122,8 @@ func _internal_keepShortcutMessagesUpdated(account: Account) -> Signal<Never, No
     |> mapToSignal { list -> Signal<Never, NoError> in
         var acc: UInt64 = 0
         for item in list.items {
-            guard let itemId = item.id else {
+            // AstraGram: the hash is of the server's quick replies.
+            guard let itemId = item.id, !AstraLocalQuickReplies.isLocal(itemId) else {
                 continue
             }
             combineInt64Hash(&acc, with: UInt64(itemId))
@@ -248,13 +249,13 @@ func _internal_shortcutMessageList(account: Account, onlyRemote: Bool) -> Signal
         
     return combineLatest(queue: .mainQueue(),
         _internal_quickReplyMessageShortcutsState(account: account) |> distinctUntilChanged |> mapToSignal { state -> Signal<QuickReplyMessageShortcutsState?, NoError> in
-            // AstraGram: the quick replies kept on this device are not the server's, and with real Premium only the
-            // server's are shown.
+            // AstraGram: with real Premium only the server's quick replies are shown. The ones kept on this device are not
+            // "pending", so `onlyRemote` (the "/" list of a chat and its attachment menu) has them too: they can be sent.
             guard var state, state.shortcuts.contains(where: { AstraLocalQuickReplies.isLocal($0.id) }) else {
                 return .single(state)
             }
             return account.postbox.transaction { transaction -> QuickReplyMessageShortcutsState? in
-                if onlyRemote || !AstraLocalBusiness.isLocal(transaction: transaction, accountPeerId: account.peerId) {
+                if !AstraLocalBusiness.isLocal(transaction: transaction, accountPeerId: account.peerId) {
                     state.shortcuts.removeAll(where: { AstraLocalQuickReplies.isLocal($0.id) })
                 }
                 return state
@@ -410,7 +411,7 @@ func _internal_sendMessageShortcut(account: Account, peerId: PeerId, id: Int32) 
             return AstraLocalQuickReplies.messagesToSend(transaction: transaction, accountPeerId: account.peerId, shortcutId: id)
         }
         |> mapToSignal { messages -> Signal<Never, NoError> in
-            return enqueueMessages(account: account, peerId: peerId, messages: messages)
+            return astraEnqueueMessagesViaSchedule(account: account, peerId: peerId, messages: messages)
             |> ignoreValues
         }
     }

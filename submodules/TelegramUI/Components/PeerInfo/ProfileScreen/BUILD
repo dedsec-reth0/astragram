@@ -119,6 +119,8 @@ swift_library(
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/SearchUI",
         "//submodules/SearchBarNode",
+        "//submodules/AstraGramUI",
+        "//submodules/TelegramUI/Components/Settings/CollectibleItemInfoScreen",
         "//submodules/TelegramCore",
         "//submodules/TelegramIntents",
         "//submodules/TelegramNotices",

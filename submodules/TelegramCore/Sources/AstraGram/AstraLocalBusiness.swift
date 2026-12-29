@@ -99,6 +99,14 @@ enum AstraLocalBusiness {
         return items.first(where: { $0.name == self.linkParameter })?.value
     }
 
+    /// The address a link has once its text is `message`: a link made here carries the text, Telegram's own do not change.
+    static func linkUrl(_ url: String, message: String) -> String {
+        guard let id = self.linkId(url), let path = URLComponents(string: url)?.path else {
+            return url
+        }
+        return self.link(username: String(path.dropFirst()), message: message, id: id) ?? url
+    }
+
     /// The username the server knows the account by.
     private static func username(transaction: Transaction, accountPeerId: PeerId) -> String? {
         guard let user = transaction.getPeer(accountPeerId) as? TelegramUser else {
@@ -199,7 +207,8 @@ enum AstraLocalQuickReplies {
 
             let id = MessageId(peerId: accountPeerId, namespace: Namespaces.Message.QuickReplyCloud, id: nextMessageId)
             nextMessageId += 1
-            let attributes = message.attributes.filter { !($0 is OutgoingQuickReplyMessageAttribute) && !($0 is OutgoingMessageInfoAttribute) }
+            // `OutgoingMessageInfoAttribute` stays: the chat clears its input field when a message with its `correlationId` appears.
+            let attributes = message.attributes.filter { !($0 is OutgoingQuickReplyMessageAttribute) }
             return StoreMessage(id: id, customStableId: nil, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: Int64(shortcutId), timestamp: timestamp, flags: [], tags: message.tags, globalTags: message.globalTags, localTags: message.localTags, forwardInfo: message.forwardInfo, authorId: message.authorId, text: message.text, attributes: attributes, media: message.media)
         }
         transaction.setPreferencesEntry(key: PreferencesKeys.shortcutMessages(), value: PreferencesEntry(state))
@@ -253,5 +262,12 @@ enum AstraLocalQuickReplies {
             }
             return .message(text: message.text, attributes: attributes, inlineStickers: [:], mediaReference: message.media.first.flatMap(AnyMediaReference.standalone), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: [])
         }
+    }
+}
+
+public extension TelegramBusinessChatLinks.Link {
+    /// AstraGram: the link after an edit; the address of one kept on this device has the text in it.
+    func astraEdited(message: String, entities: [MessageTextEntity], title: String?) -> TelegramBusinessChatLinks.Link {
+        return TelegramBusinessChatLinks.Link(url: AstraLocalBusiness.linkUrl(self.url, message: message), message: message, entities: entities, title: title, viewCount: self.viewCount)
     }
 }

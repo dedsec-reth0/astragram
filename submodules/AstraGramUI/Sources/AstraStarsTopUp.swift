@@ -7,7 +7,7 @@ import AccountContext
 
 /// Adds to the account's own Stars the way Telegram sells its own: the same screen with the same packs, then confetti.
 /// `requiredStars` is the price of what led here, if anything did. Telegram's balance and the App Store are not touched.
-func astraTopUpStars(context: AccountContext, requiredStars: Int64? = nil, completion: @escaping () -> Void = {}) {
+public func astraTopUpStars(context: AccountContext, requiredStars: Int64? = nil, completion: @escaping () -> Void = {}) {
     guard let starsContext = context.starsContext else {
         astraEditOwnStars(context: context)
         return

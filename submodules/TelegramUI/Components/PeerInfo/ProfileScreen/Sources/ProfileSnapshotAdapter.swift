@@ -71,6 +71,12 @@ extension ProfileSnapshot {
         if let starRating = cachedUserData?.starRating {
             level = Int(starRating.level)
         }
+        // AstraGram: the values a person made up on their own profile. Other people's need a mark, which this screen has
+        // no place for, so they are not drawn.
+        let astraOwnValues = isMyProfile ? AstraOwnProfile.values(accountPeerId: context.account.peerId) : nil
+        if let rating = astraOwnValues?.rating {
+            level = Int(rating)
+        }
 
         var emojiStatusFileId: Int64?
         var look: ProfileLook = .standard
@@ -137,7 +143,10 @@ extension ProfileSnapshot {
 
         var usernames: ProfileUsernames?
         if let mainUsername = user.addressName {
-            let additional = user.usernames.filter { $0.isActive && $0.username != mainUsername }.map { $0.username }
+            var additional = user.usernames.filter { $0.isActive && $0.username != mainUsername }.map { $0.username }
+            for name in astraOwnValues?.usernames ?? [] where !additional.contains(where: { $0.lowercased() == name.lowercased() }) && mainUsername.lowercased() != name.lowercased() {
+                additional.append(name)
+            }
             usernames = ProfileUsernames(main: mainUsername, additional: additional)
         }
 
@@ -160,6 +169,16 @@ extension ProfileSnapshot {
             birthday = ProfileBirthday(text: stringForCompactBirthday(value, strings: strings, showAge: true), isToday: hasBirthdayToday(birthday: value))
         }
 
+        // AstraGram: the made-up number stands in for the real one, which "hide my number in settings" leaves out.
+        let astraPhone: String?
+        if let customPhone = astraOwnValues?.phone {
+            astraPhone = customPhone
+        } else if isMyProfile && AstraGramSettings.current.hideOwnPhone {
+            astraPhone = nil
+        } else {
+            astraPhone = user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) }
+        }
+
         self.init(
             title: title,
             statusText: statusText,
@@ -174,7 +193,7 @@ extension ProfileSnapshot {
             isFake: user.isFake,
             isScam: user.isScam,
             isBlocked: cachedUserData?.isBlocked ?? false,
-            phone: user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) },
+            phone: astraPhone,
             usernames: usernames,
             birthday: birthday,
             about: cachedUserData?.about,

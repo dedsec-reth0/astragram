@@ -866,6 +866,10 @@ final class StarsTransactionsScreenComponent: Component {
                                     } else {
                                         component.withdraw()
                                     }
+                                } else if astraBalance != nil {
+                                    // AstraGram: the balance on the screen is the made-up one, so that is the one topped up,
+                                    // and the App Store is not reached.
+                                    astraTopUpStars(context: component.context)
                                 } else {
                                     component.buy()
                                 }
