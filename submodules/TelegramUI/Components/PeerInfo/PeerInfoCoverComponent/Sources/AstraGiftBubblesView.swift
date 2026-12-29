@@ -164,10 +164,14 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     private var pathKey: [CGFloat] = []
     /// The way is a ring seen a little from above: they pass in front of the photo and go back behind it.
     private var pathHasDepth = false
-    /// How far from the avatar's frame the ring's middle line goes.
+    /// The avatar stands in the middle: the way is a ring round it, over the photo's top too.
+    private var pathIsRing = false
+    /// How far from the avatar's frame the ring goes at its sides, and from the avatar's centre above and below it.
     private static let ringWidth: CGFloat = 52.0
-    /// The same where the avatar covers them on both ways (Settings): wider, so that they are seen beside it.
-    private static let coveredRingWidth: CGFloat = 85.0
+    private static let ringTop: CGFloat = 62.0
+    private static let ringBottom: CGFloat = 30.0
+    /// The room the ring looks for between the avatar and the buttons.
+    private static let ringRoom: CGFloat = 17.0
     /// How much bigger the nearest is than one at the side, and the farthest smaller.
     private static let depthSize: CGFloat = 0.16
     /// This far from its resting place a bubble is still on the way there.
@@ -734,8 +738,15 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     /// How far `point` is from everything the bubbles keep off: the avatar with its frame, the buttons, the name, the edges.
     /// `inFront`: it passes over the photo.
     private func clearance(_ point: CGPoint, inFront: Bool) -> CGFloat {
+        return max(0.0, self.room(point, inFront: inFront))
+    }
+
+    /// The same, below zero inside something.
+    private func room(_ point: CGPoint, inFront: Bool) -> CGFloat {
         let bottom = min(self.area.maxY, self.nameTop ?? self.area.maxY)
-        var result = min(point.x - self.area.minX - 2.0, self.area.maxX - 2.0 - point.x, point.y - self.area.minY, bottom - point.y)
+        // Over the photo there is little room under the Dynamic Island, which ends a bit above the status bar's end.
+        let top = self.area.minY - (self.pathIsRing ? 4.0 : 0.0)
+        var result = min(point.x - self.area.minX - 2.0, self.area.maxX - 2.0 - point.x, point.y - top, bottom - point.y)
         if self.hasAvatar && !inFront {
             result = min(result, hypot(point.x - self.avatarCenter.x, point.y - self.avatarCenter.y) - self.avatarRadius - self.frameOutset)
         }
@@ -744,9 +755,52 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             let corner = min(22.0, rect.width / 2.0, rect.height / 2.0)
             let dx = max(rect.minX + corner - point.x, 0.0, point.x - rect.maxX + corner)
             let dy = max(rect.minY + corner - point.y, 0.0, point.y - rect.maxY + corner)
-            result = min(result, max(0.0, hypot(dx, dy) - corner))
+            if dx > 0.0 || dy > 0.0 {
+                result = min(result, hypot(dx, dy) - corner)
+            } else {
+                result = min(result, -min(point.x - rect.minX, rect.maxX - point.x, point.y - rect.minY, rect.maxY - point.y))
+            }
         }
-        return max(0.0, result - 2.0)
+        return result - 2.0
+    }
+
+    /// The ring round an avatar in the middle: an oval over the photo's lower part and above its top, bent to pass between
+    /// the photo and the buttons. All the bubbles are seen to go one way round. (Along two lanes at the sides, as in the free
+    /// part of the header, half of them seemed to go the other way.)
+    private func ringPoints(center: CGPoint, reach: CGFloat, count: Int) -> [CGPoint] {
+        let coarse = 72
+        var points = (0 ..< coarse).map { index -> CGPoint in
+            let angle = CGFloat(index) * 2.0 * .pi / CGFloat(coarse)
+            let height = sin(angle) > 0.0 ? AstraGiftBubblesView.ringBottom : AstraGiftBubblesView.ringTop
+            return CGPoint(x: center.x + (reach + AstraGiftBubblesView.ringWidth) * cos(angle), y: center.y + height * sin(angle))
+        }
+        for _ in 0 ..< 30 {
+            let moved = points.enumerated().map { index, point -> CGPoint in
+                let inFront = index <= coarse / 2
+                let missing = AstraGiftBubblesView.ringRoom - self.room(point, inFront: inFront)
+                guard missing > 0.0 else {
+                    return point
+                }
+                let x = self.room(CGPoint(x: point.x + 0.5, y: point.y), inFront: inFront) - self.room(CGPoint(x: point.x - 0.5, y: point.y), inFront: inFront)
+                let y = self.room(CGPoint(x: point.x, y: point.y + 0.5), inFront: inFront) - self.room(CGPoint(x: point.x, y: point.y - 0.5), inFront: inFront)
+                let length = hypot(x, y)
+                guard length > 0.05 else {
+                    return point
+                }
+                let distance = min(4.0, missing * 0.5)
+                return CGPoint(x: point.x + x / length * distance, y: point.y + y / length * distance)
+            }
+            points = moved.indices.map { index in
+                let before = moved[(index + coarse - 1) % coarse], point = moved[index], after = moved[(index + 1) % coarse]
+                return CGPoint(x: (before.x + 2.0 * point.x + after.x) / 4.0, y: (before.y + 2.0 * point.y + after.y) / 4.0)
+            }
+        }
+        return (0 ..< count).map { index in
+            let position = CGFloat(index) * CGFloat(coarse) / CGFloat(count)
+            let part = position - floor(position)
+            let from = points[Int(position) % coarse], to = points[(Int(position) + 1) % coarse]
+            return CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)
+        }
     }
 
     /// On the way round a bubble is never drawn over anything, nor cut by the avatar: it becomes smaller as it comes near
@@ -921,6 +975,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         // In the middle of the header; not under the avatar, as in Settings.
         let isCentral = self.hasAvatar && abs(center.x - area.midX) < area.width * 0.2
         self.pathHasDepth = isCentral && !self.isUnderAvatar
+        self.pathIsRing = isCentral
 
         let step: CGFloat = 4.0
         let columnCount = max(2, Int(area.width / step) + 1)
@@ -1015,16 +1070,10 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             let half = max(0.0, min(46.0, height / 2.0 - reach - 2.0))
             return (max(top + reach + 2.0 + half, min(bottom - reach - 2.0 - half, wantedMiddle)), half, reach)
         }
-        var left = minX + min(largest, lane(minX + largest).reach) + 4.0
-        var right = maxX - min(largest, lane(maxX - largest).reach) - 4.0
-        if isCentral {
-            // A ring close round the avatar, not strewn over the header.
-            let width = self.pathHasDepth ? AstraGiftBubblesView.ringWidth : AstraGiftBubblesView.coveredRingWidth
-            left = max(left, center.x - avatarReach - width)
-            right = min(right, center.x + avatarReach + width)
-        }
+        let left = minX + min(largest, lane(minX + largest).reach) + 4.0
+        let right = maxX - min(largest, lane(maxX - largest).reach) - 4.0
         let pointCount = 240
-        var points = (0 ..< pointCount).map { index -> CGPoint in
+        var points: [CGPoint] = isCentral ? self.ringPoints(center: center, reach: avatarReach, count: pointCount) : (0 ..< pointCount).map { index -> CGPoint in
             let angle = CGFloat(index) * 2.0 * .pi / CGFloat(pointCount)
             let x = (left + right) / 2.0 + (right - left) / 2.0 * cos(angle)
             let place = lane(x)
@@ -1061,16 +1110,6 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                     }
                     hidden = []
                 }
-            }
-        }
-        if isCentral && !self.pathHasDepth {
-            // Even both ways, they would pass each other left and right of the avatar at the same moment, all of them small.
-            // A little slower along the top than along the bottom, they do so by turns.
-            let half = pointCount / 2
-            let below = lengths[..<half].reduce(0.0, +), above = lengths[half...].reduce(0.0, +)
-            let shift = 1.0 / CGFloat(2 * max(2, self.bubbles.count))
-            for index in lengths.indices {
-                lengths[index] *= index < half ? (1.0 - shift) / below : (1.0 + shift) / above
             }
         }
         let total = lengths.reduce(0.0, +)
