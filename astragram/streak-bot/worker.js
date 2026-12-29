@@ -1733,8 +1733,14 @@ function plusLook(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
   if (Array.isArray(v.name) && v.name.length >= 2 && v.name.length <= 3 && v.name.every((c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff)) out.name = v.name;
+  const word = (s) => typeof s === 'string' && /^[a-z][a-z0-9_]{0,15}$/.test(s);
   for (const key of ['badge', 'frame', 'background', 'effect']) {
-    if (typeof v[key] === 'string' && /^[a-z][a-z0-9_]{0,15}$/.test(v[key])) out[key] = v[key];
+    if (word(v[key])) out[key] = v[key];
+  }
+  // Where the parts of the profile stand, in the app's words too. What is not here stands as Telegram has it.
+  if (v.layout && typeof v.layout === 'object') {
+    const layout = Object.fromEntries(['avatar', 'gifts', 'name', 'font', 'entrance'].filter((key) => word(v.layout[key])).map((key) => [key, v.layout[key]]));
+    if (Object.keys(layout).length) out.layout = layout;
   }
   // A background colour of the owner's own.
   if (isColor(v.tint)) out.tint = v.tint;
@@ -1892,7 +1898,9 @@ async function handlePlus(request, env) {
       if (!look) return json({ error: 'bad look' }, 400);
       // The media comes only from an upload. A look without word of it (an older app's too) leaves it as it is.
       if (body.media === false) await plusDropMedia(env, id, null, t);
-      let { media } = storedLook(await plusRow(env, id));
+      let { media, layout } = storedLook(await plusRow(env, id));
+      // An app that knows of the layout always sends it, `{}` for the usual one; an older one leaves it as it is.
+      if (body.look.layout === undefined && layout) look.layout = layout;
       // The part of it that shows, only for the media it was chosen for.
       const crop = body.crop;
       if (media && crop && typeof crop === 'object' && crop.id === media.id) media = { id: media.id, kind: media.kind, color: media.color, ...plusCrop(crop) };
