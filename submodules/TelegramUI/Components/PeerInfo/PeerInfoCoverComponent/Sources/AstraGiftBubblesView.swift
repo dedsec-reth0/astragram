@@ -886,7 +886,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         let area = self.area
         let bottom = min(area.maxY, self.nameTop ?? area.maxY)
         let avatarReach = self.avatarRadius + self.frameOutset
-        var key: [CGFloat] = [center.x, center.y, avatarReach, self.hasAvatar ? 1.0 : 0.0, area.minX, area.minY, area.maxX, bottom]
+        var key: [CGFloat] = [center.x, center.y, avatarReach, self.hasAvatar ? 1.0 : 0.0, CGFloat(self.bubbles.count), area.minX, area.minY, area.maxX, bottom]
         for rect in self.keepOut {
             key.append(contentsOf: [rect.minX, rect.minY, rect.maxX, rect.maxY])
         }
@@ -1035,6 +1035,16 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
                     }
                     hidden = []
                 }
+            }
+        }
+        if isCentral {
+            // Even both ways, they would pass each other left and right of the avatar at the same moment, all of them small.
+            // A little slower along the top than along the bottom, they do so by turns.
+            let half = pointCount / 2
+            let below = lengths[..<half].reduce(0.0, +), above = lengths[half...].reduce(0.0, +)
+            let shift = 1.0 / CGFloat(2 * max(2, self.bubbles.count))
+            for index in lengths.indices {
+                lengths[index] *= index < half ? (1.0 - shift) / below : (1.0 + shift) / above
             }
         }
         let total = lengths.reduce(0.0, +)
