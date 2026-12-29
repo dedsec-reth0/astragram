@@ -1213,18 +1213,18 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('plus: only the admin turns it on', (await state('A')).sales, false);
   await update({ message_id: 902, from: admin, chat: { id: admin.id, type: 'private' }, text: '/plus on' });
   r = await state('A');
-  check('plus: on, early price, one of the first', [r.sales, r.prices, r.first], [true, { month: 100, forever: 250, foreverLater: 500, early: 50 }, true]);
+  check('plus: on, early price, one of the first', [r.sales, r.prices, r.first], [true, { month: 100, year: 250, yearLater: 500, yearEarly: 50, forever: 250, foreverLater: 500, early: 0 }, true]);
   sent.length = 0;
   r = await plus('A', { buy: 'month' });
   const invoice = sent.find((m) => m.method === 'createInvoiceLink');
   check('plus: a monthly invoice', [r.body.link, invoice.payload, invoice.subscription_period, invoice.currency], ['https://t.me/$invoice', 'plus:month:100', 2592000, 'XTR']);
-  check('plus: wrong price refused', [await pre(100, 'plus:month:1', 1), await pre(100, 'plus:month:100', 1), await pre(100, 'plus:forever:500', 500), await pre(100, 'plus:month:100', 100)], [false, false, false, true]);
+  check('plus: wrong price refused', [await pre(100, 'plus:month:1', 1), await pre(100, 'plus:month:100', 1), await pre(100, 'plus:year:500', 500), await pre(100, 'plus:month:100', 100)], [false, false, false, true]);
 
   await pay(100, 'plus:month:100', 100, 'c1', month(30));
   await pay(100, 'plus:month:100', 100, 'c1', month(30));
   r = await state('A');
   check('plus: a month, the repeated update counted once', [r.active, r.forever, r.renews, r.refund, q('SELECT COUNT(*) AS c FROM plus_payments')[0].c], [true, false, true, 100, 1]);
-  check('plus: a second subscription refused, forever allowed', [await pre(100, 'plus:month:100', 100), await pre(100, 'plus:forever:250', 250)], [false, true]);
+  check('plus: a second subscription refused, a year allowed, forever no more', [await pre(100, 'plus:month:100', 100), await pre(100, 'plus:year:250', 250), await pre(100, 'plus:forever:250', 250)], [false, true, false]);
   q('UPDATE plus_payments SET expires_at = ?', [seconds() + 60]); q('UPDATE plus SET until = ?', [seconds() + 60]);
   await kvOff(false);
   check('plus: the renewal passes with sales off', [await pre(100, 'plus:month:100', 100), await pre(200, 'plus:month:100', 100)], [true, false]);
@@ -1240,18 +1240,33 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await pay(200, 'plus:forever:250', 250, 'f1');
   check('plus: a taken number refused', [(await plus('C', { number: 777 })).status, (await plus('C', { number: 0 })).status, (await plus('C', { number: 778 })).status], [409, 400, 200]);
   r = await state('C');
-  check('plus: forever', [r.active, r.forever, r.until, r.prices.early], [true, true, 0, 49]);
+  check('plus: forever', [r.active, r.forever, r.until, r.prices.yearEarly], [true, true, 0, 49]);
   check('plus: forever needs nothing more', [await pre(200, 'plus:month:100', 100), await pre(200, 'plus:forever:250', 250)], [false, false]);
 
-  // Forever over a month: the month's renewal is stopped by its first charge.
+  // A year over a month: it starts at the month's end, and the month's renewal is stopped by its first charge.
   sent.length = 0;
-  await pay(100, 'plus:forever:250', 250, 'f2');
+  const monthEnd = (await state('A')).until;
+  await pay(100, 'plus:year:250', 250, 'f2');
+  await pay(100, 'plus:year:250', 250, 'f2');
   const edit = sent.find((m) => m.method === 'editUserStarSubscription');
+  r = await state('A');
+  check('plus: a year on top of the month', [r.until - monthEnd, r.forever, r.paidAhead, r.refund], [365 * 86400, false, true, 250]);
+  check('plus: nothing more to buy', [await pre(100, 'plus:month:100', 100), await pre(100, 'plus:year:250', 250), (await plus('A', { buy: 'year' })).body.message.includes('уже оплачен до')], [false, false, true]);
   check('plus: the month is not charged again', [edit && edit.telegram_payment_charge_id, edit && edit.is_canceled, (await state('A')).renews], ['c1', true, false]);
   sent.length = 0;
   r = (await plus('A', { refund: true })).body;
   check('plus: refund gives the month back', [sent.find((m) => m.method === 'refundStarPayment').telegram_payment_charge_id, r.active, r.forever, r.refund], ['f2', true, false, 0]);
   check('plus: one refund per account', (await plus('A', { refund: true })).status, 409);
+
+  // An app that still sells "forever": refused, and the bot offers the year.
+  q('UPDATE plus_payments SET refunded = 1 WHERE charge_id = ?', ['f1']); q('UPDATE plus SET forever = 0 WHERE tg_id = 200');
+  sent.length = 0;
+  r = await plus('C', { buy: 'forever' });
+  const offer = sent.find((m) => m.method === 'sendMessage' && m.chat_id === 200);
+  check('plus: forever is no longer sold', [r.status, offer.text.includes('Вместо «навсегда»'), sent.filter((m) => m.method === 'createInvoiceLink').map((m) => m.payload)], [409, true, ['plus:month:100', 'plus:year:250']]);
+  await pay(200, 'plus:year:250', 250, 'y1');
+  check('plus: a year from today', Math.abs((await state('C')).until - seconds() - 365 * 86400) < 5, true);
+  q("DELETE FROM plus_payments WHERE charge_id = 'y1'"); q("UPDATE plus_payments SET refunded = 0 WHERE charge_id = 'f1'"); q('UPDATE plus SET forever = 1, until = 0 WHERE tg_id = 200');
 
   // Ended: hidden at once, the number kept for a month, then free.
   q('UPDATE plus_payments SET expires_at = ? WHERE tg_id = 100', [seconds() - 2 * 86400]); q('UPDATE plus SET until = ? WHERE tg_id = 100', [seconds() - 2 * 86400]);
