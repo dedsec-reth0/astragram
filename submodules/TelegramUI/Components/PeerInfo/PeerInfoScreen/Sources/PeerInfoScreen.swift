@@ -395,6 +395,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     /// AstraGram: redraws the profile when a made-up value on it changes.
     private var astraOwnProfileDisposable: Disposable?
     private var astraTripleTapDelegate: AstraTripleTapDelegate?
+    private var astraNameTapDelegate: AstraTripleTapDelegate?
     
     let activeActionDisposable = MetaDisposable()
     let logoutConfirmationDisposable = MetaDisposable()
@@ -2844,6 +2845,17 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         |> deliverOnMainQueue).start(next: { [weak self] _ in
             self?.requestLayout(animated: false)
         })
+        // AstraGram: with the avatar put away, a tap on the name opens the photo.
+        let nameTapDelegate = AstraTripleTapDelegate(shouldReceive: { [weak self] touch in
+            guard let self else {
+                return false
+            }
+            return self.headerNode.astraNameOpensPhoto(touch.location(in: self.headerNode.view))
+        })
+        self.astraNameTapDelegate = nameTapDelegate
+        let nameTapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.astraNameTapped(_:)))
+        nameTapRecognizer.delegate = nameTapDelegate
+        self.view.addGestureRecognizer(nameTapRecognizer)
         if self.isSettings || self.isMyProfile {
             // AstraGram: three taps on the own name open the menu of made-up values. The taps still reach what is under
             // them.
@@ -2859,6 +2871,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             recognizer.cancelsTouchesInView = false
             recognizer.delegate = delegate
             self.view.addGestureRecognizer(recognizer)
+            nameTapRecognizer.require(toFail: recognizer)
+        }
+    }
+
+    @objc private func astraNameTapped(_ recognizer: UITapGestureRecognizer) {
+        if case .ended = recognizer.state {
+            self.headerNode.initiateAvatarExpansion(gallery: false, first: false)
         }
     }
 
@@ -7484,6 +7503,8 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         
         self.controllerNode.refreshHasPersonalChannelsIfNeeded()
         self.controllerNode.initialExpandPanes = false
+        // AstraGram
+        self.controllerNode.headerNode.astraScreenAppeared()
         
         if self.isSettings || self.isMyProfile {
             // AstraGram

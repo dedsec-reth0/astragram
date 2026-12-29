@@ -670,6 +670,19 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
     /// AstraGram: the AstraGram Plus look of the profile's user, its ring round the avatar and the badge drawn last.
     private var astraPlusLook: AstraPlusLook?
+    /// The owner put the avatar away: the name opens the photo in its place.
+    private(set) var astraIsAvatarHidden = false
+    /// The name as it is drawn, for its entrance.
+    private var astraNameText: (text: NSAttributedString, size: CGSize)?
+    private var astraNameEntranceState: AstraNameEntranceState = .none
+    private var astraHasAppeared = false
+
+    private enum AstraNameEntranceState {
+        case none
+        /// Out of sight until the screen has come.
+        case waiting
+        case played
+    }
     fileprivate var astraPlusFrameView: AstraPlusFrameView?
     /// Plus's photo or clip and its effect, over the cover.
     private var astraPlusSceneView: AstraPlusSceneView?
@@ -773,6 +786,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             return AstraPlus.look(peerId: peer.id, accountPeerId: self.context.account.peerId)
         }
         self.astraPlusLook = astraPlusLook
+        // Editing has the usual header, and so has a sheet with its bigger avatar.
+        let astraLayout = state.isEditing || presentedInFormSheet || threadData != nil ? nil : astraPlusLook?.layout
         let astraPlusStatus = astraPlusLook?.backgroundColors.map { astraPlusCoverStatus($0, peer: peer) }
         
         var backgroundCoverSubject: PeerInfoCoverComponent.Subject?
@@ -1484,8 +1499,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var isVerified = false
         var isFake = false
         let titleStringText: String
-        let smallTitleAttributes: MultiScaleTextState.Attributes
-        let titleAttributes: MultiScaleTextState.Attributes
+        var smallTitleAttributes: MultiScaleTextState.Attributes
+        var titleAttributes: MultiScaleTextState.Attributes
         let subtitleStringText: String
         var subtitleAttributedText: NSAttributedString?
         let smallSubtitleAttributes: MultiScaleTextState.Attributes
@@ -1671,6 +1686,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             smallSubtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white, shadowColor: titleShadowColor)
             
             usernameString = ("", MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white))
+        }
+        
+        let astraNameFont = threadData == nil ? astraPlusLook?.layout?.fontStyle.map { astraPlusFont($0, size: titleAttributes.font.pointSize) } : nil
+        if let astraNameFont {
+            titleAttributes.font = astraNameFont
+            smallTitleAttributes.font = astraNameFont
         }
         
         let textSideInset: CGFloat = 36.0
@@ -2085,9 +2106,19 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
         
+        // AstraGram: where the owner's own layout puts the avatar and the texts.
+        let astraNameWidth = nextIconX + self.astraLeadingIconWidth(verifiedIcon: verifiedIcon)
+        let astraPlaces = AstraPlusHeaderPlaces(layout: astraLayout, minX: stripLeft, maxX: width - stripRight, avatarY: avatarCenter.y, nameWidth: astraNameWidth, hasGifts: astraLayout?.giftsStyle != .hidden, lift: currentWalletBalance == nil ? 40.0 : 14.0)
+        self.astraIsAvatarHidden = astraPlaces?.isAvatarHidden == true && !self.isAvatarExpanded
+        self.astraUpdateNameScale(self.isAvatarExpanded ? 1.0 : (astraPlaces?.nameScale ?? 1.0))
+        var astraTextWidth: CGFloat = 0.0
+        var astraTextScale: CGFloat = 1.0
+        /// The bottom of the usual texts.
+        var astraUsualTextBottom: CGFloat?
+        
         var titleFrame: CGRect
         var subtitleFrame: CGRect
-        let usernameFrame: CGRect
+        var usernameFrame: CGRect
         let usernameSpacing: CGFloat = 4.0
         
         let expandedTitleScale: CGFloat = 0.8
@@ -2132,6 +2163,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             usernameFrame = CGRect(origin: CGPoint(x: width - usernameSize.width - 16.0 - stripRight, y: minTitleFrame.midY - usernameSize.height / 2.0), size: usernameSize)
         } else {
             titleFrame = CGRect(origin: CGPoint(x: hasStrip ? bandCenteredOrigin(width: titleSize.width, margin: textSideInset) : floorToScreenPixels((width - titleSize.width) / 2.0), y: avatarFrame.maxY + 9.0 + (subtitleSize.height.isZero ? 11.0 : 0.0)), size: titleSize)
+            let astraNameShift = astraNameFont == nil ? 0.0 : (AstraPlusHeaderPlaces.nameHeight - titleSize.height) / 2.0
+            titleFrame.origin.y += astraNameShift
             
             var titleCollapseOffset = titleFrame.midY - statusBarHeight - titleLockOffset
             if case .regular = metrics.widthClass, !isSettings, !isMyProfile {
@@ -2153,6 +2186,28 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             } else {
                 subtitleFrame = CGRect(origin: CGPoint(x: (hasStrip ? bandCenteredOrigin(width: totalSubtitleWidth, margin: 16.0) : floorToScreenPixels((width - totalSubtitleWidth) / 2.0)) + subtitleLeadingInset - subtitleButtonHorizontalOffset * (1.0 - titleCollapseFraction), y: titleFrame.maxY + 1.0), size: subtitleSize)
                 usernameFrame = CGRect(origin: CGPoint(x: subtitleFrame.maxX + usernameSpacing, y: titleFrame.maxY + 1.0), size: usernameSize)
+            }
+            
+            // AstraGram: another font's line is of another height, the line under it stands as with the usual one.
+            subtitleFrame.origin.y += astraNameShift
+            usernameFrame.origin.y += astraNameShift
+            if let astraPlaces {
+                astraUsualTextBottom = max(subtitleFrame.maxY, usernameFrame.maxY)
+                // The header still collapses to the usual bar, so the texts come back to the middle on the way.
+                let rest = 1.0 - titleCollapseFraction
+                let middle = stripLeft + (width - stripLeft - stripRight) / 2.0
+                astraTextWidth = usernameSize.width == 0.0 ? effectiveSubtitleWidth : totalSubtitleWidth
+                astraTextScale = astraPlaces.fit(width: astraTextWidth)
+                titleFrame.origin.x += (astraPlaces.centerX(width: astraNameWidth * astraPlaces.nameScale) - middle) * rest
+                titleFrame.origin.y += (astraPlaces.nameY - titleFrame.midY) * rest
+                let textMiddle = astraPlaces.centerX(width: astraTextWidth * astraTextScale)
+                func place(_ frame: inout CGRect) {
+                    let target = textMiddle + (frame.midX - middle) * astraTextScale
+                    frame.origin.x += (target - frame.midX) * rest
+                    frame.origin.y += (astraPlaces.textY - frame.midY) * rest
+                }
+                place(&subtitleFrame)
+                place(&usernameFrame)
             }
         }
         
@@ -2185,6 +2240,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             realAreaExpansionFraction = effectiveAreaExpansionFraction
         }
         
+        self.astraUpdateNameEntrance(text: titleStringText, attributes: titleAttributes, size: titleSize)
         self.titleNode.update(stateFractions: [
             TitleNodeStateRegular: self.isAvatarExpanded ? 0.0 : 1.0,
             TitleNodeStateExpanded: self.isAvatarExpanded ? 1.0 : 0.0
@@ -2299,7 +2355,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             roundAvatarSize.width -= 3.0 * 4.0
             roundAvatarSize.height -= 3.0 * 4.0
         }
-        let roundAvatarFrame = CGRect(origin: CGPoint(x: avatarCenter.x - roundAvatarSize.width / 2.0, y: -contentOffset + avatarOffset + avatarCenter.y - roundAvatarSize.height / 2.0), size: roundAvatarSize)
+        var astraAvatarCenter = avatarCenter
+        // An avatar at the side does not go into the Dynamic Island: it fades on its way.
+        let astraIsAvatarAside = astraPlaces.map { !$0.isAvatarHidden } == true && !self.isAvatarExpanded
+        if let astraPlaces {
+            astraAvatarCenter.x += (astraPlaces.avatarCenter.x - avatarCenter.x) * (1.0 - titleCollapseFraction)
+            astraAvatarCenter.y += (astraPlaces.avatarCenter.y - avatarCenter.y) * (1.0 - titleCollapseFraction)
+        }
+        transition.updateAlpha(node: self.avatarListNode, alpha: self.astraIsAvatarHidden ? 0.0 : (astraIsAvatarAside ? max(0.0, 1.0 - titleCollapseFraction * 1.6) : 1.0))
+        let roundAvatarFrame = CGRect(origin: CGPoint(x: astraAvatarCenter.x - roundAvatarSize.width / 2.0, y: -contentOffset + avatarOffset + astraAvatarCenter.y - roundAvatarSize.height / 2.0), size: roundAvatarSize)
         self.expansionRoundAvatarFrame = roundAvatarFrame
 
         var apparentAvatarFrame: CGRect
@@ -2343,7 +2407,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         clippingNodeTransition.updateFrame(layer: self.avatarClippingNode.layer, frame: CGRect(origin: CGPoint(x: 0.0, y: avatarClipOffset + avatarListVerticalOffset), size: CGSize(width: width, height: 1000.0)))
         clippingNodeTransition.updateSublayerTransformOffset(layer: self.avatarClippingNode.layer, offset: CGPoint(x: 0.0, y: -avatarClipOffset))
         let clippingNodeRadiusTransition = ContainedViewLayoutTransition.animated(duration: 0.15, curve: .easeInOut)
-        clippingNodeRadiusTransition.updateCornerRadius(node: self.avatarClippingNode, cornerRadius: avatarClipOffset > 0.0 ? width / 2.5 : 0.0)
+        clippingNodeRadiusTransition.updateCornerRadius(node: self.avatarClippingNode, cornerRadius: avatarClipOffset > 0.0 && !astraIsAvatarAside ? width / 2.5 : 0.0)
         
         let innerScale = avatarListContainerFrame.width / expandedAvatarListSize.width
         let innerDeltaX = (avatarListContainerFrame.width - expandedAvatarListSize.width) / 2.0
@@ -2370,7 +2434,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             transition.updateSublayerTransformScale(node: self.avatarListNode.listContainerTransformNode, scale: avatarListContainerScale)
         }
         
-        if deviceMetrics.hasDynamicIsland && statusBarHeight > 0.0 && self.forumTopicThreadId == nil && !isLandscape {
+        if deviceMetrics.hasDynamicIsland && statusBarHeight > 0.0 && self.forumTopicThreadId == nil && !isLandscape && !astraIsAvatarAside {
             let maskValue = max(0.0, min(1.0, contentOffset / 120.0))
             self.avatarListNode.containerNode.view.mask = self.avatarListNode.maskNode.view
             if maskValue > 0.03 {
@@ -2414,7 +2478,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         
         if currentWalletBalance != nil && !self.isAvatarExpanded {
-            let balanceBottom = max(subtitleFrame.maxY, usernameFrame.maxY) + 8.0 + 20.0
+            let balanceBottom = (astraUsualTextBottom ?? max(subtitleFrame.maxY, usernameFrame.maxY)) + 8.0 + 20.0
             let contentBelowBalance: CGFloat = self.isMyProfile || self.isSettings ? 16.0 : 12.0 + 58.0 + 16.0
             let existingHeaderExtension: CGFloat = self.isMyProfile || self.isSettings ? 20.0 : 99.0
             panelWithAvatarHeight = balanceBottom + contentBelowBalance + astraMusicBelowBalanceExtra - navigationHeight - existingHeaderExtension
@@ -2464,8 +2528,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             subtitleScale = 1.0
             subtitleBadgeFraction = 1.0
         } else {
-            titleScale = (1.0 - titleCollapseFraction) * 1.0 + titleCollapseFraction * titleMinScale
-            subtitleScale = (1.0 - titleCollapseFraction) * 1.0 + titleCollapseFraction * subtitleMinScale
+            titleScale = (1.0 - titleCollapseFraction) * (astraPlaces?.nameScale ?? 1.0) + titleCollapseFraction * titleMinScale
+            subtitleScale = (1.0 - titleCollapseFraction) * astraTextScale + titleCollapseFraction * subtitleMinScale
             subtitleOffset = titleCollapseFraction * -1.0
             subtitleBadgeFraction = (1.0 - titleCollapseFraction)
         }
@@ -2484,13 +2548,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         } else {
             transition.updateFrameAdditiveToCenter(node: self.titleNodeContainer, frame: CGRect(origin: rawTitleFrame.center, size: CGSize()).offsetBy(dx: 0.0, dy: titleOffset + apparentTitleLockOffset))
             
+            // AstraGram: a line that shrank to fit beside the avatar is placed by its size already.
+            let subtitleSpread = astraPlaces == nil ? subtitleScale : (1.0 - titleCollapseFraction) + titleCollapseFraction * subtitleMinScale
             var subtitleCenter = rawSubtitleFrame.center
-            subtitleCenter.x = rawTitleFrame.center.x + (subtitleCenter.x - rawTitleFrame.center.x) * subtitleScale
+            subtitleCenter.x = rawTitleFrame.center.x + (subtitleCenter.x - rawTitleFrame.center.x) * subtitleSpread
             subtitleCenter.y += subtitleOffset
             transition.updateFrameAdditiveToCenter(node: self.subtitleNodeContainer, frame: CGRect(origin: subtitleCenter, size: CGSize()).offsetBy(dx: 0.0, dy: titleOffset))
             
             var usernameCenter = rawUsernameFrame.center
-            usernameCenter.x = rawTitleFrame.center.x + (usernameCenter.x - rawTitleFrame.center.x) * subtitleScale
+            usernameCenter.x = rawTitleFrame.center.x + (usernameCenter.x - rawTitleFrame.center.x) * subtitleSpread
             transition.updateFrameAdditiveToCenter(node: self.usernameNodeContainer, frame: CGRect(origin: usernameCenter, size: CGSize()).offsetBy(dx: 0.0, dy: titleOffset))
         }
         transition.updatePosition(node: self.subtitleNode, position: CGPoint(x: 0.0, y: subtitleOffset))
@@ -2821,7 +2887,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 transition.updateFrame(view: backgroundCoverView, frame: CGRect(origin: CGPoint(x: -bannerInset, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize))
             }
             if (self.isSettings || self.isMyProfile) && contentOffset == 0.0 && !self.isAvatarExpanded && !state.isEditing {
-                AstraPlusSceneView.ownProfile = (backgroundCoverSize, apparentAvatarFrame.offsetBy(dx: bannerInset, dy: bannerInset))
+                AstraPlusSceneView.ownProfile = (backgroundCoverSize, self.astraIsAvatarHidden ? CGRect() : apparentAvatarFrame.offsetBy(dx: bannerInset, dy: bannerInset))
             }
             self.astraUpdatePlusScene(coverSize: backgroundCoverSize, bannerHeight: bannerFrame.height, x: -bannerInset, isAtRest: contentOffset == 0.0 && !self.isAvatarExpanded, above: backgroundCoverView, isOnDark: hasBackground || presentationData.theme.overallDarkAppearance, additive: additive, transition: transition)
             if backgroundCoverAnimateIn {
@@ -2871,8 +2937,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     // Two buttons on the right of the user's own screens, one on other profiles.
                     astraButtonWidths: (left: 62.0, right: self.isSettings || self.isMyProfile ? 138.0 : 76.0),
                     // The bubbles go round Plus's frame, which grows with the avatar and fades as the page scrolls.
-                    astraFrameOutset: self.astraPlusLook?.frameStyle == nil || self.isAvatarExpanded ? 0.0 : AstraPlusFrameView.outset * avatarScale * self.astraPlusFrameVisibility,
+                    astraFrameOutset: self.astraPlusLook?.frameStyle == nil || self.isAvatarExpanded || self.astraIsAvatarHidden ? 0.0 : AstraPlusFrameView.outset * avatarScale * self.astraPlusFrameVisibility,
                     astraIsUnderAvatar: self.isSettings,
+                    astraPlacement: astraLayout.flatMap { layout -> AstraGiftsPlacement? in
+                        guard layout.giftsStyle != nil || astraPlaces != nil else {
+                            return nil
+                        }
+                        return AstraGiftsPlacement(style: layout.giftsStyle, places: astraPlaces, textRect: astraPlaces?.textRect(nameWidth: astraNameWidth, textWidth: astraTextWidth), usualAvatarCenter: avatarCenter, minX: stripLeft, maxX: width - stripRight)
+                    },
                     astraBubbleTouched: { [weak self] gift in
                         guard let self, !self.isSettings else {
                             return
@@ -3037,10 +3109,19 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     y: floor(lastRowFrame.midY + titleOffset - balanceSize.height * 0.5)
                 ), size: balanceSize)
             } else {
-                balanceFrame = CGRect(origin: CGPoint(
+                var balanceOrigin = CGPoint(
                     x: stripLeft + floor((width - stripLeft - stripRight - balanceSize.width) * 0.5),
                     y: max(subtitleFrame.maxY, usernameFrame.maxY) + titleOffset + 8.0
-                ), size: balanceSize)
+                )
+                if let astraPlaces, let astraUsualTextBottom {
+                    // AstraGram: on the name's side without an avatar, under both of them with one.
+                    if astraPlaces.isAvatarHidden {
+                        balanceOrigin.x = floor(astraPlaces.centerX(width: balanceSize.width) - balanceSize.width * 0.5)
+                    } else {
+                        balanceOrigin.y = astraUsualTextBottom + titleOffset + 8.0
+                    }
+                }
+                balanceFrame = CGRect(origin: balanceOrigin, size: balanceSize)
             }
             if let balanceView = balance.view {
                 balanceView.isAccessibilityElement = true
@@ -3525,6 +3606,81 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let area = self.titleNodeRawContainer.frame.union(self.subtitleNodeRawContainer.frame).insetBy(dx: 0.0, dy: -6.0)
         let localPoint = self.view.convert(point, to: container)
         return localPoint.y >= area.minY && localPoint.y <= area.maxY
+    }
+
+    /// AstraGram: whether a tap at `point` (in this view) opens the photo the owner put away. The badges beside the name
+    /// keep their own taps.
+    func astraNameOpensPhoto(_ point: CGPoint) -> Bool {
+        guard self.astraIsAvatarHidden, !self.isAvatarExpanded, !self.isSearching, self.buttonsContainerNode.alpha > 0.5, let node = self.titleNode.stateNode(forKey: TitleNodeStateRegular) else {
+            return false
+        }
+        if let giftsCoverView = self.giftsCover.view, giftsCoverView.alpha > 0.0, giftsCoverView.point(inside: self.view.convert(point, to: giftsCoverView), with: nil) {
+            return false
+        }
+        return node.view.convert(node.bounds, to: self.view).contains(point)
+    }
+
+    private func astraLeadingIconWidth(verifiedIcon: CredibilityIcon) -> CGFloat {
+        guard let size = self.verifiedIconSize, size.width > 0.0 else {
+            return 0.0
+        }
+        if case .verified = verifiedIcon {
+            return 0.0
+        }
+        return size.width + 4.0
+    }
+
+    /// A name drawn bigger than its font is drawn with as many more pixels, so it stays sharp.
+    private func astraUpdateNameScale(_ scale: CGFloat) {
+        self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.setNeedsDisplay(atScale: UIScreen.main.scale * (scale > 1.0 ? ceil(scale * 2.0) / 2.0 : 1.0))
+    }
+
+    // MARK: AstraGram: how the name comes
+
+    private func astraUpdateNameEntrance(text: String, attributes: MultiScaleTextState.Attributes, size: CGSize) {
+        guard let look = self.astraPlusLook, look.layout?.entranceStyle != nil, size.width > 1.0 else {
+            if case .waiting = self.astraNameEntranceState {
+                self.astraNameEntranceState = .none
+                astraStopNameEntrance(on: self.titleNode.layer)
+            }
+            return
+        }
+        let name = NSMutableAttributedString(string: text, attributes: [.font: attributes.font, .foregroundColor: attributes.color])
+        if let colors = look.name {
+            astraApplyPlusColors(colors, to: name)
+        }
+        self.astraNameText = (name, size)
+        // Only a profile that is still coming: a look that arrives later must not take the name away.
+        guard case .none = self.astraNameEntranceState, !self.astraHasAppeared else {
+            return
+        }
+        self.astraNameEntranceState = .waiting
+        if !UIAccessibility.isReduceMotionEnabled {
+            astraPrepareNameEntrance(on: self.titleNode.layer)
+        }
+        // The screen says when it has come; should it not, the name comes anyway.
+        Queue.mainQueue().after(1.2, { [weak self] in
+            self?.astraPlayNameEntranceIfNeeded()
+        })
+    }
+
+    /// The profile's screen has come.
+    func astraScreenAppeared() {
+        self.astraHasAppeared = true
+        self.astraPlayNameEntranceIfNeeded()
+    }
+
+    private func astraPlayNameEntranceIfNeeded() {
+        // A profile laid out beforehand (Settings) waits for its screen.
+        guard case .waiting = self.astraNameEntranceState, self.astraHasAppeared || self.view.window != nil else {
+            return
+        }
+        self.astraNameEntranceState = .played
+        guard !self.isAvatarExpanded, let entrance = self.astraPlusLook?.layout?.entranceStyle, let (text, size) = self.astraNameText else {
+            astraStopNameEntrance(on: self.titleNode.layer)
+            return
+        }
+        astraPlayNameEntrance(entrance, on: self.titleNode.layer, text: text, rect: CGRect(x: -size.width / 2.0, y: -size.height / 2.0, width: size.width, height: size.height))
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

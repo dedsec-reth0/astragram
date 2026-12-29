@@ -16,6 +16,29 @@ import HierarchyTrackingLayer
 import PeerInfoPaneNode
 import TelegramStringFormatting
 
+/// AstraGram: what a layout of AstraGram Plus changes for the gifts.
+public struct AstraGiftsPlacement: Equatable {
+    public let style: AstraPlusLayout.Gifts?
+    /// Nil: the avatar and the name stand as usual.
+    public let places: AstraPlusHeaderPlaces?
+    /// The name with the line under it, at rest.
+    public let textRect: CGRect?
+    /// Where the avatar's centre would be in the usual header, at rest.
+    public let usualAvatarCenter: CGPoint
+    /// Without the frame of the screen's side strip.
+    public let minX: CGFloat
+    public let maxX: CGFloat
+
+    public init(style: AstraPlusLayout.Gifts?, places: AstraPlusHeaderPlaces?, textRect: CGRect?, usualAvatarCenter: CGPoint, minX: CGFloat, maxX: CGFloat) {
+        self.style = style
+        self.places = places
+        self.textRect = textRect
+        self.usualAvatarCenter = usualAvatarCenter
+        self.minX = minX
+        self.maxX = maxX
+    }
+}
+
 public final class PeerInfoGiftsCoverComponent: Component {
     public let context: AccountContext
     public let peerId: EnginePeer.Id
@@ -43,6 +66,8 @@ public final class PeerInfoGiftsCoverComponent: Component {
     public let astraFrameOutset: CGFloat
     /// AstraGram: the avatar is drawn over the bubbles, those in front included (Settings).
     public let astraIsUnderAvatar: Bool
+    /// AstraGram: how the gifts stand by the owner's own layout.
+    public let astraPlacement: AstraGiftsPlacement?
     /// AstraGram: a bubble was touched (the header takes on the gift's colors).
     public let astraBubbleTouched: ((ProfileGiftsContext.State.StarGift) -> Void)?
     /// AstraGram: the profile's flowing color (nil: no bubbles).
@@ -69,6 +94,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         astraButtonWidths: (left: CGFloat, right: CGFloat) = (62.0, 76.0),
         astraFrameOutset: CGFloat = 0.0,
         astraIsUnderAvatar: Bool = false,
+        astraPlacement: AstraGiftsPlacement? = nil,
         astraBubbleTouched: ((ProfileGiftsContext.State.StarGift) -> Void)? = nil,
         astraTintChanged: ((UIColor?) -> Void)? = nil
     ) {
@@ -92,6 +118,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         self.astraButtonWidths = astraButtonWidths
         self.astraFrameOutset = astraFrameOutset
         self.astraIsUnderAvatar = astraIsUnderAvatar
+        self.astraPlacement = astraPlacement
         self.astraBubbleTouched = astraBubbleTouched
         self.astraTintChanged = astraTintChanged
     }
@@ -115,7 +142,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         if lhs.defaultHeight != rhs.defaultHeight {
             return false
         }
-        if lhs.astraFrameOutset != rhs.astraFrameOutset || lhs.astraIsUnderAvatar != rhs.astraIsUnderAvatar {
+        if lhs.astraFrameOutset != rhs.astraFrameOutset || lhs.astraIsUnderAvatar != rhs.astraIsUnderAvatar || lhs.astraPlacement != rhs.astraPlacement {
             return false
         }
         if lhs.avatarTransitionFraction != rhs.avatarTransitionFraction {
@@ -1102,7 +1129,17 @@ extension PeerInfoGiftsCoverComponent.View {
             self.astraBubbleHomes = generator.generatePositions(count: max(10, self.astraBubbleItems.count), itemSize: itemSize)
         }
         let homes = self.astraBubbleHomes.map { getAbsolutePosition(position: $0, centerPoint: avatarCenter) }
-        let items = self.astraBubbleItems.enumerated().map { index, gift -> AstraGiftBubblesView.Item in
+        let placement = component.astraPlacement
+        let shownGifts: [ProfileGiftsContext.State.StarGift]
+        switch placement?.style {
+        case .hidden:
+            shownGifts = []
+        case .one:
+            shownGifts = Array(self.astraBubbleItems.prefix(1))
+        case .row, nil:
+            shownGifts = self.astraBubbleItems
+        }
+        let items = shownGifts.enumerated().map { index, gift -> AstraGiftBubblesView.Item in
             let id: AnyHashable
             switch gift.gift {
             case let .unique(unique):
@@ -1117,12 +1154,40 @@ extension PeerInfoGiftsCoverComponent.View {
         bubbles.keepOut = peerInfoGiftsCoverSideExclusionRects(width: availableSize.width, height: component.defaultHeight, statusBarHeight: component.statusBarHeight, topLeftButtonsSize: CGSize(width: component.astraButtonWidths.left, height: 48.0), topRightButtonsSize: CGSize(width: component.astraButtonWidths.right, height: 48.0), sideInsets: component.sideInsets)
         bubbles.frameOutset = component.astraFrameOutset
         bubbles.isUnderAvatar = component.astraIsUnderAvatar
+        var avatarRadius = component.avatarSize.width / 2.0
+        var gifts: [(offset: CGPoint, radius: CGFloat)]?
+        var hasAvatar = true
+        // Under an expanded photo nothing moves: the bubbles are hidden there.
+        if let placement, component.avatarSize.width > 1.0 {
+            // How far the header has scrolled from where the places were given.
+            let restCenter = placement.places?.avatarCenter ?? placement.usualAvatarCenter
+            let scrolled = avatarCenter.y - restCenter.y
+            gifts = AstraPlusHeaderPlaces.gifts(placement.style, places: placement.places, count: items.count, minX: placement.minX, maxX: placement.maxX, avatarY: placement.usualAvatarCenter.y).map { places in
+                return places.map { place in
+                    return (offset: CGPoint(x: place.center.x - restCenter.x, y: place.center.y - restCenter.y), radius: place.radius)
+                }
+            }
+            if let places = placement.places {
+                hasAvatar = !places.isAvatarHidden
+                bubbles.nameTop = places.bottom + scrolled
+                if let textRect = placement.textRect {
+                    bubbles.keepOut.append(textRect.offsetBy(dx: 0.0, dy: scrolled))
+                }
+                if places.isAvatarHidden && gifts == nil {
+                    // A smaller ring: there is nothing in its middle.
+                    avatarRadius *= 0.8
+                }
+            }
+        }
+        bubbles.hasAvatar = hasAvatar
+        bubbles.places = gifts
+        bubbles.staysInside = placement?.places != nil
         bubbles.update(
             context: component.context,
             items: items,
             homes: homes,
             avatarCenter: avatarCenter,
-            avatarRadius: component.avatarSize.width / 2.0,
+            avatarRadius: avatarRadius,
             area: CGRect(x: 0.0, y: component.statusBarHeight, width: availableSize.width, height: max(0.0, component.defaultHeight - component.statusBarHeight))
         )
         // As the header collapses into the bar, the bubbles fade into the avatar.

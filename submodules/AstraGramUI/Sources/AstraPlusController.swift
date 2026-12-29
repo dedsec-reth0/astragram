@@ -202,6 +202,14 @@ private final class AstraPlusModel {
         self.saveIfActive()
     }
 
+    func changeLayout(_ f: @escaping (inout AstraPlusLayout) -> Void) {
+        self.change { look in
+            var layout = look.layout ?? AstraPlusLayout()
+            f(&layout)
+            look.layout = layout.isEmpty ? nil : layout
+        }
+    }
+
     /// Shows a change on this screen only, such as a colour still being picked.
     func tryOn(_ f: (inout AstraPlusLook) -> Void) {
         f(&self.draft)
@@ -333,6 +341,8 @@ private final class AstraPlusModel {
         look["background"] = self.draft.background
         look["tint"] = self.draft.tint.map { NSNumber(value: $0) }
         look["effect"] = self.draft.effect
+        // Always there, so that the server tells the usual layout from an older app, which knows of none.
+        look["layout"] = self.draft.layout?.words ?? [:]
         var body: [String: Any] = ["look": look]
         if let media = self.draft.media {
             let crop = (media.crop ?? .standard).thousandths
@@ -498,6 +508,12 @@ private final class AstraPlusModel {
 // MARK: - The screen
 
 private enum AstraPlusRow: Int {
+    case template
+    case avatar
+    case gifts
+    case side
+    case font
+    case entrance
     case name
     case frame
     case background
@@ -506,8 +522,42 @@ private enum AstraPlusRow: Int {
 }
 
 extension AstraPlusRow: ItemListItemTag {
+    var isLayout: Bool {
+        return self.rawValue < AstraPlusRow.name.rawValue
+    }
+
     func isEqual(to other: ItemListItemTag) -> Bool {
         return (other as? AstraPlusRow) == self
+    }
+}
+
+/// Layouts to start from; every part can be changed afterwards.
+enum AstraPlusTemplate: CaseIterable {
+    case usual
+    case nameOnly
+    case nameAndGifts
+    case left
+    case right
+    case showcase
+    case poster
+
+    var layout: AstraPlusLayout? {
+        switch self {
+        case .usual:
+            return nil
+        case .nameOnly:
+            return AstraPlusLayout(avatar: .hidden, gifts: .hidden, entrance: .type)
+        case .nameAndGifts:
+            return AstraPlusLayout(avatar: .hidden)
+        case .left:
+            return AstraPlusLayout(avatar: .left, gifts: .row)
+        case .right:
+            return AstraPlusLayout(avatar: .right, gifts: .row)
+        case .showcase:
+            return AstraPlusLayout(avatar: .hidden, gifts: .one, font: .book, entrance: .up)
+        case .poster:
+            return AstraPlusLayout(avatar: .hidden, gifts: .hidden, name: .left, font: .poster, entrance: .drop)
+        }
     }
 }
 
@@ -543,6 +593,8 @@ private struct AstraPlusButton: Equatable {
 private enum AstraPlusEntry: ItemListNodeEntry {
     case preview(peer: EnginePeer?, look: AstraPlusLook, buttons: [AstraPlusButton])
     case about(text: String)
+    case layoutHeader(text: String)
+    case layoutFooter(text: String)
     case lookHeader(text: String)
     case badge(title: String, value: Bool)
     case row(kind: AstraPlusRow, title: String, value: String)
@@ -556,10 +608,14 @@ private enum AstraPlusEntry: ItemListNodeEntry {
             return 0
         case .command(.gift, _):
             return 1
-        case .lookHeader, .badge, .row, .lookFooter:
+        case .layoutHeader, .layoutFooter:
             return 2
-        case .command, .footer:
+        case let .row(kind, _, _):
+            return kind.isLayout ? 2 : 3
+        case .lookHeader, .badge, .lookFooter:
             return 3
+        case .command, .footer:
+            return 4
         }
     }
 
@@ -571,18 +627,22 @@ private enum AstraPlusEntry: ItemListNodeEntry {
             return 1
         case .command(.gift, _):
             return 2
-        case .lookHeader:
+        case .layoutHeader:
             return 3
-        case .badge:
-            return 4
         case let .row(kind, _, _):
-            return 10 + kind.rawValue
-        case .lookFooter:
+            return (kind.isLayout ? 10 : 30) + kind.rawValue
+        case .layoutFooter:
             return 20
+        case .lookHeader:
+            return 21
+        case .badge:
+            return 22
+        case .lookFooter:
+            return 50
         case let .command(kind, _):
-            return 30 + kind.rawValue
+            return 60 + kind.rawValue
         case .footer:
-            return 40
+            return 70
         }
     }
 
@@ -595,9 +655,9 @@ private enum AstraPlusEntry: ItemListNodeEntry {
         switch self {
         case let .preview(peer, look, buttons):
             return AstraPlusPreviewItem(context: arguments.context, presentationData: presentationData, peer: peer, look: look, buttons: buttons, sectionId: self.section, buy: arguments.buy)
-        case let .about(text), let .lookFooter(text), let .footer(text):
+        case let .about(text), let .layoutFooter(text), let .lookFooter(text), let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .lookHeader(text):
+        case let .layoutHeader(text), let .lookHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .badge(title, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
@@ -649,7 +709,32 @@ public func astraPlusController(context: AccountContext) -> ViewController {
                 model.change(f)
             })]
         }
+        /// The usual one first, then the layout's own.
+        func presentLayout<T: Equatable>(_ choices: [T], current: T?, title: (T?) -> String, set: @escaping (inout AstraPlusLayout, T?) -> Void) {
+            present([([nil] + choices.map(Optional.some)).map { (choice: T?) in
+                return AstraPlusMenuChoice(title: title(choice), isSelected: choice == current, icon: astraPlusMenuCheck(choice == current), action: {
+                    model.changeLayout { set(&$0, choice) }
+                })
+            }])
+        }
         switch row {
+        case .template:
+            present([AstraPlusTemplate.allCases.map { template in
+                let isSelected = template.layout == look.layout
+                return AstraPlusMenuChoice(title: strings.plusTemplate(template), isSelected: isSelected, icon: astraPlusMenuCheck(isSelected), action: {
+                    model.change { $0.layout = template.layout }
+                })
+            }])
+        case .avatar:
+            presentLayout(AstraPlusLayout.Avatar.allCases, current: look.layout?.avatarStyle, title: strings.plusAvatar, set: { $0.avatar = $1?.rawValue })
+        case .gifts:
+            presentLayout(AstraPlusLayout.Gifts.allCases, current: look.layout?.giftsStyle, title: strings.plusGiftsPlace, set: { $0.gifts = $1?.rawValue })
+        case .side:
+            presentLayout(AstraPlusLayout.Side.allCases, current: look.layout?.nameSide, title: strings.plusSide, set: { $0.name = $1?.rawValue })
+        case .font:
+            presentLayout(AstraPlusLayout.Font.allCases, current: look.layout?.fontStyle, title: strings.plusFont, set: { $0.font = $1?.rawValue })
+        case .entrance:
+            presentLayout(AstraPlusLayout.Entrance.allCases, current: look.layout?.entranceStyle, title: strings.plusEntrance, set: { $0.entrance = $1?.rawValue })
         case .name:
             let current = astraPlusNameColors(look)
             let isOwn = look.name != nil && current == nil
@@ -679,6 +764,24 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             ])
         case .background:
             let current = look.media == nil && look.tint == nil ? look.backgroundStyle : nil
+            let isBlack = look.media == nil && look.tint == 0
+            var plain = [AstraPlusMenuChoice(title: strings.plusBackgroundBlack, isSelected: isBlack, icon: astraPlusColorSample([.black], isSelected: isBlack), action: {
+                model.change {
+                    $0.tint = 0
+                    $0.background = nil
+                    $0.media = nil
+                }
+            })]
+            plain.append(contentsOf: AstraPlusBackground.allCases.map { style in
+                let colors = style.colors
+                return AstraPlusMenuChoice(title: strings.plusBackgroundName(style), isSelected: style == current, icon: astraPlusColorSample([UIColor(rgb: colors.inner), UIColor(rgb: colors.outer)], isSelected: style == current), action: {
+                    model.change {
+                        $0.background = style.rawValue
+                        $0.tint = nil
+                        $0.media = nil
+                    }
+                })
+            })
             present([
                 [
                     AstraPlusMenuChoice(title: strings.plusMedia, isSelected: look.media != nil, icon: astraPlusMenuIcon(look.media != nil ? "Check" : "Image"), action: {
@@ -689,7 +792,7 @@ public func astraPlusController(context: AccountContext) -> ViewController {
                         model.cropMedia()
                     })
                 ]) + [
-                    AstraPlusMenuChoice(title: strings.plusOwnColor, isSelected: look.media == nil && look.tint != nil, icon: astraPlusMenuIcon(look.media == nil && look.tint != nil ? "Check" : "Palette"), action: {
+                    AstraPlusMenuChoice(title: strings.plusOwnColor, isSelected: look.media == nil && look.tint != nil && !isBlack, icon: astraPlusMenuIcon(look.media == nil && look.tint != nil && !isBlack ? "Check" : "Palette"), action: {
                         astraPickPlusColor(context: context, title: strings.plusBackground, current: look.tint.map { UInt32(bitPattern: $0) }, changed: { color in
                             model.tryOn {
                                 $0.tint = Int32(bitPattern: color)
@@ -701,16 +804,7 @@ public func astraPlusController(context: AccountContext) -> ViewController {
                         })
                     })
                 ],
-                AstraPlusBackground.allCases.map { style in
-                    let colors = style.colors
-                    return AstraPlusMenuChoice(title: strings.plusBackgroundName(style), isSelected: style == current, icon: astraPlusColorSample([UIColor(rgb: colors.inner), UIColor(rgb: colors.outer)], isSelected: style == current), action: {
-                        model.change {
-                            $0.background = style.rawValue
-                            $0.tint = nil
-                            $0.media = nil
-                        }
-                    })
-                },
+                plain,
                 none(look.backgroundColors == nil) {
                     $0.background = nil
                     $0.tint = nil
@@ -795,15 +889,28 @@ public func astraPlusController(context: AccountContext) -> ViewController {
         let background: String
         if let media = look.media {
             background = media.kind == .photo ? strings.plusMediaPhoto : strings.plusMediaVideo
-        } else if look.tint != nil {
-            background = strings.plusOwnColor
+        } else if let tint = look.tint {
+            background = tint == 0 ? strings.plusBackgroundBlack : strings.plusOwnColor
         } else {
             background = look.backgroundStyle.map(strings.plusBackgroundName) ?? strings.plusNone
         }
 
+        let layout = look.layout
         var entries: [AstraPlusEntry] = [
             .preview(peer: peer, look: look, buttons: buttons),
             .about(text: about),
+            .layoutHeader(text: strings.plusLayoutHeader),
+            .row(kind: .template, title: strings.plusTemplates, value: AstraPlusTemplate.allCases.first(where: { $0.layout == layout }).map(strings.plusTemplate) ?? strings.plusOwnLayout),
+            .row(kind: .avatar, title: strings.plusAvatarTitle, value: strings.plusAvatar(layout?.avatarStyle)),
+            .row(kind: .gifts, title: strings.plusGiftsPlaceTitle, value: strings.plusGiftsPlace(layout?.giftsStyle))
+        ]
+        if layout?.avatarStyle == .hidden {
+            entries.append(.row(kind: .side, title: strings.plusSideTitle, value: strings.plusSide(layout?.nameSide)))
+        }
+        entries.append(contentsOf: [
+            .row(kind: .font, title: strings.plusFontTitle, value: strings.plusFont(layout?.fontStyle)),
+            .row(kind: .entrance, title: strings.plusEntranceTitle, value: strings.plusEntrance(layout?.entranceStyle)),
+            .layoutFooter(text: strings.plusLayoutHint),
             .lookHeader(text: strings.plusLookHeader),
             .badge(title: strings.plusBadge, value: look.hasBadge),
             .row(kind: .name, title: strings.plusName, value: look.name == nil ? strings.plusNone : (astraPlusNameColors(look).map(strings.plusNameColors) ?? strings.plusOwnColors)),
@@ -812,7 +919,7 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             .row(kind: .effect, title: strings.plusEffect, value: look.effect.flatMap(AstraScreenEffect.init(plusEffect:))?.title(isRussian: presentationData.strings.baseLanguageCode.astraUsesRussianTexts) ?? strings.plusNone),
             .row(kind: .number, title: strings.plusNumber, value: look.number.map { "№\($0)" } ?? strings.plusNone),
             .lookFooter(text: strings.plusMediaHint + "\n\n" + strings.plusNumberHint)
-        ]
+        ])
         if state?.isOnSale == true {
             // Under what the screen says of Plus, before the look.
             entries.insert(.command(kind: .gift, title: strings.plusGift), at: 2)
@@ -928,12 +1035,16 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         let name = UILabel()
         let badge = UIImageView()
         let number = UILabel()
+        /// Stand for the gifts, to show where they go.
+        let gifts: [UILabel] = (0 ..< 5).map { _ in UILabel() }
     }
 
     /// Made on the main queue: the node itself is not.
     private var views: Views?
     private var buttonViews: [String: ComponentView<Empty>] = [:]
     private var avatarPeer: EnginePeer?
+    /// How the name came last; it comes again when another way is chosen.
+    private var entrance: AstraPlusLayout.Entrance??
     private let avatarDisposable = MetaDisposable()
 
     var tag: ItemListItemTag? {
@@ -974,6 +1085,13 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         views.card.addSubview(views.name)
         views.card.addSubview(views.badge)
         views.card.addSubview(views.number)
+        for gift in views.gifts {
+            gift.text = "🎁"
+            gift.textAlignment = .center
+            gift.backgroundColor = UIColor(white: 1.0, alpha: 0.18)
+            gift.clipsToBounds = true
+            views.card.addSubview(gift)
+        }
         self.view.addSubview(views.card)
         self.views = views
         return views
@@ -1000,8 +1118,27 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         views.scene.update(look: item.look, isOnDark: background != nil || theme.overallDarkAppearance)
         CATransaction.commit()
 
+        // The name and its badge stand together.
+        let layout = item.look.layout
+        let isOnDark = background != nil || theme.overallDarkAppearance
+        let textColor: UIColor = background != nil ? .white : theme.list.itemPrimaryTextColor
+        let badgeWidth: CGFloat = item.look.hasBadge ? 30.0 : 0.0
+        func nameText(size: CGFloat) -> NSAttributedString {
+            let font = layout?.fontStyle.map { astraPlusFont($0, size: size) } ?? Font.semibold(size)
+            let name = NSMutableAttributedString(string: astraFullName(item.peer), attributes: [.font: font, .foregroundColor: textColor])
+            if let colors = item.look.name {
+                astraApplyPlusColors(colors, to: name, brightness: isOnDark ? 1.0 : 0.68)
+            }
+            return name
+        }
+        let usualNameWidth = min(contentWidth - 32.0 - badgeWidth, ceil(nameText(size: 24.0).size().width)) + badgeWidth
         let avatarSize = AstraPlusPreviewItemNode.avatarSize
-        let avatarFrame = CGRect(x: floor((contentWidth - avatarSize) / 2.0), y: 24.0, width: avatarSize, height: avatarSize)
+        let avatarY: CGFloat = 24.0 + avatarSize / 2.0
+        let places = AstraPlusHeaderPlaces(layout: layout, minX: 0.0, maxX: contentWidth, avatarY: avatarY, nameWidth: usualNameWidth, hasGifts: layout?.giftsStyle != .hidden)
+        let avatarCenter = places?.avatarCenter ?? CGPoint(x: floor(contentWidth / 2.0), y: avatarY)
+        let avatarFrame = CGRect(x: avatarCenter.x - avatarSize / 2.0, y: avatarCenter.y - avatarSize / 2.0, width: avatarSize, height: avatarSize)
+        let isAvatarHidden = places?.isAvatarHidden == true
+        views.avatar.isHidden = isAvatarHidden
         views.avatar.frame = avatarFrame
         if let peer = item.peer, self.avatarPeer != peer {
             self.avatarPeer = peer
@@ -1012,7 +1149,7 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
                 }
             }))
         }
-        if let style = item.look.frameStyle {
+        if let style = item.look.frameStyle, !isAvatarHidden {
             views.frame.isHidden = false
             views.frame.frame = avatarFrame.insetBy(dx: -AstraPlusFrameView.outset, dy: -AstraPlusFrameView.outset)
             views.frame.update(style: style)
@@ -1020,25 +1157,19 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
             views.frame.isHidden = true
         }
 
-        // The name and its badge stand in the middle together.
-        let isOnDark = background != nil || theme.overallDarkAppearance
-        let textColor: UIColor = background != nil ? .white : theme.list.itemPrimaryTextColor
-        let name = NSMutableAttributedString(string: astraFullName(item.peer), attributes: [.font: Font.semibold(24.0), .foregroundColor: textColor])
-        if let colors = item.look.name {
-            astraApplyPlusColors(colors, to: name, brightness: isOnDark ? 1.0 : 0.68)
-        }
-        views.name.attributedText = name
-        let badgeSize: CGFloat = item.look.hasBadge ? 26.0 : 0.0
-        let badgeSpacing: CGFloat = item.look.hasBadge ? 4.0 : 0.0
-        let nameWidth = min(contentWidth - 32.0 - badgeSize - badgeSpacing, ceil(views.name.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 32.0)).width))
-        let nameX = floor((contentWidth - nameWidth - badgeSize - badgeSpacing) / 2.0)
-        let nameY = avatarFrame.maxY + 16.0
-        views.name.frame = CGRect(x: nameX, y: nameY, width: nameWidth, height: 30.0)
+        let nameScale = places?.nameScale ?? 1.0
+        views.name.attributedText = nameText(size: 24.0 * nameScale)
+        let nameWidth = (usualNameWidth - badgeWidth) * nameScale
+        let nameY = places?.nameY ?? (avatarFrame.maxY + 31.0)
+        let nameX = (places?.centerX(width: usualNameWidth * nameScale) ?? contentWidth / 2.0) - usualNameWidth * nameScale / 2.0
+        let nameHeight = ceil(max(30.0 * nameScale, views.name.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 100.0)).height))
+        views.name.frame = CGRect(x: nameX, y: nameY - nameHeight / 2.0, width: ceil(nameWidth) + 1.0, height: nameHeight)
         views.badge.isHidden = !item.look.hasBadge
         if item.look.hasBadge {
             // By bounds and centre: the badge's pulse scales it.
+            let badgeSize: CGFloat = 26.0 * nameScale
             views.badge.bounds = CGRect(x: 0.0, y: 0.0, width: badgeSize, height: badgeSize)
-            views.badge.center = CGPoint(x: nameX + nameWidth + badgeSpacing + badgeSize / 2.0, y: nameY + 15.0)
+            views.badge.center = CGPoint(x: nameX + nameWidth + 4.0 * nameScale + badgeSize / 2.0, y: nameY)
             views.badge.image = astraPlusBadgeImage(name: item.look.name, size: badgeSize)
         }
         astraUpdatePlusBadgeMotion(views.badge.layer, isOn: item.look.hasBadge)
@@ -1047,9 +1178,63 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         views.number.font = Font.regular(16.0)
         views.number.textAlignment = .center
         views.number.textColor = background != nil ? UIColor(white: 1.0, alpha: 0.75) : theme.list.itemSecondaryTextColor
-        views.number.frame = CGRect(x: 16.0, y: nameY + 32.0, width: contentWidth - 32.0, height: 22.0)
+        let numberWidth = min(contentWidth - 32.0, ceil(views.number.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 22.0)).width))
+        let numberX = (places?.centerX(width: numberWidth) ?? contentWidth / 2.0) - numberWidth / 2.0
+        views.number.frame = CGRect(x: numberX, y: (places?.textY ?? (nameY + 28.0)) - 11.0, width: numberWidth, height: 22.0)
+
+        let textRect = CGRect(x: min(nameX, numberX), y: views.name.frame.minY, width: max(usualNameWidth * nameScale, numberWidth), height: views.number.frame.maxY - views.name.frame.minY)
+        let gifts = layout == nil ? [] : self.giftPlaces(layout: layout, places: places, count: views.gifts.count, avatarCenter: avatarCenter, avatarY: avatarY, width: contentWidth, textRect: textRect)
+        for (index, gift) in views.gifts.enumerated() {
+            gift.isHidden = index >= gifts.count
+            if index < gifts.count {
+                let radius = gifts[index].radius
+                gift.frame = CGRect(x: gifts[index].center.x - radius, y: gifts[index].center.y - radius, width: radius * 2.0, height: radius * 2.0)
+                gift.layer.cornerRadius = radius
+                gift.font = Font.regular(radius * 1.1)
+                gift.backgroundColor = isOnDark ? UIColor(white: 1.0, alpha: 0.18) : UIColor(white: 0.0, alpha: 0.07)
+            }
+        }
+
+        let entrance = layout?.entranceStyle
+        if let last = self.entrance, last != entrance {
+            if let entrance, let text = views.name.attributedText {
+                astraPlayNameEntrance(entrance, on: views.name.layer, text: text, rect: CGRect(origin: CGPoint(), size: CGSize(width: nameWidth, height: nameHeight)))
+            } else {
+                astraStopNameEntrance(on: views.name.layer)
+            }
+        }
+        self.entrance = .some(entrance)
 
         self.updateButtons(item: item, x: contentX, width: contentWidth)
+    }
+
+    /// Where the gifts stand in the example; on the profile those that go round find their own places.
+    private func giftPlaces(layout: AstraPlusLayout?, places: AstraPlusHeaderPlaces?, count: Int, avatarCenter: CGPoint, avatarY: CGFloat, width: CGFloat, textRect: CGRect) -> [(center: CGPoint, radius: CGFloat)] {
+        if let gifts = AstraPlusHeaderPlaces.gifts(layout?.giftsStyle, places: places, count: layout?.giftsStyle == .one ? 1 : count, minX: 0.0, maxX: width, avatarY: avatarY) {
+            return gifts
+        }
+        let radius: CGFloat = 16.0
+        let area = CGRect(x: 0.0, y: 0.0, width: width, height: AstraPlusPreviewItemNode.cardHeight).insetBy(dx: radius + 6.0, dy: radius + 6.0)
+        let keepOut = textRect.insetBy(dx: -radius - 4.0, dy: -radius - 4.0)
+        var result: [(center: CGPoint, radius: CGFloat)] = []
+        // Nearest rings first, until all have a place.
+        for distance in [CGFloat(76.0), 118.0, 160.0] {
+            for step in 0 ..< 8 {
+                let angle = CGFloat(step) * 3.0 * .pi / 4.0 - .pi * 0.85
+                let point = CGPoint(x: avatarCenter.x + cos(angle) * distance, y: avatarCenter.y + sin(angle) * distance * 0.8)
+                guard result.count < count, area.contains(point), !keepOut.contains(point) else {
+                    continue
+                }
+                if places?.isAvatarHidden != true && hypot(point.x - avatarCenter.x, point.y - avatarCenter.y) < 72.0 {
+                    continue
+                }
+                if result.contains(where: { hypot($0.center.x - point.x, $0.center.y - point.y) < radius * 2.0 + 6.0 }) {
+                    continue
+                }
+                result.append((point, radius))
+            }
+        }
+        return result
     }
 
     private func updateButtons(item: AstraPlusPreviewItem, x: CGFloat, width: CGFloat) {

@@ -608,6 +608,96 @@ public struct AstraStrings {
     public func plusYear(_ stars: Int) -> String { t("12 месяцев · \(stars) ⭐️", "12 months · \(stars) ⭐️") }
     public func plusEarly(price: Int, later: Int, left: Int) -> String { t("12 месяцев стоят \(price) ⭐️ для первых 50 покупателей, потом \(later) ⭐️. Осталось мест: \(left).", "12 months are \(price) ⭐️ for the first 50 buyers, then \(later) ⭐️. Places left: \(left).") }
     public var plusPaymentHint: String { t("Оплата звёздами Telegram. Месяц продлевается сам каждые 30 дней, отключить можно здесь. 12 месяцев оплачиваются один раз. В первые 3 дня звёзды можно вернуть, один раз на аккаунт.", "Paid in Telegram Stars. The month renews every 30 days until you turn it off here. 12 months are paid once. In the first 3 days you can take the Stars back, once per account.") }
+    public var plusLayoutHeader: String { t("РАСПОЛОЖЕНИЕ", "LAYOUT") }
+    public var plusLayoutHint: String { t("Каждую часть можно настроить отдельно. Без аватарки фото открывается касанием имени. В обычном Telegram профиль выглядит как всегда, и фото там видно.", "Set up each part on its own. Without the avatar, a tap on the name opens the photo. In the regular Telegram app the profile looks as always, photo included.") }
+    public var plusTemplates: String { t("Готовые виды", "Presets") }
+    public var plusOwnLayout: String { t("Свой", "Custom") }
+    func plusTemplate(_ template: AstraPlusTemplate) -> String {
+        switch template {
+        case .usual:
+            return t("Как обычно", "Usual")
+        case .nameOnly:
+            return t("Только имя", "Name Only")
+        case .nameAndGifts:
+            return t("Имя и подарки", "Name and Gifts")
+        case .left:
+            return t("Аватарка слева", "Avatar on the Left")
+        case .right:
+            return t("Аватарка справа", "Avatar on the Right")
+        case .showcase:
+            return t("Витрина", "Showcase")
+        case .poster:
+            return t("Афиша", "Poster")
+        }
+    }
+    public var plusAvatarTitle: String { t("Аватарка", "Avatar") }
+    public func plusAvatar(_ avatar: AstraPlusLayout.Avatar?) -> String {
+        switch avatar {
+        case nil:
+            return t("По центру", "Center")
+        case .left:
+            return t("Слева", "Left")
+        case .right:
+            return t("Справа", "Right")
+        case .hidden:
+            return t("Скрыта", "Hidden")
+        }
+    }
+    public var plusGiftsPlaceTitle: String { t("Подарки", "Gifts") }
+    public func plusGiftsPlace(_ gifts: AstraPlusLayout.Gifts?) -> String {
+        switch gifts {
+        case nil:
+            return t("Вокруг", "Around")
+        case .row:
+            return t("В ряд", "In a Row")
+        case .one:
+            return t("Один, крупный", "One, Large")
+        case .hidden:
+            return t("Скрыты", "Hidden")
+        }
+    }
+    public var plusSideTitle: String { t("Имя", "Name") }
+    public func plusSide(_ side: AstraPlusLayout.Side?) -> String {
+        switch side {
+        case nil:
+            return t("По центру", "Center")
+        case .left:
+            return t("Слева", "Left")
+        case .right:
+            return t("Справа", "Right")
+        }
+    }
+    public var plusFontTitle: String { t("Шрифт имени", "Name Font") }
+    public func plusFont(_ font: AstraPlusLayout.Font?) -> String {
+        switch font {
+        case nil:
+            return t("Обычный", "Regular")
+        case .wide:
+            return t("Широкий", "Wide")
+        case .poster:
+            return t("Плакат", "Poster")
+        case .hand:
+            return t("Рукописный", "Handwritten")
+        case .book:
+            return t("Книжный", "Book")
+        case .pixel:
+            return t("Пиксели", "Pixel")
+        }
+    }
+    public var plusEntranceTitle: String { t("Появление имени", "Name Entrance") }
+    public func plusEntrance(_ entrance: AstraPlusLayout.Entrance?) -> String {
+        switch entrance {
+        case nil:
+            return t("Сразу", "At Once")
+        case .type:
+            return t("Печатается", "Typed")
+        case .up:
+            return t("Всплывает", "Floats Up")
+        case .drop:
+            return t("Падает", "Drops In")
+        }
+    }
+    public var plusBackgroundBlack: String { t("Чёрный", "Black") }
     public var plusLookHeader: String { t("ОФОРМЛЕНИЕ", "LOOK") }
     public var plusBadge: String { t("Значок Plus", "Plus Badge") }
     public var plusName: String { t("Цвета имени", "Name Colors") }

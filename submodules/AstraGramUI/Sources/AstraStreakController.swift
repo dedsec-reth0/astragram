@@ -992,7 +992,7 @@ public enum AstraStreakBot {
             }
             media = AstraPlusMedia(id: id, kind: kind, color: Int32(clamping: color.int64Value), crop: crop)
         }
-        return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, tint: (item["tint"] as? NSNumber).map { Int32(clamping: $0.int64Value) }, media: media, effect: item["effect"] as? String, number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
+        return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, tint: (item["tint"] as? NSNumber).map { Int32(clamping: $0.int64Value) }, media: media, effect: item["effect"] as? String, layout: AstraPlusLayout(words: item["layout"] as? [String: Any]), number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
     }
 
     struct SyncResult {
