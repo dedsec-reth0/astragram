@@ -1903,6 +1903,8 @@ plist_fragment(
     <array>
         <string>AremacFS-Regular.otf</string>
         <string>AremacFS-Semibold.otf</string>
+        <string>AstraHand-Regular.ttf</string>
+        <string>AstraPixel-Regular.ttf</string>
     </array>
     <key>UIApplicationSceneManifest</key>
     <dict>

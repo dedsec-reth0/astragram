@@ -159,12 +159,14 @@ public struct AstraPlusLook: Codable, Equatable {
     public var media: AstraPlusMedia?
     /// What drifts over the background (`AstraPlus.effects`).
     public var effect: String?
+    /// Where the avatar, the gifts and the name stand, and how the name is written.
+    public var layout: AstraPlusLayout?
     /// The personal AstraGram number.
     public var number: Int32?
     /// Connected before Plus went on sale. Free, and it does not mean Plus.
     public var isFirst: Bool?
 
-    public init(name: [Int32]? = nil, badge: String? = nil, frame: String? = nil, background: String? = nil, tint: Int32? = nil, media: AstraPlusMedia? = nil, effect: String? = nil, number: Int32? = nil, isFirst: Bool? = nil) {
+    public init(name: [Int32]? = nil, badge: String? = nil, frame: String? = nil, background: String? = nil, tint: Int32? = nil, media: AstraPlusMedia? = nil, effect: String? = nil, layout: AstraPlusLayout? = nil, number: Int32? = nil, isFirst: Bool? = nil) {
         self.name = name
         self.badge = badge
         self.frame = frame
@@ -172,6 +174,7 @@ public struct AstraPlusLook: Codable, Equatable {
         self.tint = tint
         self.media = media
         self.effect = effect
+        self.layout = layout
         self.number = number
         self.isFirst = isFirst
     }
@@ -299,6 +302,9 @@ public enum AstraPlus {
         }
         if let tint = look.tint, tint < 0 || tint > 0xFFFFFF {
             look.tint = nil
+        }
+        if look.layout?.isEmpty == true {
+            look.layout = nil
         }
         return look.isEmpty ? nil : look
     }
