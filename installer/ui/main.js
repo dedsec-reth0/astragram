@@ -43,7 +43,9 @@ function drawPhones() {
 function draw() {
   document.documentElement.lang = state.settings.language;
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t[e.dataset.t];
-  $("language").textContent = t.other;
+  $("language").value = state.settings.language;
+  $("privacy").replaceChildren(...t.privacy.flatMap(([title, text]) => [element("h3", "", title), element("p", "", text)]));
+  $("erase").disabled = state.busy;
   $("release").textContent = state.latest?.title.replace(/^AstraGram /, "") ?? "";
   const email = state.settings.email;
   $("signed-in").hidden = !email;
@@ -180,7 +182,43 @@ function setLanguage(language) {
   invoke("set_language", { language });
   draw();
 }
-$("language").onclick = () => setLanguage(state.settings.language === "ru" ? "en" : "ru");
+$("language").append(...Object.entries(TEXT).map(([language, { name }]) => new Option(name, language)));
+$("language").onchange = () => setLanguage($("language").value);
+
+/** The system's first language the program has. Belarusian and Kazakh get Russian, as on the site. */
+function systemLanguage() {
+  for (const tag of navigator.languages) {
+    const language = tag.slice(0, 2).toLowerCase();
+    if (TEXT[language]) return language;
+    if (language === "be" || language === "kk") return "ru";
+  }
+  return "en";
+}
+
+$("source").onclick = () => invoke("open_link", { name: "code" });
+$("app-policy").onclick = () => invoke("open_link", { name: "privacy" });
+$("show-privacy").onclick = () => $("privacy-dialog").showModal();
+$("privacy-close").onclick = () => $("privacy-dialog").close();
+$("erase").onclick = () => { $("privacy-dialog").close(); $("erase-dialog").showModal(); };
+$("erase-cancel").onclick = () => $("erase-dialog").close();
+$("erase-go").onclick = () => {
+  $("erase-dialog").close();
+  work("sign_in", async () => {
+    await invoke("erase");
+    say(t.erased);
+  });
+};
+
+const read = async (file) => (await fetch(file)).text();
+$("show-license").onclick = async () => {
+  $("license-dialog").showModal();
+  $("license").textContent = await read("license.txt");
+};
+$("license-close").onclick = () => $("license-dialog").close();
+$("third-party").onclick = async () => {
+  $("libraries").hidden = !$("libraries").hidden;
+  $("libraries").textContent ||= await read("licenses.txt");
+};
 
 function answerCode(answer) {
   $("code-dialog").close();
@@ -233,7 +271,7 @@ listen("changed", async () => {
 
 (async () => {
   state.settings = await invoke("get_settings");
-  setLanguage(TEXT[state.settings.language] ? state.settings.language : navigator.language.startsWith("ru") ? "ru" : "en");
+  setLanguage(TEXT[state.settings.language] ? state.settings.language : systemLanguage());
   lookForPhones();
   try {
     state.latest = await invoke("latest_release");

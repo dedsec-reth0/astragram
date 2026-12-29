@@ -20,8 +20,10 @@ pub struct Settings {
     pub installed_build: Option<u64>,
     /// When the signature ends, as last seen on the phone. Seconds since 1970.
     pub expires: Option<u64>,
-    /// "ru" or "en", for the notifications, which the page does not write.
+    /// Of `ui/text/`, for the notifications and the tray menu, which the page does not write: `words.rs`.
     pub language: String,
+    /// Names of the signing keys in the storage, one for each Apple ID, so that they can be erased after a sign-out too.
+    pub keys: Vec<String>,
 }
 
 fn path(app: &AppHandle) -> Result<PathBuf> {

@@ -8,6 +8,7 @@ mod release;
 mod renew;
 mod secrets;
 mod settings;
+mod words;
 
 fn main() {
     app::run();

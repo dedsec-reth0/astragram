@@ -12,7 +12,7 @@ use crate::{
     app::State,
     errors::{AppError, Result},
     phone::{self, Installed, Profile},
-    settings,
+    settings, words,
 };
 
 const DAY: u64 = 86400;
@@ -89,8 +89,7 @@ pub fn remember(app: &AppHandle, udid: &str, installed: &Installed) -> Result<()
     Ok(())
 }
 
-fn notify(app: &AppHandle, russian: &str, english: &str) {
-    let text = if settings::load(app).language == "ru" { russian } else { english };
+fn notify(app: &AppHandle, text: &str) {
     if let Err(e) = app.notification().builder().title("AstraGram Installer").body(text).show() {
         tracing::warn!("notification: {e:?}");
     }
@@ -129,11 +128,7 @@ async fn tick(app: &AppHandle, memory: &mut Memory, now: u64) {
                 if needs_person(e.kind) {
                     *state.paused.lock().unwrap() = true;
                     memory.warned_at = now;
-                    notify(
-                        app,
-                        "Не получилось продлить подпись AstraGram. Открой установщик, там написано, что сделать.",
-                        "The AstraGram signature could not be renewed. Open the installer to see what to do.",
-                    );
+                    notify(app, words::of(&settings.language).renew_failed);
                     let _ = app.emit("renew-failed", e);
                 }
             }
@@ -141,11 +136,7 @@ async fn tick(app: &AppHandle, memory: &mut Memory, now: u64) {
     }
     if expires.is_some() && left(expires) < WARN_BEFORE && now >= memory.warned_at + DAY {
         memory.warned_at = now;
-        notify(
-            app,
-            "Подпись AstraGram скоро закончится. Подключи iPhone к компьютеру и открой установщик.",
-            "The AstraGram signature is about to expire. Connect your iPhone and open the installer.",
-        );
+        notify(app, words::of(&settings.language).ends_soon);
     }
 }
 

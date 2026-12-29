@@ -8,11 +8,11 @@
 </head>
 <body>
 <header>
-  <nav class="glass">
+  <div id="top" class="glass">
     <img src="icon.png" alt="" width="34" height="34">
     <span>Installer</span>
-    <button id="language"></button>
-  </nav>
+    <select id="language" aria-label="Language"></select>
+  </div>
   <h1>AstraGram</h1>
   <p id="release"></p>
 </header>
@@ -50,6 +50,11 @@
   </div>
   <button id="install" class="primary"></button>
   <button id="renew" class="secondary" data-t="renew" hidden></button>
+  <nav id="links">
+    <button id="source" class="link" data-t="source"></button>
+    <button id="show-privacy" class="link" data-t="privacyLink"></button>
+    <button id="show-license" class="link" data-t="licenseLink"></button>
+  </nav>
 </footer>
 
 <dialog id="code-dialog">
@@ -85,7 +90,45 @@
   <button id="update-go" class="link" data-t="updateGo"></button>
 </dialog>
 
+<dialog id="privacy-dialog" class="page">
+  <h2 data-t="privacyTitle"></h2>
+  <div class="scroll" tabindex="0">
+    <p id="privacy-lead" data-t="privacyLead"></p>
+    <div id="privacy"></div>
+    <p data-t="policyDate"></p>
+    <button id="app-policy" class="link" data-t="appPolicy"></button>
+  </div>
+  <button id="privacy-close" class="primary" autofocus data-t="close"></button>
+  <button id="erase" class="link" data-t="erase"></button>
+</dialog>
+
+<dialog id="erase-dialog">
+  <h2 data-t="eraseTitle"></h2>
+  <p data-t="eraseText"></p>
+  <button id="erase-cancel" class="primary" autofocus data-t="cancel"></button>
+  <button id="erase-go" class="link" data-t="erase"></button>
+</dialog>
+
+<dialog id="license-dialog" class="page">
+  <h2 data-t="licenseTitle"></h2>
+  <div class="scroll" tabindex="0">
+    <p data-t="licenseText"></p>
+    <pre id="license"></pre>
+    <button id="third-party" class="link" data-t="thirdParty"></button>
+    <pre id="libraries" hidden></pre>
+  </div>
+  <button id="license-close" class="primary" autofocus data-t="close"></button>
+</dialog>
+
 <script src="text.js"></script>
+<script src="text/ru.js"></script>
+<script src="text/en.js"></script>
+<script src="text/uk.js"></script>
+<script src="text/es.js"></script>
+<script src="text/pt.js"></script>
+<script src="text/de.js"></script>
+<script src="text/fr.js"></script>
+<script src="text/tr.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

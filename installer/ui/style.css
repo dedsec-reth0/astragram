@@ -36,9 +36,9 @@ h1, h2, p { margin: 0; }
 }
 
 header { padding: 12px 20px 16px; text-align: center; }
-nav { display: inline-flex; align-items: center; gap: 10px; padding: 6px; border-radius: 999px; font: 700 15px var(--display); }
-nav img { display: block; border-radius: 9px; }
-#language { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 600 13px var(--body); }
+#top { display: inline-flex; align-items: center; gap: 10px; padding: 6px; border-radius: 999px; font: 700 15px var(--display); }
+#top img { display: block; border-radius: 9px; }
+#language { height: 34px; padding: 0 8px; cursor: pointer; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 600 13px var(--body); }
 #language:hover { background: rgba(255, 255, 255, .07); color: #fff; }
 h1 { margin-top: 12px; font: 800 clamp(64px, 17.5vw, 96px)/1 var(--display); letter-spacing: -.06em; }
 #release { min-height: 1.45em; margin-top: 4px; color: var(--muted); }
@@ -81,6 +81,9 @@ button:disabled, input:disabled { opacity: .45; cursor: default; }
 
 footer { padding: 6px 16px 16px; }
 #renew { margin-top: 8px; }
+#links { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 18px; margin-top: 10px; }
+#links .link { color: var(--muted); font-size: 13px; text-decoration: none; }
+#links .link:hover { color: #fff; }
 #progress, #message { margin: 0 6px 14px; }
 .bar { height: 4px; margin-top: 10px; overflow: hidden; background: rgba(255, 255, 255, .14); border-radius: 2px; }
 .bar i { display: block; width: 0; height: 100%; background: #fff; border-radius: 2px; transition: width .2s; }
@@ -95,6 +98,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 dialog h2 { font-size: 24px; }
 dialog p { margin-bottom: 18px; color: var(--muted); }
 dialog .link { display: block; margin: 14px auto 0; }
+.page[open] { display: flex; flex-direction: column; width: min(560px, calc(100vw - 32px)); height: calc(100vh - 32px); max-height: 760px; }
+.scroll { flex: 1; overflow-y: auto; margin: 0 -10px 16px; padding: 0 10px; user-select: text; }
+.scroll p, .scroll pre { margin: 0 0 14px; max-height: none; }
+.scroll .link { margin: 0 0 14px; text-align: left; }
+#privacy-lead { color: var(--text); font-size: 16px; }
+h3 { margin: 0 0 4px; font: 650 15px/1.3 var(--body); }
+.page > .link { flex: none; }
+.page > .primary { flex: none; }
 #code { height: 58px; text-align: center; font-size: 26px; letter-spacing: .3em; }
 #certificates .secondary, #numbers .link { margin-top: 8px; }
 

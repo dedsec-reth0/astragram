@@ -17,7 +17,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::{
     errors::{AppError, Result},
-    settings,
+    settings::{self, Settings},
 };
 
 const KEYCHAIN: &str = "AstraGram Installer";
@@ -77,6 +77,38 @@ pub fn storage(app: &AppHandle) -> Result<Box<dyn SideloadingStorage>> {
     }
     let dir = app.path().app_config_dir().map_err(|e| AppError::new("files", e))?;
     Ok(Box::new(Files(dir.join("private"))))
+}
+
+/// The name isideload stores the signing key of an Apple ID under.
+pub fn key_name(email: &str) -> String {
+    format!("{}/key", hex::encode(Sha256::digest(email)))
+}
+
+/// Deletes everything the program has put on this computer. The certificate stays at Apple.
+pub fn erase(app: &AppHandle) -> Result<()> {
+    let settings = settings::load(app);
+    if let Some(email) = &settings.email {
+        forget_password(app, email)?;
+    }
+    let storage = storage(app)?;
+    for key in settings.keys.iter().map(String::as_str).chain([isideload::anisette::remote_v3::ANISETTE_STATE_KEY]) {
+        storage.delete(key)?;
+    }
+    let files = |e: std::io::Error| AppError::new("files", e);
+    let paths = app.path();
+    for dir in [paths.app_config_dir().map(|d| d.join("private")), paths.app_cache_dir().map(|d| d.join("ipa"))] {
+        match std::fs::remove_dir_all(dir.map_err(|e| AppError::new("files", e))?) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(files(e)),
+            _ => {}
+        }
+    }
+    // The log in use stays open until the program quits, so it is emptied too.
+    for log in paths.app_log_dir().ok().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        std::fs::File::create(log.path()).map_err(files)?;
+        let _ = std::fs::remove_file(log.path());
+    }
+    settings::update(app, |s| *s = Settings { language: s.language.clone(), ..Settings::default() })?;
+    Ok(())
 }
 
 /// Differs between builds on a Mac, never on Windows.
@@ -160,6 +192,12 @@ pub fn at_start(app: &AppHandle) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_name_is_the_one_isideload_uses() {
+        let hash = "973dfe463ec85785f5f95af5ba3906eedb2d931c24e69824a89ea65dba4e813b";
+        assert_eq!(key_name("test@example.com"), format!("{hash}/key"));
+    }
 
     #[test]
     fn private_files_keep_what_they_are_given_and_only_for_this_user() {

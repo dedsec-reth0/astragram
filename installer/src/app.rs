@@ -19,7 +19,7 @@ use crate::{
     phone::{self, Installed, Phone},
     release, renew,
     settings::{self, Settings},
-    secrets,
+    secrets, words,
 };
 
 #[derive(Default)]
@@ -91,6 +91,10 @@ async fn sign_in(app: AppHandle, state: tauri::State<'_, State>, email: String, 
     let saved = if auto_renew { secrets::save_password(&app, &email, &password) } else { secrets::forget_password(&app, &email) };
     let auto_renew = auto_renew && saved.is_ok();
     settings::update(&app, |s| {
+        let key = secrets::key_name(&email);
+        if !s.keys.contains(&key) {
+            s.keys.push(key);
+        }
         s.email = Some(email);
         s.auto_renew = auto_renew;
     })?;
@@ -111,6 +115,16 @@ async fn sign_out(app: AppHandle, state: tauri::State<'_, State>) -> Result<()> 
         s.auto_renew = false;
     })?;
     set_autostart(&app, false)
+}
+
+/// Everything but the language. The iPhone and the certificate at Apple are left alone.
+#[tauri::command]
+async fn erase(app: AppHandle, state: tauri::State<'_, State>) -> Result<()> {
+    let mut slot = state.session.lock().await;
+    set_autostart(&app, false)?;
+    secrets::erase(&app)?;
+    *slot = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -194,7 +208,8 @@ fn open_link(app: AppHandle, name: String) -> Result<()> {
         "itunes" => "https://apple.co/ms",
         "unlock" => "https://iforgot.apple.com/",
         "channel" => "https://t.me/astragram_news",
-        "code" => "https://github.com/dedsec-reth0/astragram",
+        "code" => "https://github.com/dedsec-reth0/astragram/tree/claude/desktop-installer/installer",
+        "privacy" => "https://dedsec-reth0.github.io/astragram/privacy/",
         _ => return Err(AppError::new("other", "unknown link")),
     };
     app.opener().open_url(url, None::<&str>).map_err(|e| AppError::new("other", e))
@@ -223,8 +238,8 @@ fn start_logging(app: &AppHandle) {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let russian = settings::load(app).language == "ru";
-    let (open, quit) = if russian { ("Открыть", "Выйти") } else { ("Open", "Quit") };
+    let words = words::of(&settings::load(app).language);
+    let (open, quit) = (words.open, words.quit);
     let open = MenuItem::with_id(app, "open", open, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
     let mut tray = TrayIconBuilder::new()
@@ -288,6 +303,7 @@ pub fn run() {
             latest_release,
             sign_in,
             sign_out,
+            erase,
             answer_code,
             answer_certificates,
             install_app,
