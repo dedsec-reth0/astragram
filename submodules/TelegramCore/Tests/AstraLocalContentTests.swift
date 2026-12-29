@@ -133,6 +133,15 @@ final class AstraLocalContentTests: XCTestCase {
         }))
         try self.store(text: "Shop\n• milk\n• bread", attributes: [])
         XCTAssertEqual((try self.message().media.first as? TelegramMediaTodo)?.completions, [completion])
+
+        // The editor returns the items alone: what is left of them stays checked off.
+        let edited = TelegramMediaTodo(flags: [], text: "Shop 2", textEntities: [], items: [self.todo.items[0], TelegramMediaTodo.Item(text: "eggs", entities: [], id: 3)])
+        XCTAssertTrue(try self.value(self.postbox.transaction { transaction in
+            AstraLocalContent.beginEdit(transaction: transaction, accountPeerId: accountPeerId, messageId: messageId, text: "", media: .update(.standalone(media: edited)), entities: nil) != nil
+        }))
+        try self.store(text: "Shop 2\n• milk\n• eggs", attributes: [])
+        let _ = try self.value(self.postbox.transaction { AstraLocalContent.endEdit(transaction: $0, messageId: messageId, unchanged: false) })
+        XCTAssertEqual(try self.message().media.first as? TelegramMediaTodo, edited.withUpdated(completions: [completion]))
     }
 
     /// An edit's answer brings the new text while the message still has the old content.

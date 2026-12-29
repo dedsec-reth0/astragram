@@ -221,11 +221,13 @@ enum AstraLocalContent {
         let current = self.stored(message.attributes)
         var result = Edit(text: text, media: media, entities: entities)
         let content: AstraLocalContentMessageAttribute
-        if current?.todo != nil {
+        if let currentTodo = current?.todo {
             // A checklist the server has as a list.
-            guard case let .update(reference) = media, let todo = reference.media as? TelegramMediaTodo else {
+            guard case let .update(reference) = media, var todo = reference.media as? TelegramMediaTodo else {
                 return nil
             }
+            // AstraGram: the editor gives the items without what is done; with Telegram's own checklists the server keeps that.
+            todo = todo.withUpdated(completions: currentTodo.completions.filter { completion in todo.items.contains(where: { $0.id == completion.id }) })
             content = AstraLocalContentMessageAttribute(accountPeerId: accountPeerId, text: self.plainText(todo), emoji: [], todo: todo)
             result = Edit(text: content.text, media: .keep, entities: nil)
         } else if let updated = self.content(accountPeerId: accountPeerId, text: text, attributes: entities.map { [$0] } ?? [], media: []) {
