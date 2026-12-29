@@ -743,6 +743,10 @@ public final class BusinessLinksSetupScreen: ViewControllerComponentContainer {
             if let settings {
                 displayPhone = settings.phoneDiscoveryEnabled
             }
+            // AstraGram: a link of the real number would tell the number the user hid or put another in place of.
+            if AstraOwnProfile.hidesRealPhone(accountPeerId: context.account.peerId) {
+                displayPhone = false
+            }
             
             return InitialData(
                 accountPeer: accountPeer,

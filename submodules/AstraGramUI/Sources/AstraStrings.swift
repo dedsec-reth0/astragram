@@ -931,6 +931,7 @@ public struct AstraStrings {
     func giftShareText(_ gift: String) -> String { t("🎁 Мой подарок в AstraGram: \(gift)\nЭто подарок приложения AstraGram, его видно там в моём профиле", "🎁 My gift in AstraGram: \(gift)\nIt is a gift of the AstraGram app, shown there on my profile") }
     // The cards of the operations, the usernames, the check mark and the awards.
     var cardOperation: String { t("Операция", "Transaction") }
+    var cardGift: String { t("Подарок", "Gift") }
     var cardService: String { t("Сервис", "Service") }
     func moneyDice(isWin: Bool) -> String { isWin ? t("Выигрыш в кубик", "Dice Winnings") : t("Ставка на кубик", "Dice Stake") }
     func gramNeeded(_ amount: String) -> String { t("Не хватает \(amount) Gram", "\(amount) Gram Needed") }

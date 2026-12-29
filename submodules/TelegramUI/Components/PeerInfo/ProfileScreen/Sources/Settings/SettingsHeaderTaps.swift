@@ -20,17 +20,19 @@ extension SettingsScreen {
         }
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         var actions: [ContextMenuAction] = []
-        if let phone = user.phone, !phone.isEmpty {
+        // AstraGram: what the line under the name shows: the made-up number, none when it is hidden.
+        let accountPeerId = self.context.account.peerId
+        if let phone = AstraOwnProfile.phoneToCopy(real: user.phone, accountPeerId: accountPeerId, format: { formatPhoneNumber(context: self.context, number: $0) }) {
             actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
                 guard let self else {
                     return
                 }
-                UIPasteboard.general.string = formatPhoneNumber(context: self.context, number: phone)
+                UIPasteboard.general.string = phone
                 let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
                 self.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
             }))
         }
-        if let username = user.addressName, !username.isEmpty {
+        if let username = user.addressName.flatMap({ $0.isEmpty ? nil : $0 }) ?? AstraOwnProfile.values(accountPeerId: accountPeerId).usernames?.first {
             actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyUsername, accessibilityLabel: presentationData.strings.Settings_CopyUsername), action: { [weak self] in
                 UIPasteboard.general.string = "@\(username)"
                 guard let self else {

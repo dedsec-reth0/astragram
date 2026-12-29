@@ -711,13 +711,9 @@ final class GiftsListView: UIView {
                                             self.reorderedReferences = reorderedReferences
                                         }
                                     }
-                                } else if product.astraIsVisual {
-                                    // AstraGram: a visual gift opens Telegram's gift screen on its own, with AstraGram's
-                                    // action (take it off, give one like it) in place of the purchase buttons.
-                                    self.astraOpenVisualGift(product)
                                 } else {
-                                    let allSubjects: [GiftViewScreen.Subject] = (self.starsProducts ?? []).filter { !$0.astraIsVisual }.map { .profileGift(self.peerId, $0) }
-                                    let index = self.starsProducts?.filter({ !$0.astraIsVisual }).firstIndex(where: { $0 == product }) ?? 0
+                                    let allSubjects: [GiftViewScreen.Subject] = (self.starsProducts ?? []).map { .profileGift(self.peerId, $0) }
+                                    let index = self.starsProducts?.firstIndex(where: { $0 == product }) ?? 0
                                     
                                     var dismissImpl: (() -> Void)?
                                     let controller = GiftViewScreen(
@@ -819,6 +815,16 @@ final class GiftsListView: UIView {
                                                 let controller = self.context.sharedContext.makeStorySharingScreen(context: self.context, subject: .gift(uniqueGift), parentController: parentController)
                                                 parentController.push(controller)
                                             }
+                                        },
+                                        // AstraGram: its gifts are pages among Telegram's, with AstraGram's action (manage
+                                        // it, give one like it) in place of the purchase buttons.
+                                        customActionForSubject: { [context = self.context, peerId = self.peerId, weak self] subject in
+                                            guard case let .profileGift(_, item) = subject, item.astraIsVisual else {
+                                                return nil
+                                            }
+                                            return astraCustomAction(context: context, peerId: peerId, item: item, push: { [weak self] controller in
+                                                self?.parentController?.push(controller)
+                                            })
                                         }
                                     )
                                     dismissImpl = { [weak controller] in
@@ -1202,14 +1208,7 @@ private extension ProfileGiftsContext.State.StarGift {
         guard self.astraIsVisual else {
             return nil
         }
-        let giftId: Int64
-        switch self.gift {
-        case let .generic(gift):
-            giftId = gift.id
-        case let .unique(gift):
-            giftId = gift.giftId
-        }
-        return .slug(slug: "astra_\(giftId)_\(self.date)_\(self.fromPeer?.id.toInt64() ?? 0)")
+        return .slug(slug: self.astraItemId)
     }
 }
 
@@ -1436,16 +1435,25 @@ extension GiftsListView {
     }
 }
 
-private func astraOpenVisualGiftScreen(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void) {
+private func astraCustomAction(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void) -> GiftViewScreen.CustomAction? {
     let action = astraVisualGiftAction(context: context, peerId: peerId, item: item, push: push, open: { item in
         astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
     })
+    return action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note, price: $0.price, openPrice: $0.openPrice) }
+}
+
+private func astraOpenVisualGiftScreen(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void) {
     let controller = GiftViewScreen(
         context: context,
         subject: .profileGift(peerId, item),
-        customAction: action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note, price: $0.price) }
+        customAction: astraCustomAction(context: context, peerId: peerId, item: item, push: push)
     )
     push(controller)
+}
+
+/// AstraGram: a gift a profile lists opens from elsewhere on it (by the avatar).
+public func astraOpenProfileGift(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void) {
+    astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
 }
 
 /// AstraGram: one's own AstraGram gift from the Money screen opens the gift's screen, as from the profile.

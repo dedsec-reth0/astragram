@@ -416,6 +416,13 @@ private final class GiftViewSheetContent: CombinedComponent {
         
         private let getController: () -> ViewController?
         
+        /// AstraGram: what the page opened with, by which its own action is found (`subject` changes with an upgrade).
+        private let astraInitialSubject: GiftViewScreen.Subject
+        
+        var astraCustomAction: GiftViewScreen.CustomAction? {
+            return (self.getController() as? GiftViewScreen)?.astraCustomAction(subject: self.astraInitialSubject)
+        }
+        
         private var disposable: Disposable?
         var initialized = false
         
@@ -490,6 +497,7 @@ private final class GiftViewSheetContent: CombinedComponent {
         ) {
             self.context = context
             self.subject = subject
+            self.astraInitialSubject = subject
             self.animateOut = animateOut
             self.getController = getController
             
@@ -600,7 +608,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                         peerIds.append(releasedBy)
                     }
                     // AstraGram: a visual gift's free upgrade spins through the same preview.
-                    let astraUpgrades = (getController() as? GiftViewScreen)?.customAction?.upgrade != nil
+                    let astraUpgrades = self.astraCustomAction?.upgrade != nil
                     if astraUpgrades {
                         self.upgradePreviewDisposable.add((astraVisualGiftUpgradePreview(context: context, gift: gift)
                         |> deliverOnMainQueue).start(next: { [weak self] upgradePreview in
@@ -2517,7 +2525,7 @@ private final class GiftViewSheetContent: CombinedComponent {
             let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
             
             // AstraGram: a visual gift's own menu.
-            if let customAction = controller.customAction, !customAction.menu.isEmpty {
+            if let customAction = self.astraCustomAction, !customAction.menu.isEmpty {
                 var menu = customAction.menu
                 if customAction.upgrade != nil, case .unique = arguments.gift {
                     menu = customAction.menuAfterUpgrade
@@ -4564,7 +4572,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                 } else if upgraded {
                     descriptionText = strings.Gift_View_UpgradedDescription
                 } else if incoming {
-                    if (controller() as? GiftViewScreen)?.customAction?.upgrade != nil {
+                    if state.astraCustomAction?.upgrade != nil {
                         // AstraGram: a visual gift can always be upgraded.
                         descriptionText = strings.Gift_View_UpgradeDescription
                     } else if let _ = upgradeStars {
@@ -5365,7 +5373,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                 }
                 
                 // AstraGram: a visual gift (it has a custom action) offers only its own wearing.
-                let astraCustomAction = (controller() as? GiftViewScreen)?.customAction
+                let astraCustomAction = state.astraCustomAction
                 if let uniqueGift {
                     if let astraCustomAction, let astraWear = astraCustomAction.wear {
                     let buttonHeight = headerButtonHeight
@@ -5859,14 +5867,34 @@ private final class GiftViewSheetContent: CombinedComponent {
                         )
                     ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)
                     
-                    if let price = (controller() as? GiftViewScreen)?.customAction?.price {
+                    if let astraCustomAction = state.astraCustomAction, let price = astraCustomAction.price {
                         // AstraGram: the price the user set for their own AstraGram gift; it names AstraGram itself.
+                        let priceText = AnyComponent<Empty>(MultilineTextComponent(text: .plain(NSAttributedString(string: price, font: tableFont, textColor: tableTextColor))))
+                        let priceComponent: AnyComponent<Empty>
+                        if let openPrice = astraCustomAction.openPrice {
+                            // As beside Telegram's value.
+                            priceComponent = AnyComponent(HStack([
+                                AnyComponentWithIdentity(id: AnyHashable(0), component: priceText),
+                                AnyComponentWithIdentity(id: AnyHashable(1), component: AnyComponent(Button(
+                                    content: AnyComponent(ButtonContentComponent(
+                                        context: component.context,
+                                        text: strings.Gift_Unique_LearnMore,
+                                        color: theme.list.itemAccentColor
+                                    )),
+                                    action: { [weak state] in
+                                        openPrice({
+                                            state?.dismiss(animated: true)
+                                        })
+                                    }
+                                )))
+                            ], spacing: 4.0))
+                        } else {
+                            priceComponent = priceText
+                        }
                         tableItems.insert(.init(
                             id: "astraPrice",
                             title: strings.Gift_Unique_Value,
-                            component: AnyComponent(
-                                MultilineTextComponent(text: .plain(NSAttributedString(string: price, font: tableFont, textColor: tableTextColor)))
-                            )
+                            component: priceComponent
                         ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)
                     }
                     
@@ -6174,7 +6202,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                                     controller.openChatTheme?()
                                 } else if let addressToOpen {
                                     state?.openAddress(addressToOpen)
-                                } else if let customAction = (controller() as? GiftViewScreen)?.customAction {
+                                } else if let customAction = state?.astraCustomAction {
                                     // AstraGram: a visual gift is hidden through AstraGram's server.
                                     customAction.setHidden?(!toggledSavedToProfile)
                                     state?.dismiss(animated: true)
@@ -6200,7 +6228,7 @@ private final class GiftViewSheetContent: CombinedComponent {
             }
             
             // AstraGram: a visual gift says so, an upgraded one too (it looks like Telegram's otherwise).
-            if let note = (controller() as? GiftViewScreen)?.customAction?.note, !showUpgradePreview, !showWearPreview {
+            if let note = state.astraCustomAction?.note, !showUpgradePreview, !showWearPreview {
                 let astraNote = astraNote.update(
                     component: MultilineTextComponent(
                         text: .plain(NSAttributedString(string: note, font: Font.regular(13.0), textColor: theme.list.itemSecondaryTextColor)),
@@ -6228,7 +6256,8 @@ private final class GiftViewSheetContent: CombinedComponent {
                         
             let buttonComponent: ButtonComponent
             var buttonTransition = context.transition
-            if let controller = controller() as? GiftViewScreen, let customAction = controller.customAction {
+            // While an upgrade is revealed, the button skips it, as Telegram's (the next branch).
+            if let customAction = state.astraCustomAction, !state.canSkip {
                 // AstraGram: once upgraded, the button only closes the screen.
                 let upgraded = customAction.upgrade != nil && uniqueGift != nil
                 buttonComponent = ButtonComponent(
@@ -6237,7 +6266,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                             id: AnyHashable(upgraded ? "custom_done" : "custom"),
                             component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: upgraded ? strings.Common_Done : customAction.title, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
                         ),
-                        isEnabled: !state.canSkip,
+                        isEnabled: true,
                         displaysProgress: state.inProgress,
                         action: { [weak state] in
                             if let state {
@@ -6798,7 +6827,7 @@ private final class GiftViewSheetContent: CombinedComponent {
             
             var rightControlItems: [GlassControlGroupComponent.Item] = []
             // AstraGram: a visual gift has none of Telegram's menu (sharing, crafting, selling).
-            let astraIsVisualGift = (controller() as? GiftViewScreen)?.customAction != nil
+            let astraIsVisualGift = state.astraCustomAction != nil
             if uniqueGift != nil && !showWearPreview && !isDismantled && !astraIsVisualGift {
                 if let _ = component.subject.arguments?.canCraftDate {
                     rightControlItems.append(GlassControlGroupComponent.Item(
@@ -6824,7 +6853,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                     }
                 ))
             }
-            if astraIsVisualGift, let customAction = (controller() as? GiftViewScreen)?.customAction, !customAction.menu.isEmpty, !state.canSkip, !state.inProgress {
+            if let customAction = state.astraCustomAction, !customAction.menu.isEmpty, !state.canSkip, !state.inProgress {
                 rightControlItems.append(GlassControlGroupComponent.Item(
                     id: AnyHashable("more"),
                     content: .animation("anim_morewide"),
@@ -7594,6 +7623,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         public let note: String?
         /// AstraGram: the price the user set for the gift, shown in its table (nil: none).
         public let price: String?
+        /// AstraGram: a tap beside the price; it takes what closes the gift's screen.
+        public let openPrice: ((@escaping () -> Void) -> Void)?
         
         public struct MenuItem {
             public let title: String
@@ -7609,8 +7640,9 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             }
         }
         
-        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil, price: String? = nil) {
+        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil, price: String? = nil, openPrice: ((@escaping () -> Void) -> Void)? = nil) {
             self.price = price
+            self.openPrice = openPrice
             self.title = title
             self.action = action
             self.wear = wear
@@ -7678,6 +7710,22 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     fileprivate let shareStory: ((StarGift.UniqueGift) -> Void)?
     fileprivate let openChatTheme: (() -> Void)?
     fileprivate let customAction: CustomAction?
+    /// AstraGram: the action of each page of a list with AstraGram gifts among Telegram's (nil: a Telegram gift).
+    private let customActionForSubject: ((GiftViewScreen.Subject) -> CustomAction?)?
+    private var customActionsById: [AnyHashable: CustomAction] = [:]
+    
+    fileprivate func astraCustomAction(subject: GiftViewScreen.Subject) -> CustomAction? {
+        guard let customActionForSubject = self.customActionForSubject, case let .profileGift(_, gift) = subject, gift.astraIsVisual else {
+            return self.customAction
+        }
+        let id = GiftViewScreen.pagerItemId(subject: subject, index: 0)
+        if let current = self.customActionsById[id] {
+            return current
+        }
+        let action = customActionForSubject(subject)
+        self.customActionsById[id] = action
+        return action
+    }
     
     public var disposed: () -> Void = {}
     /// An on-chain lot was bought from this page (the wallet has sent the transaction): the screen that listed it
@@ -7705,7 +7753,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         togglePinnedToTop: ((StarGiftReference, Bool) -> Bool)? = nil,
         shareStory: ((StarGift.UniqueGift) -> Void)? = nil,
         openChatTheme: (() -> Void)? = nil,
-        customAction: CustomAction? = nil
+        customAction: CustomAction? = nil,
+        customActionForSubject: ((GiftViewScreen.Subject) -> CustomAction?)? = nil
     ) {
         self.context = context
         self.subject = subject
@@ -7724,6 +7773,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         self.shareStory = shareStory
         self.openChatTheme = openChatTheme
         self.customAction = customAction
+        self.customActionForSubject = customActionForSubject
         
         if case let .unique(gift) = subject.arguments?.gift, gift.resellForTonOnly {
             self.balanceCurrency = .ton
@@ -7819,6 +7869,9 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             if let reference = starGift.reference {
                 return reference.stringValue
             }
+            if starGift.astraIsVisual {
+                return starGift.astraItemId
+            }
         case let .uniqueGift(gift, _):
             return gift.slug
         default:
@@ -7829,8 +7882,15 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     
     private static func pagerItems(subjects: [GiftViewScreen.Subject]) -> [GiftPagerComponent.Item] {
         var items: [GiftPagerComponent.Item] = []
+        var ids = Set<AnyHashable>()
         for i in 0 ..< subjects.count {
-            items.append(GiftPagerComponent.Item(id: GiftViewScreen.pagerItemId(subject: subjects[i], index: i), subject: subjects[i]))
+            var id = GiftViewScreen.pagerItemId(subject: subjects[i], index: i)
+            if !ids.insert(id).inserted, case let .profileGift(_, gift) = subjects[i], gift.astraIsVisual {
+                // Two of the same AstraGram gift got in one second.
+                id = "\(gift.astraItemId)_\(i)"
+                ids.insert(id)
+            }
+            items.append(GiftPagerComponent.Item(id: id, subject: subjects[i]))
         }
         return items
     }

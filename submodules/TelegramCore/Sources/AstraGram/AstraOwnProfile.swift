@@ -255,6 +255,30 @@ public enum AstraOwnProfile {
         return values
     }
 
+    /// Whether the account's real number stays off its own screens and links: the user put another in its place, or hid it.
+    public static func hidesRealPhone(accountPeerId: PeerId) -> Bool {
+        return AstraOwnProfile.hidesRealPhone(custom: AstraOwnProfile.values(accountPeerId: accountPeerId).phone, isHidden: AstraGramSettings.current.hideOwnPhone)
+    }
+
+    static func hidesRealPhone(custom: String?, isHidden: Bool) -> Bool {
+        return custom != nil || isHidden
+    }
+
+    /// The number the account's own screens copy: the made-up one as typed, else the real one unless it is hidden.
+    public static func phoneToCopy(real: String?, accountPeerId: PeerId, format: (String) -> String) -> String? {
+        return AstraOwnProfile.phoneToCopy(real: real, custom: AstraOwnProfile.values(accountPeerId: accountPeerId).phone, isHidden: AstraGramSettings.current.hideOwnPhone, format: format)
+    }
+
+    static func phoneToCopy(real: String?, custom: String?, isHidden: Bool, format: (String) -> String) -> String? {
+        if let custom {
+            return custom
+        }
+        guard !isHidden, let real, !real.isEmpty else {
+            return nil
+        }
+        return format(real)
+    }
+
     public static func update(accountPeerId: PeerId, _ f: (inout AstraOwnProfileValues) -> Void) {
         let previous = AstraOwnProfile.values(accountPeerId: accountPeerId)
         var values = previous

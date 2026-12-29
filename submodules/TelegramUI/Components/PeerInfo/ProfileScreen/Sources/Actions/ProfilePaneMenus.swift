@@ -12,6 +12,7 @@ import PeerInfoPaneNode
 import PeerInfoVisualMediaPaneNode
 import PeerInfoCommon
 import ProfileModel
+import AstraGramUI
 
 /// The bar keys' menus and the media calendar (report K §2.1, §3.2–§3.3): Media's More (zoom, calendar, content), Gifts'
 /// Sort (sorting, filters, a collection's link), the calendar with its day previews, and the fast-scrolling tooltip.
@@ -355,7 +356,7 @@ final class ProfilePaneMenus: ProfileActionHandler {
             canManage = true
         }
         let isCollection = giftsContext.collectionId != nil
-        let menuState: Signal<(ProfileGiftsContext.Filters, ProfileGiftsContext.Sorting, Bool), NoError> = giftsContext.state
+        let menuState: Signal<(ProfileGiftsContext.Filters, ProfileGiftsContext.Sorting, Bool), NoError> = astraVisualGiftsState(context: self.context, peerId: data.peer?.id ?? self.context.account.peerId, collectionId: giftsContext.collectionId, state: giftsContext.state)
         |> map { state -> (ProfileGiftsContext.Filters, ProfileGiftsContext.Sorting, Bool) in
             // Reorder: pinned gifts, or a collection (PGM:37-47).
             return (state.filter, state.sorting, state.gifts.contains(where: { $0.pinnedToTop }) || isCollection)

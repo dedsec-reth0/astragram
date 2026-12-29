@@ -149,26 +149,31 @@ private final class SheetContent: CombinedComponent {
             var index = 0
             var nextOriginX = itemsSideInset
             for gift in component.pinnedGifts {
-                guard case let .unique(uniqueGift) = gift.gift else {
-                    continue
-                }
                 var alpha: CGFloat = 1.0
-                var displayGift = uniqueGift
+                var displayGift = gift.gift
                 if let selectedGift = state.selectedGift {
                     alpha = selectedGift == gift.reference ? 1.0 : 0.5
                     if selectedGift == gift.reference {
-                        if case let .unique(uniqueGift) = component.gift.gift {
-                            displayGift = uniqueGift
-                        }
+                        displayGift = component.gift.gift
                     }
                 }
                 
-                var ribbonColor: GiftItemComponent.Ribbon.Color = .blue
-                for attribute in displayGift.attributes {
-                    if case let .backdrop(_, _, innerColor, outerColor, _, _, _) = attribute {
-                        ribbonColor = .custom(outerColor, innerColor)
-                        break
+                let subject: GiftItemComponent.Subject
+                var ribbon: GiftItemComponent.Ribbon?
+                switch displayGift {
+                case let .unique(uniqueGift):
+                    var ribbonColor: GiftItemComponent.Ribbon.Color = .blue
+                    for attribute in uniqueGift.attributes {
+                        if case let .backdrop(_, _, innerColor, outerColor, _, _, _) = attribute {
+                            ribbonColor = .custom(outerColor, innerColor)
+                            break
+                        }
                     }
+                    subject = .uniqueGift(gift: uniqueGift, price: nil)
+                    ribbon = GiftItemComponent.Ribbon(text: "#\(uniqueGift.number)", font: .monospaced, color: ribbonColor)
+                case let .generic(genericGift):
+                    // AstraGram: its ordinary gifts can be pinned too.
+                    subject = .starGift(gift: genericGift, price: "")
                 }
                 
                 let inset: CGFloat = 2.0
@@ -181,8 +186,8 @@ private final class SheetContent: CombinedComponent {
                                         context: component.context,
                                         theme: theme,
                                         strings: strings,
-                                        subject: .uniqueGift(gift: displayGift, price: nil),
-                                        ribbon: GiftItemComponent.Ribbon(text: "#\(displayGift.number)", font: .monospaced, color: ribbonColor),
+                                        subject: subject,
+                                        ribbon: ribbon,
                                         mode: .grid
                                     )
                                 ),
