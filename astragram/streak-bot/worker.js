@@ -1448,13 +1448,14 @@ async function handleSuccessfulPayment(env, message) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // AstraGram Plus: a look other AstraGram users see, sold for Telegram Stars by the month (Telegram renews it) or
-// forever. Off until the admin sends /plus on; the admin can buy before that, to try it. The app only draws what this
+// for a year, once. "Forever" was sold for a few minutes at the launch and is given by the admin. Off until the admin sends /plus on; the admin can buy before that, to try it. The app only draws what this
 // server says: the app's code is open, so a check there would stop nobody.
 const PLUS_MONTH = 100;
-const PLUS_FOREVER_EARLY = 250;
-const PLUS_FOREVER = 500;
+const PLUS_YEAR_EARLY = 250;
+const PLUS_YEAR = 500;
 const PLUS_EARLY_BUYERS = 50;
 const PLUS_PERIOD = 30 * 86400;     // the only period Telegram allows
+const PLUS_YEAR_LENGTH = 365 * 86400;
 const PLUS_GRACE = 12 * 3600;       // the renewal's payment may come a little after the month's end
 const PLUS_RENEW_EARLY = 2 * 86400; // a payment this close to the end is a renewal, not a second subscription
 const PLUS_REFUND_DAYS = 3;
@@ -1462,19 +1463,25 @@ const PLUS_KEEP = 30 * 86400;       // how long the number and the look wait for
 const PLUS_PAYMENT_KEEP_DAYS = 365;  // ended months
 const PLUS_NUMBER_MAX = 999999;
 const PLUS_GIFTS_NOTICE = 30 * 86400; // showing gifts stays free this long after /plus gifts on
-const PLUS_PAYLOAD = /^plus:(month|forever):(\d+)$/;
+const PLUS_PAYLOAD = /^plus:(month|year|forever):(\d+)$/;
 
 async function plusOnSale(env, tgId) {
   return isAdmin(tgId) || (await kvGet(env, 'plus_sales')) === '1';
 }
 
 async function plusPrices(env) {
-  const sold = (await env.DB.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE kind = 'forever' AND refunded = 0").first()).c;
+  const sold = (await env.DB.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE kind IN ('year', 'forever') AND refunded = 0").first()).c;
   const early = Math.max(0, PLUS_EARLY_BUYERS - sold);
-  return { month: PLUS_MONTH, forever: early > 0 ? PLUS_FOREVER_EARLY : PLUS_FOREVER, foreverLater: PLUS_FOREVER, early };
+  const year = early > 0 ? PLUS_YEAR_EARLY : PLUS_YEAR;
+  // `forever`, `early`: for 1.0.117 and older, which show no prices without the first and praise "forever" by the second.
+  return { month: PLUS_MONTH, year, yearLater: PLUS_YEAR, yearEarly: early, forever: year, foreverLater: PLUS_YEAR, early: 0 };
 }
 
 const plusActive = (row, t) => Boolean(row && (row.forever || row.until + PLUS_GRACE > t));
+
+// A year is running with more than a month to go: there is nothing to buy yet.
+const plusPaidAhead = (row, t) => Boolean(row && !row.forever && row.until > t + PLUS_PERIOD + 86400);
+const plusDate = (until) => new Date(until * 1000).toISOString().slice(0, 10).split('-').reverse().join('.');
 
 async function plusRow(env, tgId) {
   const row = await env.DB.prepare('SELECT * FROM plus WHERE tg_id = ?').bind(tgId).first();
@@ -1520,12 +1527,12 @@ async function plusRefund(env, tgId, payment, mark, t) {
 }
 
 function plusInvoice(env, kind, stars, ru) {
-  const title = kind === 'month' ? (ru ? 'AstraGram Plus на месяц' : 'AstraGram Plus, monthly') : (ru ? 'AstraGram Plus навсегда' : 'AstraGram Plus forever');
+  const title = kind === 'month' ? (ru ? 'AstraGram Plus на месяц' : 'AstraGram Plus, monthly') : (ru ? 'AstraGram Plus на 12 месяцев' : 'AstraGram Plus for 12 months');
   return tg(env, 'createInvoiceLink', {
     title,
     description: ru
-      ? `Оформление профиля, которое видят пользователи AstraGram. В обычном Telegram его не видно.${kind === 'month' ? ' Продлевается каждые 30 дней, отключить можно в любой момент.' : ''}`
-      : `A profile look that AstraGram users see. It does not show in the regular Telegram app.${kind === 'month' ? ' Renews every 30 days, cancel at any time.' : ''}`,
+      ? `Оформление профиля, которое видят пользователи AstraGram. В обычном Telegram его не видно.${kind === 'month' ? ' Продлевается каждые 30 дней, отключить можно в любой момент.' : ' Сам не продлевается.'}`
+      : `A profile look that AstraGram users see. It does not show in the regular Telegram app.${kind === 'month' ? ' Renews every 30 days, cancel at any time.' : ' Does not renew by itself.'}`,
     payload: `plus:${kind}:${stars}`,
     currency: 'XTR',
     prices: [{ label: title, amount: stars }],
@@ -1543,6 +1550,8 @@ async function plusPaymentProblem(env, tgId, kind, stars, ru, t) {
     if (sub && sub.stars === stars && row.until - t < PLUS_RENEW_EARLY) return null;
     if (sub) return ru ? 'Подписка уже оформлена, она продлится сама' : 'You are already subscribed, it renews by itself';
   }
+  if (kind === 'forever') return ru ? 'Вместо «навсегда» теперь 12 месяцев, купить их можно в боте: /plus' : '"Forever" is now 12 months, buy them in the bot: /plus';
+  if (plusPaidAhead(row, t)) return ru ? `Plus уже оплачен до ${plusDate(row.until)}` : `Plus is already paid until ${plusDate(row.until)}`;
   if (!(await plusOnSale(env, tgId))) return ru ? 'AstraGram Plus пока не продаётся' : 'AstraGram Plus is not on sale yet';
   if (stars !== (await plusPrices(env))[kind]) return ru ? 'Цена изменилась, откройте покупку ещё раз' : 'The price has changed, open the purchase again';
   return null;
@@ -1551,8 +1560,11 @@ async function plusPaymentProblem(env, tgId, kind, stars, ru, t) {
 // Records a charge; false when it is already known (Telegram repeats an update it got no answer to, and plusReconcile
 // sees every charge once more).
 async function plusRecord(env, { charge, tgId, kind, stars, expires, date, renewal }) {
-  const added = await env.DB.prepare('INSERT INTO plus_payments (charge_id, tg_id, kind, stars, first, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (charge_id) DO NOTHING RETURNING charge_id')
-    .bind(charge, tgId, kind, stars, renewal ? 0 : 1, kind === 'month' ? expires : 0, date).first();
+  // A year starts where what is paid already ends.
+  const added = await env.DB.prepare(`INSERT INTO plus_payments (charge_id, tg_id, kind, stars, first, expires_at, created_at)
+    SELECT ?1, ?2, ?3, ?4, ?5, CASE ?3 WHEN 'month' THEN ?6 WHEN 'year' THEN MAX(?7, COALESCE((SELECT MAX(expires_at) FROM plus_payments WHERE tg_id = ?2 AND refunded = 0), 0)) + ${PLUS_YEAR_LENGTH} ELSE 0 END, ?7
+    WHERE true ON CONFLICT (charge_id) DO NOTHING RETURNING charge_id`)
+    .bind(charge, tgId, kind, stars, renewal ? 0 : 1, expires || 0, date).first();
   await recomputePlus(env, tgId);
   return Boolean(added);
 }
@@ -1567,17 +1579,17 @@ async function handlePlusPayment(env, message, match) {
     expires: payment.subscription_expiration_date || t + PLUS_PERIOD, date: message.date || t, renewal,
   });
   if (!added) return;
-  // Forever bought over a month: the month must not be charged again.
-  const stopped = match[1] === 'forever' ? await plusStopRenewal(env, from.id, t).catch(() => false) : true;
+  // A year bought over a month: the month must not be charged again.
+  const stopped = match[1] !== 'month' ? await plusStopRenewal(env, from.id, t).catch(() => false) : true;
   const uname = from.username ? ` @${from.username}` : '';
-  await sendInbox(env, 'donate', { text: `✨ Plus ${match[1] === 'month' ? (renewal ? 'продлён' : 'на месяц') : 'навсегда'}: ${payment.total_amount} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id})${stopped ? '' : '\n⚠️ Прежняя подписка не отключилась, проверьте.'}` });
+  await sendInbox(env, 'donate', { text: `✨ Plus ${match[1] === 'month' ? (renewal ? 'продлён' : 'на месяц') : match[1] === 'year' ? 'на 12 месяцев' : 'навсегда'}: ${payment.total_amount} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id})${stopped ? '' : '\n⚠️ Прежняя подписка не отключилась, проверьте.'}` });
   if (renewal) return;
   const ru = isRussian(from);
   await tg(env, 'sendMessage', {
     chat_id: from.id,
     text: ru
-      ? `✨ AstraGram Plus ${match[1] === 'month' ? 'включён на 30 дней и продлится сам' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram.\n\nУправление и возврат: /plus`
-      : `✨ AstraGram Plus is ${match[1] === 'month' ? 'on for 30 days and renews by itself' : 'yours forever'}. Thank you! Set up the look in AstraGram.\n\nManage or refund: /plus`,
+      ? `✨ AstraGram Plus ${match[1] === 'month' ? 'включён на 30 дней и продлится сам' : match[1] === 'year' ? 'включён на 12 месяцев' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram.\n\nУправление и возврат: /plus`
+      : `✨ AstraGram Plus is ${match[1] === 'month' ? 'on for 30 days and renews by itself' : match[1] === 'year' ? 'on for 12 months' : 'yours forever'}. Thank you! Set up the look in AstraGram.\n\nManage or refund: /plus`,
   });
 }
 
@@ -1729,6 +1741,7 @@ async function plusState(env, tgId, t) {
     forever: Boolean(row && row.forever),
     until: row && !row.forever ? row.until : 0,
     renews: Boolean(await plusSubscription(env, tgId, t)),
+    paidAhead: plusPaidAhead(row, t),
     refund: refund ? refund.stars : 0,
     number: row && row.number ? row.number : 0,
     look: row && row.look ? plusLook(JSON.parse(row.look)) : null,
@@ -1749,9 +1762,11 @@ async function handlePlus(request, env) {
   const ru = body.lang !== 'en';
   let link;
   if (body.buy !== undefined) {
-    if (body.buy !== 'month' && body.buy !== 'forever') return json({ error: 'bad kind' }, 400);
+    if (!['month', 'year', 'forever'].includes(body.buy)) return json({ error: 'bad kind' }, 400);
     const stars = (await plusPrices(env))[body.buy];
     const problem = await plusPaymentProblem(env, id, body.buy, stars, ru, t);
+    // 1.0.117 and older still have the "forever" button and do not show the reason: the bot writes what is sold instead.
+    if (problem && body.buy === 'forever') await sendPlusMenu(env, id, ru, true).catch(() => null);
     if (problem) return json({ error: 'not for sale', message: problem }, 409);
     const reply = await plusInvoice(env, body.buy, stars, ru);
     if (!reply.ok || typeof reply.result !== 'string') return json({ error: 'telegram' }, 502);
@@ -1786,34 +1801,35 @@ async function handlePlus(request, env) {
 
 function plusTerms(ru, gifts) {
   return ru
-    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». «Навсегда» значит, пока работает AstraGram.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
-    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. "Forever" means for as long as AstraGram works.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
+    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются. Купленное раньше «навсегда» значит, пока работает AstraGram.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
+    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. 12 months are paid once and do not renew. "Forever" bought earlier means for as long as AstraGram works.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
 }
 
 // /plus in the bot: the state, and buttons to buy, stop the renewal and take the Stars back.
-async function sendPlusMenu(env, chatId, ru) {
+async function sendPlusMenu(env, chatId, ru, wantedForever = false) {
   const s = await plusState(env, chatId, now());
   const rows = [];
   const buy = async (kind, text) => {
     const reply = await plusInvoice(env, kind, s.prices[kind], ru).catch(() => null);
     if (reply && reply.ok && typeof reply.result === 'string') rows.push([{ text, url: reply.result }]);
   };
-  if (s.sales && !s.forever) {
+  const forSale = s.sales && !s.forever && !s.paidAhead;
+  if (forSale) {
     if (!s.renews) await buy('month', ru ? `Месяц · ${s.prices.month} ⭐` : `Monthly · ${s.prices.month} ⭐`);
-    await buy('forever', ru ? `Навсегда · ${s.prices.forever} ⭐` : `Forever · ${s.prices.forever} ⭐`);
+    await buy('year', ru ? `12 месяцев · ${s.prices.year} ⭐` : `12 months · ${s.prices.year} ⭐`);
   }
   if (s.renews) rows.push([{ text: ru ? 'Отключить продление' : 'Turn renewal off', callback_data: 'u:plus_cancel' }]);
   if (s.refund) rows.push([{ text: ru ? `Вернуть ${s.refund} ⭐` : `Refund ${s.refund} ⭐`, callback_data: 'u:plus_refund' }]);
-  const date = new Date(s.until * 1000).toISOString().slice(0, 10).split('-').reverse().join('.');
+  const date = plusDate(s.until);
   const state = !s.active ? (ru ? 'Оформление профиля, которое видят пользователи AstraGram: значок, цвета имени, рамка, фон и личный номер. В обычном Telegram его не видно.' : 'A profile look that AstraGram users see: a badge, name colours, a frame, a background and a personal number. It does not show in the regular Telegram app.')
     : s.forever ? (ru ? 'У вас Plus навсегда. Спасибо!' : 'You have Plus forever. Thank you!')
       : s.renews ? (ru ? `Plus включён, следующее списание ${date}.` : `Plus is on, the next payment is on ${date}.`)
-        : (ru ? `Plus включён до ${date}, продление отключено.` : `Plus is on until ${date}, renewal is off.`);
-  const early = s.sales && !s.forever && s.prices.early > 0
-    ? (ru ? `\n\n«Навсегда» стоит ${s.prices.forever} ⭐ для первых ${PLUS_EARLY_BUYERS} покупателей, потом ${s.prices.foreverLater} ⭐. Осталось мест: ${s.prices.early}.` : `\n\n"Forever" is ${s.prices.forever} ⭐ for the first ${PLUS_EARLY_BUYERS} buyers, then ${s.prices.foreverLater} ⭐. Places left: ${s.prices.early}.`) : '';
+        : (ru ? `Plus включён до ${date}, сам не продлится.` : `Plus is on until ${date} and does not renew by itself.`);
+  const early = forSale && s.prices.yearEarly > 0
+    ? (ru ? `\n\n12 месяцев стоят ${s.prices.year} ⭐ для первых ${PLUS_EARLY_BUYERS} покупателей, потом ${s.prices.yearLater} ⭐. Осталось мест: ${s.prices.yearEarly}.` : `\n\n12 months are ${s.prices.year} ⭐ for the first ${PLUS_EARLY_BUYERS} buyers, then ${s.prices.yearLater} ⭐. Places left: ${s.prices.yearEarly}.`) : '';
   await tg(env, 'sendMessage', {
     chat_id: chatId,
-    text: `✨ AstraGram Plus\n\n${state}${early}\n\n${ru ? 'Условия: /terms' : 'Terms: /terms'}`,
+    text: `✨ AstraGram Plus\n\n${wantedForever && forSale ? (ru ? 'Вместо «навсегда» теперь 12 месяцев, купить их можно здесь.\n\n' : '"Forever" is now 12 months, buy them here.\n\n') : ''}${state}${early}\n\n${ru ? 'Условия: /terms' : 'Terms: /terms'}`,
     reply_markup: rows.length ? { inline_keyboard: rows } : undefined,
   });
 }
@@ -1880,7 +1896,7 @@ async function handlePlusAdmin(env, args) {
   const c = await env.DB.prepare(`SELECT COUNT(CASE WHEN forever THEN 1 END) AS forever, COUNT(CASE WHEN NOT forever AND until + ${PLUS_GRACE} > ? THEN 1 END) AS month FROM plus`).bind(t).first();
   const stars = (await env.DB.prepare('SELECT COALESCE(SUM(stars), 0) AS s FROM plus_payments WHERE refunded = 0').first()).s;
   const prices = await plusPrices(env);
-  return say(`✨ AstraGram Plus: продажи ${(await kvGet(env, 'plus_sales')) === '1' ? 'включены' : 'выключены'}\n\nНавсегда: ${c.forever}\nНа месяц: ${c.month}\nПолучено: ${stars} ⭐\nМест по ${PLUS_FOREVER_EARLY} ⭐: ${prices.early}\n\n/plus on, /plus off — продажи\n/plus gifts — платный показ подарков\n/plus buy — как видит клиент\n/plus give ID — подарить\n/plus take ID — снять подаренный\n/plus refund ID — вернуть последний платёж`);
+  return say(`✨ AstraGram Plus: продажи ${(await kvGet(env, 'plus_sales')) === '1' ? 'включены' : 'выключены'}\n\nНавсегда: ${c.forever}\nНа месяц или год: ${c.month}\nПолучено: ${stars} ⭐\nГод по ${PLUS_YEAR_EARLY} ⭐, осталось мест: ${prices.yearEarly}\n\n/plus on, /plus off — продажи\n/plus gifts — платный показ подарков\n/plus buy — как видит клиент\n/plus give ID — подарить\n/plus take ID — снять подаренный\n/plus refund ID — вернуть последний платёж`);
 }
 
 // The texts one account wrote on the gifts it gave (kept with the recipient's gift).
@@ -3979,7 +3995,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM custom_profile WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare(`UPDATE plus SET number = NULL, look = '' WHERE forever = 0 AND until < ? AND (number IS NOT NULL OR look != '')`).bind(t - PLUS_KEEP),
     env.DB.prepare(`UPDATE plus_media SET id = NULL, file_id = '' WHERE id IS NOT NULL AND tg_id NOT IN (SELECT tg_id FROM plus WHERE look LIKE '%"media"%')`),
-    env.DB.prepare("DELETE FROM plus_payments WHERE kind = 'month' AND expires_at < ?").bind(t - PLUS_PAYMENT_KEEP_DAYS * 86400),
+    env.DB.prepare("DELETE FROM plus_payments WHERE kind IN ('month', 'year') AND expires_at < ?").bind(t - PLUS_PAYMENT_KEEP_DAYS * 86400),
     env.DB.prepare('DELETE FROM premium_look WHERE updated_at < ? AND tg_id NOT IN (SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left WHERE left_at >= ?)').bind(gone, gone),
     // Gifts on the profile of an account that left, and old ones between people neither of whom is connected. A gift to
     // someone without AstraGram stays while its sender uses it.
