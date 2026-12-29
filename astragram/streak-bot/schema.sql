@@ -335,7 +335,7 @@ CREATE TABLE IF NOT EXISTS plus_media (
   uploads INTEGER NOT NULL DEFAULT 0
 );
 
--- What was paid for Plus with Telegram Stars, one row per charge. kind: month | forever | gift (given by the admin or
+-- What was paid for Plus with Telegram Stars, one row per charge. kind: month | year | forever | gift (given by the admin or
 -- for an earlier donation, 0 stars). Outlives "delete my data": a refund and restoring a purchase need the charge ID.
 CREATE TABLE IF NOT EXISTS plus_payments (
   charge_id TEXT PRIMARY KEY,
@@ -343,7 +343,7 @@ CREATE TABLE IF NOT EXISTS plus_payments (
   kind TEXT NOT NULL,
   stars INTEGER NOT NULL,
   first INTEGER NOT NULL DEFAULT 1,       -- 1: a purchase, 0: Telegram's automatic renewal
-  expires_at INTEGER NOT NULL DEFAULT 0,  -- a month's end
+  expires_at INTEGER NOT NULL DEFAULT 0,  -- a month's or a year's end
   created_at INTEGER NOT NULL,
   refunded INTEGER NOT NULL DEFAULT 0,    -- 1: refunded by us or by Telegram, 2: by the buyer's own request
   canceled INTEGER NOT NULL DEFAULT 0     -- 1: we turned this subscription's renewal off

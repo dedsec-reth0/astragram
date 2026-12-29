@@ -590,12 +590,12 @@ public struct AstraStrings {
     public var plusAbout: String { t("Оформление профиля, которое видят все с AstraGram. В обычном Telegram его не видно. Попробуйте ниже, как это выглядит: до покупки видите только вы.", "A profile look everyone with AstraGram sees. It does not show in the regular Telegram app. Try it below: until you buy it, only you see it.") }
     public var plusActiveForever: String { t("У вас Plus навсегда. Спасибо! Оформление видят все с AstraGram.", "You have Plus forever. Thank you! Everyone with AstraGram sees your look.") }
     public func plusActiveUntil(_ date: String, renews: Bool) -> String {
-        return renews ? t("Plus включён, следующее списание \(date). Оформление видят все с AstraGram.", "Plus is on, the next payment is on \(date). Everyone with AstraGram sees your look.") : t("Plus включён до \(date), продление отключено.", "Plus is on until \(date), renewal is off.")
+        return renews ? t("Plus включён, следующее списание \(date). Оформление видят все с AstraGram.", "Plus is on, the next payment is on \(date). Everyone with AstraGram sees your look.") : t("Plus включён до \(date), сам не продлится.", "Plus is on until \(date) and does not renew by itself.")
     }
     public func plusMonth(_ stars: Int) -> String { t("Месяц · \(stars) ⭐️", "Month · \(stars) ⭐️") }
-    public func plusForever(_ stars: Int) -> String { t("Навсегда · \(stars) ⭐️", "Forever · \(stars) ⭐️") }
-    public func plusEarly(price: Int, later: Int, left: Int) -> String { t("«Навсегда» стоит \(price) ⭐️ для первых 50 покупателей, потом \(later) ⭐️. Осталось мест: \(left).", "\"Forever\" is \(price) ⭐️ for the first 50 buyers, then \(later) ⭐️. Places left: \(left).") }
-    public var plusPaymentHint: String { t("Оплата звёздами Telegram. Месяц продлевается сам каждые 30 дней, отключить можно здесь. В первые 3 дня звёзды можно вернуть, один раз на аккаунт.", "Paid in Telegram Stars. The month renews every 30 days until you turn it off here. In the first 3 days you can take the Stars back, once per account.") }
+    public func plusYear(_ stars: Int) -> String { t("12 месяцев · \(stars) ⭐️", "12 months · \(stars) ⭐️") }
+    public func plusEarly(price: Int, later: Int, left: Int) -> String { t("12 месяцев стоят \(price) ⭐️ для первых 50 покупателей, потом \(later) ⭐️. Осталось мест: \(left).", "12 months are \(price) ⭐️ for the first 50 buyers, then \(later) ⭐️. Places left: \(left).") }
+    public var plusPaymentHint: String { t("Оплата звёздами Telegram. Месяц продлевается сам каждые 30 дней, отключить можно здесь. 12 месяцев оплачиваются один раз. В первые 3 дня звёзды можно вернуть, один раз на аккаунт.", "Paid in Telegram Stars. The month renews every 30 days until you turn it off here. 12 months are paid once. In the first 3 days you can take the Stars back, once per account.") }
     public var plusLookHeader: String { t("ОФОРМЛЕНИЕ", "LOOK") }
     public var plusBadge: String { t("Значок Plus", "Plus Badge") }
     public var plusName: String { t("Цвета имени", "Name Colors") }

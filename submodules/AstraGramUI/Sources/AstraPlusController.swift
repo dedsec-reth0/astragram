@@ -18,14 +18,16 @@ import EmojiStatusComponent
 private struct AstraPlusState: Equatable {
     var isOnSale: Bool
     var month: Int
-    var forever: Int
-    var foreverLater: Int
+    var year: Int
+    var yearLater: Int
     /// Places left at the first buyers' price.
     var early: Int
     var isActive: Bool
     var isForever: Bool
     var until: Int32
     var renews: Bool
+    /// A year is running with more than a month to go: nothing to buy yet.
+    var isPaidAhead: Bool
     /// Stars the last payment can still give back; 0: nothing.
     var refund: Int
     var giftsPaidFrom: Int32
@@ -35,31 +37,32 @@ private struct AstraPlusState: Equatable {
         func int(_ value: Any?) -> Int {
             return (value as? NSNumber)?.intValue ?? 0
         }
-        guard let prices = object["prices"] as? [String: Any], int(prices["month"]) > 0, int(prices["forever"]) > 0 else {
+        guard let prices = object["prices"] as? [String: Any], int(prices["month"]) > 0, int(prices["year"]) > 0 else {
             return nil
         }
         self.isOnSale = object["sales"] as? Bool ?? false
         self.month = int(prices["month"])
-        self.forever = int(prices["forever"])
-        self.foreverLater = int(prices["foreverLater"])
-        self.early = int(prices["early"])
+        self.year = int(prices["year"])
+        self.yearLater = int(prices["yearLater"])
+        self.early = int(prices["yearEarly"])
         self.isActive = object["active"] as? Bool ?? false
         self.isForever = object["forever"] as? Bool ?? false
         self.until = Int32(clamping: int(object["until"]))
         self.renews = object["renews"] as? Bool ?? false
+        self.isPaidAhead = object["paidAhead"] as? Bool ?? false
         self.refund = int(object["refund"])
         self.giftsPaidFrom = Int32(clamping: int(object["giftsPaidFrom"]))
         self.look = AstraStreakBot.plusLook(object["look"] as? [String: Any] ?? [:], number: Int64(int(object["number"])))
         self.look.isFirst = object["first"] as? Bool == true ? true : nil
     }
 
-    var canBuyForever: Bool {
-        return self.isOnSale && !self.isForever
+    var canBuyYear: Bool {
+        return self.isOnSale && !self.isForever && !self.isPaidAhead
     }
 
     /// A month that does not renew can be bought again; one that does renews by itself.
     var canBuyMonth: Bool {
-        return self.isOnSale && !self.isForever && !self.renews
+        return self.canBuyYear && !self.renews
     }
 }
 
@@ -368,7 +371,8 @@ private final class AstraPlusModel {
             }
             self.isBusy = false
             guard let link = object?["link"] as? String, link.hasPrefix("https://t.me/") else {
-                astraToast(context: self.context, self.strings.plusFailed)
+                // The server says why it does not sell.
+                astraToast(context: self.context, (object?["message"] as? String) ?? self.strings.plusFailed)
                 if status == 409 {
                     // The price or the sale has changed.
                     self.load()
@@ -705,8 +709,8 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             if state.canBuyMonth {
                 buttons.append(AstraPlusButton(kind: "month", title: strings.plusMonth(state.month)))
             }
-            if state.canBuyForever {
-                buttons.append(AstraPlusButton(kind: "forever", title: strings.plusForever(state.forever)))
+            if state.canBuyYear {
+                buttons.append(AstraPlusButton(kind: "year", title: strings.plusYear(state.year)))
             }
         }
 
@@ -717,8 +721,8 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             } else if !state.isOnSale {
                 about = strings.plusNotOnSale
             }
-            if state.canBuyForever && state.early > 0 {
-                about += "\n\n" + strings.plusEarly(price: state.forever, later: state.foreverLater, left: state.early)
+            if state.canBuyYear && state.early > 0 {
+                about += "\n\n" + strings.plusEarly(price: state.year, later: state.yearLater, left: state.early)
             }
         } else if isLinked {
             about += "\n\n" + strings.plusLoading
@@ -996,8 +1000,8 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         let titleWidth = item.buttons.map { NSAttributedString(string: $0.title, font: Font.semibold(15.0)).size().width }.max() ?? 0.0
         let titleFont = Font.semibold(min(15.0, floor(15.0 * (buttonWidth - 20.0) / max(1.0, titleWidth) * 2.0) / 2.0))
         for (index, button) in item.buttons.enumerated() {
-            // "Forever" is the main one.
-            let isProminent = button.kind == "forever" || item.buttons.count == 1
+            // The year is the main one.
+            let isProminent = button.kind == "year" || item.buttons.count == 1
             let color = isProminent ? theme.list.itemCheckColors.fillColor : theme.list.itemBlocksBackgroundColor
             let foreground = isProminent ? theme.list.itemCheckColors.foregroundColor : theme.list.itemPrimaryTextColor
             let view = self.buttonViews[button.kind] ?? ComponentView<Empty>()
