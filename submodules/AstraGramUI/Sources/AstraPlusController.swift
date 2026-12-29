@@ -18,14 +18,16 @@ import EmojiStatusComponent
 private struct AstraPlusState: Equatable {
     var isOnSale: Bool
     var month: Int
-    var forever: Int
-    var foreverLater: Int
+    var year: Int
+    var yearLater: Int
     /// Places left at the first buyers' price.
     var early: Int
     var isActive: Bool
     var isForever: Bool
     var until: Int32
     var renews: Bool
+    /// A year is running with more than a month to go: nothing to buy yet.
+    var isPaidAhead: Bool
     /// Stars the last payment can still give back; 0: nothing.
     var refund: Int
     var giftsPaidFrom: Int32
@@ -35,31 +37,32 @@ private struct AstraPlusState: Equatable {
         func int(_ value: Any?) -> Int {
             return (value as? NSNumber)?.intValue ?? 0
         }
-        guard let prices = object["prices"] as? [String: Any], int(prices["month"]) > 0, int(prices["forever"]) > 0 else {
+        guard let prices = object["prices"] as? [String: Any], int(prices["month"]) > 0, int(prices["year"]) > 0 else {
             return nil
         }
         self.isOnSale = object["sales"] as? Bool ?? false
         self.month = int(prices["month"])
-        self.forever = int(prices["forever"])
-        self.foreverLater = int(prices["foreverLater"])
-        self.early = int(prices["early"])
+        self.year = int(prices["year"])
+        self.yearLater = int(prices["yearLater"])
+        self.early = int(prices["yearEarly"])
         self.isActive = object["active"] as? Bool ?? false
         self.isForever = object["forever"] as? Bool ?? false
         self.until = Int32(clamping: int(object["until"]))
         self.renews = object["renews"] as? Bool ?? false
+        self.isPaidAhead = object["paidAhead"] as? Bool ?? false
         self.refund = int(object["refund"])
         self.giftsPaidFrom = Int32(clamping: int(object["giftsPaidFrom"]))
         self.look = AstraStreakBot.plusLook(object["look"] as? [String: Any] ?? [:], number: Int64(int(object["number"])))
         self.look.isFirst = object["first"] as? Bool == true ? true : nil
     }
 
-    var canBuyForever: Bool {
-        return self.isOnSale && !self.isForever
+    var canBuyYear: Bool {
+        return self.isOnSale && !self.isForever && !self.isPaidAhead
     }
 
     /// A month that does not renew can be bought again; one that does renews by itself.
     var canBuyMonth: Bool {
-        return self.isOnSale && !self.isForever && !self.renews
+        return self.canBuyYear && !self.renews
     }
 }
 
@@ -79,6 +82,8 @@ private final class AstraPlusModel {
     /// A photo or clip only this device has so far.
     private var ownMedia: AstraPlusMedia?
     private var isUploading = false
+    /// The ids the server gave to this device's files.
+    private var uploaded: [String: String] = [:]
     /// Ends the wait for a payment when another one starts or the screen goes.
     private var paymentWait = 0
     private var isBusy = false
@@ -216,19 +221,46 @@ private final class AstraPlusModel {
                     astraToast(context: self.context, self.strings.plusMediaUnreadable)
                     return
                 }
-                self.ownMedia = media
-                self.tryOn {
-                    $0.media = media
-                    $0.background = nil
-                    $0.tint = nil
-                }
-                self.upload()
+                astraPresentPlusCrop(context: self.context, media: media, completion: { [weak self] crop in
+                    guard let self else {
+                        return
+                    }
+                    var media = media
+                    media.crop = crop
+                    self.ownMedia = media
+                    self.tryOn {
+                        $0.media = media
+                        $0.background = nil
+                        $0.tint = nil
+                    }
+                    self.upload()
+                })
             })
         })
     }
 
+    /// Another part of the background there is, without sending the file again.
+    func cropMedia() {
+        guard let media = self.draft.media else {
+            return
+        }
+        astraPresentPlusCrop(context: self.context, media: media, completion: { [weak self] crop in
+            // The file may have got its server's id meanwhile, or gone.
+            guard let self, let current = self.draft.media, current.id == media.id || current.id == self.uploaded[media.id], current.crop != crop else {
+                return
+            }
+            self.tryOn { $0.media?.crop = crop }
+            if self.ownMedia?.id == current.id {
+                // It goes with the file, or right after it.
+                self.ownMedia?.crop = crop
+            } else {
+                self.saveIfActive()
+            }
+        })
+    }
+
     private func upload() {
-        guard self.state?.isActive == true, !self.isUploading, let media = self.ownMedia, self.draft.media == media else {
+        guard self.state?.isActive == true, !self.isUploading, let media = self.ownMedia, self.draft.media?.id == media.id else {
             return
         }
         self.isUploading = true
@@ -238,17 +270,25 @@ private final class AstraPlusModel {
                     return
                 }
                 self.isUploading = false
-                let isWanted = self.draft.media == media
-                if self.ownMedia == media {
+                let isWanted = self.draft.media?.id == media.id
+                let crop = self.draft.media?.crop
+                if self.ownMedia?.id == media.id {
                     self.ownMedia = nil
                 }
                 if let state = object.flatMap(AstraPlusState.init), let uploaded = state.look.media {
                     AstraPlusMediaStore.rename(media, to: uploaded)
+                    self.uploaded[media.id] = uploaded.id
                     if isWanted {
-                        self.tryOn { $0.media = uploaded }
+                        self.tryOn {
+                            $0.media = uploaded
+                            $0.media?.crop = crop
+                        }
                     }
                     self.apply(state)
                     if isWanted {
+                        if crop != media.crop {
+                            self.save()
+                        }
                         AstraHaptics.success()
                         astraToast(context: self.context, self.strings.plusMediaDone)
                     }
@@ -260,7 +300,7 @@ private final class AstraPlusModel {
                     }
                     astraToast(context: self.context, status == 429 ? self.strings.plusMediaLimit : self.strings.plusFailed)
                 }
-                if let ownMedia = self.ownMedia, self.draft.media == ownMedia {
+                if let ownMedia = self.ownMedia, self.draft.media?.id == ownMedia.id {
                     // Another one was picked meanwhile.
                     self.upload()
                 } else if !isWanted {
@@ -288,7 +328,10 @@ private final class AstraPlusModel {
         look["tint"] = self.draft.tint.map { NSNumber(value: $0) }
         look["effect"] = self.draft.effect
         var body: [String: Any] = ["look": look]
-        if self.draft.media == nil {
+        if let media = self.draft.media {
+            let crop = (media.crop ?? .standard).thousandths
+            body["crop"] = ["id": media.id, "zoom": crop.zoom, "x": crop.x, "y": crop.y] as [String: Any]
+        } else {
             body["media"] = false
         }
         self.request(body, completion: { [weak self] state, _, _ in
@@ -308,7 +351,7 @@ private final class AstraPlusModel {
                 // Back to what others really see.
                 if var look = self.state?.look {
                     look.isFirst = nil
-                    if let ownMedia = self.ownMedia, self.draft.media == ownMedia {
+                    if let ownMedia = self.ownMedia, self.draft.media?.id == ownMedia.id {
                         look.media = ownMedia
                         look.background = nil
                         look.tint = nil
@@ -368,7 +411,8 @@ private final class AstraPlusModel {
             }
             self.isBusy = false
             guard let link = object?["link"] as? String, link.hasPrefix("https://t.me/") else {
-                astraToast(context: self.context, self.strings.plusFailed)
+                // The server says why it does not sell.
+                astraToast(context: self.context, (object?["message"] as? String) ?? self.strings.plusFailed)
                 if status == 409 {
                     // The price or the sale has changed.
                     self.load()
@@ -628,7 +672,12 @@ public func astraPlusController(context: AccountContext) -> ViewController {
                 [
                     AstraPlusMenuChoice(title: strings.plusMedia, isSelected: look.media != nil, icon: astraPlusMenuIcon(look.media != nil ? "Check" : "Image"), action: {
                         model.pickMedia()
-                    }),
+                    })
+                ] + (look.media == nil ? [] : [
+                    AstraPlusMenuChoice(title: strings.plusMediaCrop, isSelected: false, icon: astraPlusMenuIcon("MediaSizeExpand"), action: {
+                        model.cropMedia()
+                    })
+                ]) + [
                     AstraPlusMenuChoice(title: strings.plusOwnColor, isSelected: look.media == nil && look.tint != nil, icon: astraPlusMenuIcon(look.media == nil && look.tint != nil ? "Check" : "Palette"), action: {
                         astraPickPlusColor(context: context, title: strings.plusBackground, current: look.tint.map { UInt32(bitPattern: $0) }, changed: { color in
                             model.tryOn {
@@ -705,8 +754,8 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             if state.canBuyMonth {
                 buttons.append(AstraPlusButton(kind: "month", title: strings.plusMonth(state.month)))
             }
-            if state.canBuyForever {
-                buttons.append(AstraPlusButton(kind: "forever", title: strings.plusForever(state.forever)))
+            if state.canBuyYear {
+                buttons.append(AstraPlusButton(kind: "year", title: strings.plusYear(state.year)))
             }
         }
 
@@ -717,8 +766,8 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             } else if !state.isOnSale {
                 about = strings.plusNotOnSale
             }
-            if state.canBuyForever && state.early > 0 {
-                about += "\n\n" + strings.plusEarly(price: state.forever, later: state.foreverLater, left: state.early)
+            if state.canBuyYear && state.early > 0 {
+                about += "\n\n" + strings.plusEarly(price: state.year, later: state.yearLater, left: state.early)
             }
         } else if isLinked {
             about += "\n\n" + strings.plusLoading
@@ -996,8 +1045,8 @@ private final class AstraPlusPreviewItemNode: ListViewItemNode, ItemListItemNode
         let titleWidth = item.buttons.map { NSAttributedString(string: $0.title, font: Font.semibold(15.0)).size().width }.max() ?? 0.0
         let titleFont = Font.semibold(min(15.0, floor(15.0 * (buttonWidth - 20.0) / max(1.0, titleWidth) * 2.0) / 2.0))
         for (index, button) in item.buttons.enumerated() {
-            // "Forever" is the main one.
-            let isProminent = button.kind == "forever" || item.buttons.count == 1
+            // The year is the main one.
+            let isProminent = button.kind == "year" || item.buttons.count == 1
             let color = isProminent ? theme.list.itemCheckColors.fillColor : theme.list.itemBlocksBackgroundColor
             let foreground = isProminent ? theme.list.itemCheckColors.foregroundColor : theme.list.itemPrimaryTextColor
             let view = self.buttonViews[button.kind] ?? ComponentView<Empty>()

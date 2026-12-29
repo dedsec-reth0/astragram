@@ -56,6 +56,12 @@ public enum LocalTranscriptionWay {
         return !hasFinishedText || (madeOnDevice && !isOutdated)
     }
 
+    /// AstraGram: whether the device writes a message Telegram's server couldn't. With real Premium only: without it a
+    /// refusal is the trial's end, which the bubble says.
+    public static func deviceIsSpare(isPremiumOnServer: Bool, switchSaysDevice: Bool, deviceCanRun: Bool, fitsOnDevice: Bool) -> Bool {
+        return isPremiumOnServer && !switchSaysDevice && deviceCanRun && fitsOnDevice
+    }
+
     /// Whether a message can be transcribed: one in the cloud, or any of a secret chat's (they never are in the cloud:
     /// incoming ones are `SecretIncoming`, sent ones stay `Local`; the round video's Transcribe did nothing there).
     public static func isTranscribable(messageNamespace: Int32, isSecretChat: Bool) -> Bool {

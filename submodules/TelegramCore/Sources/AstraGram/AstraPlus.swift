@@ -91,6 +91,36 @@ public enum AstraPlusNameColors: String, CaseIterable {
     }
 }
 
+/// Which part of a background shows. The same on every screen, whatever its size.
+public struct AstraPlusCrop: Codable, Equatable {
+    public static let maxZoom: Double = 4.0
+    public static let standard = AstraPlusCrop(zoom: 1.0, x: 0.5, y: 0.5)
+
+    /// 1: the picture just fills the space. Less: it is smaller, down to all of it.
+    public var zoom: Double
+    /// Where the picture stands: 0 is its start at the space's start, 1 its end at the end.
+    public var x: Double
+    public var y: Double
+
+    public init(zoom: Double, x: Double, y: Double) {
+        self.zoom = zoom
+        self.x = x
+        self.y = y
+    }
+
+    /// The server keeps thousandths; nil for what it does not take.
+    public init?(thousandths zoom: Int, _ x: Int, _ y: Int) {
+        guard (10 ... 5000).contains(zoom), (0 ... 1000).contains(x), (0 ... 1000).contains(y) else {
+            return nil
+        }
+        self.init(zoom: Double(zoom) / 1000.0, x: Double(x) / 1000.0, y: Double(y) / 1000.0)
+    }
+
+    public var thousandths: (zoom: Int, x: Int, y: Int) {
+        return (Int((self.zoom * 1000.0).rounded()), Int((self.x * 1000.0).rounded()), Int((self.y * 1000.0).rounded()))
+    }
+}
+
 /// A photo or a silent clip behind the profile. The server keeps the file under `id` and never changes it.
 public struct AstraPlusMedia: Codable, Equatable {
     public enum Kind: String, Codable {
@@ -102,8 +132,10 @@ public struct AstraPlusMedia: Codable, Equatable {
     public var kind: Kind
     /// Its main colour, dark enough for white texts: the rest of the profile takes it.
     public var color: Int32
+    /// Nil: it fills the space from the middle.
+    public var crop: AstraPlusCrop?
 
-    public init?(id: String, kind: Kind, color: Int32) {
+    public init?(id: String, kind: Kind, color: Int32, crop: AstraPlusCrop? = nil) {
         // The id is a part of a web address and of a file's name.
         guard id.count == 32, id.allSatisfy({ "0123456789abcdef".contains($0) }), color >= 0, color <= 0xFFFFFF else {
             return nil
@@ -111,6 +143,7 @@ public struct AstraPlusMedia: Codable, Equatable {
         self.id = id
         self.kind = kind
         self.color = color
+        self.crop = crop
     }
 }
 

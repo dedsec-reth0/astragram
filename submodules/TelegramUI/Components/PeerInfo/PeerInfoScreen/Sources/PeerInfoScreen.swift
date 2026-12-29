@@ -7485,6 +7485,10 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         self.controllerNode.refreshHasPersonalChannelsIfNeeded()
         self.controllerNode.initialExpandPanes = false
         
+        if self.isSettings || self.isMyProfile {
+            // AstraGram
+            AstraVisualGifts.lookUpOwnPlus(context: self.context)
+        }
         if self.isSettings {
             preheatQrCode()
         }

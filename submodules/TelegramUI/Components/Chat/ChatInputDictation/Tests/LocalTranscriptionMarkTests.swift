@@ -40,6 +40,16 @@ final class LocalTranscriptionMarkTests: XCTestCase {
         XCTAssertEqual(asked, 1)
     }
 
+    /// AstraGram: with real Premium the device writes what Telegram's server couldn't; without it, or with On Device
+    /// chosen, there is no such second way.
+    func testTheDeviceIsTheServersSpareWithRealPremium() {
+        XCTAssertTrue(LocalTranscriptionWay.deviceIsSpare(isPremiumOnServer: true, switchSaysDevice: false, deviceCanRun: true, fitsOnDevice: true))
+        XCTAssertFalse(LocalTranscriptionWay.deviceIsSpare(isPremiumOnServer: false, switchSaysDevice: false, deviceCanRun: true, fitsOnDevice: true))
+        XCTAssertFalse(LocalTranscriptionWay.deviceIsSpare(isPremiumOnServer: true, switchSaysDevice: true, deviceCanRun: true, fitsOnDevice: true))
+        XCTAssertFalse(LocalTranscriptionWay.deviceIsSpare(isPremiumOnServer: true, switchSaysDevice: false, deviceCanRun: false, fitsOnDevice: true))
+        XCTAssertFalse(LocalTranscriptionWay.deviceIsSpare(isPremiumOnServer: true, switchSaysDevice: false, deviceCanRun: true, fitsOnDevice: false))
+    }
+
     /// The re-review of the phase 4 fixes, finding 2: the device's path off for a reason other than the switch (the
     /// killswitch, the `speech_to_text` gate, models no longer listed) doesn't make the device's text the server's, nor
     /// ask (a free user saw Premium's offer at every open). Only the switch turned off does.

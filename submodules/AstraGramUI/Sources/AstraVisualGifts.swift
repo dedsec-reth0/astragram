@@ -1531,6 +1531,31 @@ public enum AstraVisualGifts {
         })
     }
 
+    private static var lastOwnLookup: [EnginePeer.Id: CFAbsoluteTime] = [:]
+    private static var activeObserver: NSObjectProtocol?
+
+    /// The account's own Plus look as others see it: asked for when the own profile or the settings are opened and when the
+    /// app comes back, since it changes without this device too (a background taken down, another device).
+    public static func lookUpOwnPlus(context: AccountContext) {
+        let accountPeerId = context.account.peerId
+        let now = CFAbsoluteTimeGetCurrent()
+        guard AstraPlus.look(peerId: accountPeerId, accountPeerId: accountPeerId) != nil, AstraStreakBot.isLinked(accountPeerId: accountPeerId), now - (AstraVisualGifts.lastOwnLookup[accountPeerId] ?? 0.0) >= 5.0 else {
+            return
+        }
+        AstraVisualGifts.lastOwnLookup[accountPeerId] = now
+        let before = AstraPlus.look(peerId: accountPeerId, accountPeerId: accountPeerId)
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, check: [], completion: { result in
+            Queue.mainQueue().async {
+                // Changed here meanwhile: the answer is older than that.
+                guard let result, result.status == 200, result.isOwn, let plus = result.plus, AstraPlus.look(peerId: accountPeerId, accountPeerId: accountPeerId) == before else {
+                    return
+                }
+                let user = accountPeerId.id._internalGetInt64Value()
+                AstraPlus.setLook(plus[user], userId: user, accountPeerId: accountPeerId)
+            }
+        })
+    }
+
     /// Stores the answer about one person beside what is known of the others.
     private static func storeOne(_ result: AstraStreakBot.VisualGiftsResult, user: Int64, context: AccountContext) {
         let accountPeerId = context.account.peerId
@@ -1745,6 +1770,15 @@ public enum AstraVisualGifts {
 
     static func start(context: AccountContext) {
         let peerId = context.account.peerId
+        // For the account shown last.
+        if let activeObserver = AstraVisualGifts.activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
+        AstraVisualGifts.activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { [weak context] _ in
+            if let context {
+                AstraVisualGifts.lookUpOwnPlus(context: context)
+            }
+        })
         if AstraVisualGifts.ownStatusListeners[peerId]?.account != ObjectIdentifier(context.account) {
             // The gifts given to the account as last known, until the server answers.
             AstraVisualGifts.confirmGiftCards(AstraVisualGifts.mineReceived(accountPeerId: peerId), accountPeerId: peerId)
