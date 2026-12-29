@@ -50,6 +50,19 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
                     environment?.push(controller)
                 })
             }
+        case let .openUniqueGift(slug) where slug.hasPrefix("astra:"):
+            // AstraGram: an AstraGram gift on an orbit opens its screen. It opens at once or not at all: a gift just
+            // removed must not open later.
+            if let peerId = self.environment.peerId(for: .user), let giftsContext = self.environment.data?.profileGiftsContext {
+                let context = self.environment.context
+                let _ = (profileAstraOrbitGift(context: context, giftsContext: giftsContext, peerId: peerId, id: slug)
+                |> timeout(3.0, queue: Queue.mainQueue(), alternate: .complete())
+                |> deliverOnMainQueue).startStandalone(next: { [weak environment = self.environment] item in
+                    astraOpenProfileGift(context: context, peerId: peerId, item: item, push: { controller in
+                        environment?.push(controller)
+                    })
+                })
+            }
         case let .openUniqueGift(slug):
             self.openUniqueGift(slug: slug)
         default:

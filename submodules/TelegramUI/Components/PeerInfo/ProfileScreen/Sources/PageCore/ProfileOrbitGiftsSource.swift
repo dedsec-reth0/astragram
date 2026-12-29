@@ -4,6 +4,7 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 import ProfileModel
+import AstraGramUI
 
 /// The gifts on orbits around a peer's avatar (slice 8a, P §0, §1.1): its pinned collectibles, without the one it wears
 /// as its emoji status, up to `stargifts_pinned_to_top_limit` (6), as its gifts context and its status change. Shared by
@@ -19,11 +20,21 @@ func profileOrbitGiftsSignal(context: AccountContext, giftsContext: ProfileGifts
         return nil
     }
     |> distinctUntilChanged
-    return combineLatest(queue: Queue.mainQueue(), giftsContext.state, worn)
+    return combineLatest(queue: Queue.mainQueue(), astraVisualGiftsState(context: context, peerId: peerId, state: giftsContext.state), worn)
     |> map { state, wornId -> [ProfileGiftOrbitsView.Gift] in
         var details: [String: ProfileGiftOrbitsView.Gift] = [:]
         var candidates: [ProfileOrbitGiftCandidate] = []
-        for item in state.gifts {
+        // AstraGram: the AstraGram gifts the profile shows orbit too, pinned or not, as on the usual profile: the pinned
+        // ones (Telegram's as well) come first.
+        let items = state.gifts.filter { $0.pinnedToTop } + state.gifts.filter { !$0.pinnedToTop }
+        for item in items {
+            let isShownAstraGift = item.astraIsVisual && item.savedToProfile
+            if isShownAstraGift, case let .generic(gift) = item.gift {
+                let id = profileAstraOrbitGiftId(item)
+                candidates.append(ProfileOrbitGiftCandidate(id: id, isPinned: true, uniqueId: 0))
+                details[id] = ProfileGiftOrbitsView.Gift(id: id, title: gift.title ?? "", number: 0, model: gift.file, pattern: nil, color: gift.background.map { UIColor(rgb: UInt32(bitPattern: $0.centerColor)) } ?? UIColor.white)
+                continue
+            }
             guard case let .unique(gift) = item.gift else {
                 candidates.append(ProfileOrbitGiftCandidate(id: "", isPinned: item.pinnedToTop, uniqueId: nil))
                 continue
@@ -46,9 +57,28 @@ func profileOrbitGiftsSignal(context: AccountContext, giftsContext: ProfileGifts
             guard let model else {
                 continue
             }
-            candidates.append(ProfileOrbitGiftCandidate(id: gift.slug, isPinned: item.pinnedToTop, uniqueId: gift.id))
-            details[gift.slug] = ProfileGiftOrbitsView.Gift(id: gift.slug, title: gift.title, number: gift.number, model: model, pattern: pattern, color: color)
+            // AstraGram: an AstraGram gift has no slug.
+            let id = item.astraIsVisual ? profileAstraOrbitGiftId(item) : gift.slug
+            candidates.append(ProfileOrbitGiftCandidate(id: id, isPinned: item.astraIsVisual ? isShownAstraGift : item.pinnedToTop, uniqueId: gift.id))
+            details[id] = ProfileGiftOrbitsView.Gift(id: id, title: gift.title, number: gift.number, model: model, pattern: pattern, color: color)
         }
         return profileOrbitGifts(candidates, wornGiftId: wornId, limit: limit).compactMap { details[$0] }
     }
+}
+
+/// AstraGram: how an orbit names an AstraGram gift, which has no slug; a colon is in no slug of Telegram's.
+func profileAstraOrbitGiftId(_ item: ProfileGiftsContext.State.StarGift) -> String {
+    return "astra:" + item.astraItemId
+}
+
+/// AstraGram: the AstraGram gift an orbit's name stands for.
+func profileAstraOrbitGift(context: AccountContext, giftsContext: ProfileGiftsContext, peerId: EnginePeer.Id, id: String) -> Signal<ProfileGiftsContext.State.StarGift, NoError> {
+    return astraVisualGiftsState(context: context, peerId: peerId, state: giftsContext.state)
+    |> mapToSignal { state -> Signal<ProfileGiftsContext.State.StarGift, NoError> in
+        if let item = state.gifts.first(where: { $0.astraIsVisual && profileAstraOrbitGiftId($0) == id }) {
+            return .single(item)
+        }
+        return .never()
+    }
+    |> take(1)
 }

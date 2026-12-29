@@ -1188,7 +1188,7 @@ final class ProfileGiftOrbitsView {
             }
             let element = self.elements[gift.id] ?? GiftElement(accessibilityContainer: self.frontContainer)
             self.elements[gift.id] = element
-            element.accessibilityLabel = "\(gift.title) #\(formatCollectibleNumber(gift.number, dateTimeFormat: dateTimeFormat))"
+            element.accessibilityLabel = gift.number == 0 ? gift.title : "\(gift.title) #\(formatCollectibleNumber(gift.number, dateTimeFormat: dateTimeFormat))"
             element.accessibilityTraits = .button
             let radius = placement?.radius ?? drop.dropRadius
             let center = placement?.position ?? drop.center
