@@ -193,7 +193,11 @@ public struct AstraAskQuestion: Equatable {
         guard main.isEmpty || found > 0 else {
             return nil
         }
-        let span = self.kind.flatMap { AstraAskText.span($0, in: text) }
+        var span = self.kind.flatMap { AstraAskText.span($0, in: text) }
+        // "вайфай kot12345": what the password is for is named, the word "password" is not.
+        if span == nil && self.kind == .code && !main.isEmpty {
+            span = AstraAskText.loneCode(in: text)
+        }
 
         var score: Double
         if main.isEmpty {
@@ -358,9 +362,20 @@ enum AstraAskText {
         expression("(?:€|\\$|£)\\s?\\d[\\d.,]*"),
         expression("(?<![\\d.,])\\d[\\d.,]*\\s?(?:к|k|тыс\\.?|тысяч\\w*)\\b")
     ]
-    private static let codes = [expression("\\b(?:парол\\w*|код\\w*|пин\\w*|password|pass|code|pin)\\b(?:\\s+(?:от|для|на|for|is|к)\\s+[^\\s:]+)?\\s*[:\\-–—=]?\\s*(\\S*\\d\\S*|(?<=[:\\-–—=]\\s?)\\S{4,})")]
+    private static let codes = [expression("\\b(?:парол\\w*|код\\w*|пин\\w*|password|pass|code|pin)\\b(?:\\s+(?:от|для|на|for|is|to|к)(?:\\s+[^\\s:\\d]+(?=[\\s:])){0,3}?)?\\s*[:\\-–—=]?\\s*(\\S*\\d\\S*|(?<=[:\\-–—=]\\s?)\\S{4,})")]
 
     /// The first piece of `text` with the shape of `kind`.
+    /// The first word made of both letters and digits, a link aside.
+    static func loneCode(in text: String) -> String? {
+        for word in text.prefix(2000).split(whereSeparator: { $0.isWhitespace }) {
+            let word = word.trimmingCharacters(in: CharacterSet(charactersIn: ",;:.()\"«»"))
+            if word.count >= 6 && !word.contains("/") && word.contains(where: { $0.isNumber }) && word.contains(where: { $0.isLetter }) {
+                return word
+            }
+        }
+        return nil
+    }
+
     static func span(_ kind: AstraAskQuestion.Kind, in text: String) -> String? {
         // The start of a message is enough, and a long one would cost much.
         let source = String(text.prefix(2000))

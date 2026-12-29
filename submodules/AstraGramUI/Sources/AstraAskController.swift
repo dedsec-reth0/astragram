@@ -183,13 +183,16 @@ private func astraAskEntries(state: AstraAskState, progress: AstraAskReader.Prog
     if let results = state.results {
         entries.append(.resultsHeader(text: state.isSearching ? strings.askSearching : strings.askResultsHeader, isSearching: state.isSearching))
         for (index, result) in results.enumerated() {
+            let snippet = astraAskSnippet(result)
+            // Without a date or a number of its own, a short message is the answer itself.
+            let isShort = !snippet.isEmpty && snippet.count <= 40 && (result.span ?? "").isEmpty && !result.isWish
             let title: String
             if result.isWish {
                 title = strings.askWish(astraAskDay(result.timestamp, strings: strings))
             } else if let span = result.span, !span.isEmpty {
                 title = span
             } else {
-                title = result.chatTitle
+                title = isShort ? snippet : result.chatTitle
             }
             var about: [String] = []
             about.append(result.isOutgoing ? strings.you : result.authorName)
@@ -205,7 +208,7 @@ private func astraAskEntries(state: AstraAskState, progress: AstraAskReader.Prog
                 about.append(strings.askPhoto)
             }
             about.append(astraFormatDate(result.timestamp))
-            entries.append(.result(index: index, result: result, title: title, detail: about.filter { !$0.isEmpty }.joined(separator: " · ") + "\n" + astraAskSnippet(result)))
+            entries.append(.result(index: index, result: result, title: title, detail: about.filter { !$0.isEmpty }.joined(separator: " · ") + (isShort ? "" : "\n" + snippet)))
         }
         if results.isEmpty && !state.isSearching {
             entries.append(.noResults(strings.askNothing))
@@ -329,7 +332,13 @@ public func astraAskController(context: AccountContext, peerId: EnginePeer.Id? =
         astraConfirm(context: context, title: strings.askForget, text: strings.askForgetConfirm, action: strings.askForget, isDestructive: true, confirmed: {
             reader.reset()
             store.clearAskTexts()
-            updateState { $0.revision += 1 }
+            // The answers on the screen may be made of the texts just erased.
+            searchDisposable.set(nil)
+            updateState { state in
+                state.results = nil
+                state.isSearching = false
+                state.revision += 1
+            }
         })
     })
 

@@ -46,6 +46,11 @@ final class AstraAskTests: XCTestCase {
 
     func testOtherShapes() {
         XCTAssertEqual(span("какой пароль от вайфая", "wifi пароль: kot12345"), "kot12345")
+        XCTAssertEqual(span("какой пароль от вайфая", "пароль от вайфая kot12345"), "kot12345")
+        XCTAssertEqual(span("какой пароль от вайфая", "пароль от нашего вайфая: kotik"), "kotik")
+        XCTAssertEqual(span("какой пароль от вайфая", "вайфай дома kot12345, записывай"), "kot12345")
+        XCTAssertNil(span("какой пароль от вайфая", "вайфай опять не работает"))
+        XCTAssertEqual(span("what is the wifi password", "wifi password is hunter22"), "hunter22")
         XCTAssertEqual(span("номер телефона мастера", "мастер, вот его +33 6 12 34 56 78"), "+33 6 12 34 56 78")
         XCTAssertEqual(span("сколько стоит ремонт", "ремонт выйдет 350 евро"), "350 евро")
         XCTAssertEqual(span("во сколько встреча", "встреча в 19:30 у метро"), "19:30")
