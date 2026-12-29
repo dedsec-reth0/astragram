@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 
 /// AstraGram: the greeting and away messages of "Telegram Business" with Local Premium. Telegram's server sends them only
 /// for real Premium, so here the app does, while it runs, from the quick replies kept on this device.
@@ -231,7 +231,7 @@ final class AstraLocalAutoReplies {
         let accountPeerId = account.peerId
         let postbox = account.postbox
         return account.applicationInForeground.get()
-        |> take(1)
+        |> SwiftSignalKit.take(1)
         |> mapToSignal { inForeground -> Signal<[Reply], NoError> in
             return postbox.transaction { transaction -> [Reply] in
                 let timestamp = Int32(Date().timeIntervalSince1970)
