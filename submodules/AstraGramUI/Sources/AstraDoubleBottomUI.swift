@@ -23,7 +23,7 @@ public func astraComposeDoubleBottom(context: AccountContext, cover: String, sen
         if UserDefaults.standard.bool(forKey: astraDoubleBottomNoteKey) {
             astraPromptDoubleBottom(context: context, cover: cover, send: send)
         } else {
-            astraConfirm(context: context, title: strings.doubleBottom, text: strings.doubleBottomNote, action: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Continue, isDestructive: false, confirmed: {
+            astraConfirm(context: context, title: strings.doubleBottom, text: strings.doubleBottomNote, action: strings.doubleBottomNext, isDestructive: false, confirmed: {
                 UserDefaults.standard.set(true, forKey: astraDoubleBottomNoteKey)
                 astraPromptDoubleBottom(context: context, cover: cover, send: send)
             })

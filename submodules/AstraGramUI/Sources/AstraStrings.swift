@@ -613,6 +613,7 @@ public struct AstraStrings {
     public func doubleBottomPrompt(cover: String) -> String { t("Все увидят «\(cover)». Спрятанное прочитают в AstraGram, если удержат сообщение.", "Everyone sees “\(cover)”. In AstraGram the hidden text is read by holding the message.") }
     /// Said once: what it hides from, and what not.
     public var doubleBottomNote: String { t("Это прячет текст от тех, кто смотрит в экран, и от обычного Telegram. Это не шифрование: кто знает способ, сможет прочитать. При пересылке спрятанное уходит вместе с сообщением.", "This hides the text from anyone looking at the screen and from the regular Telegram app. It is not encryption: someone who knows the method can read it. When forwarded, the hidden text goes along.") }
+    public var doubleBottomNext: String { t("Продолжить", "Continue") }
     public var doubleBottomTooLong: String { t("Не помещается в одно сообщение. Сократите текст", "It doesn't fit in one message. Make the text shorter") }
     public var doubleBottomNeedsPlus: String { t("Обычное сообщение, внутри которого другой текст. Читают его все с AstraGram бесплатно, а прятать можно с AstraGram Plus.", "An ordinary message with another text inside. Everyone with AstraGram reads it for free; hiding one takes AstraGram Plus.") }
     // AstraGram Plus.
