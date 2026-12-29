@@ -1258,12 +1258,12 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('plus: refund gives the month back', [sent.find((m) => m.method === 'refundStarPayment').telegram_payment_charge_id, r.active, r.forever, r.refund], ['f2', true, false, 0]);
   check('plus: one refund per account', (await plus('A', { refund: true })).status, 409);
 
-  // An app that still sells "forever": refused, and the bot offers the year.
+  // 1.0.117's second button asks for "forever": the invoice is for 12 months and says so, and the bot writes nothing.
   q('UPDATE plus_payments SET refunded = 1 WHERE charge_id = ?', ['f1']); q('UPDATE plus SET forever = 0 WHERE tg_id = 200');
   sent.length = 0;
   r = await plus('C', { buy: 'forever' });
-  const offer = sent.find((m) => m.method === 'sendMessage' && m.chat_id === 200);
-  check('plus: forever is no longer sold', [r.status, offer.text.includes('12 месяцев') && !offer.text.includes('авсегда'), sent.filter((m) => m.method === 'createInvoiceLink').map((m) => m.payload)], [409, true, ['plus:month:100', 'plus:year:250']]);
+  const offer = sent.find((m) => m.method === 'createInvoiceLink');
+  check('plus: the old button sells 12 months', [r.status, Boolean(r.body.link), offer.payload, offer.title, offer.description.includes('12 месяцев'), sent.some((m) => m.method === 'sendMessage')], [200, true, 'plus:year:250', 'AstraGram Plus на 12 месяцев', true, false]);
   await pay(200, 'plus:year:250', 250, 'y1');
   check('plus: a year from today', Math.abs((await state('C')).until - seconds() - 365 * 86400) < 5, true);
   q("DELETE FROM plus_payments WHERE charge_id = 'y1'"); q("UPDATE plus_payments SET refunded = 0 WHERE charge_id = 'f1'"); q('UPDATE plus SET forever = 1, until = 0 WHERE tg_id = 200');
