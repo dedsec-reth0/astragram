@@ -1246,6 +1246,21 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
         
+        // AstraGram: the same item under a play transfer; it sends play Gram too.
+        if let astraPeer = message.peers[message.id.peerId].flatMap(EnginePeer.init), message.media.contains(where: { media in
+            if let action = media as? TelegramMediaAction, case let .gramTransfer(_, peerAddress, _, _, _, _) = action.action {
+                return peerAddress == AstraGramTransfer.address
+            }
+            return false
+        }) {
+            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Wallet_SendMoney, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Ton"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.dismissWithoutContent)
+                astraSendGram(context: context, to: astraPeer)
+            })))
+        }
+        
         if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable,
            let peerAddress = message.media.lazy.compactMap({ media -> String? in
                if let action = media as? TelegramMediaAction, case let .gramTransfer(_, peerAddress, _, _, _, _) = action.action, peerAddress != AstraGramTransfer.address {

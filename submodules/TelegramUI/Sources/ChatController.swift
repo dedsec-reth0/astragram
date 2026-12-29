@@ -1285,10 +1285,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                                 self.present(BotReceiptController(context: self.context, messageId: message.id), in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
                             }
                             return true
-                        case let .gramTransfer(amount, peerAddress, _, _, _, _) where peerAddress == AstraGramTransfer.address:
+                        case let .gramTransfer(amount, peerAddress, _, comment, _, _) where peerAddress == AstraGramTransfer.address:
                             // AstraGram: a play Gram transfer opens AstraGram's own card of it, never the wallet.
                             self.chatDisplayNode.dismissInput()
-                            astraOpenGramTransfer(context: self.context, amount: amount, isIncoming: message.effectivelyIncoming(self.context.account.peerId), date: message.timestamp, chatPeer: message.peers[message.id.peerId].flatMap(EnginePeer.init))
+                            astraOpenGramTransfer(context: self.context, amount: amount, isIncoming: message.effectivelyIncoming(self.context.account.peerId), date: message.timestamp, comment: comment, chatPeer: message.peers[message.id.peerId].flatMap(EnginePeer.init))
                             return true
                         case let .gramTransfer(amount, peerAddress, transactionId, messageComment, commentEncrypted, _):
                             guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {

@@ -666,15 +666,9 @@ func astraOwnProfilePrompt(context: AccountContext, title: String, message: Stri
 /// The made-up Gram balance goes to the made-up wallet, as a withdrawal does on Telegram. No real Gram is touched.
 public func astraWithdrawVisualGrams(context: AccountContext) {
     let accountPeerId = context.account.peerId
-    guard let amount = AstraOwnProfile.values(accountPeerId: accountPeerId).nanograms, amount > 0 else {
+    guard let amount = AstraGramTransfer.withdraw(date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId) else {
         return
     }
-    AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
-        values.nanograms = 0
-        values.withdrawnNanograms = AstraOwnProfile.addingGrams(values.withdrawnNanograms ?? 0, amount)
-        values.wallet = AstraOwnProfile.addingGrams(values.wallet ?? 0, amount)
-        values.isWalletPrivate = nil
-    })
     AstraVisualGifts.sendProfile(context: context)
     AstraHaptics.success()
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }

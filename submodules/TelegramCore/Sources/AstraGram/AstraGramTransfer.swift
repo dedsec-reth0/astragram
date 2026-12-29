@@ -19,9 +19,15 @@ public struct AstraGramOperation: Codable, Equatable {
     /// A stake on a dice (`sent`) or what it brought (`topUp`). Apart from `kind`, whose new values versions up to 1.0.127
     /// could not read.
     public var isDice: Bool?
+    /// The own income moved to the wallet (`topUp`).
+    public var isWithdrawal: Bool?
+    /// What the sender wrote with a transfer.
+    public var comment: String?
 
-    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, isDice: Bool? = nil) {
+    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, isDice: Bool? = nil, isWithdrawal: Bool? = nil, comment: String? = nil) {
         self.isDice = isDice
+        self.isWithdrawal = isWithdrawal
+        self.comment = comment
         self.kind = kind
         self.amount = amount
         self.date = date
@@ -79,8 +85,41 @@ public enum AstraGramTransfer {
         return encoded
     }
 
-    /// The message's text, which other apps show: it says itself that this is no money.
-    public static func text(id: Int64, amount: Int64, isRussian: Bool) -> String {
+    /// As long as a comment gets.
+    public static let maxCommentLength = 120
+
+    /// A typed comment on one line, without the characters that carry the transfer; nil when nothing is left.
+    public static func comment(_ text: String) -> String? {
+        let hidden = AstraGramTransfer.mark + AstraGramTransfer.digits
+        var scalars = String.UnicodeScalarView()
+        scalars.append(contentsOf: text.unicodeScalars.filter { !hidden.contains($0) })
+        let words = String(scalars).components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        let comment = String(words.joined(separator: " ").prefix(AstraGramTransfer.maxCommentLength)).trimmingCharacters(in: .whitespaces)
+        return comment.isEmpty ? nil : comment
+    }
+
+    /// The comment a transfer's message carries: what follows the last mark, when that is not the one after the amount.
+    static func commentText(in text: String) -> String? {
+        let mark = String(String.UnicodeScalarView(AstraGramTransfer.mark))
+        let parts = text.components(separatedBy: mark)
+        guard parts.count == 5 else {
+            return nil
+        }
+        return AstraGramTransfer.comment(parts[4])
+    }
+
+    /// The message's text, which other apps show: it says itself that this is no money. A comment stands under that, after
+    /// a mark of its own.
+    public static func text(id: Int64, amount: Int64, comment: String?, isRussian: Bool) -> String {
+        let text = AstraGramTransfer.text(id: id, amount: amount, isRussian: isRussian)
+        guard let comment = comment.flatMap({ AstraGramTransfer.comment($0) }) else {
+            return text
+        }
+        return text + String(String.UnicodeScalarView(AstraGramTransfer.mark)) + "\n\n" + comment
+    }
+
+    /// The same without a comment.
+    static func text(id: Int64, amount: Int64, isRussian: Bool) -> String {
         var scalars = String.UnicodeScalarView()
         scalars.append(contentsOf: AstraGramTransfer.mark)
         scalars.append(contentsOf: AstraGramTransfer.hidden(id))
@@ -158,7 +197,7 @@ public enum AstraGramTransfer {
             amount: amount,
             peerAddress: AstraGramTransfer.address,
             transactionId: "",
-            comment: nil,
+            comment: AstraGramTransfer.commentText(in: message.text),
             commentEncrypted: false,
             onrampProviderName: nil
         ))
@@ -298,11 +337,29 @@ public enum AstraGramTransfer {
         AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = AstraOwnProfile.addingGrams($0.wallet ?? 0, amount) })
     }
 
-    public static func noteSent(_ amount: Int64, to user: Int64, date: Int32, accountPeerId: PeerId) {
+    public static func noteSent(_ amount: Int64, to user: Int64, comment: String?, date: Int32, accountPeerId: PeerId) {
         var stored = AstraGramTransfer.stored(accountPeerId)
-        stored.operations.insert(AstraGramOperation(kind: .sent, amount: amount, date: date, user: user), at: 0)
+        stored.operations.insert(AstraGramOperation(kind: .sent, amount: amount, date: date, user: user, comment: comment), at: 0)
         AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
         AstraOwnProfile.redraw()
+    }
+
+    /// The made-up income goes to the wallet, as a withdrawal does on Telegram. What was moved; nil when there is none.
+    public static func withdraw(date: Int32, accountPeerId: PeerId) -> Int64? {
+        AstraGramTransfer.settle(accountPeerId: accountPeerId)
+        guard let amount = AstraOwnProfile.values(accountPeerId: accountPeerId).nanograms, amount > 0 else {
+            return nil
+        }
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        stored.operations.insert(AstraGramOperation(kind: .topUp, amount: amount, date: date, isWithdrawal: true), at: 0)
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            values.nanograms = 0
+            values.withdrawnNanograms = AstraOwnProfile.addingGrams(values.withdrawnNanograms ?? 0, amount)
+            values.wallet = AstraOwnProfile.addingGrams(values.wallet ?? 0, amount)
+            values.isWalletPrivate = nil
+        })
+        return amount
     }
 
     /// A dice with a stake was rolled (main queue): the stake leaves the balance and what it brought comes back.

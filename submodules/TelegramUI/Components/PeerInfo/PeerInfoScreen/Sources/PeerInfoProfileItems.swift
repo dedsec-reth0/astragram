@@ -221,9 +221,9 @@ func infoItems(
             return !user.usernames.contains(where: { $0.username.lowercased() == name.lowercased() }) && user.addressName?.lowercased() != name.lowercased()
         }
         // Never by the name itself: whoever has it on Telegram must not open here.
-        let astraOpenOwnName: (String) -> Void = { name in
+        let astraOpenName: (String) -> Void = { name in
             let strings = AstraStrings(presentationData.strings)
-            interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraUsername: name, title: strings.cardOwnUsernameTitle(name), text: strings.cardOwnUsername)))
+            interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraUsername: name, title: strings.cardOwnUsernameTitle(name), text: astraIsOwn ? strings.cardOwnUsername : strings.visualUsernameExplanation)))
         }
         if let mainUsername = user.addressName {
             var additionalUsernames: String?
@@ -247,7 +247,7 @@ func infoItems(
                         if case .tap = type {
                             if case let .mention(username) = item {
                                 if astraIsOwn && astraNames.contains(String(username.dropFirst())) {
-                                    astraOpenOwnName(String(username.dropFirst()))
+                                    astraOpenName(String(username.dropFirst()))
                                     return
                                 }
                                 interaction.openUsername(String(username[username.index(username.startIndex, offsetBy: 1)...]), false, progress)
@@ -267,12 +267,14 @@ func infoItems(
         if astraIsOwn, user.addressName == nil, let firstName = astraNames.first {
             // One's own profile without a username on Telegram: laid out as Telegram lays out real ones.
             let otherNames = astraNames.dropFirst().map { "@\($0)" }.joined(separator: ", ")
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: presentationData.strings.Profile_Username + AstraOwnProfile.markSuffix(isOwn: true), text: "@\(firstName)", additionalText: otherNames.isEmpty ? nil : presentationData.strings.Profile_AdditionalUsernames(otherNames).string, textColor: .accent, action: { _, _ in
-                astraOpenOwnName(firstName)
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: presentationData.strings.Profile_Username + AstraOwnProfile.markSuffix(isOwn: true), text: "@\(firstName)", additionalText: otherNames.isEmpty ? nil : presentationData.strings.Profile_AdditionalUsernames(otherNames).string, textColor: .accent, icon: .qrCode, action: { _, _ in
+                astraOpenName(firstName)
             }, linkItemAction: { type, item, _, _, _ in
                 if case .tap = type, case let .mention(username) = item {
-                    astraOpenOwnName(String(username.dropFirst()))
+                    astraOpenName(String(username.dropFirst()))
                 }
+            }, iconAction: {
+                interaction.openQrCode()
             }, contextAction: { node, gesture, _ in
                 astraOpenOwnValueMenu(context: context, interaction: interaction, node: node, gesture: gesture, value: "@\(firstName)", editTitle: presentationData.strings.MyProfile_UsernameActionEdit, copyTitle: presentationData.strings.MyProfile_UsernameActionCopy, copiedText: presentationData.strings.Conversation_UsernameCopied, edit: {
                     astraEditOwnUsernames(context: context)
@@ -280,9 +282,14 @@ func infoItems(
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
-        } else if !astraNames.isEmpty && !astraIsOwn && !user.isScam && !user.isFake {
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraStrings(presentationData.strings).visualUsername) \(AstraOwnProfile.mark)" : presentationData.strings.Profile_Username, text: astraNames.map { "@\($0)" }.joined(separator: ", "), textColor: .primary, action: { _, _ in
-                astraToast(context: context, AstraStrings(presentationData.strings).visualUsernameExplanation)
+        } else if let firstName = astraNames.first, !astraIsOwn && !user.isScam && !user.isFake {
+            let otherNames = astraNames.dropFirst().map { "@\($0)" }.joined(separator: ", ")
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.visualUsernames", label: AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraStrings(presentationData.strings).visualUsername) \(AstraOwnProfile.mark)" : presentationData.strings.Profile_Username, text: "@\(firstName)", additionalText: otherNames.isEmpty ? nil : presentationData.strings.Profile_AdditionalUsernames(otherNames).string, textColor: .accent, action: { _, _ in
+                astraOpenName(firstName)
+            }, linkItemAction: { type, item, _, _, _ in
+                if case .tap = type, case let .mention(username) = item {
+                    astraOpenName(String(username.dropFirst()))
+                }
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))

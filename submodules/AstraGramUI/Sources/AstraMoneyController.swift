@@ -144,10 +144,10 @@ private func astraAskGramAmount(context: AccountContext, balance: Int64, to peer
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     push(AstraGramAmountController(context: context, peer: peer, balance: balance, amountText: { amount in
         return astraGramText(amount, presentationData: presentationData)
-    }, send: { amount in
+    }, send: { amount, comment in
         astraConnectForGram(context: context, name: peer.compactDisplayTitle, connected: {
             astraCheckGramRecipient(context: context, peer: peer, confirmed: {
-                astraSendGram(context: context, amount: amount, to: peer)
+                astraSendGram(context: context, amount: amount, comment: comment, to: peer)
             })
         })
     }))
@@ -206,7 +206,7 @@ private func astraCheckGramRecipient(context: AccountContext, peer: EnginePeer, 
     })
 }
 
-private func astraSendGram(context: AccountContext, amount: Int64, to peer: EnginePeer) {
+private func astraSendGram(context: AccountContext, amount: Int64, comment: String?, to peer: EnginePeer) {
     let accountPeerId = context.account.peerId
     let strings = astraMoneyStrings(context)
     guard AstraGramTransfer.take(amount, accountPeerId: accountPeerId) else {
@@ -223,10 +223,10 @@ private func astraSendGram(context: AccountContext, amount: Int64, to peer: Engi
             }
             return
         }
-        AstraGramTransfer.noteSent(amount, to: peer.id.id._internalGetInt64Value(), date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
+        AstraGramTransfer.noteSent(amount, to: peer.id.id._internalGetInt64Value(), comment: comment, date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
         AstraVisualGifts.sendProfile(context: context)
         let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
-        let text = AstraGramTransfer.text(id: id, amount: amount, isRussian: isRussian)
+        let text = AstraGramTransfer.text(id: id, amount: amount, comment: comment, isRussian: isRussian)
         let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
         AstraHaptics.success()
         if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
@@ -400,6 +400,8 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
                 switch operation.kind {
                 case _ where operation.isDice == true:
                     title = strings.moneyDice(isWin: operation.kind != .sent)
+                case _ where operation.isWithdrawal == true:
+                    title = strings.moneyWithdrawn
                 case .topUp:
                     title = strings.moneyToppedUp
                 case .sent, .received:

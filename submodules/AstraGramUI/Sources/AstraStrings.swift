@@ -905,6 +905,9 @@ public struct AstraStrings {
     public var moneyQrCodeText: String { t("Покажите код, и вас откроют в Telegram, чтобы написать или отправить Gram.", "Show the code, and it opens you in Telegram to write or to send Gram.") }
     // The history of the AstraGram Stars.
     public var starsHistory: String { t("История звёзд", "Stars History") }
+    /// The history's parts: the whole of it, what came and what went.
+    var starsHistoryTabs: [String] { [t("Все", "All"), t("Входящие", "Incoming"), t("Исходящие", "Outgoing")] }
+    var starsHistoryNone: String { t("Таких операций пока нет.", "No such transactions yet.") }
     var starsHistoryEmpty: String { t("Операций пока нет. Здесь появятся пополнения и покупки за звёзды.", "No transactions yet. Top-ups and what you buy with Stars will be here.") }
     var starsGift: String { t("Подарок", "Gift") }
     func starsOperation(_ operation: AstraStarsOperation) -> String {
@@ -933,6 +936,9 @@ public struct AstraStrings {
     var cardOperation: String { t("Операция", "Transaction") }
     var cardGift: String { t("Подарок", "Gift") }
     var cardService: String { t("Сервис", "Service") }
+    var moneyWithdrawn: String { t("Вывод дохода", "Income Withdrawal") }
+    var moneyComment: String { t("Комментарий", "Comment") }
+    var moneyCommentHint: String { t("Получатель увидит его под переводом.", "The recipient will see it under the transfer.") }
     func moneyDice(isWin: Bool) -> String { isWin ? t("Выигрыш в кубик", "Dice Winnings") : t("Ставка на кубик", "Dice Stake") }
     func gramNeeded(_ amount: String) -> String { t("Не хватает \(amount) Gram", "\(amount) Gram Needed") }
     var cardOpenMoney: String { t("Открыть Money", "Open Money") }

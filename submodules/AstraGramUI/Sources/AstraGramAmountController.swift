@@ -20,10 +20,11 @@ final class AstraGramAmountController: ViewController {
     private let balance: Int64
     private let presentationData: PresentationData
     private let amountText: (Int64) -> String
-    private let send: (Int64) -> Void
+    private let send: (Int64, String?) -> Void
     /// What was typed, always with "." between Gram and its fraction.
     private var input = ""
     private var isDone = false
+    private var comment: String?
 
     private let peerView = UIView()
     private let avatarNode: AvatarNode
@@ -32,11 +33,12 @@ final class AstraGramAmountController: ViewController {
     private let gemView = UIImageView()
     private let amountLabel = UILabel()
     private let hintLabel = UILabel()
+    private let commentButton = UIButton(type: .system)
     private let button = ComponentView<Empty>()
     private let keyboard = ComponentView<Empty>()
 
     /// `amountText`: a sum as the Money screen writes it. `send` is called once the screen is on its way out.
-    init(context: AccountContext, peer: EnginePeer, balance: Int64, amountText: @escaping (Int64) -> String, send: @escaping (Int64) -> Void) {
+    init(context: AccountContext, peer: EnginePeer, balance: Int64, amountText: @escaping (Int64) -> String, send: @escaping (Int64, String?) -> Void) {
         self.context = context
         self.peer = peer
         self.balance = balance
@@ -95,6 +97,37 @@ final class AstraGramAmountController: ViewController {
         self.hintLabel.textAlignment = .center
         self.hintLabel.numberOfLines = 0
         view.addSubview(self.hintLabel)
+        self.commentButton.titleLabel?.font = Font.regular(15.0)
+        self.commentButton.titleLabel?.lineBreakMode = .byTruncatingTail
+        self.commentButton.tintColor = theme.list.itemAccentColor
+        self.commentButton.contentEdgeInsets = UIEdgeInsets(top: 0.0, left: 14.0, bottom: 0.0, right: 14.0)
+        self.commentButton.backgroundColor = theme.list.itemModalBlocksBackgroundColor
+        self.commentButton.layer.cornerRadius = 17.0
+        self.commentButton.addTarget(self, action: #selector(self.commentPressed), for: .touchUpInside)
+        view.addSubview(self.commentButton)
+    }
+
+    /// Telegram's "Add comment": the text goes with the transfer.
+    @objc private func commentPressed() {
+        guard !self.isDone else {
+            return
+        }
+        let strings = AstraStrings(self.presentationData.strings)
+        let update: (String?) -> Void = { [weak self] comment in
+            guard let self else {
+                return
+            }
+            self.comment = comment
+            if let layout = self.currentlyAppliedLayout {
+                self.updateLayout(layout)
+            }
+        }
+        astraOwnProfilePrompt(context: self.context, title: strings.moneyComment, message: strings.moneyCommentHint, value: self.comment, keyboardType: .default, apply: { text in
+            update(AstraGramTransfer.comment(text))
+            return true
+        }, clear: {
+            update(nil)
+        })
     }
 
     @objc private func cancelPressed() {
@@ -129,9 +162,10 @@ final class AstraGramAmountController: ViewController {
         }
         self.isDone = true
         let send = self.send
+        let comment = self.comment
         self.dismiss()
         Queue.mainQueue().after(0.4, {
-            send(amount)
+            send(amount, comment)
         })
     }
 
@@ -235,6 +269,11 @@ final class AstraGramAmountController: ViewController {
             freeHeight -= hintHeight + 10.0
         }
         let showsPeer = freeHeight >= peerHeight + 8.0
+        if showsPeer {
+            freeHeight -= peerHeight + 8.0
+        }
+        let commentHeight: CGFloat = 34.0
+        let showsComment = freeHeight >= commentHeight + 12.0
 
         self.hintLabel.isHidden = !showsHint
         self.hintLabel.frame = CGRect(x: contentOriginX, y: buttonFrame.minY - 10.0 - hintHeight, width: contentWidth, height: hintHeight)
@@ -261,7 +300,17 @@ final class AstraGramAmountController: ViewController {
         let gemSpacing: CGFloat = 8.0
         let amountWidth = min(contentWidth - gemSize - gemSpacing, ceil(self.amountLabel.sizeThatFits(CGSize(width: 10000.0, height: amountHeight)).width))
         let amountTop = showsPeer ? topY + peerHeight : topY
-        let amountBottom = showsHint ? self.hintLabel.frame.minY : buttonFrame.minY
+        var amountBottom = showsHint ? self.hintLabel.frame.minY : buttonFrame.minY
+        self.commentButton.isHidden = !showsComment
+        if showsComment {
+            UIView.performWithoutAnimation {
+                self.commentButton.setTitle(self.comment ?? self.presentationData.strings.Wallet_Send_AddComment, for: .normal)
+                self.commentButton.layoutIfNeeded()
+            }
+            let commentWidth = min(contentWidth, ceil(self.commentButton.sizeThatFits(CGSize(width: contentWidth, height: commentHeight)).width))
+            self.commentButton.frame = CGRect(x: contentOriginX + floor((contentWidth - commentWidth) / 2.0), y: amountBottom - 12.0 - commentHeight, width: commentWidth, height: commentHeight)
+            amountBottom = self.commentButton.frame.minY
+        }
         let amountY = amountTop + floor((amountBottom - amountTop - amountHeight) / 2.0)
         let amountX = contentOriginX + floor((contentWidth - gemSize - gemSpacing - amountWidth) / 2.0)
         self.gemView.frame = CGRect(x: amountX, y: amountY + floor((amountHeight - gemSize) / 2.0), width: gemSize, height: gemSize)
