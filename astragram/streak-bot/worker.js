@@ -192,13 +192,115 @@ function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-async function tg(env, method, body) {
+// `log`: a loop that sends many messages passes an array here and writes it once with logSent.
+async function tg(env, method, body, log = null) {
   const response = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return response.json().catch(() => ({ ok: false }));
+  const res = await response.json().catch(() => ({ ok: false }));
+  const row = sentRow(method, body, res);
+  if (row && log) log.push(row);
+  else if (row) await logSent(env, [row]);
+  return res;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What the bot sent to people (bot_sent), so that a message sent by mistake can be deleted in everyone's chat. Kept for
+// 48 hours: Telegram deletes nothing older. The admin's chat and the inbox group are left out.
+const SENT_KEEP = 48 * 3600;
+const SENT_METHODS = new Set(['sendMessage', 'sendInvoice', 'copyMessage', 'editMessageText', 'editMessageReplyMarkup']);
+const UNDO_BATCH = 20;   // chats cleared per minute
+const UNDO_MIN_TEXT = 8;
+
+function sentRow(method, body, res) {
+  if (!SENT_METHODS.has(method) || !res.ok || !res.result || !res.result.message_id) return null;
+  if (!Number.isSafeInteger(body.chat_id) || body.chat_id <= 0 || body.chat_id === ADMIN_ID) return null;
+  const m = res.result;
+  return { chat: body.chat_id, id: m.message_id, at: m.date || now(), text: m.text || m.caption || body.text || body.description || '' };
+}
+
+// Never throws: the message is already sent, and a failed note about it must not break what comes after.
+async function logSent(env, rows) {
+  if (!rows.length) return;
+  // An edited message has the new text and the old date: Telegram counts the 48 hours from sending.
+  const statement = (r) => env.DB.prepare('INSERT INTO bot_sent (chat_id, message_id, created_at, text) VALUES (?, ?, ?, ?) ON CONFLICT (chat_id, message_id) DO UPDATE SET text = excluded.text')
+    .bind(r.chat, r.id, r.at, r.text);
+  try {
+    if (rows.length === 1) await statement(rows[0]).run();
+    else await env.DB.batch(rows.map(statement));
+  } catch (error) {
+    console.error('sent messages not noted', error && error.message);
+  }
+}
+
+// The messages an undo is about: those with this exact piece of text, or the copies of one broadcast.
+function undoWhere(body, t) {
+  const post = int(body.post, 0, Number.MAX_SAFE_INTEGER);
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!post && text.length < UNDO_MIN_TEXT) return null;
+  const until = int(body.at, 0, Number.MAX_SAFE_INTEGER) || t;
+  // Two minutes to spare, so that nothing passes the 48 hours while it waits for the cron.
+  return { sql: `doomed = 0 AND created_at > ? AND created_at <= ? AND ${post ? 'text = ?' : 'instr(text, ?) > 0'}`, args: [t - SENT_KEEP + 120, until, post ? postMark(post) : text], post };
+}
+
+function postMark(id) {
+  return `#post${id}`;
+}
+
+// How many messages an undo would delete. Texts and people are not returned.
+async function undoCount(env, where) {
+  return env.DB.prepare(`SELECT COUNT(*) AS count, COUNT(DISTINCT chat_id) AS people, MIN(created_at) AS first, MAX(created_at) AS last FROM bot_sent WHERE ${where.sql}`).bind(...where.args).first();
+}
+
+async function undoState(env) {
+  try {
+    return JSON.parse((await kvGet(env, 'undo')) || 'null') || { deleted: 0, failed: 0, active: false };
+  } catch {
+    return { deleted: 0, failed: 0, active: false };
+  }
+}
+
+// Marks the messages; the cron deletes them, UNDO_BATCH chats a minute.
+async function undoStart(env, where) {
+  const state = await undoState(env);
+  if (!state.active) await kvSet(env, 'undo', JSON.stringify({ deleted: 0, failed: 0, active: true }));
+  const statements = [env.DB.prepare(`UPDATE bot_sent SET doomed = 1 WHERE ${where.sql}`).bind(...where.args)];
+  // A broadcast still under way stops here.
+  if (where.post) {
+    statements.push(env.DB.prepare('DELETE FROM broadcast_queue WHERE broadcast_id = ?').bind(where.post),
+      env.DB.prepare('UPDATE broadcasts SET done = 1 WHERE id = ?').bind(where.post));
+  }
+  await env.DB.batch(statements);
+}
+
+// One minute's part of the deletion. Returns whether there was anything to do.
+async function drainUndo(env) {
+  const rows = (await env.DB.prepare(`SELECT chat_id, message_id FROM bot_sent WHERE doomed = 1 AND chat_id IN
+    (SELECT chat_id FROM bot_sent WHERE doomed = 1 GROUP BY chat_id ORDER BY MIN(created_at) LIMIT ?)`).bind(UNDO_BATCH).all()).results || [];
+  if (!rows.length) return false;
+  const chats = new Map();
+  for (const r of rows) chats.set(r.chat_id, [...(chats.get(r.chat_id) || []), r.message_id]);
+  const state = await undoState(env);
+  const statements = [];
+  for (const [chat, all] of chats) {
+    const ids = all.slice(0, 100);   // Telegram's limit for one call
+    const res = await tg(env, 'deleteMessages', { chat_id: chat, message_ids: ids }).catch(() => ({ ok: false }));
+    // Rate limited, or Telegram did not answer properly: the rest waits for the next minute.
+    if (!res.ok && (!res.error_code || res.error_code === 429 || res.error_code >= 500)) break;
+    if (res.ok) state.deleted += ids.length;
+    else state.failed += ids.length;
+    statements.push(env.DB.prepare('DELETE FROM bot_sent WHERE chat_id = ? AND message_id IN (SELECT value FROM json_each(?))').bind(chat, JSON.stringify(ids)));
+  }
+  if (!statements.length) return true;
+  await env.DB.batch(statements);
+  state.active = (await env.DB.prepare('SELECT COUNT(*) AS c FROM bot_sent WHERE doomed = 1').first()).c > 0;
+  await kvSet(env, 'undo', JSON.stringify(state));
+  if (!state.active) {
+    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: `🗑 Ошибочные сообщения бота удалены у людей: ${state.deleted}.${state.failed ? `\nНе удалось: ${state.failed} (Telegram отказал).` : ''}` });
+  }
+  return true;
 }
 
 // Telegram names may carry invisible characters (AstraGram's badge marker is made of them). They are dropped.
@@ -370,6 +472,7 @@ async function handleSync(request, env) {
     // The friend IDs come from the owner's app, so the bot tells at most NOTIFY_PER_DAY new people a day about one
     // owner; the rest hear about it on a later day (they are not marked notified until told).
     const later = [];
+    const told = [];
     let budget = NOTIFY_PER_DAY - (await env.DB.prepare('SELECT COUNT(*) AS c FROM notify_log WHERE owner_id = ? AND created_at > ?').bind(owner.tg_id, t - 86400).first()).c;
     for (let i = 0; i < fresh.length; i += D1_CHUNK) {
       const chunk = fresh.slice(i, i + D1_CHUNK);
@@ -395,9 +498,10 @@ async function handleSync(request, env) {
         // Whoever does not know this person can say so: the bot then never names them here again.
         const mute = [{ text: ru ? `🔕 Я не знаю ${name}` : `🔕 I don't know ${name}`, callback_data: `m:${owner.tg_id}` }];
         reply.reply_markup = { inline_keyboard: [...((reply.reply_markup && reply.reply_markup.inline_keyboard) || []), mute] };
-        await tg(env, 'sendMessage', { chat_id: row.tg_id, ...reply });
+        await tg(env, 'sendMessage', { chat_id: row.tg_id, ...reply }, told);
       }
     }
+    await logSent(env, told);
     if (later.length > 0) {
       await env.DB.batch(later.map((id) => env.DB.prepare('INSERT OR IGNORE INTO notify_pending (owner_id, friend_id, created_at) VALUES (?, ?, ?)').bind(owner.tg_id, id, t)));
     }
@@ -1993,6 +2097,7 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM notify_log WHERE owner_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM feedback WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM support WHERE user_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM bot_sent WHERE chat_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM broadcast_queue WHERE chat_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`sup:${tgId}`),
     env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`aih:${tgId}`),
@@ -2208,8 +2313,8 @@ async function handleMessage(env, message) {
     await tg(env, 'sendMessage', {
       chat_id: from.id,
       text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Покупки AstraGram Plus: ваш ID, номер платежа Telegram, сумма и дата, а также выбранные оформление и номер, которые видят другие пользователи.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются записи о платежах за Plus (для возврата и восстановления покупки), действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• AstraGram Plus purchases: your ID, Telegram\'s payment number, the amount and date, and the look and number you chose, which other users can see.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: records of Plus payments (for refunds and restoring a purchase), a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
+        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Сообщения, которые бот прислал вам, 48 часов — чтобы удалить ошибочные.\n• Покупки AstraGram Plus: ваш ID, номер платежа Telegram, сумма и дата, а также выбранные оформление и номер, которые видят другие пользователи.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются записи о платежах за Plus (для возврата и восстановления покупки), действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
+        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• Messages the bot sent you, for 48 hours — to delete ones sent by mistake.\n• AstraGram Plus purchases: your ID, Telegram\'s payment number, the amount and date, and the look and number you chose, which other users can see.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: records of Plus payments (for refunds and restoring a purchase), a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
       link_preview_options: { is_disabled: true },
     });
     return;
@@ -3367,9 +3472,12 @@ async function drainBroadcast(env) {
   const counts = new Map();
   const stopped = [];
   let unsent = [];
+  const log = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const res = await tg(env, 'copyMessage', { chat_id: row.chat_id, from_chat_id: row.from_chat, message_id: row.msg_id });
+    const res = await tg(env, 'copyMessage', { chat_id: row.chat_id, from_chat_id: row.from_chat, message_id: row.msg_id }, log);
+    // A copy comes back without its text: it is found by the broadcast it belongs to.
+    if (res.ok && log.length) log[log.length - 1].text = postMark(row.broadcast_id);
     if (!res.ok && res.error_code === 429) {
       // Rate limited: stop and put the rest back for the next drain (the cron runs every minute).
       unsent = rows.slice(i);
@@ -3399,6 +3507,7 @@ async function drainBroadcast(env) {
       .bind(r.id, r.broadcast_id, r.chat_id, r.from_chat, r.msg_id, r.created_at));
   }
   if (statements.length) await env.DB.batch(statements);
+  await logSent(env, log);
   // Report each broadcast that has now fully drained, once: marking it done is one statement, so two drains at once
   // do not both report it. A row another drain has claimed is no longer in the queue while it is being sent, so an
   // empty queue alone is not enough: every recipient must also be counted.
@@ -3953,6 +4062,7 @@ async function remind(env) {
   if (due.length === 0) return;
   // Marked first, in one batch: a run cut short sends nothing twice.
   await env.DB.batch(due.map((row) => env.DB.prepare('UPDATE pairs SET reminded_day = ? WHERE owner_id = ? AND friend_id = ?').bind(row.day, row.owner_id, row.friend_id)));
+  const log = [];
   for (const row of due) {
     row.owner_name = cleanName(row.owner_name);
     const left = row.need - row.theirs;
@@ -3962,8 +4072,9 @@ async function remind(env) {
       text: row.lang === 'en'
         ? `🔥 ${plural(shown, false)} with ${row.owner_name}: write ${left} more today to keep the streak alive.`
         : `🔥 ${plural(shown, true)} с ${row.owner_name}: напиши сегодня ещё ${left}, чтобы огонёк не погас.`,
-    });
+    }, log);
   }
+  await logSent(env, log);
 }
 
 // Removal of stale data, hourly, on its own (a failed reminder run must not keep it from running).
@@ -4008,6 +4119,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM notified WHERE owner_id IN (SELECT tg_id FROM account_left WHERE left_at < ?)').bind(gone),
     env.DB.prepare('DELETE FROM account_left WHERE left_at < ?').bind(gone),
     env.DB.prepare('DELETE FROM support WHERE created_at < ?').bind(t - 30 * 86400),
+    env.DB.prepare('DELETE FROM bot_sent WHERE created_at < ?').bind(t - SENT_KEEP),
     env.DB.prepare('DELETE FROM broadcast_queue WHERE created_at < ?').bind(t - 2 * 86400),
     env.DB.prepare('DELETE FROM broadcasts WHERE done = 1 AND created_at < ?').bind(t - 2 * 86400),
     // The daily gift limit looks back one day; the hourly check budget one hour.
@@ -4078,14 +4190,14 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
-      // Every minute: move the broadcast queue along. Cleanup hourly at minute 8, a run of its own, as it
+      // Every minute: delete messages sent by mistake, or else move the broadcast queue along. Cleanup hourly at minute 8, a run of its own, as it
       // makes many queries; reminders every ten minutes from
       // minute 5 (each run sends at most REMIND_BATCH, the evening hour's later runs send the rest).
       const minute = new Date(event.scheduledTime).getUTCMinutes();
       try {
-        await drainBroadcast(env);
+        if (!(await drainUndo(env))) await drainBroadcast(env);
       } catch (error) {
-        console.error('broadcast failed', error && error.message);
+        console.error('undo or broadcast failed', error && error.message);
       }
       if (minute === 8) {
         try {
@@ -4646,6 +4758,8 @@ async function siteAdminAction(env, ctx, action, body, t) {
 // SUPPORT_AGENT_KEY (without the secret the route does not exist). It can only list the clients still waiting, read
 // the conversation of one of them and answer one of them, so a leaked key reaches nobody else. Every answer says that
 // an AI wrote it and is shown in the admin's inbox; the bot's own AI goes on answering the client after it.
+// It can also take back what the bot sent by mistake (undo_*), found by an exact piece of its text or by broadcast:
+// only counts come back, never texts or people, and the admin is told what was deleted.
 const AGENT_REPLY = 7;   // ai_log.handed_off of such an answer
 const AGENT_WAIT = 7 * 86400;
 const AGENT_KEY_MIN = 32;
@@ -4674,6 +4788,21 @@ async function handleAgentApi(request, env) {
   const body = await request.json().catch(() => null);
   if (!body) return json({ error: 'bad json' }, 400);
   const t = now();
+  if (body.action === 'undo_status') {
+    const left = (await env.DB.prepare('SELECT COUNT(*) AS c FROM bot_sent WHERE doomed = 1').first()).c;
+    const posts = (await env.DB.prepare('SELECT id, total, delivered, done, created_at AS at FROM broadcasts WHERE created_at > ? ORDER BY id DESC').bind(t - SENT_KEEP).all()).results || [];
+    return json({ ok: true, at: t, left, ...(await undoState(env)), posts });
+  }
+  if (body.action === 'undo_find' || body.action === 'undo') {
+    const where = undoWhere(body, t);
+    if (!where) return json({ ok: false, error: `text of ${UNDO_MIN_TEXT}+ characters or post needed` }, 400);
+    const found = await undoCount(env, where);
+    if (body.action === 'undo_find') return json({ ok: true, at: t, ...found });
+    // Deletes exactly what undo_find counted: its `at` and `count` come back here.
+    if (!int(body.at, 0, Number.MAX_SAFE_INTEGER) || !found.count || found.count !== body.count) return json({ ok: false, error: 'not what undo_find counted', count: found.count }, 409);
+    await undoStart(env, where);
+    return json({ ok: true, ...found });
+  }
   const waiting = await agentWaiting(env, t);
   if (body.action === 'waiting') return json({ ok: true, at: t, list: waiting });
   const client = waiting.find((c) => c.id === Number(body.id));
