@@ -8,7 +8,7 @@ const here = new URL('./', import.meta.url);
 const source = (await readFile(new URL('../worker.js', here), 'utf8'))
   .replace("import KNOWLEDGE from './knowledge.txt';", "const KNOWLEDGE = '';")
   .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';")
-  + '\nexport { handlePreCheckout, handleSuccessfulPayment, plusReconcile, recomputePlus, plusRow, plusState, plusRecord, cleanup, ADMIN_ID };\n';
+  + '\nexport { handlePreCheckout, handleSuccessfulPayment, handleUserCallback, plusReconcile, recomputePlus, plusRow, plusState, plusRecord, cleanup, ADMIN_ID };\n';
 const copy = new URL('./worker.plusgift.mjs', here);
 await writeFile(copy, source);
 const bot = await import(copy.href);
@@ -103,6 +103,21 @@ await pay(user(1), 'plusgift:month:100:2', 100, 'g3');
 check('once per account', (await api(1, {})).refund, 0);
 await pay(user(2, 'Боря'), 'plusgift:month:100:4', 100, 'g4');
 check('gifts refunded by others do not count', (await api(2, {})).refund, 100);
+
+// A payment that came after the screen was opened is not given back instead of the one it shows.
+connect(8, 'Зоя');
+await pay(user(8, 'Зоя'), 'plusgift:month:100:7', 100, 'z1');
+db.prepare("UPDATE plus_payments SET created_at = created_at - 60 WHERE charge_id = 'z1'").run();
+const shown = await api(8, {});
+const press = async (data) => { calls = []; await bot.handleUserCallback(env, { id: 'c', from: user(8, 'Зоя'), data }, true); return calls.filter((c) => c.method === 'refundStarPayment').map((c) => c.telegram_payment_charge_id); };
+await pay(user(8, 'Зоя'), 'plus:year:250', 250, 'z2');
+calls = [];
+r = await api(8, { refund: true, refundId: shown.refundId });
+check('another payment came: nothing goes back, and it says so', [shown.refund, r.status, r.message.includes('ещё одна оплата'), calls.some((c) => c.method === 'refundStarPayment')], [100, 409, true, false]);
+check('the same for the button in the chat', [await press(`u:plus_refund:${shown.refundId}`), sentTo(8).length], [[], 1]);
+check('the payment that is shown goes back', await press(`u:plus_refund:${(await api(8, {})).refundId}`), ['z2']);
+db.prepare('UPDATE plus_payments SET refunded = 1 WHERE refunded = 2 AND from_id = 0').run();
+check('an older button without the payment still works', await press('u:plus_refund'), ['z1']);
 
 // A subscriber gets a gift: the subscription goes on, and the gift waits.
 await pay(user(4, 'Гена'), 'plus:month:100', 100, 's1', { is_recurring: true, is_first_recurring: true, subscription_expiration_date: t + 30 * D });
