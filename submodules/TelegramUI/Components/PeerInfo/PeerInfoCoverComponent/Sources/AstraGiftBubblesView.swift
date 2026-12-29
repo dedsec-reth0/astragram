@@ -102,6 +102,8 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
     var places: [(offset: CGPoint, radius: CGFloat)]?
     /// The bubbles go round something else than an avatar in the middle, and may be sent past the screen's edges.
     var staysInside: Bool = false
+    /// The header is not where the places were given: the bubbles keep the ones they have.
+    var isScrolled: Bool = false
     /// The navigation buttons (and a side strip): the bubbles go round them.
     var keepOut: [CGRect] = []
     private var displayLink: CADisplayLink?
@@ -269,6 +271,15 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         let soap = !self.musicPlaying
         let soapChanged = self.soap != soap
         self.soap = soap
+        // Texts stand close to the bubbles in a layout of the owner's own: as the header is scrolled or pulled down they
+        // go along with it, and do not lag behind over the texts. A longer way is a new layout: they fly there.
+        let moved = CGPoint(x: avatarCenter.x - self.avatarCenter.x, y: avatarCenter.y - self.avatarCenter.y)
+        if self.staysInside && hypot(moved.x, moved.y) < 60.0 {
+            for bubble in self.bubbles where bubble !== self.dragged {
+                bubble.position.x += moved.x
+                bubble.position.y += moved.y
+            }
+        }
         self.avatarCenter = avatarCenter
         self.avatarRadius = avatarRadius
         self.area = area
@@ -870,7 +881,7 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
             return
         }
         // Under 80: not the expanded photo. While the header collapses the bubbles fade where they are.
-        guard !self.bubbles.isEmpty, self.avatarRadius > 10.0, self.avatarRadius < 80.0, self.area.width > 0.0, force || self.restKey.isEmpty || self.alpha > 0.95 else {
+        guard !self.bubbles.isEmpty, self.avatarRadius > 10.0, self.avatarRadius < 80.0, self.area.width > 0.0, force || self.restKey.isEmpty || (self.alpha > 0.95 && !self.isScrolled) else {
             return
         }
         let center = self.avatarCenter

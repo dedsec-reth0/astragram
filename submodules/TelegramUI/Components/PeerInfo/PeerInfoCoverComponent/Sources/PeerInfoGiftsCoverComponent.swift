@@ -1106,7 +1106,7 @@ extension PeerInfoGiftsCoverComponent.View {
             avatarCenter.y = component.statusBarHeight + 75.0
         }
         let itemSize = CGSize(width: AstraGiftBubblesView.radius * 2.0, height: AstraGiftBubblesView.radius * 2.0)
-        let layoutKey = "\(availableSize.width) \(component.defaultHeight) \(self.astraBubbleItems.count) \(component.sideInsets.stripLeft) \(component.sideInsets.stripRight)"
+        let layoutKey = "\(availableSize.width) \(component.defaultHeight) \(self.astraBubbleItems.count) \(component.sideInsets.stripLeft) \(component.sideInsets.stripRight) \(component.astraPlacement?.places?.avatarCenter.x ?? 0.0)"
         // Under an expanded photo the avatar has no size and no place would be found: wait until it folds.
         if layoutKey != self.astraBubbleLayoutKey && !self.astraBubbleItems.isEmpty && component.avatarSize.width > 1.0 {
             self.astraBubbleLayoutKey = layoutKey
@@ -1128,8 +1128,15 @@ extension PeerInfoGiftsCoverComponent.View {
             )
             self.astraBubbleHomes = generator.generatePositions(count: max(10, self.astraBubbleItems.count), itemSize: itemSize)
         }
-        let homes = self.astraBubbleHomes.map { getAbsolutePosition(position: $0, centerPoint: avatarCenter) }
+        var homes = self.astraBubbleHomes.map { getAbsolutePosition(position: $0, centerPoint: avatarCenter) }
         let placement = component.astraPlacement
+        if placement?.places != nil {
+            // By the screen's edge few places are found around the avatar, and a gift without one would not show:
+            // it sets out for the middle of the header, and its resting place is found there (`updateRest`).
+            while homes.count < self.astraBubbleItems.count {
+                homes.append(CGPoint(x: availableSize.width / 2.0, y: avatarCenter.y))
+            }
+        }
         let shownGifts: [ProfileGiftsContext.State.StarGift]
         switch placement?.style {
         case .hidden:
@@ -1158,6 +1165,7 @@ extension PeerInfoGiftsCoverComponent.View {
         var avatarRadius = component.avatarSize.width / 2.0
         var gifts: [(offset: CGPoint, radius: CGFloat)]?
         var hasAvatar = true
+        var isScrolled = false
         // Under an expanded photo nothing moves: the bubbles are hidden there.
         if let placement, component.avatarSize.width > 1.0 {
             // How far the header has scrolled from where the places were given.
@@ -1170,6 +1178,7 @@ extension PeerInfoGiftsCoverComponent.View {
             }
             if let places = placement.places {
                 hasAvatar = !places.isAvatarHidden
+                isScrolled = abs(scrolled) > 0.5
                 bubbles.nameTop = places.bottom + scrolled
                 if let textRect = placement.textRect {
                     bubbles.keepOut.append(textRect.offsetBy(dx: 0.0, dy: scrolled))
@@ -1183,6 +1192,7 @@ extension PeerInfoGiftsCoverComponent.View {
         bubbles.hasAvatar = hasAvatar
         bubbles.places = gifts
         bubbles.staysInside = placement?.places != nil
+        bubbles.isScrolled = isScrolled
         bubbles.update(
             context: component.context,
             items: items,
@@ -1192,7 +1202,8 @@ extension PeerInfoGiftsCoverComponent.View {
             area: CGRect(x: 0.0, y: component.statusBarHeight, width: availableSize.width, height: max(0.0, component.defaultHeight - component.statusBarHeight))
         )
         // As the header collapses into the bar, the bubbles fade into the avatar.
-        let fraction = max(0.0, min(1.0, component.avatarTransitionFraction * 1.6))
+        // With a layout of the owner's own the name crosses their places on its way, so they go sooner.
+        let fraction = max(0.0, min(1.0, component.avatarTransitionFraction * (placement?.places == nil ? 1.6 : 3.5)))
         self.astraBubbleFraction = fraction
         bubbles.alpha = self.astraBubblesHidden ? 0.0 : 1.0 - fraction
         bubbles.isUserInteractionEnabled = fraction < 0.5 && !self.astraBubblesHidden

@@ -1701,6 +1701,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         if self.navigationRowRightButtonCount > 1 {
             titleConstrainedSize.width -= 60.0
         }
+        if let astraNameFont {
+            // Some of these fonts are much wider than the usual one: a name that fitted becomes smaller, not cut.
+            let nameWidth = ceil(NSAttributedString(string: titleStringText, font: astraNameFont).size().width) + 1.0
+            if nameWidth > titleConstrainedSize.width {
+                let font = astraNameFont.withSize(astraNameFont.pointSize * max(0.7, titleConstrainedSize.width / nameWidth))
+                titleAttributes.font = font
+                smallTitleAttributes.font = font
+            }
+        }
         
         // VoiceOver reads the badge drawn beside the name, as a chat list row does (ChatListItem).
         var titleAccessibilityText = titleStringText

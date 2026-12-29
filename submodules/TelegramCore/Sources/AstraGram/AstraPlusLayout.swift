@@ -200,12 +200,13 @@ public struct AstraPlusHeaderPlaces: Equatable {
             return []
         case .one:
             guard let places else {
-                return [(CGPoint(x: middle + 100.0, y: avatarY + 14.0), 30.0)]
+                // Under the buttons in the corner.
+                return [(CGPoint(x: middle + 100.0, y: avatarY + 22.0), 30.0)]
             }
             if places.isAvatarHidden {
                 return [(CGPoint(x: middle, y: avatarY - 6.0), 36.0)]
             }
-            return [(CGPoint(x: places.centerX(width: 56.0), y: avatarY + 78.0), 28.0)]
+            return [(CGPoint(x: places.centerX(width: 56.0), y: avatarY + 83.0), 28.0)]
         case .row:
             guard let places else {
                 // Half of them on each side of the avatar, the first ones nearest to it.
