@@ -1550,6 +1550,39 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     /// AstraGram: the screen effect (snow, sakura…) over the messages.
     private var astraEffectsView: AstraChatEffectsView?
+    /// AstraGram: the background of AstraGram Plus, over the wallpaper.
+    private var astraPlusBackgroundView: AstraPlusChatBackgroundView?
+    private var astraLastBurst: Double = 0.0
+
+    func updateAstraPlusBackground(_ media: AstraPlusMedia?) {
+        guard let media, self.ownsBackgroundNode else {
+            if let view = self.astraPlusBackgroundView {
+                self.astraPlusBackgroundView = nil
+                view.removeFromSuperview()
+            }
+            return
+        }
+        let view: AstraPlusChatBackgroundView
+        if let current = self.astraPlusBackgroundView {
+            view = current
+        } else {
+            view = AstraPlusChatBackgroundView(frame: self.backgroundNode.view.bounds)
+            self.astraPlusBackgroundView = view
+        }
+        view.update(media: media)
+        // The wallpaper adds views of its own as it changes.
+        self.backgroundNode.view.addSubview(view)
+    }
+
+    /// AstraGram: a word of AstraGram Plus was written. At most once in two seconds.
+    func astraBurst(emoji: String, isOutgoing: Bool) {
+        let now = CACurrentMediaTime()
+        guard now - self.astraLastBurst > 2.0, let effectsView = self.astraEffectsView, let container = effectsView.superview else {
+            return
+        }
+        self.astraLastBurst = now
+        AstraWordBurstView.show(emoji: emoji, in: container, above: effectsView, ground: effectsView.groundInset, isOutgoing: isOutgoing)
+    }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
         let transition: ContainedViewLayoutTransition
@@ -2508,6 +2541,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 displayMode = .aspectFit
             }
             self.backgroundNode.updateLayout(size: wallpaperBounds.size, displayMode: displayMode, transition: transition)
+            if let astraPlusBackgroundView = self.astraPlusBackgroundView {
+                transition.updateFrame(view: astraPlusBackgroundView, frame: CGRect(origin: CGPoint(), size: wallpaperBounds.size))
+            }
         }
 
         transition.updateBounds(node: self.historyNodeContainer, bounds: contentBounds)
@@ -2523,6 +2559,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             // switch (and a held read, e.g. while a tapped notification opens, must not land in it once released).
             previousHistoryNode.canReadHistory.set(.single(false))
             self.historyNode = pendingSwitchToChatLocation.historyNode
+            self.historyNode.astraNewMessages = previousHistoryNode.astraNewMessages
             // The new thread reads only while the chat is on screen, whatever the chat's state when its node was made:
             // it may have disappeared or appeared since, or a tapped notification's read hold may have found it covered.
             if let controller = self.controller {

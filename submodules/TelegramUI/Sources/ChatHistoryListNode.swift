@@ -676,6 +676,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     var beganDragging: (() -> Void)?
     /// AstraGram: only a finger's drag. `beganDragging` also runs for scrolls to an end of the history, after each send.
     var astraBeganInteractiveDragging: (() -> Void)?
+    /// AstraGram: messages that came or were sent while the chat is open, oldest first.
+    var astraNewMessages: (([Message]) -> Void)?
+    /// By `stableId`, which a message keeps when the server takes it.
+    private var astraSeenMessages: Set<UInt32>?
     
     private let hasVisiblePlayableItemNodesPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     var hasVisiblePlayableItemNodes: Signal<Bool, NoError> {
@@ -1596,6 +1600,39 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
     }
     
+    /// AstraGram: tells of the messages at the end of the history that were not there before.
+    private func astraFindNewMessages(_ view: ChatHistoryView) {
+        var messages: [Message] = []
+        for entry in view.filteredEntries.suffix(12) {
+            switch entry {
+            case let .MessageEntry(message, _, _, _, _, _):
+                messages.append(message)
+            case let .MessageGroupEntry(_, group, _):
+                messages.append(contentsOf: group.map { $0.0 })
+            default:
+                break
+            }
+        }
+        let ids = Set(messages.map { $0.stableId })
+        guard let seen = self.astraSeenMessages else {
+            // An empty first page may still be loading.
+            if !ids.isEmpty || !view.originalView.isLoading {
+                self.astraSeenMessages = ids
+            }
+            return
+        }
+        self.astraSeenMessages = seen.count > 2000 ? ids : seen.union(ids)
+        // Scrolling brings old messages; only what was written just now counts.
+        let now = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
+        let fresh = messages.filter { !seen.contains($0.stableId) && $0.timestamp >= now - 20 }
+        if fresh.isEmpty {
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.astraNewMessages?(fresh)
+        }
+    }
+
     /// AstraGram: redraws the loaded messages of the people whose badge changed.
     private func astraUpdateBadges(of changed: Set<Int64>) {
         guard case .bubbles = self.mode else {
@@ -4945,6 +4982,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     }
                 }
                 
+                strongSelf.astraFindNewMessages(transition.historyView)
                 strongSelf.historyView = transition.historyView
                 // The list's first row is the newest loaded message: the history's top only when nothing newer is left to
                 // load. A profile tab's scroll chain (the history's engine linked under the page) must not cross a loaded

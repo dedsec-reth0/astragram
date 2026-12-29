@@ -2716,6 +2716,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         var currentCredibilityIcon: (EmojiStatusComponent.Content, UIColor?)?
         // AstraGram: whether the author's AstraGram badge is drawn.
         var showsAstraBadge = false
+        // The name's colours and the badge of an author with AstraGram Plus.
+        var astraPlusLook: AstraPlusLook?
         // The author's third-party verification icon, drawn left of the name. A channel's own posts carry no badges
         // beside its name (the chat header shows them), so it is the effective author's only.
         var authorVerificationIconFileId: Int64?
@@ -2859,12 +2861,16 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     currentCredibilityIcon = (.text(color: incoming ? item.presentationData.theme.theme.chat.message.incoming.scamColor : item.presentationData.theme.theme.chat.message.outgoing.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased()), nil)
                 } else if let emojiStatus = effectiveAuthor.emojiStatus {
                     currentCredibilityIcon = (.animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: color.withMultipliedAlpha(0.4), loopMode: .count(2)), emojiStatus.color.flatMap { UIColor(rgb: UInt32(bitPattern: $0)) })
-                    showsAstraBadge = !effectiveAuthor.isVerified && effectiveAuthor.astraUsesAstraGram
+                    let usesAstraGram = effectiveAuthor.astraUsesAstraGram
+                    astraPlusLook = incoming ? AstraPlus.nameLook(peerId: effectiveAuthor.id, accountPeerId: item.context.account.peerId) : nil
+                    showsAstraBadge = !effectiveAuthor.isVerified && (usesAstraGram || astraPlusLook?.hasBadge == true)
                 } else if effectiveAuthor.isVerified {
                     currentCredibilityIcon = (.verified(fillColor: item.presentationData.theme.theme.list.itemCheckColors.fillColor, foregroundColor: item.presentationData.theme.theme.list.itemCheckColors.foregroundColor, sizeType: .compact), nil)
                 } else {
                     // AstraGram: the badge of a user who uses AstraGram, in place of the Premium star.
-                    showsAstraBadge = effectiveAuthor.astraUsesAstraGram
+                    let usesAstraGram = effectiveAuthor.astraUsesAstraGram
+                    astraPlusLook = incoming ? AstraPlus.nameLook(peerId: effectiveAuthor.id, accountPeerId: item.context.account.peerId) : nil
+                    showsAstraBadge = usesAstraGram || astraPlusLook?.hasBadge == true
                     if effectiveAuthor.isPremium && !showsAstraBadge {
                         currentCredibilityIcon = (.premium(color: color.withMultipliedAlpha(0.4)), nil)
                     }
@@ -3075,6 +3081,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         var bubblelessHeaderRankOffset: CGFloat?
         // AstraGram: how far after the name its AstraGram badge stands (nil: no badge).
         var astraBadgeOffset: CGFloat?
+        var astraBadgeImage: UIImage?
         var rankBadgeNodeSizeApply: (CGSize, () -> TextNode?, UIColor?) = (CGSize(), { nil }, nil)
         var ephemeralBadgeOriginY: CGFloat = 0.0
         var ephemeralBadgeNodeSizeApply: (CGSize, CGSize, () -> TextNode?) = (CGSize(), CGSize(), { nil })
@@ -3177,7 +3184,11 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     attributedString = mutableString
                     viaSuffix = botString
                 } else if let authorNameString = authorNameString, let authorNameColor = authorNameColor {
-                    attributedString = NSAttributedString(string: authorNameString, font: nameFont, textColor: authorNameColor)
+                    let nameString = NSMutableAttributedString(attributedString: NSAttributedString(string: authorNameString, font: nameFont, textColor: authorNameColor))
+                    if let colors = astraPlusLook?.name {
+                        astraApplyPlusColors(colors, to: nameString, brightness: item.presentationData.theme.theme.overallDarkAppearance ? 1.0 : 0.68)
+                    }
+                    attributedString = nameString
                 } else if let inlineBotNameString = inlineBotNameString {
                     let bodyAttributes = MarkdownAttributeSet(font: inlineBotPrefixFont, textColor: inlineBotNameColor)
                     let boldAttributes = MarkdownAttributeSet(font: nameFont, textColor: inlineBotNameColor)
@@ -3201,6 +3212,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 }
                 if showsAstraBadge {
                     astraBadgeOffset = credibilityIconWidth + 3.0
+                    astraBadgeImage = astraPlusLook?.hasBadge == true ? EmojiStatusComponent.astraPlusImage(name: astraPlusLook?.name) : EmojiStatusComponent.astraGramImage
                     credibilityIconWidth += 24.0
                 }
                 
@@ -4347,6 +4359,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 bubblelessHeaderTime: bubblelessHeaderTime,
                 bubblelessHeaderRankOffset: bubblelessHeaderRankOffset,
                 astraBadgeOffset: astraBadgeOffset,
+                astraBadgeImage: astraBadgeImage,
                 bubblelessLeadCenterY: bubblelessLeadCenterY,
                 hasAvatar: hasAvatar,
                 viaWidth: viaWidth,
@@ -4433,6 +4446,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         bubblelessHeaderTime: BubblelessHeaderTime?,
         bubblelessHeaderRankOffset: CGFloat?,
         astraBadgeOffset: CGFloat?,
+        astraBadgeImage: UIImage?,
         bubblelessLeadCenterY: CGFloat?,
         hasAvatar: Bool,
         viaWidth: CGFloat,
@@ -5050,11 +5064,14 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             }
             
             if let astraBadgeOffset {
-                let image = EmojiStatusComponent.astraGramImage
+                let image = astraBadgeImage ?? EmojiStatusComponent.astraGramImage
                 let astraBadgeView: UIImageView
                 var animateAstraBadgeFrame = true
                 if let current = strongSelf.astraBadgeView {
                     astraBadgeView = current
+                    if current.image !== image {
+                        current.image = image
+                    }
                 } else {
                     animateAstraBadgeFrame = false
                     astraBadgeView = UIImageView(image: image)

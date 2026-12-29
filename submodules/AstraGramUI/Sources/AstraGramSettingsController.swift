@@ -787,6 +787,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 59, section: .chats, title: strings.confirmMessageSend, value: settings.confirmMessageSend, enabled: true, keyPath: \.confirmMessageSend))
     entries.append(.button(id: 150, section: .chats, title: strings.doubleTapAction, label: strings.doubleTapActionNames[max(0, min(strings.doubleTapActionNames.count - 1, settings.doubleTapAction))], kind: .doubleTapAction))
     entries.append(.flag(id: 151, section: .chats, title: strings.hideShareButton, value: settings.hideShareButton, enabled: true, keyPath: \.hideShareButton))
+    entries.append(.flag(id: 218, section: .chats, title: strings.showPeersPlusInChats, value: settings.showPeersPlusInChats, enabled: true, keyPath: \.showPeersPlusInChats))
     entries.append(.flag(id: 177, section: .chats, title: strings.onDeviceTranscription, value: settings.onDeviceTranscription, enabled: true, keyPath: \.onDeviceTranscription))
     entries.append(.flag(id: 152, section: .chats, title: strings.hideKeyboardOnScroll, value: settings.hideKeyboardOnScroll, enabled: true, keyPath: \.hideKeyboardOnScroll))
     entries.append(.flag(id: 153, section: .chats, title: strings.commaAfterMention, value: settings.commaAfterMention, enabled: true, keyPath: \.commaAfterMention))

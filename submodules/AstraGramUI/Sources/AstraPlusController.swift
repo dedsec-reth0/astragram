@@ -213,6 +213,31 @@ private final class AstraPlusModel {
         }
     }
 
+    func changeChat(_ f: @escaping (inout AstraPlusChat) -> Void) {
+        self.change { look in
+            var chat = look.chat ?? AstraPlusChat()
+            f(&chat)
+            look.chat = chat.isEmpty ? nil : chat
+        }
+    }
+
+    /// A word with the emoji after it, in one line: "ура 🎉".
+    func addWord() {
+        let strings = self.strings
+        astraOwnProfilePrompt(context: self.context, title: strings.plusWords, message: strings.plusWordPrompt, value: nil, keyboardType: .default, apply: { [weak self] text in
+            guard let self, let emoji = text.last, let word = AstraPlusChat.Word(word: String(text.dropLast()), emoji: String(emoji)) else {
+                return false
+            }
+            self.changeChat { chat in
+                var words = chat.words ?? []
+                words.removeAll(where: { $0.w.lowercased() == word.w.lowercased() })
+                words.append(word)
+                chat.words = Array(words.suffix(AstraPlusChat.maxWords))
+            }
+            return true
+        }, clear: {})
+    }
+
     /// Shows a change on this screen only, such as a colour still being picked.
     func tryOn(_ f: (inout AstraPlusLook) -> Void) {
         f(&self.draft)
@@ -346,6 +371,7 @@ private final class AstraPlusModel {
         look["effect"] = self.draft.effect
         // Always there, so that the server tells the usual layout from an older app, which knows of none.
         look["layout"] = self.draft.layout?.words ?? [:]
+        look["chat"] = self.draft.chat?.object ?? [:]
         var body: [String: Any] = ["look": look]
         if let media = self.draft.media {
             let crop = (media.crop ?? .standard).thousandths
@@ -528,11 +554,17 @@ private enum AstraPlusRow: Int {
     case background
     case effect
     case number
+    case chatBackground
+    case chatWords
 }
 
 extension AstraPlusRow: ItemListItemTag {
     var isLayout: Bool {
         return self.rawValue < AstraPlusRow.name.rawValue
+    }
+
+    var isChat: Bool {
+        return self == .chatBackground || self == .chatWords
     }
 
     func isEqual(to other: ItemListItemTag) -> Bool {
@@ -608,6 +640,8 @@ private enum AstraPlusEntry: ItemListNodeEntry {
     case badge(title: String, value: Bool)
     case row(kind: AstraPlusRow, title: String, value: String)
     case lookFooter(text: String)
+    case chatHeader(text: String)
+    case chatFooter(text: String)
     case command(kind: AstraPlusCommand, title: String)
     case footer(text: String)
 
@@ -620,11 +654,13 @@ private enum AstraPlusEntry: ItemListNodeEntry {
         case .layoutHeader, .layoutFooter:
             return 2
         case let .row(kind, _, _):
-            return kind.isLayout ? 2 : 3
+            return kind.isLayout ? 2 : (kind.isChat ? 4 : 3)
         case .lookHeader, .badge, .lookFooter:
             return 3
-        case .command, .footer:
+        case .chatHeader, .chatFooter:
             return 4
+        case .command, .footer:
+            return 5
         }
     }
 
@@ -639,7 +675,7 @@ private enum AstraPlusEntry: ItemListNodeEntry {
         case .layoutHeader:
             return 3
         case let .row(kind, _, _):
-            return (kind.isLayout ? 10 : 30) + kind.rawValue
+            return (kind.isLayout ? 10 : (kind.isChat ? 41 : 30)) + kind.rawValue
         case .layoutFooter:
             return 20
         case .lookHeader:
@@ -648,6 +684,10 @@ private enum AstraPlusEntry: ItemListNodeEntry {
             return 22
         case .lookFooter:
             return 50
+        case .chatHeader:
+            return 51
+        case .chatFooter:
+            return 59
         case let .command(kind, _):
             return 60 + kind.rawValue
         case .footer:
@@ -664,9 +704,9 @@ private enum AstraPlusEntry: ItemListNodeEntry {
         switch self {
         case let .preview(peer, look, buttons):
             return AstraPlusPreviewItem(context: arguments.context, presentationData: presentationData, peer: peer, look: look, buttons: buttons, sectionId: self.section, buy: arguments.buy)
-        case let .about(text), let .layoutFooter(text), let .lookFooter(text), let .footer(text):
+        case let .about(text), let .layoutFooter(text), let .lookFooter(text), let .chatFooter(text), let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .layoutHeader(text), let .lookHeader(text):
+        case let .layoutHeader(text), let .lookHeader(text), let .chatHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .badge(title, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
@@ -834,6 +874,35 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             ])
         case .number:
             model.pickNumber()
+        case .chatBackground:
+            let current = look.chat?.backgroundStyle
+            present([([nil] + AstraPlusChat.Background.allCases.map(Optional.some)).map { (choice: AstraPlusChat.Background?) in
+                return AstraPlusMenuChoice(title: strings.plusChatBackground(choice), isSelected: choice == current, icon: astraPlusMenuCheck(choice == current), action: {
+                    model.changeChat { $0.background = choice?.rawValue }
+                    if choice != nil && model.currentDraft.media == nil {
+                        astraToast(context: context, strings.plusChatNeedsMedia)
+                    }
+                })
+            }])
+        case .chatWords:
+            let words = look.chat?.words ?? []
+            if words.isEmpty {
+                model.addWord()
+                return
+            }
+            present([
+                words.count < AstraPlusChat.maxWords ? [AstraPlusMenuChoice(title: strings.plusWordAdd, isSelected: false, icon: astraPlusMenuIcon("Add"), action: {
+                    model.addWord()
+                })] : [],
+                words.map { word in
+                    return AstraPlusMenuChoice(title: strings.plusWordRemove(word.w, emoji: word.e), isSelected: false, icon: astraPlusMenuIcon("Delete"), action: {
+                        model.changeChat { chat in
+                            let rest = (chat.words ?? []).filter { $0 != word }
+                            chat.words = rest.isEmpty ? nil : rest
+                        }
+                    })
+                }
+            ])
         }
     }, setBadge: { value in
         model.change { $0.badge = value ? AstraPlus.badge : nil }
@@ -927,7 +996,11 @@ public func astraPlusController(context: AccountContext) -> ViewController {
             .row(kind: .background, title: strings.plusBackground, value: background),
             .row(kind: .effect, title: strings.plusEffect, value: look.effect.flatMap(AstraScreenEffect.init(plusEffect:))?.title(isRussian: presentationData.strings.baseLanguageCode.astraUsesRussianTexts) ?? strings.plusNone),
             .row(kind: .number, title: strings.plusNumber, value: look.number.map { "№\($0)" } ?? strings.plusNone),
-            .lookFooter(text: strings.plusMediaHint + "\n\n" + strings.plusNumberHint)
+            .lookFooter(text: strings.plusMediaHint + "\n\n" + strings.plusNumberHint),
+            .chatHeader(text: strings.plusChatHeader),
+            .row(kind: .chatBackground, title: strings.plusChatBackgroundTitle, value: strings.plusChatBackground(look.chat?.backgroundStyle)),
+            .row(kind: .chatWords, title: strings.plusWords, value: look.chat?.words?.map { $0.e }.joined(separator: " ") ?? strings.plusNone),
+            .chatFooter(text: strings.plusChatHint)
         ])
         if state?.isOnSale == true {
             // Under what the screen says of Plus, before the look.

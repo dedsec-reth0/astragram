@@ -60,24 +60,12 @@ public func astraPlusBadgeImage(name: [Int32]?, size: CGFloat = 22.0) -> UIImage
 
 private let astraPlusBadgeImages = Atomic<[[Int32]: UIImage]>(value: [:])
 
-public extension EmojiStatusComponent.Content {
-    /// AstraGram: the mark beside the name of a user who uses AstraGram: the Plus badge of those who wear it, or the
-    /// star (`astraGram`). nil: the user has neither. One's own Plus only with `showsOwn`: one's own chat is Saved Messages.
-    static func astraMark(peer: EnginePeer, accountPeerId: EnginePeer.Id, showsOwn: Bool = false) -> EmojiStatusComponent.Content? {
-        if peer.isScam || peer.isFake {
-            return nil
-        }
-        if showsOwn || peer.id != accountPeerId, let look = AstraPlus.look(peerId: peer.id, accountPeerId: accountPeerId), look.hasBadge {
-            return .astraPlus(name: look.name)
-        }
-        return peer.astraUsesAstraGram ? .astraGram : nil
-    }
-
+public extension EmojiStatusComponent {
     /// AstraGram: the Plus badge, one image for the same colours, so that rows do not draw it again.
-    static func astraPlus(name: [Int32]?) -> EmojiStatusComponent.Content {
+    static func astraPlusImage(name: [Int32]?) -> UIImage {
         let key = name ?? []
         if let image = astraPlusBadgeImages.with({ $0[key] }) {
-            return .image(image: image, tintColor: nil)
+            return image
         }
         let image = astraPlusBadgeImage(name: name, size: 20.0)
         let _ = astraPlusBadgeImages.modify { current in
@@ -85,13 +73,32 @@ public extension EmojiStatusComponent.Content {
             current[key] = image
             return current
         }
-        return .image(image: image, tintColor: nil)
+        return image
+    }
+}
+
+public extension EmojiStatusComponent.Content {
+    /// AstraGram: the mark beside the name of a user who uses AstraGram: the Plus badge of those who wear it, or the
+    /// star (`astraGram`). nil: the user has neither. One's own Plus only with `showsOwn`: one's own chat is Saved Messages.
+    static func astraMark(peer: EnginePeer, accountPeerId: EnginePeer.Id, showsOwn: Bool = false) -> EmojiStatusComponent.Content? {
+        if peer.isScam || peer.isFake {
+            return nil
+        }
+        if showsOwn || peer.id != accountPeerId, let look = AstraPlus.nameLook(peerId: peer.id, accountPeerId: accountPeerId), look.hasBadge {
+            return .astraPlus(name: look.name)
+        }
+        return peer.astraUsesAstraGram ? .astraGram : nil
+    }
+
+    /// AstraGram: the Plus badge.
+    static func astraPlus(name: [Int32]?) -> EmojiStatusComponent.Content {
+        return .image(image: EmojiStatusComponent.astraPlusImage(name: name), tintColor: nil)
     }
 }
 
 /// AstraGram: a name in a list in the colours of its owner's Plus, or as it was.
 public func astraPlusTitle(_ title: NSAttributedString, peer: EnginePeer, accountPeerId: EnginePeer.Id, isDark: Bool) -> NSAttributedString {
-    guard !peer.isScam, !peer.isFake, let colors = AstraPlus.look(peerId: peer.id, accountPeerId: accountPeerId)?.name else {
+    guard !peer.isScam, !peer.isFake, let colors = AstraPlus.nameLook(peerId: peer.id, accountPeerId: accountPeerId)?.name else {
         return title
     }
     let title = NSMutableAttributedString(attributedString: title)

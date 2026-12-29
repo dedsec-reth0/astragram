@@ -606,6 +606,16 @@ public enum AstraStreakBot {
                 completion(.failed)
                 return
             }
+            // The Plus names of the people asked about; an older server says nothing of them.
+            if let plus = object["plus"] as? [String: Any] {
+                var marks: [Int64: AstraPlusLook] = [:]
+                for (id, item) in plus {
+                    if let id = Int64(id), let item = item as? [String: Any] {
+                        marks[id] = AstraStreakBot.plusLook(item, number: nil)
+                    }
+                }
+                AstraPlus.setMarks(marks, asked: Set(check))
+            }
             completion(.users(Set(users.map { $0.int64Value })))
         })
     }
@@ -993,7 +1003,7 @@ public enum AstraStreakBot {
             }
             media = AstraPlusMedia(id: id, kind: kind, color: Int32(clamping: color.int64Value), crop: crop)
         }
-        return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, tint: (item["tint"] as? NSNumber).map { Int32(clamping: $0.int64Value) }, media: media, effect: item["effect"] as? String, layout: AstraPlusLayout(words: item["layout"] as? [String: Any]), number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
+        return AstraPlusLook(name: name, badge: item["badge"] as? String, frame: item["frame"] as? String, background: item["background"] as? String, tint: (item["tint"] as? NSNumber).map { Int32(clamping: $0.int64Value) }, media: media, effect: item["effect"] as? String, layout: AstraPlusLayout(words: item["layout"] as? [String: Any]), chat: AstraPlusChat(object: item["chat"] as? [String: Any]), number: number.flatMap { $0 > 0 ? Int32(clamping: $0) : nil })
     }
 
     struct SyncResult {

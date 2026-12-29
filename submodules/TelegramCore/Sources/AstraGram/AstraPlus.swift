@@ -161,12 +161,14 @@ public struct AstraPlusLook: Codable, Equatable {
     public var effect: String?
     /// Where the avatar, the gifts and the name stand, and how the name is written.
     public var layout: AstraPlusLayout?
+    /// What it does in chats.
+    public var chat: AstraPlusChat?
     /// The personal AstraGram number.
     public var number: Int32?
     /// Connected before Plus went on sale. Free, and it does not mean Plus.
     public var isFirst: Bool?
 
-    public init(name: [Int32]? = nil, badge: String? = nil, frame: String? = nil, background: String? = nil, tint: Int32? = nil, media: AstraPlusMedia? = nil, effect: String? = nil, layout: AstraPlusLayout? = nil, number: Int32? = nil, isFirst: Bool? = nil) {
+    public init(name: [Int32]? = nil, badge: String? = nil, frame: String? = nil, background: String? = nil, tint: Int32? = nil, media: AstraPlusMedia? = nil, effect: String? = nil, layout: AstraPlusLayout? = nil, chat: AstraPlusChat? = nil, number: Int32? = nil, isFirst: Bool? = nil) {
         self.name = name
         self.badge = badge
         self.frame = frame
@@ -175,6 +177,7 @@ public struct AstraPlusLook: Codable, Equatable {
         self.media = media
         self.effect = effect
         self.layout = layout
+        self.chat = chat
         self.number = number
         self.isFirst = isFirst
     }
@@ -267,6 +270,40 @@ public enum AstraPlus {
         return AstraPlus.looks.with { $0["\(accountPeerId.toInt64())"]?["\(peerId.id._internalGetInt64Value())"] }
     }
 
+    /// The badge and the name's colours of people met in groups, whom nothing else was asked about. Kept until the app
+    /// closes: whoever is drawn again is asked about again (`AstraBadge.noteSeen`).
+    private static let marks = Atomic<[Int64: AstraPlusLook]>(value: [:])
+
+    /// The look a name is drawn with in a chat: all of it, or only the name's part of people met in groups.
+    public static func nameLook(peerId: PeerId, accountPeerId: PeerId) -> AstraPlusLook? {
+        if let look = AstraPlus.look(peerId: peerId, accountPeerId: accountPeerId) {
+            return look
+        }
+        guard peerId.namespace == Namespaces.Peer.CloudUser else {
+            return nil
+        }
+        return AstraPlus.marks.with { $0[peerId.id._internalGetInt64Value()] }
+    }
+
+    /// The server's answer about `asked`: who is not in `marks` has none.
+    public static func setMarks(_ marks: [Int64: AstraPlusLook], asked: Set<Int64>) {
+        var changed = Set<Int64>()
+        let _ = AstraPlus.marks.modify { current in
+            var current = current
+            for id in asked {
+                let mark = AstraPlus.valid(marks[id])
+                if current[id] != mark {
+                    current[id] = mark
+                    changed.insert(id)
+                }
+            }
+            return current
+        }
+        if !changed.isEmpty {
+            AstraBadge.notifyChanged(changed)
+        }
+    }
+
     private static func update(accountPeerId: PeerId, _ f: (inout [String: AstraPlusLook]) -> Void) {
         let key = "\(accountPeerId.toInt64())"
         var changed = false
@@ -305,6 +342,9 @@ public enum AstraPlus {
         }
         if look.layout?.isEmpty == true {
             look.layout = nil
+        }
+        if look.chat?.isEmpty == true {
+            look.chat = nil
         }
         return look.isEmpty ? nil : look
     }

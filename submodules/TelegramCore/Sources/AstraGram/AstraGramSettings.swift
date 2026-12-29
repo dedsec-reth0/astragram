@@ -141,6 +141,9 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var showOthersVisualMarks: Bool = true
     /// No share button beside channel posts and forwarded messages (sharing stays in the message menu).
     public var hideShareButton: Bool = false
+    /// The backgrounds and the word bursts of people with AstraGram Plus, in the chats with them. Each background is
+    /// shown only after a yes to it (`AstraPlusChatBackground`).
+    public var showPeersPlusInChats: Bool = true
     /// Voice messages are transcribed with Apple's speech recognition instead of Telegram's: free, without Premium.
     /// It runs on the iPhone when the language is supported there; otherwise iOS sends the audio to Apple's service.
     public var onDeviceTranscription: Bool = false
@@ -602,6 +605,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.showAstraGiftRibbon = try container.decodeIfPresent(Bool.self, forKey: .showAstraGiftRibbon) ?? d.showAstraGiftRibbon
         self.showOwnVisualMarks = try container.decodeIfPresent(Bool.self, forKey: .showOwnVisualMarks) ?? d.showOwnVisualMarks
         self.showOthersVisualMarks = try container.decodeIfPresent(Bool.self, forKey: .showOthersVisualMarks) ?? d.showOthersVisualMarks
+        self.showPeersPlusInChats = try container.decodeIfPresent(Bool.self, forKey: .showPeersPlusInChats) ?? d.showPeersPlusInChats
         self.hideShareButton = try container.decodeIfPresent(Bool.self, forKey: .hideShareButton) ?? d.hideShareButton
         self.onDeviceTranscription = try container.decodeIfPresent(Bool.self, forKey: .onDeviceTranscription) ?? d.onDeviceTranscription
         self.keptMediaLimitGB = try container.decodeIfPresent(Int.self, forKey: .keptMediaLimitGB) ?? d.keptMediaLimitGB
