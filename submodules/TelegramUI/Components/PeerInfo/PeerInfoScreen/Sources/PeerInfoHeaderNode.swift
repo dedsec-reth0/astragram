@@ -3632,7 +3632,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
     /// A name drawn bigger than its font is drawn with as many more pixels, so it stays sharp.
     private func astraUpdateNameScale(_ scale: CGFloat) {
-        self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.setNeedsDisplay(atScale: UIScreen.main.scale * (scale > 1.0 ? ceil(scale * 2.0) / 2.0 : 1.0))
+        self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.setNeedsDisplayAtScale(UIScreen.main.scale * (scale > 1.0 ? ceil(scale * 2.0) / 2.0 : 1.0))
     }
 
     // MARK: AstraGram: how the name comes
