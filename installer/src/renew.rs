@@ -32,8 +32,9 @@ fn check(new: &Profile, current: Option<&Profile>, installed: &Installed, udid: 
         return refuse("the profile does not name this iPhone");
     }
     let Some(current) = current else { return refuse("the iPhone has no profile to compare with") };
-    if !new.certificates.iter().any(|c| current.certificates.contains(c)) {
-        return refuse("the certificate AstraGram was signed with is gone");
+    // The phone does not say which of the certificates AstraGram was signed with, so none of them may be missing.
+    if current.certificates.is_empty() || !current.certificates.iter().all(|c| new.certificates.contains(c)) {
+        return refuse("a certificate AstraGram may have been signed with is gone");
     }
     if new.expires <= current.expires {
         return Err(AppError::new("not_newer", "Apple gave a profile that lasts no longer"));
@@ -173,6 +174,14 @@ mod tests {
     #[test]
     fn a_newer_profile_with_the_same_certificate_is_taken() {
         assert_eq!(kind(&profile(9, 1), Some(&profile(3, 1)), "phone"), None);
+    }
+
+    #[test]
+    fn a_new_certificate_may_join_but_none_may_be_missing() {
+        let with = |days, certificates: &[u8]| Profile { certificates: certificates.iter().map(|c| vec![*c]).collect(), ..profile(days, 0) };
+        assert_eq!(kind(&with(9, &[1, 2, 3]), Some(&with(3, &[1, 2])), "phone"), None);
+        assert_eq!(kind(&with(9, &[2, 3]), Some(&with(3, &[1, 2])), "phone"), Some("needs_install"));
+        assert_eq!(kind(&with(9, &[1]), Some(&with(3, &[])), "phone"), Some("needs_install"));
     }
 
     #[test]
