@@ -185,6 +185,10 @@ public class AstraGiftSheet {
     }
 
     public static void giveAway(BaseFragment from, AstraGifts.Saved saved) {
+        if (saved.entry.look != null) {
+            AstraUI.done(from, AstraStrings.t("Улучшенный подарок передать нельзя: дарятся только обычные", "An upgraded gift can't be passed on: only ordinary gifts are given"));
+            return;
+        }
         connected(from, () -> transfer(from, saved.entry));
     }
 

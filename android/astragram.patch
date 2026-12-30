@@ -4855,7 +4855,7 @@ index adf3397..fc468cb 100644
          }
          Collections.sort(sortedGifts, (a, b) -> Float.compare(a.bubbleDepth, b.bubbleDepth));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
-index d288aba..a96cb8d 100644
+index d288aba..f47dfef 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
 @@ -956,6 +956,47 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
@@ -5115,6 +5115,15 @@ index d288aba..a96cb8d 100644
              return;
          }
  
+@@ -6750,7 +6855,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         if (prepaying) {
+             topView.setText(1, getString(R.string.Gift2PrepayUpgradeTitle), formatString(R.string.Gift2PrepayUpgradeText, DialogObject.getShortName(currentAccount, dialogId)), null, null);
+         } else {
+-            topView.setText(1, getString(R.string.Gift2UpgradeTitle), getString(R.string.Gift2UpgradeText), null, null);
++            topView.setText(1, getString(R.string.Gift2UpgradeTitle), own() != null ? org.astragram.AstraStrings.giftUpgradeText() : getString(R.string.Gift2UpgradeText), null, null);
+         }
+ 
+         button.setFilled(true);
 @@ -6786,7 +6891,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
              button.setText(getString(R.string.Confirm), true);
          }
@@ -5124,7 +5133,18 @@ index d288aba..a96cb8d 100644
              checkboxLayout.setVisibility(View.GONE);
              checkboxSeparator.setVisibility(View.GONE);
          } else {
-@@ -7026,6 +7131,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6802,6 +6907,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             upgradeFeatureCells[0].set(R.drawable.menu_feature_unique, getString(R.string.Gift2UpgradeFeature1Title), getString(R.string.GiftsFeature1Text));
+             upgradeFeatureCells[1].set(R.drawable.menu_feature_tradable, getString(R.string.Gift2UpgradeFeature3Title), getString(R.string.GiftsFeature2Text));
+             upgradeFeatureCells[2].set(R.drawable.menu_wear, getString(R.string.GiftsFeature3Title), getString(R.string.GiftsFeature3Text));
++            if (own() != null) {
++                upgradeFeatureCells[1].set(R.drawable.menu_feature_tradable, org.astragram.AstraStrings.giftUpgradePriceTitle(), org.astragram.AstraStrings.giftUpgradePrice());
++                upgradeFeatureCells[2].set(R.drawable.menu_wear, getString(R.string.GiftsFeature3Title), org.astragram.AstraStrings.giftUpgradeWear());
++            }
+         }
+ 
+         AndroidUtilities.runOnUIThread(() -> {
+@@ -7026,6 +7135,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
  
      private void doUpgrade() {
          if (button.isLoading()) return;
@@ -5135,7 +5155,7 @@ index d288aba..a96cb8d 100644
  
          long stars;
          String prepaid_upgrade_hash;
-@@ -7248,6 +7357,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -7248,6 +7361,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      }
  
      public void onTransferClick(View view) {
@@ -5149,7 +5169,7 @@ index d288aba..a96cb8d 100644
          if (showUnlistFirstAlert()) return;
          if (view.getAlpha() < 0.99f) {
              cantWithBlockchainGiftAlert(0);
-@@ -8378,6 +8494,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -8378,6 +8498,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      }
  
      private TL_stars.InputSavedStarGift getInputStarGift() {

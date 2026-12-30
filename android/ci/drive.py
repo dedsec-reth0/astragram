@@ -233,7 +233,7 @@ def login():
         tap(box['x'], box['y'])
     shell('logcat -c')
     # A server may refuse a number or its code: another number of another data centre is tried then.
-    for attempt in range(6):
+    for attempt in range(3):
         dc = '213'[attempt % 3]
         number = '99966%s%04d' % (dc, random.randint(1000, 9999))
         fields = [n for n in nodes() if n['cls'].endswith('EditText')]
@@ -264,12 +264,11 @@ def login():
         if not find('Введите код|Enter code'):
             break
         shot('code-refused')
-        print(attempt, sorted(set(re.findall(r'(?:PHONE|CODE|SESSION|FLOOD|AUTH|API|NETWORK)_[A-Z_]+[0-9]*', shell('logcat -d', 60)))), flush=True)
+        # Telegram closed its test accounts (tdlib/td#3083): it answers every code of theirs so. This is as far as a
+        # check without a real person's number gets: the connection, the keys, the number, the code's screen and answer.
+        if 'PHONE_CODE_INVALID' in shell('logcat -d', 60):
+            return 'up to the code, which the server refuses for test numbers'
         back()
-        stop = find('^(Прервать|Остановить|Stop|Да|Yes|Изменить|Edit)$')
-        if stop:
-            tap(stop['x'], stop['y'])
-        time.sleep(3)
     shot('after-code')
     if find('Имя|First name'):
         write('Test')
@@ -517,7 +516,7 @@ MONEY = [
     screen('osend:%d' % ALICE, 'gift_buy_telegram'),
     screen('gift:990000100:0', 'gift_unique', None, 1), screen('ogift:990000100:0', 'gift_unique_telegram', None, 1),
     screen('gift:990000100:1', 'gift_plain'), screen('ogift:990000100:1', 'gift_plain_telegram'),
-    screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ((540, 2245), (540, 2245))),
+    screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ((540, 2245), (540, 2245), (540, 2245))),
     screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:2' % ALICE, 'gift_alice_unique'),
     screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1),
     screen('profile:0', 'own_username', None, 0, 5, ('@astra_star',)), screen('profile:0', 'own_number', None, 0, 5, ('888 0123',)),
@@ -604,7 +603,7 @@ def run(part):
     if step(give_keys):
         if part == 'login':
             shell('pm grant %s android.permission.POST_NOTIFICATIONS' % APP)
-            if step(login):
+            if step(login) and find('Чаты|Chats'):
                 for page in ONLINE:
                     show(*page, restart=False)
         elif step(studio):

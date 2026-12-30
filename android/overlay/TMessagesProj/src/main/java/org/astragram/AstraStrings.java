@@ -540,6 +540,10 @@ public class AstraStrings {
     public static String moneyOperations() { return t("Операции", "Transactions"); }
     public static String moneyCollectibles() { return t("Коллекционное", "Collectibles"); }
     public static String moneyNoOperations() { return t("Операций пока нет.", "No transactions yet."); }
+    public static String giftUpgradeText() { return t("Подарок получит свой номер, модель, фон и узор. Его увидят пользователи AstraGram.", "The gift gets its own number, model, backdrop and symbol. AstraGram users see it."); }
+    public static String giftUpgradePriceTitle() { return t("Своя цена", "Your Price"); }
+    public static String giftUpgradePrice() { return t("На подарке можно указать цену. Продать его за деньги нельзя.", "You can put a price on the gift. It can't be sold for money."); }
+    public static String giftUpgradeWear() { return t("Подарок можно носить у имени: это видят пользователи AstraGram.", "You can wear the gift by your name: AstraGram users see it."); }
     public static String moneyNoCollectibles() { return t("Здесь появятся ваш номер и улучшенные подарки.", "Your number and upgraded gifts will be here."); }
     public static String moneyFooter() { return t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram."); }
     public static String moneyMayNotReachTitle() { return t("Gram могут не дойти", "The Gram may not arrive"); }
