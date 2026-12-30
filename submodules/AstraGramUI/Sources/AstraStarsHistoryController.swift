@@ -17,8 +17,8 @@ private func astraStarsDate(_ operation: AstraStarsOperation, presentationData: 
 }
 
 /// Notes an operation with the AstraGram Stars, now.
-func astraNoteStars(_ kind: AstraStarsOperation.Kind, _ amount: Int64, user: EnginePeer.Id? = nil, gift: String? = nil, giftId: Int64? = nil, accountPeerId: EnginePeer.Id) {
-    AstraStarsHistory.note(AstraStarsOperation(kind: kind, amount: amount, date: Int32(Date().timeIntervalSince1970), user: user?.id._internalGetInt64Value(), gift: gift, giftId: giftId), accountPeerId: accountPeerId)
+func astraNoteStars(_ kind: AstraStarsOperation.Kind, _ amount: Int64, user: EnginePeer.Id? = nil, gift: String? = nil, giftId: Int64? = nil, isExchange: Bool? = nil, accountPeerId: EnginePeer.Id) {
+    AstraStarsHistory.note(AstraStarsOperation(kind: kind, amount: amount, date: Int32(Date().timeIntervalSince1970), user: user?.id._internalGetInt64Value(), gift: gift, giftId: giftId, isExchange: isExchange), accountPeerId: accountPeerId)
 }
 
 private final class AstraStarsHistoryArguments {

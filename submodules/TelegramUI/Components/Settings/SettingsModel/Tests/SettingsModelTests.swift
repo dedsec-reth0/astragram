@@ -98,6 +98,9 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(self.rows(f, in: .payment), [.premium, .stars(showsBalance: true), .ton, .business, .sendGift])
         f.tonValue = 0
         XCTAssertFalse(self.rows(f, in: .payment).contains(.ton))
+        // AstraGram: a balance of its own keeps the row at zero too.
+        f.tonShowsZero = true
+        XCTAssertTrue(self.rows(f, in: .payment).contains(.ton))
     }
 
     func testPassportOnlyWithValues() {

@@ -705,7 +705,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private var astraCheckMarks: [UILabel] = []
     /// AstraGram: the sign drawn in place of the check mark (nil: the check mark), and its images by colour.
     private var astraCheckStyle: AstraCheckStyle?
-    private var astraCheckImages: [String: UIImage] = [:]
 
     private var currentCredibilityIcon: CredibilityIcon?
     private var currentVerifiedIcon: CredibilityIcon?
@@ -3497,42 +3496,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     /// Somebody else's is purple, a colour Telegram's check mark never has; both carry the pencil.
     private func astraVisualCheckContent(isOwn: Bool, theme: PresentationTheme, accentColor: UIColor) -> (regular: EmojiStatusComponent.Content, expanded: EmojiStatusComponent.Content) {
         if let style = self.astraCheckStyle {
-            let fillColor = isOwn ? theme.list.itemCheckColors.fillColor : UIColor(rgb: 0x8e5cf7)
+            let fillColor = isOwn ? theme.list.itemCheckColors.fillColor : astraOthersCheckColor
             return (
-                .image(image: self.astraCheckImage(style: style, fillColor: fillColor, symbolColor: .white), tintColor: nil),
-                .image(image: self.astraCheckImage(style: style, fillColor: isOwn ? accentColor : fillColor, symbolColor: isOwn ? nil : .white), tintColor: nil)
+                .image(image: astraCheckBadgeImage(style: style, fillColor: fillColor, symbolColor: .white), tintColor: nil),
+                .image(image: astraCheckBadgeImage(style: style, fillColor: isOwn ? accentColor : fillColor, symbolColor: isOwn ? nil : .white), tintColor: nil)
             )
         }
         if isOwn {
             return (.verified(fillColor: theme.list.itemCheckColors.fillColor, foregroundColor: theme.list.itemCheckColors.foregroundColor, sizeType: .large), .verified(fillColor: accentColor, foregroundColor: .clear, sizeType: .large))
         }
-        let purple = EmojiStatusComponent.Content.verified(fillColor: UIColor(rgb: 0x8e5cf7), foregroundColor: .white, sizeType: .large)
+        let purple = EmojiStatusComponent.Content.verified(fillColor: astraOthersCheckColor, foregroundColor: .white, sizeType: .large)
         return (purple, purple)
-    }
-
-    /// Telegram's badge shape with an AstraGram sign on it; without a `symbolColor` the sign is cut out of the badge.
-    private func astraCheckImage(style: AstraCheckStyle, fillColor: UIColor, symbolColor: UIColor?) -> UIImage? {
-        let key = "\(style.rawValue)-\(fillColor.argb)-\(symbolColor?.argb ?? 0)"
-        if let image = self.astraCheckImages[key] {
-            return image
-        }
-        guard let background = generateTintedImage(image: UIImage(bundleImageName: "Peer Info/VerifiedIconBackground"), color: fillColor) else {
-            return nil
-        }
-        let symbol = UIImage(systemName: style.symbolName, withConfiguration: UIImage.SymbolConfiguration(pointSize: background.size.height * 0.5, weight: .bold))?.withTintColor(symbolColor ?? .black, renderingMode: .alwaysOriginal)
-        let image = UIGraphicsImageRenderer(size: background.size).image { _ in
-            background.draw(at: CGPoint())
-            if let symbol {
-                let scale = min(1.0, background.size.width * 0.56 / max(symbol.size.width, symbol.size.height))
-                let size = CGSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
-                symbol.draw(in: CGRect(x: (background.size.width - size.width) / 2.0, y: (background.size.height - size.height) / 2.0, width: size.width, height: size.height), blendMode: symbolColor == nil ? .destinationOut : .normal, alpha: 1.0)
-            }
-        }
-        if self.astraCheckImages.count >= 16 {
-            self.astraCheckImages.removeAll()
-        }
-        self.astraCheckImages[key] = image
-        return image
     }
 
     /// One image for the same colours, so the icon is not drawn again at every layout.

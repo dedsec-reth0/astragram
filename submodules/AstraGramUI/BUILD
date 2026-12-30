@@ -75,6 +75,7 @@ swift_library(
         "//submodules/TelegramUI/Components/ButtonComponent:ButtonComponent",
         "//submodules/Components/MultilineTextComponent:MultilineTextComponent",
         "//submodules/TelegramUI/Components/Wallet/WalletCardComponent",
+        "//submodules/TelegramUI/Components/Wallet/WalletGiftStickerMediaComponent",
         "//submodules/TelegramUI/Components/Wallet/WalletSendKeyboardComponent",
         "//submodules/AvatarNode:AvatarNode",
         "//submodules/TelegramUI/Components/Chat/ChatInputDictation",

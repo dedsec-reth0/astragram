@@ -7,6 +7,7 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import ItemListUI
+import ContextUI
 import ComponentFlow
 import ButtonComponent
 import MultilineTextComponent
@@ -95,7 +96,7 @@ func astraPickGiftNumber(context: AccountContext, ref: String) {
             case .pinLimit:
                 AstraVisualStars.giveBack(price, accountPeerId: accountPeerId)
                 astraToast(context: context, strings.giftNumberTaken)
-            case .limit, .failed:
+            case .limit, .failed, .rejected:
                 AstraVisualStars.giveBack(price, accountPeerId: accountPeerId)
                 astraToast(context: context, strings.giftNumberFailed)
             }
@@ -252,9 +253,10 @@ private final class AstraMoneyArguments {
     let openQrCode: (String) -> Void
     let selectTab: (AstraMoneyTab) -> Void
     let openOperation: (AstraGramOperation, EnginePeer?) -> Void
-    let openGift: (String) -> Void
+    let openGift: (AstraMoneyGift) -> Void
+    let openGiftMenu: (AstraMoneyGift, UIView, ContextGesture?) -> Void
 
-    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, openQrCode: @escaping (String) -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openOperation: @escaping (AstraGramOperation, EnginePeer?) -> Void, openGift: @escaping (String) -> Void) {
+    init(context: AccountContext, topUp: @escaping () -> Void, send: @escaping () -> Void, openQrCode: @escaping (String) -> Void, selectTab: @escaping (AstraMoneyTab) -> Void, openOperation: @escaping (AstraGramOperation, EnginePeer?) -> Void, openGift: @escaping (AstraMoneyGift) -> Void, openGiftMenu: @escaping (AstraMoneyGift, UIView, ContextGesture?) -> Void) {
         self.context = context
         self.topUp = topUp
         self.send = send
@@ -262,15 +264,16 @@ private final class AstraMoneyArguments {
         self.selectTab = selectTab
         self.openOperation = openOperation
         self.openGift = openGift
+        self.openGiftMenu = openGiftMenu
     }
 }
 
 /// A price stands under its title: beside it, AstraGram's name would be cut off.
 private enum AstraMoneyEntry: ItemListNodeEntry {
-    case card(balance: Int64, name: String, link: String, tab: AstraMoneyTab)
+    case card(balance: Int64, name: String, link: String, tab: AstraMoneyTab, gifts: [AstraMoneyGift], placed: [AstraCardGift])
     case operation(index: Int, title: String, amount: String, date: String, peer: EnginePeer?, operation: AstraGramOperation)
     case phone(title: String, price: String?)
-    case gift(index: Int, ref: String, title: String, price: String?)
+    case giftRow(index: Int, gifts: [AstraMoneyGift])
     case empty(text: String)
     case footer(text: String)
 
@@ -278,7 +281,7 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
         switch self {
         case .card:
             return 0
-        case .operation, .phone, .gift, .empty, .footer:
+        case .operation, .phone, .giftRow, .empty, .footer:
             return 1
         }
     }
@@ -291,7 +294,7 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
             return 1
         case let .operation(index, _, _, _, _, _):
             return 1000 + index
-        case let .gift(index, _, _, _):
+        case let .giftRow(index, _):
             return 10000 + index
         case .empty:
             return 100000
@@ -307,8 +310,8 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! AstraMoneyArguments
         switch self {
-        case let .card(balance, name, link, tab):
-            return AstraMoneyHeaderItem(presentationData: presentationData, balance: balance, name: name, link: link, tab: tab, sectionId: self.section, topUp: arguments.topUp, send: arguments.send, openQrCode: arguments.openQrCode, selectTab: arguments.selectTab)
+        case let .card(balance, name, link, tab, gifts, placed):
+            return AstraMoneyHeaderItem(presentationData: presentationData, balance: balance, name: name, link: link, tab: tab, context: arguments.context, gifts: gifts, placed: placed, sectionId: self.section, topUp: arguments.topUp, send: arguments.send, openQrCode: arguments.openQrCode, selectTab: arguments.selectTab)
         case let .operation(_, title, amount, date, peer, operation):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? PresentationResourcesSettings.ton : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: date, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.openOperation(operation, peer)
@@ -318,10 +321,8 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.recentCalls, title: title, label: price ?? "", labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
                 astraShowPhoneCard(context: context)
             })
-        case let .gift(_, ref, title, price):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.premiumGift, title: title, label: price ?? "", labelStyle: price == nil ? .text : .detailText, sectionId: self.section, style: .blocks, action: {
-                arguments.openGift(ref)
-            })
+        case let .giftRow(_, gifts):
+            return AstraMoneyGiftRowItem(presentationData: presentationData, context: arguments.context, gifts: gifts, sectionId: self.section, open: arguments.openGift, openMenu: arguments.openGiftMenu)
         case let .empty(text), let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
@@ -332,6 +333,8 @@ private enum AstraMoneyEntry: ItemListNodeEntry {
 public enum AstraGiftScreen {
     /// One's own gift by its `ref`; the last argument pushes the screen.
     public static var openOwn: ((AccountContext, String, @escaping (ViewController) -> Void) -> Void)?
+    /// One's own gifts as pages, from the one at the index.
+    public static var openOwnList: ((AccountContext, [ProfileGiftsContext.State.StarGift], Int, @escaping (ViewController) -> Void) -> Void)?
 }
 
 /// AstraGram: the Money screen: the play Gram balance as Telegram's wallet card, adding to it, sending it to people, its
@@ -341,6 +344,7 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
     let tabPromise = ValuePromise<AstraMoneyTab>(.operations, ignoreRepeated: true)
     var pushImpl: ((ViewController) -> Void)?
 
+    let shownGifts = Atomic<[AstraMoneyGift]>(value: [])
     let arguments = AstraMoneyArguments(context: context, topUp: {
         astraTopUpGram(context: context)
     }, send: {
@@ -351,8 +355,11 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
         tabPromise.set(tab)
     }, openOperation: { operation, peer in
         astraShowGramOperation(context: context, operation: operation, peer: peer, fromChat: false)
-    }, openGift: { ref in
-        AstraGiftScreen.openOwn?(context, ref, { pushImpl?($0) })
+    }, openGift: { gift in
+        let gifts = shownGifts.with { $0 }
+        AstraGiftScreen.openOwnList?(context, gifts.map { $0.item }, gifts.firstIndex(where: { $0.ref == gift.ref }) ?? 0, { pushImpl?($0) })
+    }, openGiftMenu: { gift, sourceView, gesture in
+        astraPresentMoneyGiftMenu(context: context, gift: gift, sourceView: sourceView, gesture: gesture, push: { pushImpl?($0) })
     })
 
     let operations = Signal<Void, NoError>.single(Void())
@@ -385,15 +392,18 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
         context.sharedContext.presentationData,
         operations,
         peers,
-        AstraVisualGifts.entriesSignal(accountPeerId: accountPeerId, peerId: accountPeerId),
+        // The rest of the screen does not wait for the gifts.
+        Signal<[AstraMoneyGift], NoError>.single([]) |> then(astraOwnMoneyGifts(context: context)),
+        AstraCardGifts.signal(accountPeerId: accountPeerId),
         tabPromise.get(),
         context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId))
     )
-    |> map { presentationData, operations, peers, gifts, tab, account -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, operations, peers, gifts, placed, tab, account -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let _ = shownGifts.swap(gifts)
         let strings = AstraStrings(presentationData.strings)
         let values = AstraOwnProfile.values(accountPeerId: accountPeerId)
         var entries: [AstraMoneyEntry] = [
-            .card(balance: values.wallet ?? 0, name: (account?.compactDisplayTitle ?? "").uppercased(), link: account.flatMap({ AstraOwnProfile.profileLink($0) }) ?? "", tab: tab)
+            .card(balance: values.wallet ?? 0, name: (account?.compactDisplayTitle ?? "").uppercased(), link: account.flatMap({ AstraOwnProfile.profileLink($0) }) ?? "", tab: tab, gifts: gifts, placed: placed)
         ]
         switch tab {
         case .operations:
@@ -420,17 +430,13 @@ public func astraMoneyController(context: AccountContext) -> ViewController {
             if let phone = values.phone {
                 entries.append(.phone(title: phone, price: values.phonePrice.map { astraPriceText(context: context, $0) }))
             }
-            var isEmpty = values.phone == nil
-            for (index, gift) in gifts.enumerated() {
-                guard let look = gift.meta.unique else {
-                    continue
-                }
-                isEmpty = false
-                let title = AstraGiftMessage.gift(id: gift.gift)?.title ?? look.model
-                entries.append(.gift(index: index, ref: gift.ref, title: "\(title) #\(look.number)", price: values.giftPrices?[gift.ref].map { astraPriceText(context: context, $0) }))
+            for start in stride(from: 0, to: gifts.count, by: AstraMoneyGiftRowItem.columns) {
+                entries.append(.giftRow(index: start / AstraMoneyGiftRowItem.columns, gifts: Array(gifts[start ..< min(gifts.count, start + AstraMoneyGiftRowItem.columns)])))
             }
-            if isEmpty {
+            if values.phone == nil && gifts.isEmpty {
                 entries.append(.empty(text: strings.moneyNoCollectibles))
+            } else if !gifts.isEmpty {
+                entries.append(.empty(text: strings.moneyCollectionHint))
             }
         }
         // On one's own balance nothing has to be explained; Gram from somebody else always says what it is.
@@ -462,6 +468,9 @@ private final class AstraMoneyHeaderItem: ListViewItem, ItemListItem {
     let name: String
     let link: String
     let tab: AstraMoneyTab
+    let context: AccountContext
+    let gifts: [AstraMoneyGift]
+    let placed: [AstraCardGift]
     let sectionId: ItemListSectionId
     let topUp: () -> Void
     let send: () -> Void
@@ -469,12 +478,15 @@ private final class AstraMoneyHeaderItem: ListViewItem, ItemListItem {
     let selectTab: (AstraMoneyTab) -> Void
     let isAlwaysPlain: Bool = true
 
-    init(presentationData: ItemListPresentationData, balance: Int64, name: String, link: String, tab: AstraMoneyTab, sectionId: ItemListSectionId, topUp: @escaping () -> Void, send: @escaping () -> Void, openQrCode: @escaping (String) -> Void, selectTab: @escaping (AstraMoneyTab) -> Void) {
+    init(presentationData: ItemListPresentationData, balance: Int64, name: String, link: String, tab: AstraMoneyTab, context: AccountContext, gifts: [AstraMoneyGift], placed: [AstraCardGift], sectionId: ItemListSectionId, topUp: @escaping () -> Void, send: @escaping () -> Void, openQrCode: @escaping (String) -> Void, selectTab: @escaping (AstraMoneyTab) -> Void) {
         self.presentationData = presentationData
         self.balance = balance
         self.name = name
         self.link = link
         self.tab = tab
+        self.context = context
+        self.gifts = gifts
+        self.placed = placed
         self.sectionId = sectionId
         self.topUp = topUp
         self.send = send
@@ -521,6 +533,7 @@ private final class AstraMoneyHeaderItemNode: ListViewItemNode, ItemListItemNode
     private let topUpButton = ComponentView<Empty>()
     private let sendButton = ComponentView<Empty>()
     private let tabs = ComponentView<Empty>()
+    private let cardGifts = AstraMoneyCardGifts()
 
     var tag: ItemListItemTag? {
         return nil
@@ -594,6 +607,9 @@ private final class AstraMoneyHeaderItemNode: ListViewItemNode, ItemListItemNode
             qrPressed: openQrCode,
             isAstraVisual: true
         )), frame: CGRect(x: contentX + floor((contentWidth - cardSize.width) / 2.0), y: y, width: cardSize.width, height: cardSize.height))
+        if let cardView = self.card.view as? WalletCardComponent.View {
+            self.cardGifts.update(context: item.context, card: cardView, gifts: item.gifts, placed: item.placed)
+        }
         y += cardSize.height + AstraMoneyHeaderItemNode.spacing
 
         let buttonSpacing: CGFloat = 10.0

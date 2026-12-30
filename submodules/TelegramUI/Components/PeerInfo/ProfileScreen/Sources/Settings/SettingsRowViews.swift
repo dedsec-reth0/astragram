@@ -350,6 +350,7 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
     }
     if let nanograms = astraOwnValues.nanograms {
         f.tonValue = nanograms
+        f.tonShowsZero = true
     }
     if astraOwnValues.wallet != nil {
         f.walletAvailable = true

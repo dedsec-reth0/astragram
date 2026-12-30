@@ -9,6 +9,7 @@ import AccountContext
 import ContextUI
 import PeerInfoCommon
 import ProfileModel
+import AstraGramUI
 
 /// Where a menu opens from: a header button (a reference source, as today's buttons), a row taken into the menu (an
 /// extracted source, as today's rows), a tab's list row (a node, K §1.3), a preview controller (the grid's long press,
@@ -219,7 +220,11 @@ final class ProfileMenuPresenter {
     private func contextTip(_ tip: ProfileMenuTip) -> ContextController.Tip {
         switch tip {
         case .anonymousNumber:
-            return .animatedEmoji(text: self.environment.presentationData.strings.UserInfo_AnonymousNumberInfo, arguments: nil, file: nil, action: { [weak self] in
+            // AstraGram: a made-up number was not bought on Fragment, so its tip does not say so.
+            let context = self.environment.context
+            let isAstraNumber = self.environment.userPeer?.id == context.account.peerId && AstraOwnProfile.values(accountPeerId: context.account.peerId).phone != nil
+            let strings = self.environment.presentationData.strings
+            return .animatedEmoji(text: isAstraNumber ? AstraStrings(strings).ownPhoneTip : strings.UserInfo_AnonymousNumberInfo, arguments: nil, file: nil, action: { [weak self] in
                 self?.router.perform(.openPhoneCollectible, source: .none)
             })
         }

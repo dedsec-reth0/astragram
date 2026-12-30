@@ -108,6 +108,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     private let storyListContext: PeerExpiringStoryListContext?
     private let firstStoryState: PeerExpiringStoryListContext.State?
     private var dataDisposable: Disposable?
+    /// AstraGram: redraws the page when a made-up value on it changes.
+    private var astraOwnProfileDisposable: Disposable?
     private var settingsDisposable: Disposable?
     /// Opened from a reaction: the reaction's message, for `canDeleteReaction`.
     private var reactionDisposable: Disposable?
@@ -412,6 +414,13 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
             self.search.prepareMembersSearch(peerId: peerId)
         }
 
+        self.astraOwnProfileDisposable = (AstraOwnProfile.changes
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            guard let self, self.isNodeLoaded else {
+                return
+            }
+            self.updatePageComponent()
+        })
         self.dataDisposable = (combineLatest(queue: Queue.mainQueue(), self.screenData.get(), sharedPresentationData.get(), safetyHandler.forceIsContact.get())
         |> deliverOnMainQueue).startStrict(next: { [weak self] data, presentationData, forceIsContact in
             guard let self else {
@@ -785,6 +794,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         self.forumTopicExceptionsDisposable?.dispose()
         self.personalChannelsDisposable?.dispose()
         self.dataDisposable?.dispose()
+        self.astraOwnProfileDisposable?.dispose()
         self.settingsDisposable?.dispose()
         self.reactionDisposable?.dispose()
         self.hiddenMediaDisposable?.dispose()

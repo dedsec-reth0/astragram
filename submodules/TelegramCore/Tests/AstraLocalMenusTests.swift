@@ -99,4 +99,34 @@ final class AstraLocalMenusTests: XCTestCase {
         XCTAssertEqual(self.current(AstraChatTheme.shown(over: own, peerId: chat, accountPeerId: account)), .emoticon("🏠"))
         XCTAssertFalse(AstraChatTheme.remove(peerId: chat, accountPeerId: account))
     }
+
+    /// AstraGram's gifts take their places among Telegram's by date or price, and Telegram's order stays as it is.
+    func testOwnItemsStandAmongTelegrams() {
+        func merged(_ own: [Int64], _ other: [Int64?]) -> [String] {
+            return astraMergedByKey(own.map { "a\($0)" }, into: other.map { $0.map { "t\($0)" } ?? "t?" }, ownKey: { Int64($0.dropFirst())! }, otherKey: { Int64($0.dropFirst()) })
+        }
+        XCTAssertEqual(merged([5, 20, 10], [30, 10, 7]), ["t30", "a20", "t10", "a10", "t7", "a5"])
+        // A key that is not known neither stops nor places anything.
+        XCTAssertEqual(merged([20], [nil, 10, nil]), ["t?", "a20", "t10", "t?"])
+        XCTAssertEqual(merged([1, 2], []), ["a2", "a1"])
+        XCTAssertEqual(merged([], [3, 4]), ["t3", "t4"])
+    }
+
+    func testExchangeOfAGiftIsIncome() throws {
+        let operation = AstraStarsOperation(kind: .returned, amount: 25, date: 1, gift: "Bear", isExchange: true)
+        XCTAssertTrue(operation.isIncome)
+        XCTAssertEqual(try JSONDecoder().decode(AstraStarsOperation.self, from: JSONEncoder().encode(operation)).isExchange, true)
+        // Kept by an earlier version: no such field.
+        XCTAssertNil(try JSONDecoder().decode(AstraStarsOperation.self, from: Data("{\"kind\":\"returned\",\"amount\":5,\"date\":1}".utf8)).isExchange)
+    }
+
+    /// A pasted link finds a person where people are picked; other links stay what they are.
+    func testUsernameInALink() {
+        for link in ["https://t.me/some_name", "t.me/some_name", "HTTP://T.me/some_name/", "https://t.me/some_name?start=1", "some_name.t.me", "https://telegram.me/some_name", "tg://resolve?domain=some_name"] {
+            XCTAssertEqual(astraUsernameInLink(link), "some_name", link)
+        }
+        for other in ["some_name", "@some_name", "Some Name", "https://t.me/+AbCdEf", "https://t.me/addstickers/Pack", "https://t.me/some_name/15", "https://example.com/some_name", "t.me/", "tg://resolve?phone=123", ""] {
+            XCTAssertNil(astraUsernameInLink(other), other)
+        }
+    }
 }

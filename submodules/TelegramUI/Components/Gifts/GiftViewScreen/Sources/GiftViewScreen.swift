@@ -459,6 +459,9 @@ private final class GiftViewSheetContent: CombinedComponent {
         
         let levelsDisposable = MetaDisposable()
         var nextGiftToUpgrade: ProfileGiftsContext.State.StarGift?
+        /// AstraGram: opens `nextGiftToUpgrade` when it is one of its own gifts.
+        private var astraOpenNextToUpgrade: (() -> Void)?
+        private let astraUpgradeNextDisposable = MetaDisposable()
         
         var giftVariantsDisposable = MetaDisposable()
         
@@ -748,6 +751,7 @@ private final class GiftViewSheetContent: CombinedComponent {
             self.levelsDisposable.dispose()
             self.starsTopUpOptionsDisposable?.dispose()
             self.giftVariantsDisposable.dispose()
+            self.astraUpgradeNextDisposable.dispose()
         }
 
         func openPeer(_ peer: EnginePeer, gifts: Bool = false, profile: Bool = false, dismiss: Bool = true) {
@@ -1212,7 +1216,49 @@ private final class GiftViewSheetContent: CombinedComponent {
             }
         }
         
+        /// AstraGram: one of its own gifts is exchanged for AstraGram's Stars, asked in Telegram's words. The Stars come
+        /// only once the gift is off the profile.
+        private func astraConvertToStars(_ convert: @escaping (@escaping (Bool) -> Void) -> Void) {
+            guard let controller = self.getController() as? GiftViewScreen, let arguments = self.subject.arguments, let convertStars = arguments.convertStars, let navigationController = controller.navigationController as? NavigationController else {
+                return
+            }
+            let context = self.context
+            let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+            let configuration = GiftConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+            let currentTime = Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)
+            let days = max(1, Int32(ceil(Float(arguments.date + configuration.convertToStarsPeriod - currentTime) / 86400.0)))
+            let fromPeerName = arguments.fromPeerCompactName ?? strings.Gift_View_HiddenName
+            let alertController = textAlertController(
+                context: context,
+                title: strings.Gift_Convert_Title,
+                text: strings.Gift_Convert_Period_Text(fromPeerName, strings.Gift_Convert_Period_Stars(Int32(clamping: convertStars)), strings.Gift_Convert_Period_Days(days)).string,
+                actions: [
+                    TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .defaultAction, title: strings.Gift_Convert_Convert, action: { [weak controller, weak navigationController] in
+                        controller?.dismissAnimated()
+                        convert({ converted in
+                            guard converted, let lastController = navigationController?.viewControllers.last as? ViewController else {
+                                return
+                            }
+                            lastController.present(UndoOverlayController(
+                                presentationData: context.sharedContext.currentPresentationData.with { $0 },
+                                content: .universal(animation: "StarsBuy", scale: 0.066, colors: [:], title: strings.Gift_Convert_Success_Title, text: strings.Gift_Convert_Success_Text(strings.Gift_Convert_Success_Text_Stars(Int32(clamping: convertStars))).string, customUndoText: nil, timeout: nil),
+                                elevatedLayout: !(lastController is ChatController),
+                                action: { _ in return true }
+                            ), in: .current)
+                        })
+                    })
+                ],
+                parseMarkdown: true
+            )
+            controller.present(alertController, in: .window(.root))
+        }
+        
         func convertToStars() {
+            if let astraConvert = self.astraCustomAction?.convert {
+                self.astraConvertToStars(astraConvert)
+                return
+            }
             guard let controller = self.getController() as? GiftViewScreen, let starsContext = context.starsContext, let arguments = self.subject.arguments, let reference = arguments.reference, let fromPeerName = arguments.fromPeerCompactName, let convertStars = arguments.convertStars, let navigationController = controller.navigationController as? NavigationController else {
                 return
             }
@@ -2474,7 +2520,14 @@ private final class GiftViewSheetContent: CombinedComponent {
                 return
             }
             
-            self.giftVariantsDisposable.set((self.context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
+            // AstraGram: its own gifts have looks of their own where Telegram has none.
+            let variants: Signal<[StarGift.UniqueGift.Attribute]?, NoError>
+            if let astraVariants = self.astraCustomAction?.variants {
+                variants = astraVariants |> map(Optional.init)
+            } else {
+                variants = self.context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
+            }
+            self.giftVariantsDisposable.set((variants
             |> take(1)
             |> deliverOnMainQueue).start(next: { [weak self] attributes in
                 guard let self, let attributes else {
@@ -3047,6 +3100,18 @@ private final class GiftViewSheetContent: CombinedComponent {
                 guard let self else {
                     return
                 }
+                if result != nil, let upgradeNext = self.astraCustomAction?.upgradeNext {
+                    self.astraUpgradeNextDisposable.set((upgradeNext
+                    |> take(1)
+                    |> deliverOnMainQueue).start(next: { [weak self] next in
+                        guard let self else {
+                            return
+                        }
+                        self.nextGiftToUpgrade = next?.gift
+                        self.astraOpenNextToUpgrade = next?.open
+                        self.updated(transition: .easeInOut(duration: 0.2))
+                    }))
+                }
                 guard let result, case let .unique(uniqueGift) = result.gift else {
                     self.inProgress = false
                     self.inUpgradePreview = false
@@ -3495,6 +3560,11 @@ private final class GiftViewSheetContent: CombinedComponent {
         }
         
         func switchToNextUpgradable() {
+            if let open = self.astraOpenNextToUpgrade {
+                self.dismiss(animated: true)
+                Queue.mainQueue().after(0.4, open)
+                return
+            }
             if let controller = self.getController() as? GiftViewScreen {
                 controller.switchToNextUpgradable()
             }
@@ -7640,6 +7710,12 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         public let price: String?
         /// AstraGram: a tap beside the price; it takes what closes the gift's screen.
         public let openPrice: ((@escaping () -> Void) -> Void)?
+        /// AstraGram: the looks this gift can get, where Telegram's list for its ID is empty or another (nil: Telegram's).
+        public let variants: Signal<[StarGift.UniqueGift.Attribute], NoError>?
+        /// AstraGram: the next gift to upgrade and what opens it, asked once this one is upgraded.
+        public let upgradeNext: Signal<(gift: ProfileGiftsContext.State.StarGift, open: () -> Void)?, NoError>?
+        /// AstraGram: exchanges the gift for AstraGram's Stars once the user agreed; gets whether it was done.
+        public let convert: ((@escaping (Bool) -> Void) -> Void)?
         
         public struct MenuItem {
             public let title: String
@@ -7655,8 +7731,11 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             }
         }
         
-        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: ((Bool) -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil, price: String? = nil, openPrice: ((@escaping () -> Void) -> Void)? = nil) {
+        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: ((Bool) -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil, price: String? = nil, openPrice: ((@escaping () -> Void) -> Void)? = nil, variants: Signal<[StarGift.UniqueGift.Attribute], NoError>? = nil, upgradeNext: Signal<(gift: ProfileGiftsContext.State.StarGift, open: () -> Void)?, NoError>? = nil, convert: ((@escaping (Bool) -> Void) -> Void)? = nil) {
             self.price = price
+            self.convert = convert
+            self.variants = variants
+            self.upgradeNext = upgradeNext
             self.openPrice = openPrice
             self.title = title
             self.action = action

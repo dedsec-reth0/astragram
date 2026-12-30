@@ -9,6 +9,7 @@ import AccountContext
 import PresentationDataUtils
 import BotPaymentsUI
 import UndoUI
+import AstraGramUI
 
 /// Buys a star gift for the current account without the setup screen: a gift to oneself carries no message, so there
 /// is nothing to set up. The name is hidden, as the setup screen defaulted to for a self gift, and an upgrade is
@@ -196,11 +197,16 @@ public func buyStarGiftForSelf(
         title: strings.Gift_Buy_Confirm_Title,
         text: strings.Gift_Buy_Confirm_Text(giftTitle, strings.Gift_Buy_Confirm_Text_Stars(Int32(clamping: finalPrice))).string,
         actions: [
-            TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
             TextAlertAction(type: .defaultAction, title: strings.Gift_Buy_Confirm_BuyFor(Int32(clamping: finalPrice)), action: {
                 confirmed()
-            })
+            }),
+            // AstraGram: the same gift as AstraGram's own, for AstraGram's Stars, as the setup screen offers for others.
+            TextAlertAction(type: .genericAction, title: astraVisualGiftButtonTitle(context: context, isOwn: true, namesStars: true), action: {
+                astraGiveVisualGiftFromSetup(context: context, peerId: peerId, gift: gift, text: "", anonymous: false, completion: { _ in })
+            }),
+            TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {})
         ],
+        actionLayout: .vertical,
         parseMarkdown: true
     )
     controller.present(alertController, in: .window(.root))

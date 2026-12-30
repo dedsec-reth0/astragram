@@ -628,6 +628,8 @@ public enum AstraVisualGifts {
         case limit
         /// `maxPinned` gifts are pinned already.
         case pinLimit
+        /// The server answered that it cannot be done: the gift is no longer there.
+        case rejected
         case failed
     }
 
@@ -662,6 +664,8 @@ public enum AstraVisualGifts {
                     completion(.limit, nil)
                 case 409:
                     completion(.pinLimit, nil)
+                case 400:
+                    completion(.rejected, nil)
                 default:
                     completion(.failed, nil)
                 }
@@ -921,7 +925,16 @@ public enum AstraVisualGifts {
         case upgraded(AstraUniqueLook)
         /// Telegram has no unique versions of this gift.
         case notUpgradable
+        /// The account no longer has the gift.
+        case gone
+        /// Too many changes in a row.
+        case busy
         case failed
+    }
+
+    /// The newest gift not upgraded yet, among those of `known`, but for `ref`.
+    static func nextToUpgrade(_ entries: [Entry], after ref: String, known: Set<Int64>) -> Entry? {
+        return entries.filter { $0.ref != ref && $0.meta.unique == nil && known.contains($0.gift) }.max(by: { $0.date < $1.date })
     }
 
     /// Upgrades a gift to a unique one: a model, a pattern and a backdrop picked from Telegram's list for the gift, each
@@ -1013,6 +1026,10 @@ public enum AstraVisualGifts {
                         meta.unique = look
                     })
                     completion(.upgraded(look))
+                } else if case .rejected = result {
+                    completion(.gone)
+                } else if case .limit = result {
+                    completion(.busy)
                 } else {
                     completion(.failed)
                 }
@@ -2081,7 +2098,8 @@ extension AstraVisualGifts {
             nameHidden: entry.received == nil || entry.received?.anonymous == true,
             savedToProfile: !entry.meta.isHidden,
             pinnedToTop: entry.meta.isPinned,
-            convertStars: nil,
+            // What Telegram gives for the gift; only for one that someone gave, and not once it is upgraded.
+            convertStars: entry.received != nil && unique == nil && gift.convertStars > 0 ? gift.convertStars : nil,
             canUpgrade: false,
             canExportDate: nil,
             upgradeStars: nil,
@@ -2232,14 +2250,45 @@ public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id
             state.count = (state.count ?? 0) + Int32(shownItems.count)
             return state
         }
-        // Pinned AstraGram gifts first (in the order they were pinned), then the owner's pinned Telegram gifts, then the
-        // other AstraGram gifts, then the rest.
+        // Pinned AstraGram gifts first (in the order they were pinned), then the owner's pinned Telegram gifts, then all
+        // the others together, by the date or the price as Telegram's are ordered.
         let pinnedEntries = entries.enumerated().filter { $0.element.meta.isPinned }.sorted(by: { ($0.element.meta.pinnedAt ?? 0) < ($1.element.meta.pinnedAt ?? 0) })
         let pinnedItems = pinnedEntries.compactMap { pair in items.first(where: { $0.date == pair.element.date && $0.pinnedToTop && AstraVisualGifts.giftId(of: $0) == pair.element.gift }) }
         let otherItems = items.filter { !$0.pinnedToTop }
+        // Only the owner's prices are known here, in TON, so gifts with one stand over those with a price in Stars.
+        let prices = peerId == context.account.peerId ? AstraOwnProfile.values(accountPeerId: peerId).giftPrices ?? [:] : [:]
+        var ownPrices: [Int64: Int64] = [:]
+        for entry in entries where entry.meta.unique != nil {
+            if let price = prices[entry.ref] {
+                // Two of a kind with one date are the same to this list: the dearer price stands for both.
+                let key = entry.gift &* 31 &+ Int64(entry.date)
+                ownPrices[key] = max(ownPrices[key] ?? 0, (Int64(1) << 40) + min(price, Int64(1) << 60))
+            }
+        }
+        let sorting = state.sorting
+        func ownKey(_ item: ProfileGiftsContext.State.StarGift) -> Int64 {
+            guard case .value = sorting else {
+                return Int64(item.date)
+            }
+            let giftId = AstraVisualGifts.giftId(of: item)
+            if case .unique = item.gift, let price = ownPrices[giftId &* 31 &+ Int64(item.date)] {
+                return price
+            }
+            return catalog[giftId]?.price ?? 0
+        }
+        func telegramKey(_ item: ProfileGiftsContext.State.StarGift) -> Int64? {
+            guard case .value = sorting else {
+                return Int64(item.date)
+            }
+            // Telegram does not say what it takes a collectible gift to be worth.
+            guard case let .generic(gift) = item.gift else {
+                return nil
+            }
+            return gift.price
+        }
         func inserted(_ list: [ProfileGiftsContext.State.StarGift], filter: ProfileGiftsContext.Filters) -> [ProfileGiftsContext.State.StarGift] {
             let pinned = list.prefix(while: { $0.pinnedToTop })
-            return pinnedItems.filter { filter.astraIncludes($0) } + Array(pinned) + otherItems.filter { filter.astraIncludes($0) } + list.dropFirst(pinned.count)
+            return pinnedItems.filter { filter.astraIncludes($0) } + Array(pinned) + astraMergedByKey(otherItems.filter { filter.astraIncludes($0) }, into: Array(list.dropFirst(pinned.count)), ownKey: ownKey, otherKey: telegramKey)
         }
         var state = state
         state.gifts = inserted(state.gifts, filter: .All)

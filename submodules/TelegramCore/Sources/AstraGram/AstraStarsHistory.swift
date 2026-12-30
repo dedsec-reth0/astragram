@@ -29,10 +29,13 @@ public struct AstraStarsOperation: Codable, Equatable {
     public var isReaction: Bool?
     /// Telegram's ID of a gift bought for the own profile or given a number, to open it from the operation.
     public var giftId: Int64?
+    /// A received gift exchanged for Stars (`returned`), apart from `kind` for the same reason as `isReaction`.
+    public var isExchange: Bool?
     /// The operation's own number, made on this device (nil before 1.0.133).
     public var id: String?
 
-    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, gift: String? = nil, isReaction: Bool? = nil, giftId: Int64? = nil) {
+    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, gift: String? = nil, isReaction: Bool? = nil, giftId: Int64? = nil, isExchange: Bool? = nil) {
+        self.isExchange = isExchange
         self.isReaction = isReaction
         self.giftId = giftId
         self.kind = kind

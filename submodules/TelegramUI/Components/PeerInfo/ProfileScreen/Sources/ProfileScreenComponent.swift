@@ -5,6 +5,7 @@ import SwiftSignalKit
 import ComponentFlow
 import ViewControllerComponent
 import TelegramCore
+import AstraGramUI
 import TelegramPresentationData
 import AccountContext
 import TelegramUIPreferences
@@ -1053,6 +1054,12 @@ final class ProfileScreenComponent: Component {
             }
             self.headerView.onBadgeTap = { [weak self] badgeView in
                 self?.badgeTapped(badgeView)
+            }
+            self.headerView.onAstraCheckTap = { [weak self] check in
+                guard let component = self?.component else {
+                    return
+                }
+                astraShowCheckCard(context: component.context, style: check.style.flatMap(AstraCheckStyle.init(rawValue:)), isOwn: check.isOwn)
             }
             self.headerView.onStatusTap = { [weak self] in
                 // A topic's subtitle pill: the group's chat (slice 5d).

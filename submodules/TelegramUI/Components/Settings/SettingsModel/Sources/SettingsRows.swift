@@ -163,6 +163,8 @@ public struct SettingsFacts: Equatable {
     public var starsIsPositive: Bool = false
     /// The TON balance's value (nil without a TON state).
     public var tonValue: Int64?
+    /// AstraGram: the TON row stays even at zero, for a balance the user set themselves.
+    public var tonShowsZero: Bool = false
     public var hasPassport: Bool = false
     public var hasWatchApp: Bool = false
 
@@ -221,7 +223,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     if let starsValue = f.starsValue, !f.premiumDisabled || starsValue != 0 {
         payment.append(.stars(showsBalance: starsValue != 0))
     }
-    if let tonValue = f.tonValue, tonValue != 0 {
+    if let tonValue = f.tonValue, tonValue != 0 || f.tonShowsZero {
         payment.append(.ton)
     }
     if showsPremium {

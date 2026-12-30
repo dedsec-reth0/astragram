@@ -886,6 +886,12 @@ public struct AstraStrings {
     public var moneySend: String { t("Отправить", "Send") }
     public var moneyOperations: String { t("Операции", "Transactions") }
     public var moneyCollectibles: String { t("Коллекционное", "Collectibles") }
+    var moneyCollectionHint: String { t("Удерживайте подарок, чтобы добавить его на карту или окрасить её. На карте подарок можно передвинуть, а двумя пальцами повернуть и изменить размер.", "Hold a gift to add it to the card or to color the card. On the card a gift can be moved; two fingers turn and resize it.") }
+    var moneyCardApplyColor: String { t("Окрасить карту", "Apply Color") }
+    var moneyCardRemoveColor: String { t("Убрать цвет", "Remove Color") }
+    var moneyCardAdd: String { t("Добавить на карту", "Add to Card") }
+    var moneyCardRemove: String { t("Убрать с карты", "Remove from Card") }
+    func moneyCardFull(_ limit: Int) -> String { t("На карте помещается до \(limit) подарков. Уберите один, чтобы добавить другой.", "Up to \(limit) gifts fit on the card. Remove one to add another.") }
     public var moneyNoOperations: String { t("Операций пока нет.", "No transactions yet.") }
     public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки.", "Your number and upgraded gifts will be here.") }
     public var moneyFooter: String { t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram.") }
@@ -913,6 +919,9 @@ public struct AstraStrings {
     func starsOperation(_ operation: AstraStarsOperation) -> String {
         if operation.isReaction == true {
             return t("Платная реакция", "Paid Reaction")
+        }
+        if operation.isExchange == true {
+            return t("Обмен подарка", "Gift Exchange")
         }
         switch operation.kind {
         case .topUp:
@@ -965,6 +974,14 @@ public struct AstraStrings {
     var cardOwnCheck: String { t("Показывается рядом с именем в вашем профиле.", "Shown beside the name on your profile.") }
     var cardOwnAward: String { t("Показывается в вашем профиле.", "Shown on your profile.") }
     public func cardOwnUsernameTitle(_ name: String) -> String { t("@\(name) — юзернейм в профиле", "@\(name) is a username in the profile of") }
+    /// The tip under one's own +888 number's menu. It names no purchase: there was none.
+    public var ownPhoneTip: String { t("Номер без SIM-карты, показан в вашем профиле в AstraGram. [Подробнее >]()", "A number with no SIM card, shown on your profile in AstraGram. [Learn more >]()") }
+    var cardState: String { t("Состояние", "Status") }
+    var cardStateSending: String { t("Отправляется", "Sending") }
+    var cardStateFailed: String { t("Сообщение не ушло", "Message not sent") }
+    var cardWhereSeen: String { t("Кто видит", "Seen by") }
+    var cardSeenByMe: String { t("Только вы", "Only you") }
+    var cardSeenInAstraGram: String { t("Вы и люди в AstraGram", "You and people in AstraGram") }
     public var cardOwnUsername: String { t("Показан в вашем профиле.", "Shown on your profile.") }
     func cardStarsNeeded(_ stars: String) -> String { t("Не хватает звёзд: \(stars)", "\(stars) Stars Needed") }
     func cardStarsNeededText(price: String, balance: String) -> String { t("Подарок стоит \(price) звёзд, на балансе \(balance).", "The gift costs \(price) Stars, the balance has \(balance).") }

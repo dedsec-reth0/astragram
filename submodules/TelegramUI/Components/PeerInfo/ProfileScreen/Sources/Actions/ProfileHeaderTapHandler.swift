@@ -124,6 +124,13 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
             environment.push(ProfileLevelInfoScreen(context: environment.context, peer: peer, starRating: AstraOwnProfile.starRating(level: level, progress: AstraOwnProfile.ratingProgress(accountPeerId: peer.id)), pendingStarRating: nil, customTheme: environment.presentationData.theme, astraNote: note))
             return
         }
+        // AstraGram: another person's own rating, as on the usual profile: the card says they set it themselves.
+        if let peer = environment.userPeer, peer.id != environment.context.account.peerId, let level = AstraOwnProfile.rating(peerId: peer.id, accountPeerId: environment.context.account.peerId) {
+            let realLevel = (environment.data?.cachedData as? CachedUserData)?.starRating?.level
+            let note = (AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraOwnProfile.mark) " : "") + AstraStrings(environment.presentationData.strings).customRatingExplanation(isOwn: false, realLevel: realLevel)
+            environment.push(ProfileLevelInfoScreen(context: environment.context, peer: peer, starRating: AstraOwnProfile.starRating(level: level, progress: nil), pendingStarRating: nil, customTheme: environment.presentationData.theme, astraNote: note))
+            return
+        }
         guard let peer = environment.userPeer, let cachedUserData = environment.data?.cachedData as? CachedUserData, let starRating = cachedUserData.starRating else {
             return
         }

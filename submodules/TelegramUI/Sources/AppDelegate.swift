@@ -542,6 +542,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         AstraOpenTimeTracker.start()
         // AstraGram: the Money screen opens the user's own gifts on the gift's screen.
         AstraGiftScreen.openOwn = astraOpenOwnGift
+        AstraGiftScreen.openOwnList = astraOpenOwnGifts
         // AstraGram look: the glass material and the springy presses, for the modules below the settings.
         AstraLook.glassMaterial = AstraGramSettings.current.glassMaterial
         AstraLook.springPresses = AstraGramSettings.current.springPresses

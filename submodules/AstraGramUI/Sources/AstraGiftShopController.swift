@@ -403,6 +403,51 @@ public struct AstraVisualGiftAction {
     public var price: String?
     /// Opens the price; it takes what closes the gift's screen.
     public var openPrice: ((@escaping () -> Void) -> Void)?
+    /// The looks the gift can get: Telegram's, or AstraGram's own where Telegram has none.
+    public var variants: Signal<[StarGift.UniqueGift.Attribute], NoError>?
+    /// The next of the account's gifts to upgrade and what opens it, asked after `upgrade`.
+    public var upgradeNext: Signal<(gift: ProfileGiftsContext.State.StarGift, open: () -> Void)?, NoError>?
+    /// Exchanges a gift someone gave for AstraGram's Stars; gets whether it was done.
+    public var convert: ((@escaping (Bool) -> Void) -> Void)?
+}
+
+/// The looks a gift can get, for the screen that lists them.
+private func astraGiftVariants(context: AccountContext, giftId: Int64) -> Signal<[StarGift.UniqueGift.Attribute], NoError> {
+    return AstraVisualGifts.attributes(context: context, giftIds: [giftId], waitsForModels: true)
+    |> take(1)
+    |> map { $0[giftId] ?? [] }
+    |> deliverOnMainQueue
+    |> beforeNext { attributes in
+        if attributes.isEmpty {
+            let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+            astraToast(context: context, isRussian ? "Не получилось загрузить варианты. Проверьте интернет и попробуйте ещё раз" : "Couldn't load the variants. Check the connection and try again")
+        }
+    }
+    |> filter { !$0.isEmpty }
+}
+
+/// The newest of the account's gifts not upgraded yet, but for `ref`.
+private func astraNextGiftToUpgrade(context: AccountContext, after ref: String) -> Signal<(gift: ProfileGiftsContext.State.StarGift, open: () -> Void)?, NoError> {
+    let accountPeerId = context.account.peerId
+    return AstraGiftCatalog.gifts(context: context)
+    |> filter { $0 != nil }
+    |> take(1)
+    |> deliverOnMainQueue
+    |> map { catalog in
+        var gifts: [Int64: StarGift.Gift] = [:]
+        for item in catalog ?? [] {
+            if case let .generic(gift) = item {
+                gifts[gift.id] = gift
+            }
+        }
+        let entries = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId)
+        guard let next = AstraVisualGifts.nextToUpgrade(entries, after: ref, known: Set(gifts.keys)), let gift = gifts[next.gift] else {
+            return nil
+        }
+        return (AstraVisualGifts.item(gift: gift, entry: next, fromPeer: nil, unique: nil), {
+            astraOpenOwnGiftScreen(context: context, ref: next.ref)
+        })
+    }
 }
 
 public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void = { _ in }, open: @escaping (ProfileGiftsContext.State.StarGift) -> Void = { _ in }) -> AstraVisualGiftAction? {
@@ -543,12 +588,35 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         }
         action.menuAfterUpgrade = menuAfterUpgrade.filter { $0.icon != transferIcon }
         let fromPeer = item.fromPeer
+        if let received = entry.received, entry.meta.unique == nil, let amount = item.convertStars, amount > 0 {
+            action.convert = { completion in
+                AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { removed in
+                    guard removed else {
+                        astraChangeFailed(context: context, .failed, isRussian: isRussian)
+                        completion(false)
+                        return
+                    }
+                    AstraChatTheme.removeGift(ref: entry.ref, accountPeerId: accountPeerId)
+                    AstraVisualStars.giveBack(amount, accountPeerId: accountPeerId)
+                    astraNoteStars(.returned, amount, gift: astraGiftName(item.gift), isExchange: true, accountPeerId: accountPeerId)
+                    AstraHaptics.success()
+                    completion(true)
+                })
+            }
+        }
+        action.variants = astraGiftVariants(context: context, giftId: entry.gift)
+        action.upgradeNext = astraNextGiftToUpgrade(context: context, after: entry.ref)
         action.upgrade = { keepsOriginalInfo in
             return Signal { subscriber in
                 AstraVisualGifts.upgrade(context: context, entry: entry, completion: { result in
                     guard case let .upgraded(look) = result else {
                         if case .notUpgradable = result {
                             astraToast(context: context, text("У этого подарка в Telegram нет уникальных версий", "Telegram has no unique versions of this gift"))
+                        } else if case .gone = result {
+                            astraToast(context: context, text("Этого подарка у вас уже нет: его передали или забрали", "You no longer have this gift: it was passed on or taken back"))
+                            AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+                        } else if case .busy = result {
+                            astraToast(context: context, text("Слишком много действий подряд. Попробуйте чуть позже", "Too many actions in a row. Try again a little later"))
                         } else {
                             astraToast(context: context, text("Не получилось улучшить. Проверьте интернет и попробуйте ещё раз", "Couldn't upgrade. Check the connection and try again"))
                         }
@@ -600,6 +668,11 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
     if let received = AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: peerId, item: item)?.received, received.canTakeBack == true {
         action.menu = [astraTakeBackMenuItem(context: context, peerId: peerId, received: received)]
         action.menuAfterUpgrade = action.menu
+    }
+    if case let .generic(gift) = item.gift {
+        action.variants = astraGiftVariants(context: context, giftId: gift.id)
+    } else if let entry = AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: peerId, item: item) {
+        action.variants = astraGiftVariants(context: context, giftId: entry.gift)
     }
     action.note = AstraOwnProfile.showsMark(isOwn: false) ? AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).visualGiftNote : nil
     return action
@@ -915,7 +988,7 @@ private func astraChangeFailed(context: AccountContext, _ result: AstraVisualGif
         astraToast(context: context, isRussian ? "Сейчас подарить нельзя: можно до 20 подарков в день, до 10 одному человеку и до 100 в одном профиле" : "Can't give it now: up to 20 gifts a day, 10 to one person and 100 on one profile")
     case .pinLimit:
         astraToast(context: context, isRussian ? "Закрепить можно не больше \(AstraVisualGifts.maxPinned) подарков" : "You can pin up to \(AstraVisualGifts.maxPinned) gifts")
-    case .failed:
+    case .failed, .rejected:
         astraToast(context: context, isRussian ? "Не получилось. Проверьте интернет и попробуйте ещё раз" : "Couldn't do it. Check the connection and try again")
     }
 }
