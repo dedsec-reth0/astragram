@@ -892,6 +892,28 @@ def look(name, json):
     return body
 
 
+def ios_look():
+    """The iPhone look is off until it is chosen: here it is chosen past the settings."""
+    opened('look:ios', 4)
+
+
+def ios_switch():
+    """The same through the settings: the switch, the question, the app's own restart."""
+    fresh()
+    shot('look_android')
+    opened('page:1010', 5)
+    n = scroll_to('Оформление как на iPhone|iPhone Look')
+    assert n, 'no switch: %s' % texts()[:40]
+    shot('look_switch')
+    tap(n['x'], n['y'])
+    time.sleep(2)
+    shot('look_question')
+    click('^(ОК|OK)$', 6)
+    time.sleep(8)
+    fresh()
+    shot('look_ios')
+
+
 def ios_tour(theme):
     """The main screens one after another in one theme."""
     def go(name, action, seconds=2):
@@ -949,8 +971,9 @@ def run(part):
                 for page in ONLINE:
                     show(*page, restart=False)
         elif step(studio):
-            if part == 'ios':
-                for theme in ('day', 'night', 'blue'):
+            if part.startswith('ios-'):
+                theme = part[4:]
+                if step(ios_switch if theme == 'day' else ios_look):
                     ios_tour(theme)
             elif part == 'screens':
                 for page in PAGES:

@@ -400,6 +400,9 @@ public class AstraStudio {
                 last.presentFragment(ProfileActivity.of(person == 0 ? UserConfig.getInstance(account).getClientUserId() : person));
             } else if (what.equals("settings")) {
                 AstraScreens.openSettings(last);
+            } else if (what.equals("look:ios") || what.equals("look:android")) {
+                AstraConfig.iosLook = what.equals("look:ios");
+                AstraConfig.save(); // the next start of the app has the look
             } else if (what.equals("values")) {
                 AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo", "usernames", new JSONArray().put("astra_star"), "phone", "+888 0123 4567");
                 seed(account);
