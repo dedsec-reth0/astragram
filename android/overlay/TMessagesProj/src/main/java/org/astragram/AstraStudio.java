@@ -402,7 +402,9 @@ public class AstraStudio {
                     AstraGate.check();
                 }
             } else if (what.startsWith("craft:")) {
-                // craft:COUNT, with that many gifts already chosen
+                // craft:COUNT, with that many gifts already chosen; the gifts an earlier craft took are back
+                AstraGifts.state(account).remove("mine");
+                seed(account);
                 ArrayList<TL_stars.SavedStarGift> gifts = AstraGiftSheet.craftable(account);
                 org.telegram.ui.Stars.StarGiftSheet sheet = new org.telegram.ui.Stars.StarGiftSheet(last.getParentActivity(), account, SELF, null).set(gifts.get(0), null);
                 sheet.show();

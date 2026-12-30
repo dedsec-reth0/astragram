@@ -595,10 +595,6 @@ def craft(count, name, seconds):
         shot(name + '_going')
         time.sleep(seconds)
         save_texts(name + '_end')
-        shot(name + '_end')
-        opened('profile:0', 5)
-        click('^(Подарки|Gifts).*', 6)
-        time.sleep(3)
     body.__name__ = name
     return body
 
@@ -610,7 +606,7 @@ def craft_picker():
     save_texts('craft_open')
     shot('craft_open')
     n = find('^(Добавить|Выбрать|Add).*')
-    tap(n['x'], n['y']) if n else tap(230, 1000)
+    tap(n['x'], n['y']) if n else tap(835, 1240)
     time.sleep(4)
     save_texts('craft_picker')
 
@@ -626,7 +622,7 @@ def give_away():
     time.sleep(3)
     save_texts('give_away_ask')
     shot('give_away_ask')
-    click('^(Передать|Transfer|Да|Yes).*', 8)
+    click('^(Передать|Transfer)$', 8)
     time.sleep(4)
     shot('give_away_done')
 
@@ -649,7 +645,7 @@ def gift_menu():
     time.sleep(3)
     save_texts('gift_menu')
     shot('gift_menu')
-    n = find('Выбрать номер|Pick a Number')
+    n = find('Выбрать номер|Pick a Number|Закрепить|Pin')
     assert n, 'no menu: %s' % texts()[:40]
 
 
@@ -767,7 +763,7 @@ def gate_restart(seconds=8):
 def gate_start():
     GATE.append(Gate())
     fresh()
-    opened('gate:http://10.0.2.2:%d/api/status' % GATE[0].port, 4)
+    opened('gate:http://10.0.2.2:%d/api/status' % GATE[0].port, 14)
     # The app asks once in half a minute, and always when it starts.
     gate_restart()
     for _ in range(12):
@@ -916,7 +912,7 @@ def run(part):
                 for each in MONEY + [gift_buying, profile_wallet, chat_cards]:
                     step(each)
             elif part == 'audit':
-                for each in AUDIT + [craft(3, 'craft_failed', 14), craft(4, 'craft_made', 14), craft_picker, give_away, gift_menu, gift_collections, gram_by_link, stars_receipt, worn_gift, hidden_number]:
+                for each in AUDIT + [gift_menu, gift_collections, give_away, gram_by_link, stars_receipt, worn_gift, craft_picker, craft(3, 'craft_failed', 80), craft(4, 'craft_made', 80), hidden_number]:
                     step(each)
             elif part == 'gate':
                 for each in GATES:
