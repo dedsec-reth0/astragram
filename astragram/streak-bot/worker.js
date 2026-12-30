@@ -2689,7 +2689,7 @@ const AI_STORE = 'ru\\s?store|ру\\s?стор[а-яё]*|google\\s?play|гугл
 const AI_APPLE_STORE = /^(?:app\s?store|апп?\s?стор|эпп?\s?стор)/i;
 const AI_GET_APP = /скача|устан|обнов|загруз|поставить|найд|download|install|updat|\bget\b|\bfind\b/i;
 const AI_STORE_DENIED = new RegExp(`(?:нет|нельзя|не|недоступ[а-яё]*|not|no|cannot|n['’]t|unavailable)(?![а-яёa-z])[^.!?,;]{0,60}(?:${AI_STORE})|(?:${AI_STORE})[^.!?;]{0,40}(?:(?:^|[^а-яё])(?:нет|нельзя|недоступ|не (?:получ|выйд|работ|публик|распростр|поддерж))|\\bnot\\b|n['’]t|unavailable)`, 'i');
-const AI_NO_STORE_EN = 'No, AstraGram is not in the App Store, RuStore, Google Play, TestFlight or any other app store, so it cannot be downloaded or updated there.\n\nIt is installed on an iPhone through AltStore, SideStore, or as an IPA file with ESign: https://dedsec-reth0.github.io/astragram/install/\n\nSince 25 December 2026 Apple refuses sign-in to AltStore and SideStore (error -20970), so installing through them may not work for now.';
+const AI_NO_STORE_EN = 'No, AstraGram is not in the App Store, RuStore, Google Play, TestFlight or any other app store, so it cannot be downloaded or updated there.\n\nIt is installed on an iPhone through AltStore, SideStore, or as an IPA file with ESign: https://dedsec-reth0.github.io/astragram/install/\n\nIf AltStore shows error -20970 when you sign in, update AltServer to 1.8.8 and reinstall AltStore with it.';
 
 function aiFalseStore(text) {
   return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => {
