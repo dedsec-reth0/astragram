@@ -8,7 +8,7 @@ const here = new URL('./', import.meta.url);
 const source = (await readFile(new URL('../worker.js', here), 'utf8'))
   .replace("import KNOWLEDGE from './knowledge.txt';", "const KNOWLEDGE = '';")
   .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';")
-  + '\nexport { handlePreCheckout, handleSuccessfulPayment, handleUserCallback, plusReconcile, recomputePlus, plusRow, plusState, plusRecord, cleanup, ADMIN_ID };\n';
+  + '\nexport { handlePreCheckout, handleSuccessfulPayment, siteUserAction, plusReconcile, recomputePlus, plusRow, plusState, plusRecord, cleanup, ADMIN_ID };\n';
 const copy = new URL('./worker.plusgift.mjs', here);
 await writeFile(copy, source);
 const bot = await import(copy.href);
@@ -109,15 +109,15 @@ connect(8, 'Зоя');
 await pay(user(8, 'Зоя'), 'plusgift:month:100:7', 100, 'z1');
 db.prepare("UPDATE plus_payments SET created_at = created_at - 60 WHERE charge_id = 'z1'").run();
 const shown = await api(8, {});
-const press = async (data) => { calls = []; await bot.handleUserCallback(env, { id: 'c', from: user(8, 'Зоя'), data }, true); return calls.filter((c) => c.method === 'refundStarPayment').map((c) => c.telegram_payment_charge_id); };
+const press = async (refundId) => { calls = []; await bot.siteUserAction(env, { waitUntil: () => {} }, { id: 8, ru: true }, 'plus_refund', { refundId }, t); return calls.filter((c) => c.method === 'refundStarPayment').map((c) => c.telegram_payment_charge_id); };
 await pay(user(8, 'Зоя'), 'plus:year:250', 250, 'z2');
 calls = [];
 r = await api(8, { refund: true, refundId: shown.refundId });
 check('another payment came: nothing goes back, and it says so', [shown.refund, r.status, r.message.includes('ещё одна оплата'), calls.some((c) => c.method === 'refundStarPayment')], [100, 409, true, false]);
-check('the same for the button in the chat', [await press(`u:plus_refund:${shown.refundId}`), sentTo(8).length], [[], 1]);
-check('the payment that is shown goes back', await press(`u:plus_refund:${(await api(8, {})).refundId}`), ['z2']);
+check('the same on the site', [await press(shown.refundId), await press(undefined)], [[], []]);
+check('the payment that is shown goes back', await press((await api(8, {})).refundId), ['z2']);
 db.prepare('UPDATE plus_payments SET refunded = 1 WHERE refunded = 2 AND from_id = 0').run();
-check('an older button without the payment still works', await press('u:plus_refund'), ['z1']);
+check('then the one before it', await press((await api(8, {})).refundId), ['z1']);
 
 // A subscriber gets a gift: the subscription goes on, and the gift waits.
 await pay(user(4, 'Гена'), 'plus:month:100', 100, 's1', { is_recurring: true, is_first_recurring: true, subscription_expiration_date: t + 30 * D });
@@ -126,7 +126,7 @@ r = await api(4, {});
 check('the next payment is the month\'s end', [r.renews, Math.round((r.nextPayment - t) / D), Math.round((r.until - t) / D)], [true, 30, 60]);
 calls = [];
 await pay(user(3, 'Вика'), 'plusgift:year:250:4', 250, 'g5');
-check('month, then a gift; the renewal is left alone', [await days(4), calls.some((c) => c.method === 'editUserStarSubscription'), sentTo(4)[0].includes('/plus')], [425, false, true]);
+check('month, then a gift; the renewal is left alone', [await days(4), calls.some((c) => c.method === 'editUserStarSubscription'), calls.some((c) => JSON.stringify(c.reply_markup || '').includes('?s=plus'))], [425, false, true]);
 const shift = (d) => db.prepare('UPDATE plus_payments SET created_at = created_at - ?1, expires_at = expires_at - ?1 WHERE tg_id = 4').run(d * D);
 shift(30);
 check('the renewal goes through with a gift waiting', await checkout(4, 'plus:month:100', 100), true);

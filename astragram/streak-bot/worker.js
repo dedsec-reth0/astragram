@@ -31,9 +31,9 @@ const ADMIN_ID = 800000000 + 80000000 + 7000000 + 825713;
 
 // Where the full privacy policy lives (the site's /privacy page), and what the bot says about itself in Telegram.
 const PRIVACY_URL = 'https://dedsec-reth0.github.io/astragram/privacy/';
-const BOT_DESCRIPTION = 'Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения боту читает разработчик.\n\nПравила: /rules\nЧто хранится и как удалить: /privacy\n' + PRIVACY_URL;
-const BOT_SHORT_DESCRIPTION = 'Новости AstraGram, огоньки и поддержка. Какие данные хранит бот — /privacy';
-// The bot's rules: /rules, and the same list on the clients' site (SITE_INFO). What a ban or a mute does is described
+const BOT_DESCRIPTION = 'Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения боту читает разработчик.\n\nВсё открывается в приложении бота: «Старт», потом «Открыть AstraGram». Правила и удаление данных: раздел «Ещё».\n' + PRIVACY_URL;
+const BOT_SHORT_DESCRIPTION = 'Новости AstraGram, огоньки и поддержка. Всё открывается кнопкой AstraGram.';
+// The bot's rules, shown on the clients' site (SITE_INFO). What a ban or a mute does is described
 // here as handleModeration does it; keep the two in step.
 const BOT_RULES = {
   ru: {
@@ -101,12 +101,6 @@ const BOT_RULES = {
     ],
   },
 };
-
-function rulesText(ru) {
-  const r = BOT_RULES[ru ? 'ru' : 'en'];
-  return [`📜 ${r.title}`, r.intro, ...r.parts.map((p) => `${p.title}\n${p.items.map((x) => `• ${x}`).join('\n')}`),
-    ru ? 'Какие данные хранит бот: /privacy' : 'What data the bot keeps: /privacy'].join('\n\n');
-}
 
 // How many messages one invocation sends, kept well under the Workers subrequest limit and the free plan's 50 D1
 // queries per invocation (a drain makes a few queries per batch, not per message).
@@ -494,12 +488,10 @@ async function handleSync(request, env) {
           env.DB.prepare('INSERT INTO notify_log (owner_id, created_at) VALUES (?, ?)').bind(owner.tg_id, t),
         ]);
         const ru = row.lang !== 'en';
-        const reply = await streaksMessage(env, row.tg_id, ru);
-        reply.text = (ru ? `🔥 ${name} начал(а) с тобой огонёк!` : `🔥 ${name} started a streak with you!`) + `\n\n${reply.text}`;
-        // Whoever does not know this person can say so: the bot then never names them here again.
-        const mute = [{ text: ru ? `🔕 Я не знаю ${name}` : `🔕 I don't know ${name}`, callback_data: `m:${owner.tg_id}` }];
-        reply.reply_markup = { inline_keyboard: [...((reply.reply_markup && reply.reply_markup.inline_keyboard) || []), mute] };
-        await tg(env, 'sendMessage', { chat_id: row.tg_id, ...reply }, told);
+        // Whoever does not know this person removes the streak on the site: the bot then never names them here again.
+        await tg(env, 'sendMessage', { chat_id: row.tg_id, ...openSite(ru, '', ru
+          ? `🔥 ${name} начал(а) с тобой огонёк! Счёт, восстановление дня и кнопка «Убрать огонёк», если вы не знакомы, — в приложении бота.`
+          : `🔥 ${name} started a streak with you! The count, restoring a day and "Remove", if you don't know them, are in the bot's app.`) }, told);
       }
     }
     await logSent(env, told);
@@ -1213,7 +1205,7 @@ async function handleGifts(request, env) {
         UNION ALL SELECT tg_id, NULL, NULL, NULL, NULL, 1 FROM plus_first WHERE tg_id IN (${ids})`).bind(...c);
     }),
     ownBadge: badgeStatements(env, [owner.tg_id], t),
-    // When showing gifts to others starts to need Plus (/plus gifts; empty: it does not), and whether Plus is on sale.
+    // When showing gifts to others starts to need Plus (the admin's site; empty: it does not), and whether Plus is on sale.
     plusKeys: [env.DB.prepare("SELECT key, value FROM kv WHERE key IN ('plus_gifts', 'plus_sales')")],
     badges: badgeStatements(env, check, t),
     // Only what this person shows to everyone (the badge, a drawn profile, a rating, a look): somebody connected who
@@ -1471,25 +1463,6 @@ async function handleFeedback(request, env) {
   return json({ ok: true, id });
 }
 
-// The donate menu in the bot: /donate, or the link t.me/infoastragram_bot?start=donate from the channel. Four amounts,
-// each a Stars invoice link that Telegram's own payment sheet opens (the same invoice as the app's support button).
-async function sendDonateMenu(env, chatId, ru) {
-  const amounts = [50, 100, 250, 500];
-  const links = await Promise.all(amounts.map(async (stars) => {
-    const reply = await donationLink(env, stars, ru).catch(() => null);
-    return reply && reply.ok && typeof reply.result === 'string' ? { stars, link: reply.result } : null;
-  }));
-  const buttons = links.filter(Boolean).map((x) => ({ text: `${x.stars} ⭐`, url: x.link }));
-  await tg(env, 'sendMessage', {
-    chat_id: chatId,
-    text: ru
-      ? '💛 <b>Поддержать AstraGram звёздами</b>\n\nAstraGram бесплатный и делается в свободное время. Звёзды Telegram помогают проекту развиваться.\n\nВыберите сумму, Telegram откроет окно оплаты. Спасибо!'
-      : '💛 <b>Support AstraGram with Stars</b>\n\nAstraGram is free and made in spare time. Telegram Stars help the project grow.\n\nChoose an amount, Telegram opens the payment sheet. Thank you!',
-    parse_mode: 'HTML',
-    reply_markup: buttons.length ? { inline_keyboard: buttons.map((b) => [b]) } : undefined,
-  });
-}
-
 // A Stars invoice link for a donation: the app opens it and Telegram shows its own payment sheet, with no chat.
 async function handleDonate(request, env) {
   let body;
@@ -1567,7 +1540,7 @@ async function handleSuccessfulPayment(env, message) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // AstraGram Plus: a look other AstraGram users see, sold for Telegram Stars by the month (Telegram renews it) or
-// for a year, once. The admin can give it forever. Off until the admin sends /plus on; the admin can buy before that, to try it. The app only draws what this
+// for a year, once. The admin can give it forever. Off until the admin turns sales on; the admin can buy before that, to try it. The app only draws what this
 // server says: the app's code is open, so a check there would stop nobody.
 const PLUS_MONTH = 100;
 const PLUS_YEAR_EARLY = 250;
@@ -1581,7 +1554,7 @@ const PLUS_REFUND_DAYS = 3;
 const PLUS_KEEP = 30 * 86400;       // how long the number and the look wait for an owner whose Plus ended
 const PLUS_PAYMENT_KEEP_DAYS = 365;  // ended months
 const PLUS_NUMBER_MAX = 999999;
-const PLUS_GIFTS_NOTICE = 30 * 86400; // showing gifts stays free this long after /plus gifts on
+const PLUS_GIFTS_NOTICE = 30 * 86400; // showing gifts stays free this long after the admin turns it on
 const PLUS_PAYLOAD = /^plus:(month|year|forever):(\d+)$/;
 const PLUS_GIFT_PAYLOAD = /^plusgift:(month|year):(\d+):(\d{1,16})$/;  // the last one: for whom
 const PLUS_GIFT_AHEAD = 2 * 365 * 86400; // nobody is given more than this at once
@@ -1709,7 +1682,7 @@ async function plusPaymentProblem(env, tgId, kind, stars, ru, t) {
     if (sub && sub.stars === stars && sub.ends - t < PLUS_RENEW_EARLY) return null;
     if (sub) return ru ? 'Подписка уже оформлена, она продлится сама' : 'You are already subscribed, it renews by itself';
   }
-  if (kind === 'forever') return ru ? 'AstraGram Plus продаётся на месяц и на 12 месяцев: /plus' : 'AstraGram Plus is sold by the month and for 12 months: /plus';
+  if (kind === 'forever') return ru ? 'AstraGram Plus продаётся на месяц и на 12 месяцев' : 'AstraGram Plus is sold by the month and for 12 months';
   if (plusPaidAhead(row, t)) return ru ? `Plus уже оплачен до ${plusDate(row.until)}` : `Plus is already paid until ${plusDate(row.until)}`;
   if (!(await plusOnSale(env, tgId))) return ru ? 'AstraGram Plus пока не продаётся' : 'AstraGram Plus is not on sale yet';
   if (stars !== (await plusPrices(env))[kind]) return ru ? 'Цена изменилась, откройте покупку ещё раз' : 'The price has changed, open the purchase again';
@@ -1765,12 +1738,12 @@ async function plusGiftRecord(env, { charge, from, name, to, kind, stars, date }
   const sub = await plusSubscription(env, to, t);
   const term = kind === 'month' ? (ru ? '30 дней' : '30 days') : (ru ? '12 месяцев' : '12 months');
   const until = row && !row.forever ? (ru ? ` Plus работает до ${plusDate(row.until)}.` : ` Plus works until ${plusDate(row.until)}.`) : '';
-  const renews = sub ? (ru ? '\n\nВаша подписка тоже действует и продлевается сама: подаренное время начнётся после неё. Отключить продление: /plus' : '\n\nYour own subscription is still on and renews by itself: the gifted time starts after it. Turn the renewal off: /plus') : '';
+  const renews = sub ? (ru ? '\n\nВаша подписка тоже действует и продлевается сама: подаренное время начнётся после неё.' : '\n\nYour own subscription is still on and renews by itself: the gifted time starts after it.') : '';
   const reply = await tg(env, 'sendMessage', {
     chat_id: to,
-    text: ru
+    ...openSite(ru, 'plus', ru
       ? `🎁 Вам подарили AstraGram Plus на ${term}!\nОт кого: ${name}.${until}\n\nОформление профиля: AstraGram → Настройки → AstraGram Plus.${renews}`
-      : `🎁 You were given AstraGram Plus for ${term}!\nFrom: ${name}.${until}\n\nSet up your profile's look: AstraGram → Settings → AstraGram Plus.${renews}`,
+      : `🎁 You were given AstraGram Plus for ${term}!\nFrom: ${name}.${until}\n\nSet up your profile's look: AstraGram → Settings → AstraGram Plus.${renews}`),
   }).catch(() => null);
   return Boolean(reply && reply.ok);
 }
@@ -1791,9 +1764,9 @@ async function handlePlusGiftPayment(env, message, match) {
   const term = kind === 'month' ? (ru ? '30 дней' : '30 days') : (ru ? '12 месяцев' : '12 months');
   await tg(env, 'sendMessage', {
     chat_id: from.id,
-    text: ru
-      ? `🎁 Подарок отправлен! AstraGram Plus на ${term}, получатель: ${name || to}.${told ? '' : ' Бот не смог написать получателю, скажите о подарке сами.'}\n\nВернуть звёзды в первые ${PLUS_REFUND_DAYS} дня: /plus`
-      : `🎁 The gift is sent! AstraGram Plus for ${term}, to ${name || to}.${told ? '' : ' The bot could not write to them, so tell them yourself.'}\n\nRefund within ${PLUS_REFUND_DAYS} days: /plus`,
+    ...openSite(ru, 'plus', ru
+      ? `🎁 Подарок отправлен! AstraGram Plus на ${term}, получатель: ${name || to}.${told ? '' : ' Бот не смог написать получателю, скажите о подарке сами.'}\n\nВернуть звёзды в первые ${PLUS_REFUND_DAYS} дня можно в приложении бота.`
+      : `🎁 The gift is sent! AstraGram Plus for ${term}, to ${name || to}.${told ? '' : ' The bot could not write to them, so tell them yourself.'}\n\nYou can take the Stars back in the bot's app within ${PLUS_REFUND_DAYS} days.`),
   });
 }
 
@@ -1827,9 +1800,9 @@ async function handlePlusPayment(env, message, match) {
   const ru = isRussian(from);
   await tg(env, 'sendMessage', {
     chat_id: from.id,
-    text: ru
-      ? `✨ AstraGram Plus ${match[1] === 'month' ? 'включён на 30 дней и продлится сам' : match[1] === 'year' ? 'включён на 12 месяцев' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram.\n\nУправление и возврат: /plus`
-      : `✨ AstraGram Plus is ${match[1] === 'month' ? 'on for 30 days and renews by itself' : match[1] === 'year' ? 'on for 12 months' : 'yours forever'}. Thank you! Set up the look in AstraGram.\n\nManage or refund: /plus`,
+    ...openSite(ru, 'plus', ru
+      ? `✨ AstraGram Plus ${match[1] === 'month' ? 'включён на 30 дней и продлится сам' : match[1] === 'year' ? 'включён на 12 месяцев' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram. Продление и возврат — в приложении бота.`
+      : `✨ AstraGram Plus is ${match[1] === 'month' ? 'on for 30 days and renews by itself' : match[1] === 'year' ? 'on for 12 months' : 'yours forever'}. Thank you! Set up the look in AstraGram. Renewal and refund are in the bot's app.`),
   });
 }
 
@@ -2080,112 +2053,23 @@ async function handlePlus(request, env) {
   if (body.cancel === true && !(await plusStopRenewal(env, id, t))) return json({ error: 'telegram' }, 502);
   if (body.refund === true) {
     const payment = await plusRefundable(env, id, t);
-    if (!payment) return json({ error: 'nothing to refund', message: ru ? 'Вернуть самому уже нельзя. Напишите боту: /paysupport' : 'This can no longer be refunded here. Write to the bot: /paysupport' }, 409);
+    if (!payment) return json({ error: 'nothing to refund', message: ru ? PLUS_NO_REFUND.ru : PLUS_NO_REFUND.en }, 409);
     if (!plusRefundMatches(payment, int(body.refundId, 0, Number.MAX_SAFE_INTEGER, 0))) return json({ error: 'another payment', message: ru ? 'После этого была ещё одна оплата, вернуть можно только последнюю' : 'There was another payment after this one, only the last one can be refunded' }, 409);
     if (!(await plusRefund(env, payment, 2, t))) return json({ error: 'telegram' }, 502);
   }
   return json({ ...(await plusState(env, id, t)), ...(link ? { link } : {}), ...(gift ? { gift } : {}) });
 }
 
+const PLUS_NO_REFUND = {
+  ru: 'Вернуть самому уже нельзя. Напишите в поддержку в боте @infoastragram_bot.',
+  en: 'This can no longer be refunded here. Write to support in the bot, @infoastragram_bot.',
+};
+
+// The purchase terms on the clients' site, a point a line.
 function plusTerms(ru, gifts) {
-  return ru
-    ? `📄 Условия AstraGram Plus\n\n• Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\n• Фон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? '• Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}• «Двойное дно»: с Plus можно спрятать другой текст внутри обычного сообщения. Читают его все с AstraGram бесплатно. Это не шифрование.\n• «Спроси свои чаты»: ответы из переписки, голосовых и с фото. Первые 3 вопроса бесплатно, дальше с Plus.\n• Все остальные функции AstraGram бесплатны.\n• Оплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: /plus или настройки Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются.\n• Plus можно подарить тому, кто подключил AstraGram. Подарок оплачивается один раз, не продлевается и добавляется к сроку, который уже есть у получателя. Вернуть звёзды за подарок может только тот, кто платил: подаренное время тогда снимается.\n• В первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому в /plus, один раз на аккаунт. В остальных случаях напишите в /paysupport.\n• Когда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\n• Продаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.\n\nПравила бота: /rules\nДанные: /privacy`
-    : `📄 AstraGram Plus terms\n\n• Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\n• Others and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? '• Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}• Double Bottom: with Plus you can hide another text inside an ordinary message. Everyone with AstraGram reads it for free. It is not encryption.\n• Ask Your Chats: answers from messages, voice messages and photos. The first 3 questions are free, then it takes Plus.\n• Every other AstraGram feature is free.\n• Paid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: /plus or Telegram Settings → My Stars. 12 months are paid once and do not renew.\n• You can give Plus to someone who has connected AstraGram. A gift is paid once, does not renew and is added to the time the recipient already has. Only the person who paid can take the Stars back: the gifted time then goes away.\n• In the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself in /plus, once per account. Otherwise write to /paysupport.\n• When Plus ends, the look is hidden and your number waits for you for 30 days.\n• Plus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.\n\nBot rules: /rules\nData: /privacy`;
-}
-
-// /plus in the bot: the state, and buttons to buy, stop the renewal and take the Stars back.
-async function sendPlusMenu(env, chatId, ru) {
-  const s = await plusState(env, chatId, now());
-  const rows = [];
-  const buy = async (kind, text) => {
-    const reply = await plusInvoice(env, kind, s.prices[kind], ru).catch(() => null);
-    if (reply && reply.ok && typeof reply.result === 'string') rows.push([{ text, url: reply.result }]);
-  };
-  const forSale = s.sales && !s.forever && !s.paidAhead;
-  if (forSale) {
-    if (!s.renews) await buy('month', ru ? `Месяц · ${s.prices.month} ⭐` : `Monthly · ${s.prices.month} ⭐`);
-    await buy('year', ru ? `12 месяцев · ${s.prices.year} ⭐` : `12 months · ${s.prices.year} ⭐`);
-  }
-  if (s.renews) rows.push([{ text: ru ? 'Отключить продление' : 'Turn renewal off', callback_data: 'u:plus_cancel' }]);
-  if (s.refund) rows.push([{ text: ru ? `Вернуть ${s.refund} ⭐${s.refundIsGift ? ' за подарок' : ''}` : `Refund ${s.refund} ⭐${s.refundIsGift ? ' for the gift' : ''}`, callback_data: `u:plus_refund:${s.refundId}` }]);
-  const date = plusDate(s.until);
-  const state = !s.active ? (ru ? 'Оформление профиля, которое видят пользователи AstraGram: значок, цвета имени, рамка, фон и личный номер. В обычном Telegram его не видно.' : 'A profile look that AstraGram users see: a badge, name colours, a frame, a background and a personal number. It does not show in the regular Telegram app.')
-    : s.forever ? (ru ? 'У вас Plus навсегда. Спасибо!' : 'You have Plus forever. Thank you!')
-      : s.renews ? (ru ? `Plus включён, следующее списание ${plusDate(s.nextPayment)}.` : `Plus is on, the next payment is on ${plusDate(s.nextPayment)}.`)
-        : (ru ? `Plus включён до ${date}, сам не продлится.` : `Plus is on until ${date} and does not renew by itself.`);
-  const early = forSale && s.prices.yearEarly > 0
-    ? (ru ? `\n\n12 месяцев стоят ${s.prices.year} ⭐ для первых ${PLUS_EARLY_BUYERS} покупателей, потом ${s.prices.yearLater} ⭐. Осталось мест: ${s.prices.yearEarly}.` : `\n\n12 months are ${s.prices.year} ⭐ for the first ${PLUS_EARLY_BUYERS} buyers, then ${s.prices.yearLater} ⭐. Places left: ${s.prices.yearEarly}.`) : '';
-  await tg(env, 'sendMessage', {
-    chat_id: chatId,
-    text: `✨ AstraGram Plus\n\n${state}${early}\n\n${ru ? 'Условия: /terms' : 'Terms: /terms'}`,
-    reply_markup: rows.length ? { inline_keyboard: rows } : undefined,
-  });
-}
-
-async function handlePlusCallback(env, callback, ru) {
-  const id = callback.from.id;
-  const t = now();
-  let text;
-  if (callback.data === 'u:plus_cancel') {
-    text = (await plusStopRenewal(env, id, t))
-      ? (ru ? 'Продление отключено. Plus работает до конца оплаченного месяца. Если вам дарили Plus, подаренное время пойдёт после него.' : 'Renewal is off. Plus works until the end of the paid month. If you were given Plus, the gifted time follows it.')
-      : null;
-  } else {
-    const payment = await plusRefundable(env, id, t);
-    text = !payment ? (ru ? 'Вернуть самому уже нельзя. Напишите в /paysupport.' : 'This can no longer be refunded here. Write to /paysupport.')
-      : !plusRefundMatches(payment, Number(callback.data.split(':')[2]) || 0) ? (ru ? 'После этого была ещё одна оплата, вернуть можно только последнюю: /plus' : 'There was another payment after this one, only the last one can be refunded: /plus')
-      : (await plusRefund(env, payment, 2, t)) ? (ru ? `Готово, ${payment.stars} ⭐ вернулись вам.` : `Done, ${payment.stars} ⭐ are back with you.`) : null;
-  }
-  await tg(env, 'sendMessage', { chat_id: id, text: text || (ru ? 'Telegram не ответил, попробуйте позже или напишите в /paysupport.' : 'Telegram did not answer, try later or write to /paysupport.') });
-}
-
-// The admin's /plus: counts; on | off; give ID; take ID (a gift back); refund ID; buy (what a client sees).
-async function handlePlusAdmin(env, args) {
-  const say = (text) => tg(env, 'sendMessage', { chat_id: ADMIN_ID, text });
-  const [action, target] = args.trim().split(/\s+/);
-  const id = int(Number(target), 1, Number.MAX_SAFE_INTEGER, 0);
-  const t = now();
-  if (action === 'buy') return sendPlusMenu(env, ADMIN_ID, true);
-  if (action === 'on') {
-    if (!(await kvGet(env, 'plus_launch'))) {
-      await env.DB.prepare('INSERT OR IGNORE INTO plus_first (tg_id) SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left').run();
-      await kvSet(env, 'plus_launch', t);
-      // From the start of the history, for the earlier donations.
-      await kvSet(env, 'plus_tx_offset', 0);
-    }
-    await kvSet(env, 'plus_sales', '1');
-    return say('✨ Продажи AstraGram Plus включены. Выключить: /plus off');
-  }
-  if (action === 'off') {
-    await kvSet(env, 'plus_sales', '');
-    return say('Продажи AstraGram Plus выключены. Купленное работает, подписки продлеваются.');
-  }
-  if (action === 'gifts') {
-    const from = target === 'on' ? t + PLUS_GIFTS_NOTICE : target === 'now' ? t : target === 'off' ? 0 : null;
-    if (from === null) return say('/plus gifts on — показ второго и следующих подарков другим станет платным через 30 дней\n/plus gifts now — сразу\n/plus gifts off — снова бесплатно');
-    await kvSet(env, 'plus_gifts', from || '');
-    return say(from ? `Показ второго и следующих подарков другим станет платным: ${aiLogTime(from)}. Отменить: /plus gifts off` : 'Показ подарков другим бесплатный.');
-  }
-  if (action === 'give' && id) {
-    await plusRecord(env, { charge: `gift:${id}`, tgId: id, kind: 'gift', stars: 0, date: t });
-    await env.DB.prepare('UPDATE plus_payments SET refunded = 0 WHERE charge_id = ?').bind(`gift:${id}`).run();
-    await recomputePlus(env, id);
-    return say(`Готово: Plus навсегда у ${id}.`);
-  }
-  if (action === 'take' && id) {
-    await env.DB.prepare("UPDATE plus_payments SET refunded = 1 WHERE tg_id = ? AND kind = 'gift'").bind(id).run();
-    await recomputePlus(env, id);
-    return say(`Подаренный Plus у ${id} снят. Купленное не тронуто.`);
-  }
-  if (action === 'refund' && id) {
-    const payment = await env.DB.prepare(`SELECT charge_id, tg_id, from_id, stars, kind FROM plus_payments WHERE ${PLUS_PAYER} = ? AND stars > 0 AND refunded = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(id).first();
-    if (!payment) return say('У этого человека нет платежей за Plus.');
-    return say((await plusRefund(env, payment, 1, t)) ? `Вернули ${payment.stars} ⭐ (id ${id}).` : '⚠️ Telegram не вернул звёзды, попробуйте позже.');
-  }
-  const c = await env.DB.prepare(`SELECT COUNT(CASE WHEN forever THEN 1 END) AS forever, COUNT(CASE WHEN NOT forever AND until + ${PLUS_GRACE} > ? THEN 1 END) AS month FROM plus`).bind(t).first();
-  const stars = (await env.DB.prepare('SELECT COALESCE(SUM(stars), 0) AS s FROM plus_payments WHERE refunded = 0').first()).s;
-  const prices = await plusPrices(env);
-  return say(`✨ AstraGram Plus: продажи ${(await kvGet(env, 'plus_sales')) === '1' ? 'включены' : 'выключены'}\n\nНавсегда: ${c.forever}\nНа месяц или год: ${c.month}\nПолучено: ${stars} ⭐\nГод по ${PLUS_YEAR_EARLY} ⭐, осталось мест: ${prices.yearEarly}\n\n/plus on, /plus off — продажи\n/plus gifts — платный показ подарков\n/plus buy — как видит клиент\n/plus give ID — подарить\n/plus take ID — снять подаренный\n/plus refund ID — вернуть последний платёж`);
+  return (ru
+    ? `Plus открывает оформление профиля: значок и цвета имени, рамку, эффекты, фон (в том числе своё фото, GIF или видео) и личный номер. Его видят только пользователи AstraGram, в обычном Telegram его не видно.\nФон из фото и видео видят другие и разработчик. Нельзя ставить чужое личное, материалы 18+ и всё, что запрещено законом или правилами Telegram: такой фон снимем.\n${gifts ? 'Один подарок AstraGram в вашем профиле видят все: первый закреплённый. Остальные другие видят, пока у вас есть Plus. Вы сами видите их всегда, а тот, кто подарил, видит свой подарок.\n' : ''}«Двойное дно»: с Plus можно спрятать другой текст внутри обычного сообщения. Читают его все с AstraGram бесплатно. Это не шифрование.\n«Спроси свои чаты»: ответы из переписки, голосовых и с фото. Первые 3 вопроса бесплатно, дальше с Plus.\nВсе остальные функции AstraGram бесплатны.\nОплата в звёздах Telegram. Месяц продлевается сам каждые 30 дней, пока вы его не отключите: здесь или в настройках Telegram → «Мои звёзды». 12 месяцев оплачиваются один раз и сами не продлеваются.\nPlus можно подарить тому, кто подключил AstraGram. Подарок оплачивается один раз, не продлевается и добавляется к сроку, который уже есть у получателя. Вернуть звёзды за подарок может только тот, кто платил: подаренное время тогда снимается.\nВ первые ${PLUS_REFUND_DAYS} дня звёзды можно вернуть самому на этой странице, один раз на аккаунт. В остальных случаях напишите в поддержку.\nКогда Plus заканчивается, оформление скрывается, а номер ждёт вас 30 дней.\nПродаёт Plus разработчик AstraGram, а не Telegram. Поддержка Telegram с этими покупками не помогает.`
+    : `Plus unlocks a profile look: a badge and name colours, a frame, effects, a background (your own photo, GIF or video too) and a personal number. Only AstraGram users see it; it does not show in the regular Telegram app.\nOthers and the developer see a photo or video background. No private material of other people, nothing 18+ or forbidden by law or by Telegram's rules: we take such a background down.\n${gifts ? 'Everyone sees one AstraGram gift on your profile: the first pinned one. Others see the rest while you have Plus. You always see them, and a giver sees the gift they gave.\n' : ''}Double Bottom: with Plus you can hide another text inside an ordinary message. Everyone with AstraGram reads it for free. It is not encryption.\nAsk Your Chats: answers from messages, voice messages and photos. The first 3 questions are free, then it takes Plus.\nEvery other AstraGram feature is free.\nPaid in Telegram Stars. The monthly plan renews every 30 days until you cancel it: here or in Telegram Settings → My Stars. 12 months are paid once and do not renew.\nYou can give Plus to someone who has connected AstraGram. A gift is paid once, does not renew and is added to the time the recipient already has. Only the person who paid can take the Stars back: the gifted time then goes away.\nIn the first ${PLUS_REFUND_DAYS} days you can take the Stars back yourself on this page, once per account. Otherwise write to support.\nWhen Plus ends, the look is hidden and your number waits for you for 30 days.\nPlus is sold by the AstraGram developer, not by Telegram. Telegram support cannot help with these purchases.`).split('\n').filter(Boolean);
 }
 
 // The texts one account wrote on the gifts it gave (kept with the recipient's gift).
@@ -2371,40 +2255,6 @@ async function streakRows(env, userId) {
   ).bind(userId, userId).all()).results || [];
 }
 
-async function streaksMessage(env, userId, ru) {
-  const rows = await streakRows(env, userId);
-  if (rows.length === 0) {
-    return {
-      text: ru
-        ? 'Огоньков пока нет.\n\nОгонёк ведёт тот, у кого AstraGram: пусть откроет ваш профиль, нажмёт «Огонёк» и подключит бота. Как только его AstraGram пришлёт счёт, я сам напишу сюда.'
-        : 'No streaks yet.\n\nA streak is kept by someone with AstraGram: they open your profile, tap Streak and connect the bot. As soon as their AstraGram sends the count, I will write here myself.',
-    };
-  }
-  const t = now();
-  const lines = [];
-  const buttons = [];
-  for (const row of rows) {
-    row.owner_name = cleanName(row.owner_name);
-    const shown = row.restorable_day !== null ? Math.max(row.count, row.lost_count) : row.count;
-    lines.push(`🔥 ${plural(shown, ru)} — ${row.owner_name}`);
-    lines.push(ru
-      ? `   Сегодня: ты ${Math.min(row.theirs, row.need)}/${row.need}, ${row.owner_name} ${Math.min(row.mine, row.need)}/${row.need}${row.today_done ? ' ✅' : ''}`
-      : `   Today: you ${Math.min(row.theirs, row.need)}/${row.need}, ${row.owner_name} ${Math.min(row.mine, row.need)}/${row.need}${row.today_done ? ' ✅' : ''}`);
-    if (canRestore(row, t)) {
-      lines.push(ru
-        ? `   Вчера пропущено — можно восстановить сегодня (осталось ${row.restores_left} на неделе)`
-        : `   Yesterday was missed — it can be restored today (${row.restores_left} left this week)`);
-      buttons.push([{ text: ru ? `🔥 Восстановить с ${row.owner_name}` : `🔥 Restore with ${row.owner_name}`, callback_data: `r:${row.owner_id}` }]);
-    }
-    lines.push(ru ? `   обновлено ${ago(t - row.updated_at, ru)}` : `   updated ${ago(t - row.updated_at, ru)}`);
-  }
-  lines.push('');
-  lines.push(ru
-    ? 'День засчитывается, когда каждый написал хотя бы 3 сообщения. Счёт ведёт AstraGram собеседника и обновляется, когда его приложение на связи.'
-    : 'A day counts when each of you wrote at least 3 messages. The count is kept by the other person\'s AstraGram and updates when their app is online.');
-  return { text: lines.join('\n'), reply_markup: buttons.length ? { inline_keyboard: buttons } : undefined };
-}
-
 async function handleMessage(env, message) {
   const from = message.from;
   if (!from || from.is_bot) return;
@@ -2419,17 +2269,13 @@ async function handleMessage(env, message) {
 
   // Linking by "/start l<token>" asks first: anyone can make a token and send someone the link, and pressing Start
   // alone would tie that token to the presser's account, letting the link's author act as them. The token is linked
-  // when the button is pressed (handleCallback). The app's usual way to link is /api/login, with Telegram's signature.
+  // when the button on the site is pressed (siteUserAction, 'link'). The app's usual way to link is /api/login, with
+  // Telegram's signature.
   const link = text.match(/^\/start l([0-9a-f]{48})$/);
   if (link) {
-    await tg(env, 'sendMessage', {
-      chat_id: from.id,
-      text: ru
-        ? 'Подключить AstraGram к вашему аккаунту? Нажимайте, только если вы сами только что подключали бота огоньков в своём AstraGram. Если ссылку прислал кто-то другой — не нажимайте: он получит доступ к вашим огонькам и подаркам.'
-        : 'Connect AstraGram to your account? Press only if you just connected the streak bot in your own AstraGram. If someone else sent you this link, do not press: they would get access to your streaks and gifts.',
-      // "l:" and 48 hex digits are 50 bytes, under Telegram's 64-byte limit for callback data.
-      reply_markup: { inline_keyboard: [[{ text: ru ? '✅ Подключить' : '✅ Connect', callback_data: `l:${link[1]}` }]] },
-    });
+    await tg(env, 'sendMessage', { chat_id: from.id, ...openSite(ru, `link&t=${link[1]}`, ru
+      ? 'Подключить AstraGram к вашему аккаунту? Откройте приложение и подтвердите.'
+      : 'Connect AstraGram to your account? Open the app and confirm.') });
     return;
   }
 
@@ -2448,108 +2294,23 @@ async function handleMessage(env, message) {
     if (await handleAdminMessage(env, message)) return;
   }
 
-  // A banned person gets only /rules and /privacy from the bot; a muted one cannot reach support or the AI (the menu, streaks, /help,
-  // /rules, /privacy and /stop still work).
-  if (!isAdmin(from.id)) {
-    const restriction = await restrictionOf(env, from.id, t);
-    if (restriction) {
-      const allowed = ['/start', '/menu', '/streaks', '/help', '/rules', '/privacy', '/stop', '/donate', '/start donate', '/terms', '/plus', '/start plus'].includes(text) || /^\/start f\d{1,20}$/.test(text);
-      if (restriction.kind === 'ban' ? !['/rules', '/privacy', '/terms'].includes(text) : !allowed) {
-        await tellRestricted(env, from.id, restriction, ru);
-        return;
-      }
-    }
-  }
-
-  if (text === '/donate' || text === '/start donate') {
-    await sendDonateMenu(env, from.id, ru);
+  // Every command only opens the site, at the part it names. /stop works at once too: saying no to messages must not
+  // take a page.
+  const section = commandSection(text);
+  const restriction = isAdmin(from.id) ? null : await restrictionOf(env, from.id, t);
+  if (restriction && (restriction.kind === 'ban' ? !OPEN_TO_BANNED.includes(section) : section === null)) {
+    await tellRestricted(env, from.id, restriction, ru);
     return;
   }
-  if (text === '/terms') {
-    await tg(env, 'sendMessage', { chat_id: from.id, text: plusTerms(ru, Number(await kvGet(env, 'plus_gifts')) > 0) });
+  if (section === null) {
+    if (isAdmin(from.id)) await tg(env, 'sendMessage', { chat_id: from.id, ...sectionNote(ru, '') });
+    else await supportFromChat(env, message, ru, t);
     return;
   }
-  if ((text === '/plus' || text === '/start plus') && ((await plusOnSale(env, from.id)) || (await plusRow(env, from.id)))) {
-    await sendPlusMenu(env, from.id, ru);
-    return;
-  }
-  if (text === '/support' || text === '/paysupport') {
-    await openSupport(env, from.id, ru, text === '/paysupport');
-    return;
-  }
-  if (text === '/menu') {
-    await tg(env, 'sendMessage', { chat_id: from.id, ...userMenu(ru) });
-    return;
-  }
-
-  if (text === '/stop') {
+  if (section === 'reminders') {
     await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 1) ON CONFLICT (tg_id) DO UPDATE SET stopped = 1').bind(from.id, t).run();
-    await tg(env, 'sendMessage', { chat_id: from.id, text: ru ? 'Напоминания и новости выключены. Включить снова: /start' : 'Reminders and news are off. Turn them on again: /start' });
-    return;
-  }
-
-  if (text === '/rules') {
-    await tg(env, 'sendMessage', { chat_id: from.id, text: rulesText(ru), link_preview_options: { is_disabled: true } });
-    return;
-  }
-
-  if (text === '/privacy') {
-    await tg(env, 'sendMessage', {
-      chat_id: from.id,
-      text: ru
-        ? '🔒 Что хранит AstraGram\n\n• Ваш Telegram ID, имя, фамилию, username и язык — с первого запуска бота или входа в AstraGram; время последней активности.\n• Огоньки: ID собеседника и сколько сообщений за день написали вы и он. Тексты сообщений боту не приходят.\n• Подарки, оформление, поставленный себе рейтинг и нарисованные в профиле кошелёк, галочка, юзернеймы, уровень бустов, место в аукционе и метка AstraGram, которые видны другим пользователям.\n• Сообщения, которые вы пишете боту, 30 дней — их читает разработчик, а на частые вопросы сразу отвечает ИИ-помощник (Cloudflare Workers AI, а когда он недоступен — Groq; им уходит только текст вопроса, без имени и ID). Если вы позвали человека, вместо разработчика может ответить ИИ-помощник Claude (Anthropic): он видит переписку с поддержкой, ваше имя, username и ID; отзывы из приложения — с IP-адресом против спама.\n• Сообщения, которые бот прислал вам, 48 часов — чтобы удалить ошибочные.\n• Покупки AstraGram Plus: ваш ID, номер платежа Telegram, сумма и дата, у подарка ещё и ID получателя, а также выбранные оформление и номер, которые видят другие пользователи.\n• Если вас ограничили за нарушение правил (/rules) — Telegram ID, вид ограничения, срок и причину.\n\nНомер телефона, переписка и контакты на сервере не хранятся. Нет рекламы и трекеров, данные не продаются.\n\nПодключение к серверу выключается, а данные удаляются одной кнопкой: AstraGram → «Конфиденциальность и данные». Остаются записи о платежах за Plus (для возврата и восстановления покупки), действующее ограничение, копия ваших сообщений в чате разработчика, огоньки, которые с вами ведут другие, и на год — хеши ключей ваших устройств без ID, чтобы они не подключились снова сами. /stop — выключить напоминания и новости.\n\nПолная политика: ' + PRIVACY_URL
-        : '🔒 What AstraGram keeps\n\n• Your Telegram ID, first and last name, username and language — from the first bot start or AstraGram login; when you were last active.\n• Streaks: the other person\'s ID and how many messages each of you wrote that day. Message texts never reach the bot.\n• AstraGram gifts, profile look, a rating you set for yourself and the wallet, check mark, usernames, boost level, auction place and tag you drew on your profile, which other users can see.\n• Messages you write to the bot, for 30 days — the developer reads them, and an AI helper answers common questions at once (Cloudflare Workers AI, or Groq when it is unavailable; they get only the text of the question, not your name or ID). If you ask for a human, the AI assistant Claude (Anthropic) may answer for the developer: it sees your support conversation, name, username and ID; feedback from the app — with the IP address, against spam.\n• Messages the bot sent you, for 48 hours — to delete ones sent by mistake.\n• AstraGram Plus purchases: your ID, Telegram\'s payment number, the amount and date, for a gift the recipient\'s ID too, and the look and number you chose, which other users can see.\n• If you were restricted for breaking the rules (/rules) — your Telegram ID, the kind of restriction, its end and the reason.\n\nYour phone number, chats and contacts are not kept on the server. No ads or trackers, and data is never sold.\n\nThe server connection can be turned off and your data deleted with one button: AstraGram → Privacy & Data. What remains: records of Plus payments (for refunds and restoring a purchase), a restriction in force, the copy of your messages in the developer\'s chat, streaks other people keep with you, and for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves. /stop turns off reminders and news.\n\nFull policy: ' + PRIVACY_URL,
-      link_preview_options: { is_disabled: true },
-    });
-    return;
-  }
-
-  if (text === '/help') {
-    await tg(env, 'sendMessage', {
-      chat_id: from.id,
-      text: ru
-        ? 'Огонёк растёт, когда вы с собеседником каждый день пишете друг другу хотя бы по 3 сообщения. Пропущенный день можно восстановить на следующий день — до 5 раз в неделю. Если огонёк погаснет, всё начнётся заново.\n\n/streaks — мои огоньки\n/support — написать в поддержку\n/rules — правила бота\n/privacy — какие данные хранит бот\n/stop — выключить напоминания и новости'
-        : 'A streak grows when you and the other person write at least 3 messages to each other every day. A missed day can be restored the next day — up to 5 times a week. If the streak goes out, it starts over.\n\n/streaks — my streaks\n/support — write to support\n/rules — the bot\'s rules\n/privacy — what data the bot keeps\n/stop — turn reminders and news off',
-      reply_markup: userMenu(ru).reply_markup,
-    });
-    return;
-  }
-
-  // /start, /start f<id> and /streaks open the streak list. Any other message goes to support only after the user
-  // chose "write to support" (/support or the menu button); otherwise the bot answers with its menu.
-  const isStreakEntry = text === '/streaks' || text === '/start' || /^\/start f\d{1,20}$/.test(text);
-  if (!isStreakEntry && !isAdmin(from.id)) {
-    const mode = await takeSupportMode(env, from.id, t);
-    const inSupport = mode === true;
-    if (inSupport || (await isLive(env, from.id))) {
-      const forwarded = await handleSupport(env, message);
-      if (await isLive(env, from.id)) {
-        // The admin took this chat over: no AI, no "sent" note — like a normal chat.
-        await kvSet(env, `live:${from.id}`, String(t + LIVE_WINDOW));
-        await aiLog(env, from, (message.text || message.caption || '[медиа]').trim(), '', 4);
-        return;
-      }
-      if (await aiSupportReply(env, message, ru, forwarded)) return;
-      await tg(env, 'sendMessage', supportSentNote(from.id, ru));
-    } else if (!(await aiSupportReply(env, message, ru, null))) {
-      // A question typed without /support: the AI answers it when it can (the admin sees question and answer in the
-      // inbox). When the AI is off or every model failed, a real question (text of 3+ characters, not a command) goes
-      // to the admin as with /support, so nothing is lost; anything else gets the menu.
-      const question = (message.text || message.caption || '').trim();
-      if (mode !== 'cancelled' && question.length >= 3 && !question.startsWith('/')) {
-        await handleSupport(env, message);
-        await tg(env, 'sendMessage', supportSentNote(from.id, ru));
-      } else {
-        await tg(env, 'sendMessage', { chat_id: from.id, ...userMenu(ru, true) });
-      }
-    }
-    return;
-  }
-
-  await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO UPDATE SET stopped = 0').bind(from.id, t).run();
-  if (text === '/start') {
-    await tg(env, 'sendMessage', { chat_id: from.id, ...userMenu(ru) });
-    return;
+  } else if (text.startsWith('/start')) {
+    await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO UPDATE SET stopped = 0').bind(from.id, t).run();
   }
   const invite = text.match(/^\/start f(\d{1,20})$/);
   if (invite) {
@@ -2563,103 +2324,96 @@ async function handleMessage(env, message) {
       const listed = await env.DB.prepare('SELECT 1 FROM streak_list WHERE owner_id = ? AND friend_id = ? AND stopped = 0').bind(ownerId, from.id).first();
       const owner = listed ? await env.DB.prepare('SELECT name FROM owners WHERE tg_id = ?').bind(ownerId).first() : null;
       const who = owner ? cleanName(owner.name) : (ru ? 'собеседника' : 'the other person');
-      await tg(env, 'sendMessage', {
-        chat_id: from.id,
-        text: ru
-          ? `👋 Привет! Огонёк с ${who} появится здесь, как только AstraGram ${who} пришлёт счёт — обычно в течение пары минут, когда приложение открыто. Я сам напишу, ничего нажимать не нужно.\n\nОгонёк растёт, когда вы оба пишете друг другу хотя бы по 3 сообщения в день.`
-          : `👋 Hi! The streak with ${who} shows up here as soon as ${who}'s AstraGram sends the count, usually within a couple of minutes while the app is open. I will write by myself, nothing to press.\n\nThe streak grows when both of you write at least 3 messages to each other a day.`,
-      });
+      await tg(env, 'sendMessage', { chat_id: from.id, ...openSite(ru, '', ru
+        ? `👋 Привет! Огонёк с ${who} появится в приложении бота, как только AstraGram ${who} пришлёт счёт, обычно за пару минут. Я сам напишу.`
+        : `👋 Hi! The streak with ${who} shows up in the bot's app as soon as ${who}'s AstraGram sends the count, usually within a couple of minutes. I will write by myself.`) });
       return;
     }
   }
-  const reply = await streaksMessage(env, from.id, ru);
-  const rows = reply.reply_markup ? reply.reply_markup.inline_keyboard : [];
-  rows.push(...(siteRow(ru) || [[{ text: ru ? '💬 Поддержка' : '💬 Support', callback_data: 'u:support' }, { text: ru ? '❓ Как это работает' : '❓ How it works', callback_data: 'u:help' }]]));
-  await tg(env, 'sendMessage', { chat_id: from.id, ...reply, reply_markup: { inline_keyboard: rows } });
+  await tg(env, 'sendMessage', { chat_id: from.id, ...sectionNote(ru, section) });
 }
 
-// The bot's site (GET /) as a button that opens inside Telegram; null until the worker knows its own address.
-function siteRow(ru, path = '/') {
-  return workerOrigin ? [[{ text: ru ? '✨ Открыть AstraGram' : '✨ Open AstraGram', web_app: { url: workerOrigin + path } }]] : null;
+// Everything the bot does is on its site (GET /), which opens inside Telegram; the chat only has the button. A message
+// with it: `section` is the part to open (the site's OPEN table), with what else goes into the address.
+function openSite(ru, section, text, label = ru ? '✨ Открыть AstraGram' : '✨ Open AstraGram') {
+  return { text, ...(workerOrigin ? { reply_markup: { inline_keyboard: [[{ text: label, web_app: { url: `${workerOrigin}/${section ? `?s=${section}` : ''}` } }]] } } : {}) };
 }
 
-// The user's menu: the site, where everything is, plus support in the chat (photos and videos can only be sent here).
-// `unknown` when it answers a message it did not understand.
-function userMenu(ru, unknown = false) {
-  const site = siteRow(ru);
-  const about = ru
-    ? 'Огоньки, ответы на вопросы, все настройки, новости и поддержка — на одной странице. Команды помнить не нужно.\n\nПользуясь ботом, вы соглашаетесь с правилами: /rules'
-    : 'Streaks, support, reminders and your data are on one page. There are no commands to remember.\n\nBy using the bot you agree to its rules: /rules';
-  return {
-    text: unknown
-      ? (ru ? 'Не понял сообщение. Всё, что умеет бот, открывается кнопкой ниже.' : 'I did not get that. Everything the bot does opens with the button below.')
-      : (ru ? '👻 <b>AstraGram</b>\n\n' : '👻 <b>AstraGram</b>\n\n') + about,
-    parse_mode: 'HTML',
-    reply_markup: { inline_keyboard: [
-      ...(site || [[{ text: ru ? '🔥 Мои огоньки' : '🔥 My streaks', callback_data: 'u:streaks' }], [{ text: ru ? '❓ Как это работает' : '❓ How it works', callback_data: 'u:help' }]]),
-      [{ text: ru ? '💬 Написать в поддержку' : '💬 Write to support', callback_data: 'u:support' }],
-    ] },
-  };
+// The commands people still type or that links carry (?start=plus), and the part of the site each opens.
+const COMMAND_SECTIONS = {
+  start: '', menu: '', streaks: '', help: 'help', support: 'support', paysupport: 'support', plus: 'plus', terms: 'terms',
+  donate: 'donate', rules: 'rules', privacy: 'privacy', stop: 'reminders',
+};
+// What the site shows to a banned person too: the rules, their data, and payments they can stop or take back.
+const OPEN_TO_BANNED = ['rules', 'privacy', 'terms', 'plus', 'reminders'];
+
+// null: not a command the bot knows.
+function commandSection(text) {
+  const [, command, argument] = text.match(/^\/([a-z]+)(?:@\w+)?(?:\s+(\w+))?\s*$/i) || [];
+  if (!command || !Object.hasOwn(COMMAND_SECTIONS, command.toLowerCase())) return null;
+  if (command.toLowerCase() === 'start' && argument && Object.hasOwn(COMMAND_SECTIONS, argument)) return COMMAND_SECTIONS[argument];
+  return COMMAND_SECTIONS[command.toLowerCase()];
 }
 
-// "Write to support": the user's next message (within SUPPORT_WINDOW) goes to support.
-const SUPPORT_WINDOW = 15 * 60;
+function sectionNote(ru, section) {
+  const notes = {
+    support: ['Поддержка теперь в приложении бота. Напишите там, фото и видео тоже можно приложить.', 'Support is in the bot\'s app now. Write there, photos and videos too.'],
+    plus: ['AstraGram Plus: покупка, продление и возврат — в приложении бота.', 'AstraGram Plus: buying, renewal and refunds are in the bot\'s app.'],
+    terms: ['Условия AstraGram Plus — в приложении бота.', 'The AstraGram Plus terms are in the bot\'s app.'],
+    donate: ['Поддержать AstraGram звёздами можно в приложении бота. Спасибо!', 'You can support AstraGram with Stars in the bot\'s app. Thank you!'],
+    rules: ['Правила бота — в приложении.', 'The bot\'s rules are in its app.'],
+    privacy: [`Что хранит бот и как это удалить — в приложении. Полная политика: ${PRIVACY_URL}`, `What the bot keeps and how to delete it is in its app. Full policy: ${PRIVACY_URL}`],
+    reminders: ['Напоминания и новости выключены. Включить снова можно в приложении бота.', 'Reminders and news are off. You can turn them on again in the bot\'s app.'],
+    help: ['Ответы на вопросы и все настройки — в приложении бота.', 'Answers and all the settings are in the bot\'s app.'],
+  }[section] || ['👻 AstraGram\n\nБот теперь работает как приложение: огоньки, поддержка, ответы, Plus и новости. Нажмите «Открыть AstraGram», и всё заработает. Команды больше не нужны.\n\nПользуясь ботом, вы соглашаетесь с правилами: раздел «Ещё».',
+    '👻 AstraGram\n\nThe bot now works as an app: streaks, support, answers, Plus and news. Tap "Open AstraGram" and everything works. No commands needed.\n\nBy using the bot you agree to its rules, in the "More" section.'];
+  return { ...openSite(ru, section, notes[ru ? 0 : 1]), link_preview_options: { is_disabled: true } };
+}
+
+const CHAT_FILES = [['photo', '📎 Фото', '📎 Photo'], ['video', '📎 Видео', '📎 Video'], ['animation', '📎 GIF', '📎 GIF'], ['voice', '📎 Голосовое', '📎 Voice message'],
+  ['video_note', '📎 Кружок', '📎 Video message'], ['audio', '📎 Аудио', '📎 Audio'], ['document', '📎 Файл', '📎 File']];
+
+// A question typed in the bot's chat is not lost: it goes to support as if it was written on the site, and the chat only
+// says where the answer is. While the developer talks to this person, their messages simply reach the developer.
+async function supportFromChat(env, message, ru, t) {
+  const from = message.from;
+  const text = (message.text || message.caption || '').trim();
+  const file = CHAT_FILES.find(([key]) => message[key]);
+  if (await isLive(env, from.id)) {
+    await handleSupport(env, message);
+    await kvSet(env, `live:${from.id}`, String(t + LIVE_WINDOW));
+    await aiLog(env, from, [file && file[ru ? 1 : 2], text].filter(Boolean).join('\n') || '📎', '', 4);
+    return;
+  }
+  if (!file && (text.length < 3 || text.startsWith('/'))) {
+    await tg(env, 'sendMessage', { chat_id: from.id, ...sectionNote(ru, '') });
+    return;
+  }
+  const chatLabel = ru ? '💬 Открыть переписку' : '💬 Open the chat';
+  if (await supportFlood(env, from.id, t)) {
+    await tg(env, 'sendMessage', { chat_id: from.id, ...openSite(ru, 'support', supportFloodText(ru), chatLabel) });
+    return;
+  }
+  // Anyone who writes is reachable for broadcasts; never un-stop someone who turned them off.
+  await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO NOTHING').bind(from.id, t).run();
+  const forwarded = file ? await handleSupport(env, message) : null;
+  const { answered } = await withTyping(env, from.id, siteSupport(env, from, text, ru, file ? { label: file[ru ? 1 : 2], forwarded } : null));
+  await tg(env, 'sendMessage', { chat_id: from.id, ...openSite(ru, 'support', answered
+    ? (ru ? 'Ответ на ваш вопрос уже в приложении бота.' : 'The answer to your question is in the bot\'s app.')
+    : (ru ? 'Вопрос передан разработчику. Когда он ответит, я напишу сюда, а вся переписка — в приложении бота.' : 'Your question went to the developer. I will write here when they answer; the whole chat is in the bot\'s app.'), chatLabel) });
+}
+
 // Under support's answers, so the user can write back.
 async function supportReplyButton(env, userId) {
-  return { inline_keyboard: [[{ text: (await userIsRussian(env, userId)) ? '💬 Ответить' : '💬 Reply', callback_data: 'u:support' }]] };
+  const ru = await userIsRussian(env, userId);
+  return openSite(ru, 'support', '', ru ? '💬 Ответить' : '💬 Reply').reply_markup;
 }
 
-async function openSupport(env, userId, ru, payment = false) {
-  await kvSet(env, `sup:${userId}`, now());
-  await tg(env, 'sendMessage', {
-    chat_id: userId,
-    text: payment
-      ? (ru ? '💳 Вопрос по оплате? Напишите его одним сообщением: сумму и когда платили. Ответ придёт сюда.' : '💳 A question about a payment? Write it in one message: the amount and when you paid. The reply will come here.')
-      : (ru ? '💬 Напишите сообщение для поддержки AstraGram — текст, фото или видео. Ответ придёт сюда.\n\nПишите по делу и без оскорблений: /rules' : '💬 Write your message to AstraGram support: text, photo or video. The reply will come here.\n\nPlease stay on topic and be polite: /rules'),
-    reply_markup: { inline_keyboard: [[{ text: ru ? '✖️ Отмена' : '✖️ Cancel', callback_data: 'u:cancel' }]] },
-  });
-}
-
-// true: the user chose "write to support" and this message is for it. 'cancelled': they pressed "Cancel" on that
-// prompt, so this one message must not reach support either. Both are used once.
-async function takeSupportMode(env, userId, t) {
-  const raw = await kvGet(env, `sup:${userId}`);
-  if (!raw) return false;
-  await env.DB.prepare('DELETE FROM kv WHERE key = ?').bind(`sup:${userId}`).run();
-  const cancelled = raw.startsWith('x');
-  const since = Number(cancelled ? raw.slice(1) : raw) || 0;
-  if (t - since > SUPPORT_WINDOW) return false;
-  return cancelled ? 'cancelled' : true;
-}
-
+// The buttons under messages from before the bot moved to its site: each opens the part that does its work now.
 async function handleUserCallback(env, callback, ru) {
-  const from = callback.from;
+  const [, name] = callback.data.match(/^u:([a-z]+)/) || [];
   await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id });
-  switch (callback.data.replace(/^(u:plus_refund):\d+$/, '$1')) {
-    case 'u:support':
-      await openSupport(env, from.id, ru);
-      return;
-    case 'u:cancel':
-      await kvSet(env, `sup:${from.id}`, `x${now()}`);
-      if (callback.message) await tg(env, 'editMessageText', { chat_id: from.id, message_id: callback.message.message_id, text: ru ? 'Отменено.' : 'Cancelled.' });
-      return;
-    case 'u:plus_cancel':
-    case 'u:plus_refund':
-      await handlePlusCallback(env, callback, ru);
-      return;
-    case 'u:human':
-      await askHuman(env, callback, ru);
-      return;
-    default:
-      if (/^u:t\d+:/.test(callback.data)) await sendTopic(env, callback);
-      return;
-    case 'u:help':
-      await handleMessage(env, { from, chat: { id: from.id, type: 'private' }, text: '/help' });
-      return;
-    case 'u:streaks':
-      await handleMessage(env, { from, chat: { id: from.id, type: 'private' }, text: '/streaks' });
-      return;
-  }
+  await tg(env, 'sendMessage', { chat_id: callback.from.id, ...sectionNote(ru, { support: 'support', human: 'support', plus: 'plus', help: 'help' }[name] || '') });
 }
 
 async function handleCallback(env, callback) {
@@ -2678,7 +2432,7 @@ async function handleCallback(env, callback) {
   }
   if (!isAdmin(from.id) && (callback.data || '').startsWith('u:')) {
     const restriction = await restrictionOf(env, from.id);
-    if (restriction && (restriction.kind === 'ban' || callback.data === 'u:support')) {
+    if (restriction && restriction.kind === 'ban' && !callback.data.startsWith('u:plus')) {
       await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: restrictionNote(restriction, ru).slice(0, 190), show_alert: true });
       return;
     }
@@ -2687,21 +2441,7 @@ async function handleCallback(env, callback) {
     await handleUserCallback(env, callback, ru);
     return;
   }
-  // The confirmation of "/start l<token>" (see handleMessage): the token is tied to whoever pressed it.
-  const linkMatch = (callback.data || '').match(/^l:([0-9a-f]{48})$/);
-  if (linkMatch) {
-    const ok = await linkOwner(env, await sha256Hex(linkMatch[1]), from.id, from.first_name, now());
-    await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id });
-    await tg(env, 'sendMessage', {
-      chat_id: from.id,
-      text: !ok
-        ? (ru ? 'Эта ссылка уже использована другим аккаунтом.' : 'This link was already used by another account.')
-        : ru
-          ? '✅ AstraGram подключён к боту огоньков.\n\nТе, с кем у вас огонёк и у кого нет AstraGram, увидят здесь счёт, получат напоминание вечером и смогут восстановить пропущенный день. Пригласить человека можно с экрана огонька в AstraGram.\n\nБоту приходят только числа, тексты сообщений — никогда. Отключить: AstraGram → «Конфиденциальность и данные» → «Подключение к серверу».'
-          : '✅ AstraGram is connected to the streak bot.\n\nPeople you have a streak with who do not use AstraGram see the count here, get a reminder in the evening and can restore a missed day. Invite someone from the streak screen in AstraGram.\n\nThe bot gets only numbers, never message texts. To disconnect: AstraGram → Privacy & Data → Server Connection.',
-    });
-    return;
-  }
+  // Buttons under streak notices sent before the site did this: silence the person, restore the day.
   const muteMatch = (callback.data || '').match(/^m:(\d{1,20})$/);
   if (muteMatch) {
     await env.DB.prepare('INSERT OR IGNORE INTO muted (friend_id, owner_id) VALUES (?, ?)').bind(from.id, Number(muteMatch[1])).run();
@@ -2732,23 +2472,14 @@ async function requestRestore(env, ownerId, friendId, ru) {
 // ---------------------------------------------------------------------------------------------------------------
 // Tech support and broadcasts
 
-// The client's confirmation that a message reached support.
-function supportSentNote(chatId, ru) {
-  return {
-    chat_id: chatId,
-    text: ru ? '✅ Отправлено в поддержку AstraGram. Ответ придёт сюда.' : '✅ Sent to AstraGram support. The reply will come here.',
-    reply_markup: { inline_keyboard: [[{ text: ru ? '💬 Написать ещё' : '💬 Write more', callback_data: 'u:support' }]] },
-  };
-}
-
 // AI support helper. After a support message reaches the admin, Workers AI (free plan: 10,000 neurons a day, about a
 // hundred answers) answers it from knowledge.txt (built by build_knowledge.py from the project's docs and
 // support-faq.md). When the answer is not there, the model says HANDOFF and the user only gets the usual "sent"
 // note; the admin answers as before. The admin sees every AI answer in the inbox and can still reply to the
-// forwarded message. /ai off in the admin's chat turns it off. With the day's allowance spent, or the AI binding
+// forwarded message. The admin's site turns it off. With the day's allowance spent, or the AI binding
 // missing, run() throws and everything goes to the admin.
 // Tried in order until one answers. A model that is not allowed for the account, removed, or answers with nothing is
-// skipped for a while (kv 'ai_skip'), so one broken model does not make every client wait for it; /resume clears that.
+// skipped for a while (kv 'ai_skip'), so one broken model does not make every client wait for it; a restart from the admin's site clears that.
 const AI_MODELS = [
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   '@cf/mistralai/mistral-small-3.1-24b-instruct',
@@ -2997,21 +2728,6 @@ function aiTopics(question) {
   return aiRank(question).filter((r) => r.entry.hasWords && !/Всегда ставить/.test(r.entry.note)).slice(0, AI_TOPICS).map((r) => PLAYBOOK.indexOf(r.entry));
 }
 
-function topicTitle(entry) {
-  const title = entry.title.split(/(?<=[?])\s/)[0];
-  return title.length > 56 ? title.slice(0, 55).replace(/\s+\S*$/, '') + '…' : title;
-}
-
-// A button under "sent to support": the playbook's answer to that topic. An old button after a deploy can point to a
-// moved entry, so it carries the start of the title too.
-async function sendTopic(env, callback) {
-  const [, index, check] = callback.data.match(/^u:t(\d+):(.*)$/) || [];
-  const entry = PLAYBOOK[Number(index)];
-  if (!entry || !entry.title.startsWith(check)) return;
-  await tg(env, 'sendMessage', { chat_id: callback.from.id, text: `${entry.title}\n\n${entry.answer}`.slice(0, 4000),
-    reply_markup: { inline_keyboard: [[{ text: '🙋 Позвать человека', callback_data: 'u:human' }, { text: '💬 Написать ещё', callback_data: 'u:support' }]] } });
-}
-
 // What of the knowledge goes with a question. Every character costs neurons, so a Russian question gets the closest
 // playbook entries and only the settings rows that share a word with it; one that meets little of it gets the whole
 // playbook. Other languages get the playbook and the English names of the settings.
@@ -3174,7 +2890,7 @@ async function aiAnswer(env, userId, question, ru) {
 }
 
 // Every model failed: the client's question went to the admin instead. The admin hears about it at most once in
-// AI_ALERT_EVERY, with what happened and the commands that check and restart the helper.
+// AI_ALERT_EVERY, with what happened and the button to where the helper is checked and restarted.
 const AI_ALERT_EVERY = 3 * 3600;
 
 async function aiFailAlert(env) {
@@ -3184,8 +2900,7 @@ async function aiFailAlert(env) {
     const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
     await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: '⚠️ ИИ-помощник сейчас не отвечает: на частые вопросы бот отвечает готовыми ответами, остальные приходят вам без автоответа.\n\n'
       + `Ошибка: ${e ? e.error.slice(0, 300) : 'неизвестна'}\n\n${aiErrorHint(e)}\n\n`
-      + 'Что сделать:\n/ai — состояние ИИ\n/resume — перезапустить ИИ (включить, вернуть все чаты ИИ и проверить)\n/aitest — задать ИИ пробный вопрос',
-      reply_markup: aiControlKeyboard(false) });
+      + 'Перезапустить и проверить его можно в админке.', reply_markup: openAdmin('ai', '').reply_markup });
   } catch (error) {
     console.error('ai alert failed', error && error.message);
   }
@@ -3232,14 +2947,8 @@ async function withTyping(env, chatId, work) {
   }
 }
 
-// /aitest <question>: the admin's own check. Runs every model on the question as a client would ask it and reports
-// each one's answer or error, so a silent AI can be told apart from a missing answer in the knowledge.
-async function adminAiTest(env, question) {
-  await sendAdminLong(env, await aiTestReport(env, question));
-}
-
 async function aiTestReport(env, question) {
-  const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Cloudflare: ${env.AI ? 'подключён' : 'НЕТ'}. Запасной (Groq): ${env.GROQ_API_KEY ? 'подключён' : 'нет ключа'}. Выключен командой /ai off: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
+  const lines = [`🧪 Проверка ИИ. База знаний: ${KNOWLEDGE.length} символов. Cloudflare: ${env.AI ? 'подключён' : 'НЕТ'}. Запасной (Groq): ${env.GROQ_API_KEY ? 'подключён' : 'нет ключа'}. Выключен в админке: ${(await kvGet(env, 'ai_off')) === '1' ? 'да' : 'нет'}.`, `Вопрос: ${question}`, ''];
   let ok = 0;
   const known = aiKindOf(question);
   if (known) lines.push(`${AI_KINDS[known].note} без модели, клиент получит:`, AI_KINDS[known].ru, '');
@@ -3297,45 +3006,11 @@ async function aiLog(env, from, question, answer, handedOff) {
   }
 }
 
-// Answers a support message with the AI. Returns true when the client got a reply (then the caller sends nothing
-// more). `forwarded` is where handleSupport put the message in the admin's inbox (null for a question typed without
-// /support: it is forwarded here when the AI says the developer is needed). The AI's reply goes to the inbox as a reply
-// to the client's message, so the admin reads the conversation and can reply to either message to write themselves.
-async function aiSupportReply(env, message, ru, forwarded) {
-  const from = message.from;
-  const question = (message.text || message.caption || '').trim();
-  if (question.length < 2 || question.startsWith('/')) return false;
-  const reply = await withTyping(env, from.id, aiAnswer(env, from.id, question.slice(0, AI_MAX_QUESTION), ru));
-  if (reply === null || !reply.text) {
-    const topics = (reply && reply.topics) || [];
-    if (topics.length) {
-      if (!forwarded) forwarded = await handleSupport(env, message);
-      const rows = topics.map((i) => [{ text: topicTitle(PLAYBOOK[i]), callback_data: `u:t${i}:${PLAYBOOK[i].title.slice(0, 12)}` }]);
-      const sent = await tg(env, 'sendMessage', { chat_id: from.id, text: ru ? '✅ Передал ваш вопрос разработчику, он ответит здесь.\n\nА пока посмотрите, может, ответ уже есть:' : '✅ Your question went to the developer, who will answer here.\n\nMeanwhile, the answer may already be here (in Russian):', reply_markup: { inline_keyboard: rows } });
-      if (sent.ok) { await aiLog(env, from, question, '', 1); return true; }
-    }
-    if (reply && forwarded) await aiLog(env, from, question, '', 1);
-    return false;
-  }
-  if (reply.human && !forwarded) forwarded = await handleSupport(env, message);
-  const footer = reply.kind ? '' : reply.human
-    ? (ru ? '\n\n🙋 Передал разработчику — он ответит здесь же.' : '\n\n🙋 Passed to the developer, who will answer here.')
-    : (ru ? '\n\nЕсли не помогло — нажмите «Позвать человека».' : '\n\nIf this did not help, tap "Ask a human".');
-  const buttons = reply.human
-    ? [[{ text: ru ? '💬 Написать ещё' : '💬 Write more', callback_data: 'u:support' }]]
-    : [[...(reply.kind === 'SPY' ? [] : [{ text: ru ? '🙋 Позвать человека' : '🙋 Ask a human', callback_data: 'u:human' }]), { text: ru ? '💬 Написать ещё' : '💬 Write more', callback_data: 'u:support' }]];
-  const sent = await tg(env, 'sendMessage', { chat_id: from.id, text: '🤖 ' + reply.text + footer, reply_markup: { inline_keyboard: buttons } });
-  if (!sent.ok) return false;
-  await aiLog(env, from, question, reply.text, reply.human ? 1 : 0);
-  await aiReport(env, from, question, reply, forwarded);
-  return true;
-}
-
 // The AI's answer in the admin's inbox, under the client's forwarded message or, without one, with the question.
 async function aiReport(env, from, question, reply, forwarded) {
   const uname = from.username ? ` @${from.username}` : '';
   const head = reply.human ? '🙋 Нужен человек — ИИ ответил клиенту и передал вам:' : reply.kind ? AI_KINDS[reply.kind].note : '🤖 ИИ ответил:';
-  const note = `${head}\n\n${reply.text}\n\n— Ответьте на это сообщение или нажмите «Взять чат на себя», чтобы переписываться с клиентом самому. Вся переписка: /dialog ${from.id}`;
+  const note = `${head}\n\n${reply.text}\n\n— Ответьте на это сообщение или нажмите «Взять чат на себя», чтобы переписываться с клиентом самому. Вся переписка — в админке, «Диалоги».`;
   const takeButton = takeoverKeyboard(from.id, false);
   let inboxMessage = null;
   if (forwarded && forwarded.messageId) {
@@ -3354,28 +3029,23 @@ async function aiReport(env, from, question, reply, forwarded) {
 }
 
 // "Ask a human" under an AI answer: the admin gets a nudge as a reply to the AI's answer in the inbox.
-async function askHuman(env, callback, ru) {
-  const from = callback.from;
+async function askHuman(env, from) {
   const uname = from.username ? ` @${from.username}` : '';
   let last = null;
   try {
     last = JSON.parse((await kvGet(env, `aih:${from.id}`)) || 'null');
   } catch (_) {}
   await aiLog(env, from, last ? last.q : '', '', 2);
-  const text = `🙋 ${cleanName(from.first_name)}${uname} (id ${from.id}): автоответ не помог, клиент просит человека. Ответьте на его сообщение или на ответ ИИ. Вся переписка: /dialog ${from.id}`;
+  const text = `🙋 ${cleanName(from.first_name)}${uname} (id ${from.id}): автоответ не помог, клиент просит человека. Ответьте на его сообщение или на ответ ИИ. Вся переписка — в админке, «Диалоги».`;
   let res = null;
   if (last && last.to && last.mid) {
     res = await tg(env, 'sendMessage', { ...last.to, text, reply_markup: takeoverKeyboard(from.id, false), reply_parameters: { message_id: last.mid, allow_sending_without_reply: true } });
   }
   if (!res || !res.ok) await sendInbox(env, 'support', { text, reply_markup: takeoverKeyboard(from.id, false) });
-  if (callback.message) {
-    await tg(env, 'editMessageReplyMarkup', { chat_id: from.id, message_id: callback.message.message_id, reply_markup: { inline_keyboard: [[{ text: ru ? '💬 Написать ещё' : '💬 Write more', callback_data: 'u:support' }]] } });
-  }
-  await tg(env, 'sendMessage', { chat_id: from.id, text: ru ? '🙋 Передал разработчику — он ответит здесь сам.' : '🙋 Passed to the developer, who will answer here.' });
 }
 
 // Taking a chat over: while `live:<user id>` (a time) is in the future, the AI stays silent for that user and every
-// message they send goes straight to the inbox, without /support; the admin's replies reach them as before. Starts
+// message they send goes straight to the inbox; the admin's replies reach them as before. Starts
 // with "Взять чат на себя" or with any reply of the admin's; ends with "Вернуть ИИ" or after LIVE_WINDOW of silence
 // on both sides.
 const LIVE_WINDOW = 2 * 3600;
@@ -3395,9 +3065,9 @@ async function startLive(env, userId) {
   await kvSet(env, `live:${userId}`, String(now() + LIVE_WINDOW));
   if (!was) {
     const ru = await userIsRussian(env, userId);
-    await tg(env, 'sendMessage', { chat_id: userId, text: ru
-      ? '👨‍💻 К чату подключился разработчик AstraGram. Пишите прямо сюда — он видит ваши сообщения и ответит сам.'
-      : '👨‍💻 The AstraGram developer joined the chat. Write right here: they see your messages and will answer.' });
+    await tg(env, 'sendMessage', { chat_id: userId, ...openSite(ru, 'support', ru
+      ? '👨‍💻 К переписке подключился разработчик AstraGram. Он видит ваши сообщения и ответит сам.'
+      : '👨‍💻 The AstraGram developer joined the conversation. They see your messages and will answer.', ru ? '💬 Открыть переписку' : '💬 Open the chat') });
   }
   return !was;
 }
@@ -3437,9 +3107,9 @@ async function setTakeover(env, userId, take) {
   await aiLog(env, who, '', '', 6);
   if (was) {
     const ru = await userIsRussian(env, userId);
-    await tg(env, 'sendMessage', { chat_id: userId, text: ru
-      ? '🤖 Разработчик вышел из чата. Если появится вопрос — /support, сначала ответит ИИ-помощник.'
-      : '🤖 The developer left the chat. For a new question use /support; the AI helper answers first.' });
+    await tg(env, 'sendMessage', { chat_id: userId, ...openSite(ru, 'support', ru
+      ? '🤖 Разработчик вышел из переписки. На новый вопрос сначала ответит ИИ-помощник.'
+      : '🤖 The developer left the conversation. The AI helper answers new questions first.', ru ? '💬 Написать в поддержку' : '💬 Write to support') });
   }
 }
 
@@ -3455,58 +3125,10 @@ async function handleTakeover(env, callback) {
   }
 }
 
-// The admin's buttons under the AI status.
-function aiControlKeyboard(off) {
-  return { inline_keyboard: [
-    [{ text: '🔄 Перезапустить ИИ', callback_data: 'bc:ai_resume' }],
-    [off ? { text: '▶️ Включить', callback_data: 'bc:ai_on' } : { text: '⏸ Выключить', callback_data: 'bc:ai_off' },
-      { text: '🧪 Проверить', callback_data: 'bc:ai_test' }],
-    [{ text: '💬 Диалоги', callback_data: 'bc:ai_dialogs' }],
-  ] };
-}
-
 // Chats the admin took over, where the AI stays silent: [{id, until}].
 async function liveChats(env) {
   const rows = (await env.DB.prepare("SELECT key, value FROM kv WHERE key LIKE 'live:%'").all()).results || [];
   return rows.map((r) => ({ id: Number(r.key.slice(5)), until: Number(r.value) || 0 })).filter((r) => r.until > now());
-}
-
-// /ai: everything that decides whether the AI answers, in one message, with buttons to change it.
-async function adminAiStatus(env, note) {
-  const off = (await kvGet(env, 'ai_off')) === '1';
-  const lines = [];
-  if (note) lines.push(note, '');
-  if (!aiModels(env).length) lines.push('🔴 ИИ не подключён к боту (нет привязки AI в wrangler.toml). Команды здесь не помогут.');
-  else if (off) lines.push('⏸ ИИ-помощник ВЫКЛЮЧЕН: все вопросы клиентов идут вам без автоответа.');
-  else lines.push('🟢 ИИ-помощник включён: отвечает клиентам сам, сложное передаёт вам.');
-  lines.push(`Запасной ИИ (Groq): ${env.GROQ_API_KEY ? 'подключён' : 'нет ключа'}.`);
-  const live = await liveChats(env);
-  if (live.length) {
-    lines.push('', `🧑‍💻 Чаты у вас (ИИ в них молчит): ${live.length}`);
-    for (const chat of live.slice(0, 10)) {
-      const p = await env.DB.prepare('SELECT first_name, username FROM profiles WHERE tg_id = ?').bind(chat.id).first().catch(() => null);
-      lines.push(`• ${p ? cleanName(p.first_name) + (p.username ? ' @' + p.username : '') : 'id ' + chat.id} — до ${aiLogTime(chat.until)}`);
-    }
-  }
-  const day = (await env.DB.prepare("SELECT SUM(handed_off = 0) AS ok, SUM(handed_off = 1 AND answer = '') AS failed FROM ai_log WHERE created_at > ?").bind(now() - 86400).first().catch(() => null)) || {};
-  lines.push('', `За сутки: ИИ ответил ${day.ok || 0}, не смог ответить ${day.failed || 0}.`);
-  try {
-    const e = JSON.parse((await kvGet(env, 'ai_last_error')) || 'null');
-    if (e) lines.push('', `Последняя ошибка (${aiLogTime(e.t)}, ${e.model}): ${e.error.slice(0, 300)}`, aiErrorHint(e));
-  } catch (_) {}
-  lines.push('', 'Команды:',
-    '/resume — перезапустить ИИ: включить, вернуть ему все чаты и проверить',
-    '/ai_on — включить, /ai_off — выключить',
-    '/aitest вопрос — что ИИ ответит клиенту',
-    '/dialogs — последние диалоги, /dialog id — переписка с человеком');
-  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: lines.join('\n').slice(0, 4000), reply_markup: aiControlKeyboard(off) });
-}
-
-// /resume: the AI answers everyone again. Turns it on, gives every taken-over chat back to it, forgets the last error
-// and asks one model a test question, so the admin sees at once whether it works.
-async function adminAiResume(env) {
-  const { returned, check } = await aiResume(env);
-  await adminAiStatus(env, `🔄 ИИ перезапущен: включён${returned ? `, ему возвращено чатов: ${returned}` : ''}.\n${check}`);
 }
 
 async function aiResume(env) {
@@ -3530,74 +3152,11 @@ async function aiResume(env) {
   return { returned: live.length, check };
 }
 
-// Sends `text` to the admin in pieces that fit a Telegram message.
-async function sendAdminLong(env, text) {
-  const lines = text.split('\n');
-  let chunk = '';
-  for (const line of lines) {
-    if (chunk.length + line.length + 1 > 3900) {
-      await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: chunk });
-      chunk = '';
-    }
-    chunk += (chunk ? '\n' : '') + line.slice(0, 3900);
-  }
-  if (chunk) await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: chunk });
-}
-
-// The admin's time zone, for the times in /dialogs (the admin's Mac is set to it).
-const ADMIN_TZ = 'Europe/Paris';
-
-function aiLogTime(t) {
-  return new Date(t * 1000).toLocaleString('ru-RU', { timeZone: ADMIN_TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-// /dialogs: the last conversations, one block per user, newest first.
-async function adminDialogs(env) {
-  const rows = (await env.DB.prepare('SELECT user_id, MAX(CASE WHEN handed_off IN (0, 1, 4) THEN name END) AS name, COUNT(*) AS n, SUM(handed_off = 0) AS answered, SUM(handed_off IN (1, 2)) AS handed, MAX(created_at) AS last FROM ai_log GROUP BY user_id ORDER BY last DESC LIMIT 15').all()).results || [];
-  if (!rows.length) {
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: '🤖 ИИ ещё ни с кем не переписывался.' });
-    return;
-  }
-  const out = ['🤖 Последние диалоги с ИИ (за 30 дней):', ''];
-  for (const r of rows) {
-    const live = (await isLive(env, r.user_id)) ? ' · 🧑‍💻 чат у вас' : '';
-    out.push(`${aiLogTime(r.last)} · ${r.name} — ИИ ответил ${r.answered}, вам передано ${r.handed}${live}`);
-    out.push(`   /dialog ${r.user_id}`);
-  }
-  await sendAdminLong(env, out.join('\n'));
-}
-
-// /dialog <id>: the whole conversation with one user.
-async function adminDialog(env, userId) {
-  const rows = (await env.DB.prepare('SELECT * FROM ai_log WHERE user_id = ? ORDER BY id DESC LIMIT 40').bind(userId).all()).results || [];
-  if (!rows.length) {
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: 'С этим человеком ИИ не переписывался (или прошло больше 30 дней).' });
-    return;
-  }
-  rows.reverse();
-  // The name from the user's own messages: rows for the admin's actions take it from profiles, which may lack it.
-  const named = rows.filter((r) => [0, 1, 4].includes(r.handed_off)).pop() || rows[rows.length - 1];
-  const out = [`💬 Переписка: ${named.name} (id ${userId})`, ''];
-  for (const r of rows) {
-    const time = aiLogTime(r.created_at);
-    if (r.handed_off === 2) { out.push(`${time} 🙋 Клиент попросил человека`, ''); continue; }
-    if (r.handed_off === 3) { out.push(`${time} 🧑‍💻 Вы: ${r.answer}`, ''); continue; }
-    if (r.handed_off === 4) { out.push(`${time} 👤 ${r.question}`, ''); continue; }
-    if (r.handed_off === 5) { out.push(`${time} 🧑‍💻 Вы взяли чат на себя, ИИ выключен`, ''); continue; }
-    if (r.handed_off === 6) { out.push(`${time} 🤖 ИИ снова отвечает`, ''); continue; }
-    if (r.handed_off === AGENT_REPLY) { out.push(`${time} 🤖 Claude: ${r.answer}`, ''); continue; }
-    out.push(`${aiLogTime(r.created_at)} 👤 ${r.question}`);
-    if (r.handed_off === 1) out.push(r.answer ? `🤖 ${r.answer}` : '🤖 (не ответил)', '   🙋 → передано вам', '');
-    else out.push(`🤖 ${r.answer}`, '');
-  }
-  await sendAdminLong(env, out.join('\n'));
-}
-
 // A user's message, forwarded to the admin once. Receipt is shown as a reaction on the user's message, not a reply,
 // so the chat stays clean. The admin answers by replying to the forwarded message (see handleAdminMessage).
 async function handleSupport(env, message) {
   const from = message.from;
-  // Anyone who writes is reachable for broadcasts; never un-stop someone who used /stop.
+  // Anyone who writes is reachable for broadcasts; never un-stop someone who turned them off.
   await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO NOTHING').bind(from.id, now()).run();
   let target = await inboxTarget(env, 'support');
   let fwd = await tg(env, 'forwardMessage', { ...target.to, from_chat_id: from.id, message_id: message.message_id });
@@ -3712,37 +3271,29 @@ async function drainBroadcast(env) {
   }
 }
 
-function adminPanel() {
-  return {
-    text: '🛡 <b>Админка AstraGram</b>\n\nЛюди, диалоги, отзывы, рассылка и ИИ — на отдельном сайте, он открывается только у вас. Отвечать клиентам можно и здесь: <b>reply</b> на пересланное сообщение.',
-    parse_mode: 'HTML',
-    reply_markup: { inline_keyboard: [
-      ...(workerOrigin ? [[{ text: '🛡 Открыть админку', web_app: { url: `${workerOrigin}/admin` } }]]
-        : [[{ text: '📊 Статистика', callback_data: 'bc:stats' }], [{ text: '🤖 ИИ-помощник', callback_data: 'bc:ai' }]]),
-      [{ text: '📢 Рассылка с фото или видео', callback_data: 'bc:new' }],
-    ] },
-  };
+// The admin's site as a button in the admin's chat; `section` as in site-admin.txt.
+function openAdmin(section, text) {
+  return { text, ...(workerOrigin ? { reply_markup: { inline_keyboard: [[{ text: '🛡 Открыть админку', web_app: { url: `${workerOrigin}/admin${section ? `?s=${section}` : ''}` } }]] } } : {}) };
 }
 
-async function adminStats(env) {
-  // The same people and rules as the admin panel and the broadcast queue.
-  const people = (await adminPeople(env)).map(adminRowOut);
-  const reach = people.filter((p) => p.reach).length;
-  const app = people.filter((p) => p.app || p.badge).length;
-  const botOnly = people.filter((p) => p.bot && !p.app && !p.badge && !p.stopped).length;
-  const stopped = people.filter((p) => p.stopped).length;
-  const pairs = (await env.DB.prepare('SELECT COUNT(*) AS c FROM pairs').first()).c;
-  const queued = (await env.DB.prepare('SELECT COUNT(*) AS c FROM broadcast_queue').first()).c;
-  let text = `📊 <b>Статистика</b>\n\n📢 Получат рассылку: <b>${reach}</b> из ${people.length}\n🔥 С AstraGram: <b>${app}</b>\n🤖 Только бот (без AstraGram): <b>${botOnly}</b>\n⛔ Остановили бота: <b>${stopped}</b>\n💬 Активных огоньков: <b>${pairs}</b>\n\n<i>Рассылка идёт всем, кто нажал «Старт» в боте или подключил AstraGram, кроме остановивших.</i>`;
-  if (queued) {
-    text += `\n\n📤 В очереди рассылки: <b>${queued}</b>`;
-  }
-  return { text, parse_mode: 'HTML' };
+// What the admin used to type, and where the site does it. An ID after the command opens that person.
+const ADMIN_SECTIONS = {
+  post: 'post', plus: 'plus', dialogs: 'dialogs', dialog: 'dialogs', msg: 'dialogs', banlist: 'bans', bans: 'bans',
+  ai: 'ai', aitest: 'ai', resume: 'ai', restart: 'ai', status: 'ai', user: 'people', ban: 'people', unban: 'people', mute: 'people', unmute: 'people',
+};
+
+function adminSection(text) {
+  const [, command, id] = text.toLowerCase().match(/^\/([a-z]+)\w*(?:@\w+)?(?:\s+(?:[a-z]+\s+)?(\d{1,16}))?/) || [];
+  const section = Object.hasOwn(ADMIN_SECTIONS, command || '') ? ADMIN_SECTIONS[command] : '';
+  if (id && ['dialogs', 'people', 'plus'].includes(section)) return `${section === 'dialogs' ? 'dialog' : 'user'}&id=${id}`;
+  return section;
 }
 
+// A post too big for the site (Telegram takes 50 MB from a bot): the admin sends it here and it is copied from here.
 async function promptForPost(env) {
   await kvSet(env, 'admin_state', 'await_post');
-  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: '📢 Пришлите пост одним сообщением — текст, фото, видео, что угодно. Покажу предпросмотр перед отправкой.\n\n/cancel — отмена.' });
+  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: '📢 Пришлите пост одним сообщением. Перед отправкой я покажу, сколько людей его получит.',
+    reply_markup: { inline_keyboard: [[{ text: '✖️ Отмена', callback_data: 'bc:cancel' }]] } });
 }
 
 async function confirmPost(env, message) {
@@ -3815,9 +3366,9 @@ async function handleInboxMessage(env, message) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Moderation: the admin bans or mutes people in the bot (table bot_bans). A ban: the bot ignores the person (only
-// /rules and /privacy answer; no support, no AI, no menu, no news, no reminders) and says so at most once a day. A mute: for a while the person cannot
-// write to support or the AI; streaks and the menu still work. Commands (in the admin's chat, or as a reply to a
-// forwarded support message there or in the inbox group): /ban, /unban, /mute, /unmute, /banlist, /user, /msg.
+// the rules, their data and Plus payments open; no support, no AI, no news, no reminders) and says so at most once a day. A mute: for a while the person cannot
+// write to support or the AI; streaks and the menu still work. Done on the admin's site. In the inbox group, where Telegram
+// opens no site, commands do it, also as a reply to a forwarded message: /ban, /unban, /mute, /unmute, /banlist, /user, /msg.
 
 const MAX_MUTE = 365 * 86400;
 const DURATION_UNITS = { m: 60, min: 60, 'м': 60, 'мин': 60, h: 3600, 'ч': 3600, d: 86400, 'д': 86400, w: 7 * 86400, 'н': 7 * 86400 };
@@ -3869,7 +3420,7 @@ async function tellRestricted(env, userId, row, ru) {
   const t = now();
   if (row.kind === 'ban' && Number(await kvGet(env, key)) > t - 86400) return;
   if (row.kind === 'ban') await kvSet(env, key, String(t));
-  await tg(env, 'sendMessage', { chat_id: userId, text: `${restrictionNote(row, ru, t)}\n\n${ru ? 'Правила бота' : 'The bot\'s rules'}: /rules` });
+  await tg(env, 'sendMessage', { chat_id: userId, ...openSite(ru, 'rules', restrictionNote(row, ru, t), ru ? '📜 Правила бота' : '📜 The bot\'s rules') });
 }
 
 async function profileLine(env, userId) {
@@ -3890,7 +3441,7 @@ async function restrict(env, userId, kind, until, reason, t) {
   await kvSet(env, `live:${userId}`, '');
   await kvSet(env, `bannote:${userId}`, kind === 'ban' ? String(t) : '');
   const ru = await userIsRussian(env, userId);
-  await tg(env, 'sendMessage', { chat_id: userId, text: `${restrictionNote({ kind, until, reason }, ru, t)}\n\n${ru ? 'Правила бота' : 'The bot\'s rules'}: /rules` });
+  await tg(env, 'sendMessage', { chat_id: userId, ...openSite(ru, 'rules', restrictionNote({ kind, until, reason }, ru, t), ru ? '📜 Правила бота' : '📜 The bot\'s rules') });
 }
 
 // Lifts a ban or a mute and tells the person; false when there was none.
@@ -3964,7 +3515,7 @@ async function handleModeration(env, text, targetId, where) {
     const lines = [
       `👤 ${who}`,
       `AstraGram подключён: ${owner && owner.joined ? `да, с ${date(owner.joined)}; приложение последний раз связывалось с сервером ${date(owner.seen)}` : 'нет'}`,
-      `Бот: ${friend ? (friend.stopped ? 'остановлен (/stop)' : `запущен ${date(friend.started_at)}`) : 'не запускал'}`,
+      `Бот: ${friend ? (friend.stopped ? 'напоминания и новости выключены' : `запущен ${date(friend.started_at)}`) : 'не запускал'}`,
       `Обращений в поддержку: ${asked}`,
       `Ограничение: ${row ? (row.kind === 'ban' ? '⛔ бан' : '🔇 мут') + (row.until > 0 ? `, ещё ${durationText(row.until - t)}` : ', бессрочно') + (row.reason ? ` · ${escapeHtml(row.reason)}` : '') : 'нет'}`,
       '',
@@ -4021,40 +3572,11 @@ async function handleModeration(env, text, targetId, where) {
   return true;
 }
 
-// The admin's own "/" menu: set for the admin's chat only (scope chat), so nobody else ever sees these commands; they
-// work only from the admin's ID anyway (isAdmin). Set at every deploy (/setup) and again whenever the list changed.
-const ADMIN_COMMANDS = [
-  { command: 'menu', description: '🛡 Открыть админку' },
-  { command: 'post', description: '📢 Рассылка с фото или видео' },
-  { command: 'cancel', description: '✖️ Отменить рассылку' },
-  { command: 'resume', description: '🔄 Перезапустить ИИ' },
-];
-// Everybody's "/" menu is short too: the site does the rest. Commands that left these lists still work when typed.
-const USER_COMMANDS = [
-  { command: 'menu', description: 'Открыть AstraGram' },
-  { command: 'support', description: 'Написать в поддержку' },
-  { command: 'rules', description: 'Правила бота: что нельзя' },
-  { command: 'privacy', description: 'Какие данные хранит бот' },
-  { command: 'stop', description: 'Выключить напоминания и новости' },
-];
-
-async function setAdminCommands(env) {
-  const res = await tg(env, 'setMyCommands', { scope: { type: 'chat', chat_id: ADMIN_ID }, commands: ADMIN_COMMANDS });
-  if (res.ok) await kvSet(env, 'admin_commands', JSON.stringify(ADMIN_COMMANDS));
-  return res;
-}
-
-// Before handling an admin message: the menu is refreshed when this deploy's list is not the one last set.
-async function ensureAdminCommands(env) {
-  if ((await kvGet(env, 'admin_commands')) !== JSON.stringify(ADMIN_COMMANDS)) await setAdminCommands(env);
-}
-
 async function handleAdminMessage(env, message) {
   const text = (message.text || '').trim();
-  await ensureAdminCommands(env);
 
-  // A reply to a forwarded support message → relay it to that user (a moderation command is handled below instead).
-  if (message.reply_to_message && !/^\/(ban|unban|mute|unmute|banlist|bans|user|msg)\b/i.test(text)) {
+  // A reply to a forwarded support message goes to that user.
+  if (message.reply_to_message && !text.startsWith('/')) {
     const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(message.reply_to_message.message_id).first();
     if (row) {
       const res = await tg(env, 'copyMessage', { chat_id: row.user_id, from_chat_id: ADMIN_ID, message_id: message.message_id, reply_markup: await supportReplyButton(env, row.user_id) });
@@ -4067,113 +3589,31 @@ async function handleAdminMessage(env, message) {
     }
   }
 
-  // Moderation, by ID or as a reply to a forwarded message.
-  if (/^\/(ban|unban|mute|unmute|banlist|bans|user|msg)\b/i.test(text)) {
-    let targetId = null;
-    if (message.reply_to_message) {
-      const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(message.reply_to_message.message_id).first();
-      if (row) targetId = row.user_id;
-    }
-    if (await handleModeration(env, text, targetId, { chat_id: ADMIN_ID })) return true;
-  }
-
-  if (text === '/start' || text === '/menu') {
-    await setAdminCommands(env);
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...adminPanel() });
-    return true;
-  }
-  if (text === '/cancel') {
-    await kvSet(env, 'admin_state', '');
-    await kvSet(env, 'pending_post', '');
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: 'Отменено.' });
-    return true;
-  }
-  if (/^\/plus(\s|$)/.test(text)) {
-    await handlePlusAdmin(env, text.slice(5));
-    return true;
-  }
-  if (text === '/stats') {
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...(await adminStats(env)) });
-    return true;
-  }
-  const aiTestMatch = text.match(/^\/aitest(?:\s+([\s\S]+))?$/);
-  if (aiTestMatch) {
-    await adminAiTest(env, (aiTestMatch[1] || 'Приложение перестало открываться, что делать?').trim());
-    return true;
-  }
-  if (text === '/dialogs') {
-    await adminDialogs(env);
-    return true;
-  }
-  const dialogMatch = text.match(/^\/dialog\s+(\d{1,20})$/);
-  if (dialogMatch) {
-    await adminDialog(env, Number(dialogMatch[1]));
-    return true;
-  }
-  const command = text.replace(/@\w+$/, '').toLowerCase();
-  if (['/resume', '/ai_resume', '/restart', '/ai restart', '/ai resume'].includes(command)) {
-    await adminAiResume(env);
-    return true;
-  }
-  if (['/ai on', '/ai_on', '/ai off', '/ai_off'].includes(command)) {
-    const off = command.endsWith('off');
-    await kvSet(env, 'ai_off', off ? '1' : '');
-    await adminAiStatus(env, off ? '⏸ ИИ выключен.' : '▶️ ИИ включён.');
-    return true;
-  }
-  if (command === '/ai' || command === '/ai_status' || command === '/status') {
-    await adminAiStatus(env);
-    return true;
-  }
-  if (text === '/admin') {
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...adminAppButton() });
-    return true;
-  }
-  if (text === '/post') {
-    await promptForPost(env);
-    return true;
-  }
-
-  // Awaiting the post content.
+  // The post asked for by promptForPost.
   if ((await kvGet(env, 'admin_state')) === 'await_post' && !text.startsWith('/')) {
     await confirmPost(env, message);
     return true;
   }
 
-  // Let the shared commands run as usual for the admin too.
-  if (text === '/streaks' || text === '/help' || text === '/rules' || text === '/privacy' || text === '/terms' || text === '/stop' || text.startsWith('/start ')) {
-    return false;
-  }
+  // The clients' commands show the admin what clients see.
+  if (/^\/start\s/.test(text) || (/^\/(streaks|help|rules|privacy|terms|stop|support|paysupport|donate)\b/.test(text) && !message.reply_to_message)) return false;
 
-  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text: 'Не знаю такой команды. Чтобы написать пользователю, ответьте (reply) на его пересланное сообщение.\n\n🤖 ИИ-помощник:\n/ai — состояние и кнопки\n/resume — перезапустить, если ИИ перестал отвечать\n/ai_on, /ai_off — включить или выключить\n/aitest вопрос — проверить ответ ИИ\n/dialogs — диалоги клиентов\n\n🛡 Модерация (по ID или ответом на сообщение человека):\n/ban ID причина — заблокировать\n/unban ID — разблокировать\n/mute ID 2ч причина — мут (30м, 2ч, 1д, 1н)\n/unmute ID — снять мут\n/banlist — список\n/user ID — карточка\n/msg ID текст — написать\n\n📢 Остальное:\n/post — рассылка\n/plus — подписка AstraGram Plus\n/stats — статистика\n/menu — панель' });
+  let section = adminSection(text);
+  // A command as a reply to a client's message is about that client.
+  if (message.reply_to_message && !section.includes('id=')) {
+    const row = await env.DB.prepare('SELECT user_id FROM support WHERE admin_msg_id = ?').bind(message.reply_to_message.message_id).first();
+    if (row) section = `user&id=${row.user_id}`;
+  }
+  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...openAdmin(section, section
+    ? 'Это теперь в админке, кнопка откроет нужный раздел.'
+    : '🛡 Админка AstraGram\n\nЛюди, диалоги, отзывы, рассылка, Plus и ИИ — здесь, команды больше не нужны. Чтобы ответить клиенту прямо из чата, ответьте на его пересланное сообщение.') });
   return true;
 }
 
 async function handleAdminCallback(env, callback) {
   const data = callback.data || '';
-  if (data === 'bc:new') {
-    await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id });
-    await promptForPost(env);
-    return true;
-  }
-  if (data === 'bc:stats') {
-    await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id });
-    await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...(await adminStats(env)) });
-    return true;
-  }
-  if (data.startsWith('bc:ai')) {
-    const action = data.replace(/^bc:ai_?/, '');
-    await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: action === 'resume' || action === 'test' ? 'Секунду, проверяю…' : undefined });
-    if (action === 'resume') await adminAiResume(env);
-    else if (action === 'on' || action === 'off') {
-      await kvSet(env, 'ai_off', action === 'off' ? '1' : '');
-      await adminAiStatus(env, action === 'off' ? '⏸ ИИ выключен.' : '▶️ ИИ включён.');
-    } else if (action === 'test') await adminAiTest(env, 'Приложение перестало открываться, что делать?');
-    else if (action === 'dialogs') await adminDialogs(env);
-    else await adminAiStatus(env);
-    return true;
-  }
   if (data === 'bc:cancel') {
+    await kvSet(env, 'admin_state', '');
     await kvSet(env, 'pending_post', '');
     await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'Отменено' });
     await tg(env, 'editMessageText', { chat_id: ADMIN_ID, message_id: callback.message.message_id, text: '✖️ Рассылка отменена.' });
@@ -4193,7 +3633,10 @@ async function handleAdminCallback(env, callback) {
     await drainBroadcast(env);
     return true;
   }
-  return false;
+  // Buttons of the old panel.
+  await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id });
+  await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...openAdmin(data.startsWith('bc:ai') ? 'ai' : data === 'bc:new' ? 'post' : '', 'Это теперь в админке.') });
+  return true;
 }
 
 async function handleTelegram(request, env) {
@@ -4203,7 +3646,6 @@ async function handleTelegram(request, env) {
   if (!timingSafeEqual(request.headers.get('x-telegram-bot-api-secret-token') || '', await webhookSecret(env))) {
     return new Response('forbidden', { status: 403 });
   }
-  workerOrigin = new URL(request.url).origin;
   const update = await request.json().catch(() => null);
   if (update) {
     try {
@@ -4253,9 +3695,9 @@ async function remind(env) {
     const shown = row.restorable_day !== null ? Math.max(row.count, row.lost_count) : row.count;
     await tg(env, 'sendMessage', {
       chat_id: row.friend_id,
-      text: row.lang === 'en'
+      ...openSite(row.lang !== 'en', '', row.lang === 'en'
         ? `🔥 ${plural(shown, false)} with ${row.owner_name}: write ${left} more today to keep the streak alive.`
-        : `🔥 ${plural(shown, true)} с ${row.owner_name}: напиши сегодня ещё ${left}, чтобы огонёк не погас.`,
+        : `🔥 ${plural(shown, true)} с ${row.owner_name}: напиши сегодня ещё ${left}, чтобы огонёк не погас.`),
     }, log);
   }
   await logSent(env, log);
@@ -4321,7 +3763,7 @@ async function cleanup(env) {
   ]);
 }
 
-// Points the bot's webhook at this worker and sets its commands. Safe to call by anyone: it can only point the bot at
+// Points the bot's webhook at this worker, takes the command menus away and puts the site's button in their place. Safe to call by anyone: it can only point the bot at
 // this same worker. Returns the bot's username (public) so the app can be told where the bot is.
 async function handleSetup(url, env) {
   if (!env.BOT_TOKEN) return json({ ok: false, error: 'BOT_TOKEN is not set' }, 500);
@@ -4332,20 +3774,22 @@ async function handleSetup(url, env) {
     secret_token: await webhookSecret(env),
     allowed_updates: ['message', 'callback_query', 'pre_checkout_query'],
   });
-  await tg(env, 'setMyCommands', { commands: USER_COMMANDS });
-  // The button beside the message field opens the site instead of the list of commands.
+  // For messages the cron sends, which has no request to take the address from.
+  await kvSet(env, 'origin', workerOrigin);
+  const cleared = await tg(env, 'deleteMyCommands', {});
+  await tg(env, 'deleteMyCommands', { scope: { type: 'chat', chat_id: ADMIN_ID } });
   const menu = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'AstraGram', web_app: { url: `${url.origin}/` } } });
   // The admin's own chat gets the admin's site there instead.
   await tg(env, 'setChatMenuButton', { chat_id: ADMIN_ID, menu_button: { type: 'web_app', text: 'Админка', web_app: { url: `${url.origin}/admin` } } });
-  const admin = await setAdminCommands(env);
   await tg(env, 'setMyDescription', { description: BOT_DESCRIPTION });
   await tg(env, 'setMyShortDescription', { short_description: BOT_SHORT_DESCRIPTION });
-  return json({ ok: hook.ok === true, username: me.result.username, server: url.origin, menuButton: menu.ok === true, adminCommands: admin.ok === true ? ADMIN_COMMANDS.length : (admin.description || 'failed') });
+  return json({ ok: hook.ok === true, username: me.result.username, server: url.origin, menuButton: menu.ok === true, noCommands: cleared.ok === true });
 }
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    workerOrigin = url.origin.replace(/^http:/, 'https:');
     if (request.method === 'POST' && url.pathname === '/tg') return handleTelegram(request, env);
     if (request.method === 'GET' && url.pathname === '/api/status') return handleStatus(env);
     if (request.method === 'GET' && url.pathname === '/api/stats') return handleStats(env);
@@ -4365,6 +3809,8 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/admin') return handleAdminApi(request, env, ctx);
     if (request.method === 'POST' && url.pathname === '/api/agent') return handleAgentApi(request, env);
     if (request.method === 'POST' && url.pathname === '/api/site') return handleSiteApi(request, env, ctx);
+    if (request.method === 'POST' && url.pathname === '/api/site/file') return handleSiteFile(request, env, ctx);
+    if (request.method === 'POST' && url.pathname === '/api/admin/file') return handleAdminFile(request, env);
     if (request.method === 'GET' && url.pathname === '/') return sitePage('client');
     if (request.method === 'GET' && url.pathname === '/admin') return sitePage('admin');
     // The page the signed web-app data is requested for: the app reads the data from the address and never opens it.
@@ -4379,6 +3825,7 @@ export default {
       // makes many queries; reminders every ten minutes from
       // minute 5 (each run sends at most REMIND_BATCH, the evening hour's later runs send the rest).
       const minute = new Date(event.scheduledTime).getUTCMinutes();
+      if (!workerOrigin) workerOrigin = await kvGet(env, 'origin').catch(() => '');
       try {
         if (!(await drainUndo(env))) await drainBroadcast(env);
       } catch (error) {
@@ -4413,17 +3860,8 @@ export default {
 // ---------------------------------------------------------------------------------------------------------------
 // The admin's numbers and people, for the admin's site (GET /admin, handleAdminApi below).
 
-// The worker's own address, taken from Telegram's webhook calls, for the panel's web-app button.
+// The worker's own address, for the buttons that open its sites: of the request, or in the cron the one /setup kept.
 let workerOrigin = '';
-
-function adminAppButton() {
-  if (!workerOrigin) return { text: 'Адрес бота ещё не известен: пришлите любое сообщение и повторите /admin.' };
-  return {
-    text: '🛡 <b>Админ-панель</b>\n\nСтатистика AstraGram: выпуски, скачивания, пользователи. Открывается только у вас.',
-    parse_mode: 'HTML',
-    reply_markup: { inline_keyboard: [[{ text: '🛡 Открыть админку', web_app: { url: `${workerOrigin}/admin` } }]] },
-  };
-}
 
 async function rememberProfile(env, user) {
   if (!user || !Number.isSafeInteger(user.id) || user.id <= 0) return;
@@ -4660,7 +4098,7 @@ async function sitePage(which) {
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
     // Telegram's web version shows the page in a frame of its own.
-    'content-security-policy': `default-src 'none'; script-src 'sha256-${sitePages[which].hash}' https://telegram.org; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org`,
+    'content-security-policy': `default-src 'none'; script-src 'sha256-${sitePages[which].hash}' https://telegram.org; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org`,
   } });
 }
 
@@ -4674,7 +4112,6 @@ async function siteApi(request, env, site) {
     return json({ ok: false, error: 'body' }, 400);
   }
   if (!body || typeof body !== 'object') return json({ ok: false, error: 'body' }, 400);
-  workerOrigin = new URL(request.url).origin;
   const t = now();
   const action = String(body.action || '');
   let who, pass;
@@ -4729,6 +4166,7 @@ async function siteHome(env, userId, ru, t) {
   const linked = await env.DB.prepare('SELECT MAX(last_sync) AS seen, COUNT(*) AS devices FROM owners WHERE tg_id = ?').bind(userId).first();
   const asked = new Set(((await env.DB.prepare('SELECT owner_id, day FROM restore_requests WHERE friend_id = ?').bind(userId).all()).results || []).map((r) => `${r.owner_id}:${r.day}`));
   const restriction = isAdmin(userId) ? null : await restrictionOf(env, userId, t);
+  const plus = await plusRow(env, userId);
   return {
     ru,
     at: t,
@@ -4749,6 +4187,7 @@ async function siteHome(env, userId, ru, t) {
     own: { count: (own && own.n) || 0, best: (own && own.best) || 0 },
     app: { devices: (linked && linked.devices) || 0, seen: (linked && linked.seen) || 0 },
     reminders: !!friend && friend.stopped === 0,
+    plus: { shown: !!plus || (await plusOnSale(env, userId)), active: plusActive(plus, t) },
     restriction: restriction ? { kind: restriction.kind, text: restrictionNote(restriction, ru, t) } : null,
   };
 }
@@ -4781,7 +4220,8 @@ async function siteDialog(env, userId, admin) {
 async function siteUserAction(env, ctx, who, action, body, t) {
   const { id, ru } = who;
   const restriction = isAdmin(id) ? null : await restrictionOf(env, id, t);
-  const own = ['reminders', 'delete'];
+  // Open to a restricted person too: their data, and their own payments.
+  const own = ['reminders', 'delete', 'link', 'plus', 'plus_cancel', 'plus_refund'];
   if (restriction && (restriction.kind === 'ban' || ['send', 'human'].includes(action)) && !own.includes(action)) {
     return { ok: false, text: restrictionNote(restriction, ru, t) };
   }
@@ -4802,21 +4242,47 @@ async function siteUserAction(env, ctx, who, action, body, t) {
       const reply = await donationLink(env, stars, ru);
       return reply.ok && typeof reply.result === 'string' ? { ok: true, link: reply.result } : { ok: false, text: ru ? 'Telegram не открыл оплату. Попробуйте позже.' : 'Telegram did not open the payment. Try later.' };
     }
+    case 'plus':
+      return sitePlus(env, id, ru, t);
+    case 'plus_buy': {
+      const kind = body.kind === 'year' ? 'year' : 'month';
+      const stars = (await plusPrices(env))[kind];
+      const problem = await plusPaymentProblem(env, id, kind, stars, ru, t);
+      if (problem) return { ok: false, text: problem };
+      const reply = await plusInvoice(env, kind, stars, ru);
+      return reply.ok && typeof reply.result === 'string' ? { ok: true, link: reply.result } : { ok: false, text: ru ? 'Telegram не открыл оплату. Попробуйте позже.' : 'Telegram did not open the payment. Try later.' };
+    }
+    case 'plus_cancel':
+      if (!(await plusStopRenewal(env, id, t))) return { ok: false, text: ru ? 'Telegram не ответил, попробуйте позже.' : 'Telegram did not answer, try later.' };
+      return sitePlus(env, id, ru, t);
+    case 'plus_refund': {
+      const payment = await plusRefundable(env, id, t);
+      if (!payment) return { ok: false, text: ru ? PLUS_NO_REFUND.ru : PLUS_NO_REFUND.en };
+      // The payment shown on the page, not a newer one.
+      if (payment.created_at !== int(body.refundId, 0, Number.MAX_SAFE_INTEGER)) return { ok: false, text: ru ? 'После этого была ещё одна оплата, вернуть можно только последнюю.' : 'There was another payment after this one, only the last one can be refunded.' };
+      if (!(await plusRefund(env, payment, 2, t))) return { ok: false, text: ru ? 'Telegram не ответил, попробуйте позже.' : 'Telegram did not answer, try later.' };
+      return sitePlus(env, id, ru, t);
+    }
+    case 'link': {
+      const token = String(body.token || '');
+      if (!/^[0-9a-f]{48}$/.test(token)) return { ok: false, text: ru ? 'Ссылка неполная, откройте её ещё раз.' : 'The link is incomplete, open it again.' };
+      return (await linkOwner(env, await sha256Hex(token), id, (await knownUser(env, id)).first_name, t)) ? { ok: true }
+        : { ok: false, text: ru ? 'Эта ссылка уже использована другим аккаунтом.' : 'This link was already used by another account.' };
+    }
     case 'chat':
       return { ok: true, ...(await siteDialog(env, id, false)) };
     case 'send': {
       const text = clip(body.text, SITE_MESSAGE_MAX);
       if (text.length < 2) return { ok: false, text: ru ? 'Напишите сообщение' : 'Write a message' };
-      const recent = (await env.DB.prepare("SELECT COUNT(*) AS c FROM ai_log WHERE user_id = ? AND question != '' AND created_at > ?").bind(id, t - 600).first()).c;
-      if (recent >= SITE_MESSAGES) return { ok: false, text: ru ? 'Слишком много сообщений подряд. Подождите несколько минут.' : 'Too many messages in a row. Wait a few minutes.' };
-      await finish(ctx, siteSupport(env, await knownUser(env, id), text, ru));
-      return { ok: true, ...(await siteDialog(env, id, false)) };
+      if (await supportFlood(env, id, t)) return { ok: false, text: supportFloodText(ru) };
+      const { topics } = await finish(ctx, siteSupport(env, await knownUser(env, id), text, ru));
+      return { ok: true, topics, ...(await siteDialog(env, id, false)) };
     }
     case 'human':
       if ((await env.DB.prepare('SELECT COUNT(*) AS c FROM ai_log WHERE user_id = ? AND handed_off = 2 AND created_at > ?').bind(id, t - 600).first()).c >= 2) {
         return { ok: false, text: ru ? 'Уже передано разработчику, он ответит здесь.' : 'Already passed to the developer, who will answer here.' };
       }
-      await askHuman(env, { from: await knownUser(env, id) }, ru);
+      await askHuman(env, await knownUser(env, id));
       return { ok: true, ...(await siteDialog(env, id, false)) };
     case 'delete':
       await deleteEverything(env, id);
@@ -4826,24 +4292,159 @@ async function siteUserAction(env, ctx, who, action, body, t) {
   }
 }
 
-// A support message written on the site: the AI answers as in the bot's chat, and the admin's inbox gets it either way.
-async function siteSupport(env, from, text, ru) {
+async function supportFlood(env, userId, t) {
+  return (await env.DB.prepare("SELECT COUNT(*) AS c FROM ai_log WHERE user_id = ? AND question != '' AND created_at > ?").bind(userId, t - 600).first()).c >= SITE_MESSAGES;
+}
+
+function supportFloodText(ru) {
+  return ru ? 'Слишком много сообщений подряд. Подождите несколько минут.' : 'Too many messages in a row. Wait a few minutes.';
+}
+
+// A message to support: the AI answers it, and the admin's inbox gets it either way. `file`: {label, forwarded} of a
+// photo or a video that is already in the inbox, whose caption `text` is (the AI does not see the file). Returns
+// {answered, topics}: the playbook's closest entries when nobody could answer at once.
+async function siteSupport(env, from, text, ru, file = null) {
   const live = await isLive(env, from.id);
-  if (!live) {
+  const shown = [file && file.label, text].filter(Boolean).join('\n');
+  let topics = [];
+  if (!live && text.length >= 2) {
     const reply = await aiAnswer(env, from.id, text, ru).catch(() => null);
     if (reply && reply.text) {
-      await aiLog(env, from, text, reply.text, reply.human ? 1 : 0);
-      await aiReport(env, from, text, reply, null);
-      return;
+      await aiLog(env, from, shown, reply.text, reply.human ? 1 : 0);
+      await aiReport(env, from, text, reply, file && file.forwarded);
+      return { answered: true, topics };
     }
+    topics = ((reply && reply.topics) || []).map((i) => ({ q: PLAYBOOK[i].title, a: PLAYBOOK[i].answer }));
   }
   if (live) await kvSet(env, `live:${from.id}`, String(now() + LIVE_WINDOW));
-  await aiLog(env, from, text, '', live ? 4 : 1);
+  await aiLog(env, from, shown, '', live ? 4 : 1);
+  if (file && file.forwarded) return { answered: false, topics };
   const { key } = await sendInbox(env, 'support', {
-    text: `💬 ${cleanName(from.first_name)}${from.username ? ` @${from.username}` : ''} (id ${from.id}), с сайта:\n\n${text}`,
+    text: `💬 ${cleanName(from.first_name)}${from.username ? ` @${from.username}` : ''} (id ${from.id}):\n\n${shown}`,
     reply_markup: takeoverKeyboard(from.id, live),
   });
   if (key) await env.DB.prepare('INSERT OR REPLACE INTO support (admin_msg_id, user_id, created_at) VALUES (?, ?, ?)').bind(key, from.id, now()).run();
+  return { answered: false, topics };
+}
+
+async function sitePlus(env, id, ru, t) {
+  const { look, number, giftsPaidFrom, first, ...state } = await plusState(env, id, t);
+  return { ok: true, at: t, ...state, earlyBuyers: PLUS_EARLY_BUYERS, refundDays: PLUS_REFUND_DAYS, terms: plusTerms(ru, giftsPaidFrom > 0) };
+}
+
+// ---- Files from the sites. The page sends the file alone as the body, with x-pass, x-kind (photo | video | document),
+// x-name and x-text (both percent-encoded) and, for a video, x-size "width,height,seconds". It goes on to Telegram as it
+// comes, never whole in the memory; the fields around it are written here, so a file cannot name another chat.
+const FILE_KINDS = { photo: ['sendPhoto', 10], video: ['sendVideo', 50], document: ['sendDocument', 50] };   // method, MB
+
+// The file's {kind, name, text, fields}, or {error} in words.
+function siteFile(request, ru) {
+  const header = (name) => { try { return decodeURIComponent(request.headers.get(name) || ''); } catch { return ''; } };
+  const kind = header('x-kind');
+  const length = Number(request.headers.get('content-length'));
+  if (!Object.hasOwn(FILE_KINDS, kind) || !Number.isSafeInteger(length) || length < 1 || !request.body) return { error: ru ? 'Файл не прочитался. Выберите его ещё раз.' : 'The file could not be read. Choose it again.' };
+  if (length > FILE_KINDS[kind][1] * 1024 * 1024) return { error: ru ? `Файл больше ${FILE_KINDS[kind][1]} МБ.` : `The file is over ${FILE_KINDS[kind][1]} MB.` };
+  const [width, height, duration] = header('x-size').split(',').map((n) => int(Number(n), 0, 100000));
+  return {
+    kind, length, text: clip(header('x-text'), 4000),
+    name: header('x-name').replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-80) || 'file',
+    fields: kind === 'video' ? { supports_streaming: 'true', ...(width && height ? { width, height, duration } : {}) } : {},
+  };
+}
+
+async function tgFile(env, file, stream, fields) {
+  const boundary = `astragram${[...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  const all = Object.entries({ ...file.fields, ...fields }).filter(([, v]) => v !== undefined && v !== '');
+  const encoder = new TextEncoder();
+  const head = encoder.encode(all.map(([k, v]) => `--${boundary}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`).join('')
+    + `--${boundary}\r\ncontent-disposition: form-data; name="${file.kind}"; filename="${file.name}"\r\ncontent-type: application/octet-stream\r\n\r\n`);
+  const tail = encoder.encode(`\r\n--${boundary}--\r\n`);
+  const { readable, writable } = new FixedLengthStream(head.length + file.length + tail.length);
+  const write = async (bytes, close) => { const w = writable.getWriter(); await w.write(bytes); if (close) await w.close(); w.releaseLock(); };
+  // A page closed half way breaks the stream, and with it the request to Telegram.
+  const fill = write(head).then(() => stream.pipeTo(writable, { preventClose: true })).then(() => write(tail, true)).catch(() => null);
+  const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${FILE_KINDS[file.kind][0]}`, {
+    method: 'POST', headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }, body: readable, duplex: 'half',
+  }).then((r) => r.json()).catch(() => ({ ok: false }));
+  if (res.ok) await fill;
+  return res;
+}
+
+// POST /api/site/file: a photo, a video or a file for support.
+async function handleSiteFile(request, env, ctx) {
+  const t = now();
+  const who = await sitePassUser(env, 'site', request.headers.get('x-pass'), t);
+  if (!who) return json({ ok: false, error: 'session' }, 401);
+  const { id, ru } = who;
+  const restriction = isAdmin(id) ? null : await restrictionOf(env, id, t);
+  if (restriction) return json({ ok: false, text: restrictionNote(restriction, ru, t) });
+  const file = siteFile(request, ru);
+  if (file.error) return json({ ok: false, text: file.error });
+  if (await supportFlood(env, id, t)) return json({ ok: false, text: supportFloodText(ru) });
+  const from = await knownUser(env, id);
+  const text = file.text.slice(0, 900);   // a caption holds 1024 characters
+  let target = await inboxTarget(env, 'support');
+  // The file can be sent on only once, so whether the group is still there is asked first.
+  if (target.to.chat_id !== ADMIN_ID && !(await tg(env, 'sendChatAction', { ...target.to, action: 'upload_document' })).ok) target = { to: { chat_id: ADMIN_ID }, key: (x) => x };
+  const sent = await tgFile(env, file, request.body, {
+    ...target.to, caption: `💬 ${cleanName(from.first_name)}${from.username ? ` @${from.username}` : ''} (id ${id})${text ? `:\n\n${text}` : ''}`,
+    reply_markup: JSON.stringify(takeoverKeyboard(id, await isLive(env, id))),
+  });
+  if (!sent.ok || !sent.result) return json({ ok: false, text: ru ? 'Telegram не принял файл. Попробуйте другой.' : 'Telegram did not take the file. Try another one.' });
+  await env.DB.prepare('INSERT OR REPLACE INTO support (admin_msg_id, user_id, created_at) VALUES (?, ?, ?)').bind(target.key(sent.result.message_id), id, t).run();
+  const label = CHAT_FILES.find(([key]) => key === file.kind)[ru ? 1 : 2];
+  const { topics } = await finish(ctx, siteSupport(env, from, text, ru, { label, forwarded: { target, messageId: sent.result.message_id } }));
+  return json({ ok: true, topics, ...(await siteDialog(env, id, false)) });
+}
+
+// POST /api/admin/file: a photo, a video or a file for the person in x-to, or a post with one, as 'post_preview' does it
+// for text.
+async function handleAdminFile(request, env) {
+  const who = await sitePassUser(env, 'admin', request.headers.get('x-pass'), now());
+  if (!who) return json({ ok: false, error: 'session' }, 401);
+  if (!isAdmin(who.id)) return json({ ok: false, error: 'forbidden' }, 403);
+  const file = siteFile(request, true);
+  if (file.error) return json({ ok: false, text: file.error });
+  // To one person, from their dialog.
+  const to = int(Number(request.headers.get('x-to')), 0, Number.MAX_SAFE_INTEGER);
+  if (to) {
+    const sent = await tgFile(env, file, request.body, { chat_id: to, caption: file.text.slice(0, 1024), reply_markup: JSON.stringify(await supportReplyButton(env, to)) });
+    if (!sent.ok) return json({ ok: false, text: 'Не доставлено: человек не запускал бота или остановил его, либо Telegram не принял файл.' });
+    await startLive(env, to);
+    await aiLog(env, await knownUser(env, to), '', [CHAT_FILES.find(([key]) => key === file.kind)[1], file.text.slice(0, 1024)].filter(Boolean).join('\n'), 3);
+    return json({ ok: true, ...(await siteDialog(env, to, true)) });
+  }
+  const sent = await tgFile(env, file, request.body, { chat_id: ADMIN_ID, caption: file.text, parse_mode: 'HTML' });
+  if (!sent.ok || !sent.result) return json({ ok: false, text: `Telegram не принял пост: ${sent.description || 'попробуйте другой файл'}` });
+  return json(await postReady(env, sent.result.message_id));
+}
+
+// The post stands in the admin's chat as people will see it, waiting for 'post_send'.
+async function postReady(env, messageId) {
+  await kvSet(env, 'pending_post', JSON.stringify({ from_chat: ADMIN_ID, msg_id: messageId }));
+  return { ok: true, post: messageId, count: (await broadcastRecipients(env)).length };
+}
+
+async function adminPlus(env, t) {
+  const c = await env.DB.prepare(`SELECT COUNT(CASE WHEN forever THEN 1 END) AS forever, COUNT(CASE WHEN NOT forever AND until + ${PLUS_GRACE} > ? THEN 1 END) AS term FROM plus`).bind(t).first();
+  const { s } = await env.DB.prepare('SELECT COALESCE(SUM(stars), 0) AS s FROM plus_payments WHERE refunded = 0').first();
+  return { ok: true, at: t, sales: (await kvGet(env, 'plus_sales')) === '1', forever: c.forever, term: c.term, stars: s, prices: await plusPrices(env),
+    giftsPaidFrom: Number(await kvGet(env, 'plus_gifts')) || 0 };
+}
+
+// The last payment for Plus this person made, which the admin can send back.
+function plusLastPayment(env, id) {
+  return env.DB.prepare(`SELECT charge_id, tg_id, from_id, stars, kind, created_at FROM plus_payments WHERE ${PLUS_PAYER} = ? AND stars > 0 AND refunded = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(id).first();
+}
+
+async function adminPersonPlus(env, id, t) {
+  const row = await plusRow(env, id);
+  const payment = await plusLastPayment(env, id);
+  return {
+    active: plusActive(row, t), forever: Boolean(row && row.forever), until: (row && row.until) || 0,
+    given: Boolean(await env.DB.prepare("SELECT 1 FROM plus_payments WHERE tg_id = ? AND kind = 'gift' AND refunded = 0").bind(id).first()),
+    refund: payment ? payment.stars : 0, refundId: payment ? payment.created_at : 0,
+  };
 }
 
 async function siteAdminAction(env, ctx, action, body, t) {
@@ -4872,7 +4473,40 @@ async function siteAdminAction(env, ctx, action, body, t) {
         streaks: await count('SELECT COUNT(*) AS c FROM pairs WHERE owner_id = ?'),
         feedback: await count('SELECT COUNT(*) AS c FROM feedback WHERE tg_id = ? AND verified = 1'),
         restriction: await restrictionOf(env, id, t),
+        plus: await adminPersonPlus(env, id, t),
       };
+    }
+    case 'plus':
+      return adminPlus(env, t);
+    case 'plus_sales':
+      if (body.on && !(await kvGet(env, 'plus_launch'))) {
+        await env.DB.prepare('INSERT OR IGNORE INTO plus_first (tg_id) SELECT tg_id FROM owners UNION SELECT tg_id FROM account_left').run();
+        await kvSet(env, 'plus_launch', t);
+        // From the start of the history, for the earlier donations.
+        await kvSet(env, 'plus_tx_offset', 0);
+      }
+      await kvSet(env, 'plus_sales', body.on ? '1' : '');
+      return adminPlus(env, t);
+    case 'plus_gifts': {
+      const from = { month: t + PLUS_GIFTS_NOTICE, now: t, off: '' }[body.when];
+      if (from === undefined) return { ok: false, text: 'Не указано, когда' };
+      await kvSet(env, 'plus_gifts', from);
+      return adminPlus(env, t);
+    }
+    case 'plus_give':
+      if (!id) return { ok: false, text: 'Не указан человек' };
+      await plusRecord(env, { charge: `gift:${id}`, tgId: id, kind: 'gift', stars: 0, date: t });
+      await env.DB.prepare('UPDATE plus_payments SET refunded = 0 WHERE charge_id = ?').bind(`gift:${id}`).run();
+      await recomputePlus(env, id);
+      return { ok: true };
+    case 'plus_take':
+      await env.DB.prepare("UPDATE plus_payments SET refunded = 1 WHERE tg_id = ? AND kind = 'gift'").bind(id).run();
+      await recomputePlus(env, id);
+      return { ok: true };
+    case 'plus_refund': {
+      const payment = await plusLastPayment(env, id);
+      if (!payment || payment.created_at !== int(body.refundId, 0, Number.MAX_SAFE_INTEGER)) return { ok: false, text: 'Платежи изменились, откройте карточку ещё раз' };
+      return (await plusRefund(env, payment, 1, t)) ? { ok: true } : { ok: false, text: 'Telegram не вернул звёзды, попробуйте позже' };
     }
     case 'dialogs': {
       const rows = (await env.DB.prepare('SELECT user_id, MAX(CASE WHEN handed_off IN (0, 1, 4) THEN name END) AS name, SUM(handed_off = 0) AS answered, SUM(handed_off IN (1, 2)) AS handed, MAX(created_at) AS last FROM ai_log GROUP BY user_id ORDER BY last DESC LIMIT 100').all()).results || [];
@@ -4936,8 +4570,7 @@ async function siteAdminAction(env, ctx, action, body, t) {
       // The post is copied from the admin's chat to everyone, so what arrives there is exactly what people get.
       const sent = await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text, parse_mode: 'HTML' });
       if (!sent.ok) return { ok: false, text: `Telegram не принял текст: ${sent.description || 'ошибка в оформлении'}` };
-      await kvSet(env, 'pending_post', JSON.stringify({ from_chat: ADMIN_ID, msg_id: sent.result.message_id }));
-      return { ok: true, post: sent.result.message_id, count: (await broadcastRecipients(env)).length };
+      return postReady(env, sent.result.message_id);
     }
     case 'post_send': {
       // Taken in one statement, so two presses never send the post twice.

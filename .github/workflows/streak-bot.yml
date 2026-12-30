@@ -104,27 +104,21 @@ jobs:
           API="https://api.telegram.org/bot$BOT_TOKEN"
           curl -fsS "$API/setWebhook" -H 'content-type: application/json' \
             -d "{\"url\":\"$URL/tg\",\"secret_token\":\"$SECRET\",\"allowed_updates\":[\"message\",\"callback_query\",\"pre_checkout_query\"],\"drop_pending_updates\":true}" > /dev/null
-          curl -fsS "$API/setMyCommands" -H 'content-type: application/json' \
-            -d '{"commands":[{"command":"menu","description":"Открыть AstraGram"},{"command":"plus","description":"AstraGram Plus: оформление профиля"},{"command":"support","description":"Написать в поддержку"},{"command":"rules","description":"Правила бота: что нельзя"},{"command":"privacy","description":"Какие данные хранит бот"},{"command":"stop","description":"Выключить напоминания и новости"}]}' > /dev/null
+          # Everything is on the bot's site, so there is no list of commands to offer.
+          curl -fsS "$API/deleteMyCommands" > /dev/null
           curl -fsS "$API/setMyDescription" -H 'content-type: application/json' \
-            -d '{"description":"Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения боту читает разработчик.\n\nПравила: /rules\nЧто хранится и как удалить: /privacy\nhttps://dedsec-reth0.github.io/astragram/privacy/"}' > /dev/null
+            -d '{"description":"Бот AstraGram: новости и обновления, огоньки, подарки и поддержка.\n\nБот хранит ваш Telegram ID, имя и username. От огоньков — только счёт сообщений за день, тексты сообщений не приходят. Сообщения боту читает разработчик.\n\nВсё открывается в приложении бота: «Старт», потом «Открыть AstraGram». Правила и удаление данных: раздел «Ещё».\nhttps://dedsec-reth0.github.io/astragram/privacy/"}' > /dev/null
           curl -fsS "$API/setMyShortDescription" -H 'content-type: application/json' \
-            -d '{"short_description":"Новости AstraGram, огоньки и поддержка. Какие данные хранит бот — /privacy"}' > /dev/null
-          # The button beside the message field, which opens the clients' site (the admin's site in the admin's chat), and the admin's own command menu (scope: the admin's chat only), set by the worker's /setup, then checked.
+            -d '{"short_description":"Новости AstraGram, огоньки и поддержка. Всё открывается кнопкой AstraGram."}' > /dev/null
+          # The button beside the message field, which opens the clients' site (the admin's site in the admin's chat), set by the worker's /setup.
           curl -fsS "$URL/setup" > setup.json || true
           [ "$(jq -r .menuButton setup.json 2>/dev/null)" = true ] || echo "::warning::The button that opens the bot's site was not set"
-          ADMIN_CHAT=$((800000000 + 80000000 + 7000000 + 825713))
-          ADMIN_MENU=$(curl -fsS "$API/getMyCommands" -H 'content-type: application/json' \
-            -d "{\"scope\":{\"type\":\"chat\",\"chat_id\":$ADMIN_CHAT}}" | jq -r '.result | length' || echo 0)
-          echo "Admin menu: $ADMIN_MENU commands"
-          [ "${ADMIN_MENU:-0}" -gt 0 ] || echo "::warning::The admin's command menu is empty: $(jq -c .adminCommands setup.json 2>/dev/null)"
           USERNAME=$(curl -fsS "$API/getMe" | jq -r .result.username)
           {
             echo "### Streak bot is live"
             echo ""
             echo "- Bot: @$USERNAME"
             echo "- Server: $URL"
-            echo "- Admin menu: $ADMIN_MENU commands (only in the admin's chat)"
             echo ""
             echo "AstraGram settings: streakBotUsername = \`$USERNAME\`, streakBotURL = \`$URL\`"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -17,13 +17,21 @@ function entered(r) {
     if (x.ok && tab === 'home' && !stack.length && !document.querySelector('dialog')) { me = x; draw(); }
   });
 }
+// The bot's buttons (worker.js, openSite).
+function deep(part, at) {
+  if (part === 'support' || part === 'help') tab = part;
+  else if (part === 'reminders') tab = 'more';
+  else if (part === 'plus' && me.plus.shown) stack = [plus];
+  else if (part === 'link') stack = [function (put) { link(put, at.get('t')); }];
+  else { var view = { donate: donate, rules: rules, privacy: privacy, terms: plusTerms }[part]; if (view) { tab = 'more'; stack = [view]; } }
+}
 // An ordinary browser: the public part shows without signing in.
 function outside() { return true; }
 
 // ---- Home
 VIEWS.home = function (put) {
   var hero = h('header', { class: 'hero' + (me ? '' : ' tall') }, h('div', { class: 'brand' }, h('img', { src: ICON, alt: '', width: 34, height: 34 }), '@infoastragram_bot'), h('h1', null, 'AstraGram'),
-    me ? h('p', null, T('Огоньки, ответы ', 'Streaks, answers '), h('b', null, T('и поддержка.', 'and support.')))
+    me ? h('p', null, T('Огоньки, ответы, поддержка ', 'Streaks, answers, support '), h('b', null, T('и всё об AstraGram.', 'and all about AstraGram.')))
       : h('p', null, T('Telegram для iPhone с режимом призрака, удалёнными сообщениями ', 'Telegram for iPhone with ghost mode, deleted messages '), h('b', null, T('и плагинами.', 'and plugins.'))),
     !me && h('div', { class: 'btns' }, h('a', { class: 'btn', href: BOT, target: '_blank', rel: 'noopener' }, icon('plane'), T('Открыть в Telegram', 'Open in Telegram')), h('a', { class: 'btn quiet', href: SITE + 'install/', target: '_blank', rel: 'noopener' }, icon('load'), T('Установить', 'Install'))));
   if (!me) {
@@ -31,6 +39,7 @@ VIEWS.home = function (put) {
     return;
   }
   put(hero, me.restriction && h('div', { class: 'card', style: 'margin-top:10px' }, h('p', { class: 'state bad', style: 'white-space:pre-line' }, me.restriction.text)),
+    me.plus.shown && h('div', { class: 'list', style: 'margin-bottom:10px' }, plusRow()),
     h('h2', null, T('Мои огоньки', 'My streaks')), streaks(), howStreaks(), shortcuts());
 };
 function streaks() {
@@ -58,6 +67,7 @@ function streaks() {
         } }, T('Убрать огонёк', 'Remove'))));
   }), own];
 }
+function plusRow() { return row('spark', 'AstraGram Plus', me.plus.active ? T('Подключён. Срок, продление и возврат', 'Active. Time left, renewal and refund') : T('Оформление профиля, «Двойное дно» и вопросы по своим чатам', 'Profile look, Double Bottom and questions about your chats'), function () { push(plus); }); }
 function howStreaks() {
   return [h('h2', null, T('Как растёт огонёк', 'How a streak grows')), h('div', { class: 'card' }, h('p', { class: 'muted' }, T('День засчитывается, когда каждый из вас написал другому хотя бы 3 сообщения. Пропущенный день можно вернуть на следующий, до 5 раз в неделю. Если не вернуть, счёт начнётся заново.', 'A day counts when each of you wrote the other at least 3 messages. A missed day can be restored the next day, up to 5 times a week. Otherwise the count starts over.')))];
 }
@@ -92,7 +102,7 @@ VIEWS.help = function (put) {
   fill();
 };
 VIEWS.support = async function (put) {
-  var head = h('div', { style: 'margin-bottom:16px' }, h('h1', null, T('Поддержка', 'Support')), h('p', { class: 'muted small', style: 'margin-top:6px' }, T('Сразу отвечает ИИ, сложное передаёт разработчику. Его ответ придёт и сюда, и в чат с ботом. Фото и видео отправляйте ', 'The AI answers at once and passes hard questions to the developer, whose reply comes both here and to the bot chat. Send photos and videos '), h('a', { href: BOT, onclick: function (e) { e.preventDefault(); openTelegram(BOT); } }, T('в чат с ботом', 'to the bot chat')), '.'));
+  var head = h('div', { style: 'margin-bottom:16px' }, h('h1', null, T('Поддержка', 'Support')), h('p', { class: 'muted small', style: 'margin-top:6px' }, T('Сразу отвечает ИИ, сложное передаёт разработчику. Его ответ придёт сюда, а бот пришлёт уведомление. Фото, видео и файлы до 50 МБ можно приложить скрепкой.', 'The AI answers at once and passes hard questions to the developer. The reply comes here and the bot notifies you. Attach photos, videos and files up to 50 MB with the clip.')));
   if (me.restriction) return put(head, empty(T('Сообщения закрыты', 'Messages are closed'), me.restriction.text));
   put(head, skeleton());
   var r = await call('chat');
@@ -101,9 +111,10 @@ VIEWS.support = async function (put) {
     names: { ai: T('ИИ-помощник', 'AI helper'), dev: T('Разработчик', 'Developer') },
     notes: { human: T('Вы позвали разработчика, он ответит здесь', 'You asked for the developer, who will answer here'), joined: T('К чату подключился разработчик', 'The developer joined'), left: T('Разработчик вышел, снова отвечает ИИ', 'The developer left, the AI answers again'), passed: T('Передано разработчику, он ответит здесь', 'Passed to the developer, who will answer here') },
     empty: empty(T('Спросите об AstraGram', 'Ask about AstraGram'), T('Не работает функция, вопрос по оплате или есть идея: напишите одним сообщением. Если что-то сломалось, добавьте модель iPhone, версию iOS и AstraGram.', 'Something broken, a payment question or an idea: write it in one message. If something broke, add the iPhone model and the iOS and AstraGram versions.')),
-    load: function () { return call('chat'); }, send: function (text) { return call('send', { text: text }); },
+    load: function () { return call('chat'); }, send: function (text) { return call('send', { text: text }); }, file: function (f, text, progress) { return upload(f, text, null, progress); },
     after: function (s, apply) {
       var m = s.messages[s.messages.length - 1];
+      if (s.topics && s.topics.length) return [h('div', { class: 'note' }, T('Пока ждёте, посмотрите: возможно, это уже есть в ответах', 'While you wait: this may already be answered')), h('div', { class: 'list' }, s.topics.map(function (x) { return h('details', null, h('summary', null, x.q, icon('down')), h('div', { class: 'a' }, linked(x.a))); }))];
       return m && m.by === 'ai' && !s.live && h('button', { class: 'btn quiet slim', style: 'align-self:flex-start', onclick: async function (e) { var x = await act(e.currentTarget, 'human'); if (x.ok) apply(x); } }, T('Позвать разработчика', 'Ask the developer'));
     } });
 };
@@ -116,7 +127,7 @@ VIEWS.more = function (put) {
       if (r.ok) { me.reminders = r.reminders; button.setAttribute('aria-checked', String(r.reminders)); }
     } }, icon('bell'), h('span', { class: 't' }, h('b', null, T('Напоминания и новости', 'Reminders and news')), h('span', null, T('Бот напишет вечером, если огонёк может погаснуть, и пришлёт новости AstraGram', 'The bot writes in the evening when a streak may go out, and sends AstraGram news'))), h('span', { class: 'switch' }))),
     h('h2', null, 'AstraGram'),
-    h('div', { class: 'list' }, me && row('star', T('Поддержать звёздами', 'Support with Stars'), T('AstraGram бесплатный, звёзды помогают его выпускать', 'AstraGram is free, Stars help to release it'), function () { push(donate); }),
+    h('div', { class: 'list' }, me && me.plus.shown && plusRow(), me && row('star', T('Поддержать звёздами', 'Support with Stars'), T('AstraGram бесплатный, звёзды помогают его выпускать', 'AstraGram is free, Stars help to release it'), function () { push(donate); }),
       rowLink('load', T('Установить или обновить', 'Install or update'), T('Инструкция для iPhone', 'Guide for iPhone'), SITE + 'install/'),
       rowLink('code', T('Исходный код', 'Source code'), 'GitHub', 'https://github.com/dedsec-reth0/astragram')),
     INFO.rules && [h('h2', null, T('Правила', 'Rules')), h('div', { class: 'list' }, row('help', T('Правила бота', 'Bot rules'), T('Что нельзя, что важно знать и что будет за нарушение', 'What is not allowed, what to know and what follows'), function () { push(rules); }))],
@@ -136,20 +147,94 @@ function rules(put) {
     r.parts.map(function (p) { return [h('h2', null, p.title), h('div', { class: 'list' }, p.items.map(function (x) { return h('div', { class: 'news' }, x); }))]; }));
 }
 function privacy(put) {
-  var items = ru ? ['Ваш Telegram ID, имя, фамилия, username и язык, время последней активности.', 'Огоньки: ID собеседника и сколько сообщений за день написал каждый. Сами сообщения на сервер не приходят.', 'Подарки, оформление и поставленный себе рейтинг AstraGram, которые видят другие пользователи.', 'Сообщения, которые вы пишете боту и в поддержку, 30 дней. Их читает разработчик, копия остаётся в его чате с ботом. ИИ-помощнику (Cloudflare Workers AI или Groq) уходит только текст вопроса, без имени и ID.', 'Сообщения, которые бот прислал вам, 48 часов, чтобы удалить ошибочные.', 'Отзывы из приложения, 180 дней. IP-адрес отправителя хранится 7 дней, против спама.', 'Если вас ограничили за нарушение правил: Telegram ID, вид ограничения, срок и причина. Кнопка «Удалить мои данные» действующее ограничение не снимает.', 'После удаления данных — год хеши ключей ваших устройств, без ID, чтобы они не подключились снова сами.']
-    : ['Your Telegram ID, first and last name, username, language and when you were last active.', 'Streaks: the other person\'s ID and how many messages each of you wrote that day. The messages themselves never reach the server.', 'AstraGram gifts, profile look and a rating you set for yourself, which other users can see.', 'Messages you write to the bot and support, for 30 days. The developer reads them, and a copy stays in the developer\'s chat with the bot. The AI helper (Cloudflare Workers AI or Groq) gets only the text of a question, not your name or ID.', 'Messages the bot sent you, for 48 hours, to delete ones sent by mistake.', 'Feedback from the app, for 180 days. The sender\'s IP address is kept for 7 days, against spam.', 'If you were restricted for breaking the rules: your Telegram ID, the kind of restriction, its end and the reason. "Delete my data" does not lift a restriction in force.', 'After you delete your data: for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves.'];
+  var items = ru ? ['Ваш Telegram ID, имя, фамилия, username и язык, время последней активности.', 'Огоньки: ID собеседника и сколько сообщений за день написал каждый. Сами сообщения на сервер не приходят.', 'Подарки, оформление и поставленный себе рейтинг AstraGram, которые видят другие пользователи.', 'Сообщения, которые вы пишете боту и в поддержку, 30 дней. Их читает разработчик, копия вместе с фото и видео остаётся в его чате с ботом. ИИ-помощнику (Cloudflare Workers AI или Groq) уходит только текст вопроса, без имени и ID. Если вы позвали человека, вместо разработчика может ответить Claude (Anthropic).', 'Покупки AstraGram Plus: Telegram ID, номер платежа, сумма, дата и до какого дня действует Plus.', 'Сообщения, которые бот прислал вам, 48 часов, чтобы удалить ошибочные.', 'Отзывы из приложения, 180 дней. IP-адрес отправителя хранится 7 дней, против спама.', 'Если вас ограничили за нарушение правил: Telegram ID, вид ограничения, срок и причина. Кнопка «Удалить мои данные» действующее ограничение не снимает.', 'После удаления данных — год хеши ключей ваших устройств, без ID, чтобы они не подключились снова сами.']
+    : ['Your Telegram ID, first and last name, username, language and when you were last active.', 'Streaks: the other person\'s ID and how many messages each of you wrote that day. The messages themselves never reach the server.', 'AstraGram gifts, profile look and a rating you set for yourself, which other users can see.', 'Messages you write to the bot and support, for 30 days. The developer reads them, and a copy with photos and videos stays in the developer\'s chat with the bot. The AI helper (Cloudflare Workers AI or Groq) gets only the text of a question, not your name or ID. When you ask for a human, Claude (Anthropic) may answer instead of the developer.', 'AstraGram Plus purchases: your Telegram ID, payment number, amount, date and how long Plus lasts.', 'Messages the bot sent you, for 48 hours, to delete ones sent by mistake.', 'Feedback from the app, for 180 days. The sender\'s IP address is kept for 7 days, against spam.', 'If you were restricted for breaking the rules: your Telegram ID, the kind of restriction, its end and the reason. "Delete my data" does not lift a restriction in force.', 'After you delete your data: for a year the hashes of your devices\' keys, without your ID, so they do not connect again by themselves.'];
   put(bar(T('Что хранит AstraGram', 'What AstraGram keeps')), h('div', { class: 'list' }, items.map(function (x) { return h('div', { class: 'news' }, x); })),
     h('p', { class: 'muted', style: 'margin:14px 4px' }, T('Номер телефона, чаты и контакты на сервере не хранятся. Рекламы и трекеров нет, данные не продаются.', 'Your phone number, chats and contacts are not kept on the server. There are no ads or trackers, and data is never sold.')),
     h('div', { class: 'list' }, rowLink('lock', T('Полная политика', 'Full policy'), '', SITE + 'privacy/')));
 }
+// Opens Telegram's own payment sheet; `paid` runs when it says the Stars went through.
+function invoice(url, paid) {
+  var w = tg();
+  if (w && w.openInvoice) w.openInvoice(url, function (s) { if (s === 'paid') { haptic('success'); paid(); } });
+  else window.open(url, '_blank', 'noopener');
+}
+// ---- AstraGram Plus
+async function plus(put) {
+  var head = bar('AstraGram Plus');
+  put(head, skeleton());
+  var r = await call('plus');
+  if (!r.ok) return failed(put, r, head);
+  plusPage(put, r);
+}
+function plusPage(put, r) {
+  var stars = function (n) { return num(n) + ' ⭐'; };
+  var done = function (x, text) { if (!x.ok) return; me.plus.active = x.active; toast(text); plusPage(put, x); };
+  var buy = function (kind, title, sub) {
+    return h('button', { class: 'row', onclick: async function (e) {
+      var x = await act(e.currentTarget, 'plus_buy', { kind: kind });
+      if (!x.ok) return;
+      invoice(x.link, async function () {
+        // Telegram tells the page first and the server a moment later.
+        toast(T('Спасибо! Включаю Plus…', 'Thank you! Turning Plus on…'));
+        for (var i = 0; i < 8; i++) {
+          await new Promise(function (go) { setTimeout(go, 1500); });
+          var y = await call('plus');
+          if (y.ok && (y.refundId !== r.refundId || y.until !== r.until)) return done(y, T('Plus подключён', 'Plus is on'));
+        }
+        toast(T('Оплата прошла, Plus появится через минуту.', 'The payment went through, Plus shows up in a minute.'));
+      });
+    } }, h('span', { class: 't' }, h('b', null, title), h('span', null, sub)), h('span', { class: 'end', style: 'font-size:17px;font-weight:650;color:var(--text)' }, stars(r.prices[kind])));
+  };
+  var state = r.forever ? T('Подключён навсегда', 'Active forever') : r.active ? T('Подключён до ', 'Active until ') + date(r.until) : T('Не подключён', 'Not active');
+  put(bar('AstraGram Plus'),
+    h('div', { class: 'card' }, h('h3', null, state),
+      r.active && !r.forever && h('p', { class: 'muted', style: 'margin-top:6px' }, r.renews ? T('Продлится сам ', 'Renews on ') + date(r.nextPayment) + ', ' + stars(r.prices.month) + '.' : T('Сам не продлится.', 'Does not renew by itself.')),
+      !r.active && h('p', { class: 'muted', style: 'margin-top:6px' }, T('Оформление профиля, личный номер, «Двойное дно» и ответы из своих чатов. Настраивается в самом AstraGram.', 'Profile look, a personal number, Double Bottom and answers from your chats. You set it up in AstraGram itself.')),
+      r.renews && h('div', { class: 'btns' }, h('button', { class: 'btn quiet slim', onclick: async function (e) {
+        var button = e.currentTarget;
+        if (!(await ask(T('Отключить продление?', 'Cancel the renewal?'), T('Plus доработает до конца оплаченного срока, больше звёзды не спишутся.', 'Plus works until the paid time ends, no more Stars are taken.'), T('Отключить', 'Cancel renewal')))) return;
+        done(await act(button, 'plus_cancel'), T('Продление отключено', 'The renewal is off'));
+      } }, T('Отключить продление', 'Cancel renewal')))),
+    r.sales && !r.forever && !r.paidAhead && [h('h2', null, r.active ? T('Продлить', 'Extend') : T('Подключить', 'Get Plus')), h('div', { class: 'list' },
+      !r.renews && buy('month', T('Месяц', 'Month'), T('Продлевается каждые 30 дней, отключить можно здесь', 'Renews every 30 days, cancel it here')),
+      buy('year', T('12 месяцев', '12 months'), T('Один платёж, сам не продлевается', 'One payment, does not renew'))),
+      r.prices.yearEarly > 0 && h('p', { class: 'muted small', style: 'margin:10px 4px 0' }, T('Такая цена за 12 месяцев у первых ' + r.earlyBuyers + ' покупателей, потом ' + num(r.prices.yearLater) + ' ⭐. Осталось мест: ', 'This 12-month price is for the first ' + r.earlyBuyers + ' buyers, then ' + num(r.prices.yearLater) + ' ⭐. Places left: ') + r.prices.yearEarly + '.')],
+    !!r.refund && [h('h2', null, T('Возврат', 'Refund')), h('div', { class: 'card' }, h('p', null, T('Последнюю оплату, ', 'You can take back the last payment, ') + stars(r.refund) + (r.refundIsGift ? T(' за подарок', ' for a gift') : '') + T(', можно вернуть.', '.')), h('p', { class: 'muted small', style: 'margin-top:6px' }, T('Один раз на аккаунт, в первые ', 'Once per account, in the first ') + r.refundDays + T(' дня после оплаты.', ' days after paying.')),
+      h('div', { class: 'btns' }, h('button', { class: 'btn warn slim', onclick: async function (e) {
+        var button = e.currentTarget;
+        if (!(await ask(T('Вернуть ', 'Take back ') + stars(r.refund) + '?', r.refundIsGift ? T('Подаренное время у получателя снимется. Второй раз вернуть звёзды нельзя.', 'The recipient loses the gifted time. This works only once.') : T('Оплаченное время Plus снимется. Второй раз вернуть звёзды нельзя.', 'The Plus time you paid for goes away. This works only once.'), T('Вернуть звёзды', 'Take back'), true))) return;
+        done(await act(button, 'plus_refund', { refundId: r.refundId }), T('Звёзды возвращены', 'The Stars are returned'));
+      } }, T('Вернуть звёзды', 'Take the Stars back'))))],
+    h('h2', null, T('Условия', 'Terms')), h('div', { class: 'list' }, r.terms.map(function (x) { return h('div', { class: 'news' }, x); })),
+    h('div', { class: 'btns' }, h('button', { class: 'btn quiet', onclick: function () { go('support'); } }, T('Вопрос по оплате', 'A payment question'))));
+}
+async function plusTerms(put) {
+  var head = bar(T('Условия Plus', 'Plus terms'));
+  put(head, skeleton());
+  var r = await call('plus');
+  if (!r.ok) return failed(put, r, head);
+  put(head, h('div', { class: 'list' }, r.terms.map(function (x) { return h('div', { class: 'news' }, x); })));
+}
+
+// ---- Connecting the app by its link (t.me/...?start=l<token>)
+function link(put, token) {
+  put(bar(T('Подключить AstraGram', 'Connect AstraGram')), h('div', { class: 'card' }, h('p', null, T('Вы открыли ссылку, которая подключает приложение AstraGram к вашему аккаунту: огоньки, подарки и значок пойдут от вашего имени.', 'You opened a link that connects an AstraGram app to your account: streaks, gifts and the badge will go in your name.')),
+    h('p', { class: 'state wait', style: 'margin-top:12px' }, T('Подключайте, только если сами нажали «Подключить» в своём AstraGram. Если ссылку прислал кто-то другой, закройте эту страницу.', 'Connect only if you pressed Connect in your own AstraGram. If someone sent you the link, close this page.')),
+    h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: async function (e) {
+      var r = await act(e.currentTarget, 'link', { token: token });
+      if (!r.ok) return;
+      haptic('success');
+      put(bar(T('Подключить AstraGram', 'Connect AstraGram')), empty(T('AstraGram подключён', 'AstraGram is connected'), T('Вернитесь в приложение, огоньки появятся через минуту.', 'Go back to the app, streaks show up in a minute.')));
+    } }, T('Это мой AstraGram, подключить', 'It is my AstraGram, connect')), h('button', { class: 'btn quiet', onclick: back }, T('Не подключать', 'Do not connect')))));
+}
+
 function donate(put) {
   var amount = 100, input = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 10000, value: 100, oninput: function () { amount = Number(input.value); mark(); } });
   var picks = h('div', { class: 'seg', style: 'margin-bottom:0' }), pay = h('button', { class: 'btn wide', style: 'margin-top:16px', onclick: async function () {
     var r = await act(pay, 'donate', { stars: amount });
     if (!r.ok) return;
-    var w = tg();
-    if (w && w.openInvoice) w.openInvoice(r.link, function (s) { if (s === 'paid') { haptic('success'); toast(T('Спасибо за поддержку!', 'Thank you for your support!')); } });
-    else window.open(r.link, '_blank', 'noopener');
+    invoice(r.link, function () { toast(T('Спасибо за поддержку!', 'Thank you for your support!')); });
   } });
   var mark = function () {
     picks.replaceChildren.apply(picks, [50, 100, 250, 500].map(function (n) { return h('button', { 'aria-pressed': String(n === amount), onclick: function () { amount = n; input.value = n; mark(); } }, n + ' ⭐'); }));

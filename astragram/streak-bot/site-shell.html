@@ -131,6 +131,10 @@ details .a{padding:0 18px 18px;color:var(--muted);white-space:pre-line;overflow-
 .compose form{max-width:688px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
 .compose textarea{min-height:52px;max-height:140px;resize:none;border-radius:26px;background:#17171b}
 .compose .btn{flex:none;width:52px;padding:0}
+.pick{max-width:688px;margin:0 auto 8px;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:20px;background:#26262b;box-shadow:var(--edge);font-size:15px}
+.pick span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick button{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;flex:none}
+.chat .list{align-self:stretch;flex:none}
 .typing{align-self:flex-start;display:flex;gap:5px;padding:18px 17px;border-radius:22px}
 .typing i{width:7px;height:7px;border-radius:50%;background:#fff;animation:bob 1.1s infinite}
 .typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
@@ -233,6 +237,7 @@ var PATHS = {
   more: '<path d="M5 7h14M5 12h14M5 17h9"/>',
   shield: '<path d="M12 3.500 19 6v5.500c0 4.300-2.900 7.500-7 9-4.100-1.500-7-4.700-7-9V6z"/>',
   back: '<path d="M14.500 5 8 12l6.500 7"/>', down: '<path d="m6 9.500 6 6 6-6"/>', send: '<path d="M12 19V5M5.500 11.500 12 5l6.500 6.500"/>',
+  clip: '<path d="m19.5 11.500-7.300 7.300a4.700 4.700 0 0 1-6.700-6.700l7.800-7.800a3.100 3.100 0 0 1 4.400 4.400l-7.600 7.600a1.500 1.500 0 0 1-2.200-2.200l6.800-6.800"/>', close: '<path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/>',
   bell: '<path d="M6 16.500V11a6 6 0 1 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500h4"/>', star: '<path d="m12 4 2.400 5 5.600.800-4 3.900.900 5.500L12 16.600l-4.900 2.600.900-5.500-4-3.900 5.600-.800z"/>',
   load: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>', code: '<path d="m8.500 7-5 5 5 5M15.500 7l5 5-5 5"/>', lock: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>',
   trash: '<path d="M5 7h14M9.500 7V4.500h5V7M7 7l.800 12.500h8.400L17 7"/>', plane: '<path d="M20.500 4 3.500 10.500l6 2.500 2.500 6.500z"/><path d="m9.500 13 11-9"/>'
@@ -311,6 +316,64 @@ async function act(button, action, more) {
   return r;
 }
 
+// A chosen file made ready to send: {kind, blob, name, size}. A photo as Telegram takes it (JPEG, at most 2560 on a side);
+// what the browser cannot show goes as it is.
+async function prepared(file) {
+  var type = file.type || '', url = URL.createObjectURL(file);
+  try {
+    if (/^image\//.test(type) && !/gif|svg/.test(type)) {
+      var img = new Image();
+      img.src = url;
+      await img.decode();
+      var k = Math.min(1, 2560 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      // Telegram refuses a photo with sides further apart than 1 to 20.
+      if (Math.max(c.width, c.height) > 20 * Math.min(c.width, c.height)) throw 0;
+      var pen = c.getContext('2d');
+      pen.fillStyle = '#fff'; pen.fillRect(0, 0, c.width, c.height); pen.drawImage(img, 0, 0, c.width, c.height);
+      var blob = await new Promise(function (done) { c.toBlob(done, 'image/jpeg', 0.9); });
+      if (!blob) throw 0;
+      return { kind: 'photo', blob: blob, name: 'photo.jpg', size: '' };
+    }
+    if (/^video\//.test(type)) {
+      var size = await new Promise(function (done) {
+        var v = document.createElement('video');
+        v.preload = 'metadata'; v.muted = true;
+        v.onloadedmetadata = function () { done([v.videoWidth, v.videoHeight, Math.round(isFinite(v.duration) ? v.duration : 0)].join()); };
+        v.onerror = function () { done(''); };
+        setTimeout(function () { done(''); }, 4000);
+        v.src = url;
+      });
+      return { kind: 'video', blob: file, name: file.name, size: size };
+    }
+  } catch (e) {} finally { URL.revokeObjectURL(url); }
+  return { kind: 'document', blob: file, name: file.name, size: '' };
+}
+// Sends a file with its caption to `API`/file; `more` are further headers. `progress` gets a share of 1.
+async function upload(file, text, more, progress) {
+  var p = await prepared(file);
+  if (p.blob.size > 50 * 1024 * 1024) return { ok: false, text: T('Файл больше 50 МБ, бот такие не принимает.', 'The file is over 50 MB, the bot cannot take it.') };
+  return new Promise(function (done) {
+    var x = new XMLHttpRequest(), head = Object.assign({ 'x-pass': pass, 'x-kind': p.kind, 'x-name': encodeURIComponent(p.name || ''), 'x-text': encodeURIComponent(text), 'x-size': p.size, 'content-type': 'application/octet-stream' }, more);
+    x.open('POST', API + '/file');
+    Object.keys(head).forEach(function (k) { x.setRequestHeader(k, head[k]); });
+    x.upload.onprogress = function (e) { if (e.lengthComputable && progress) progress(e.loaded / e.total); };
+    x.onload = function () {
+      var r;
+      try { r = JSON.parse(x.responseText); } catch (e) { r = { ok: false }; }
+      if (!r.ok && !r.text) r.text = x.status === 401 ? T('Страница открыта давно. Закройте её и откройте из бота снова.', 'This page has been open for long. Close it and open it from the bot again.') : T('Файл не отправился. Попробуйте ещё раз.', 'The file was not sent. Try again.');
+      done(r);
+    };
+    x.onerror = function () { done({ ok: false, text: T('Файл не отправился: нет связи.', 'The file was not sent: no connection.') }); };
+    x.send(p.blob);
+  });
+}
+// A hidden field to choose a file with; `pick` gets it.
+function chooser(accept, pick) {
+  var input = h('input', { type: 'file', accept: accept, hidden: true, onchange: function () { if (input.files[0]) pick(input.files[0]); input.value = ''; } });
+  return input;
+}
+
 // ---- Moving around
 var tab = 'home', stack = [], drawn = 0, poll = null;
 var app = document.getElementById('app'), nav = document.getElementById('nav');
@@ -371,18 +434,23 @@ function conversation(put, o) {
     onfocus: function () { document.body.classList.add('typing-now'); }, onblur: function () { setTimeout(function () { document.body.classList.remove('typing-now'); }, 120); },
     onkeydown: function (e) { if (e.key === 'Enter' && !e.shiftKey && matchMedia('(hover:hover)').matches) { e.preventDefault(); form.requestSubmit(); } } });
   var send = h('button', { class: 'btn', 'aria-label': T('Отправить', 'Send'), type: 'submit' }, icon('send'));
+  // The file chosen to go with the message.
+  var file = null, label = h('span'), picked = h('div', { class: 'pick', hidden: true }, icon('clip'), label, h('button', { type: 'button', 'aria-label': T('Убрать файл', 'Remove the file'), onclick: function () { if (!send.disabled) choose(null); } }, icon('close')));
+  var choose = function (f) { file = f; picked.hidden = !f; label.textContent = f ? f.name : ''; };
+  var input = chooser(null, choose);
   var form = h('form', { onsubmit: async function (e) {
     e.preventDefault();
     var text = field.value.trim();
-    if (!text || waiting) return;
+    var sent = file;
+    if ((!text && !sent) || waiting || send.disabled) return;
     waiting = o.thinks && !last.live; send.disabled = true;
-    if (o.thinks) paint({ messages: last.messages.concat({ t: Date.now() / 1000, by: o.right, text: text }), live: last.live });
+    if (o.thinks) paint({ messages: last.messages.concat({ t: Date.now() / 1000, by: o.right, text: [sent && '📎 ' + sent.name, text].filter(Boolean).join('\n') }), live: last.live });
     field.value = ''; field.style.height = 'auto';
-    var r = await o.send(text);
+    var r = sent ? await o.file(sent, text, function (n) { label.textContent = (n < 1 ? Math.floor(n * 100) + '% · ' : '') + sent.name; }) : await o.send(text);
     waiting = false; send.disabled = false; shown = '';
-    if (r.ok) { drafts[o.key] = ''; apply(r); } else { if (!field.value) field.value = text; toast(r.text); paint(last); }
-  } }, field, send);
-  if (!put(o.head, log, h('div', { class: 'compose' }, form))) return;
+    if (r.ok) { drafts[o.key] = ''; choose(null); apply(r); } else { if (!field.value) field.value = text; toast(r.text); paint(last); }
+  } }, o.file && h('button', { class: 'btn quiet', type: 'button', 'aria-label': T('Приложить фото, видео или файл', 'Attach a photo, a video or a file'), onclick: function () { if (!send.disabled) input.click(); } }, icon('clip')), field, send);
+  if (!put(o.head, log, h('div', { class: 'compose' }, picked, input, form))) return;
   apply(o.first);
   poll = setInterval(async function () {
     if (document.hidden || waiting || send.disabled) return;
@@ -395,7 +463,8 @@ function failed(put, r, head) { put(head, empty(T('Не загрузилось',
 /*PAGE*/
 
 // ---- Start. The page above says where its server is (API), under what name this tab keeps its pass (KEEP), its tabs(), what
-// to do once signed in (entered) and what to show without Telegram's data (outside).
+// to do once signed in (entered) and what to show without Telegram's data (outside), and
+// where the bot's button leads (deep).
 (async function start() {
   if (initData) {
     app.replaceChildren(h('div', { class: 'skel', style: 'height:220px' }), h('div', { class: 'skel' }));
@@ -418,6 +487,9 @@ function failed(put, r, head) { put(head, empty(T('Не загрузилось',
   tab = tabs()[0][0];
   document.body.classList.add('arrive');
   setTimeout(function () { document.body.classList.remove('arrive'); }, 1500);
+  // The bot's buttons open the page at a part of it (?s=...).
+  var at = new URLSearchParams(location.search), part = at.get('s');
+  if (part && me) deep(part, at);
   draw();
 })();
 </script>

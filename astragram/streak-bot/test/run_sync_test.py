@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Runs sync_test.mjs: the streak bot's /api/sync and /api/unlink against a real SQLite database built from schema.sql.
 
-macOS only, no Node needed: the worker runs in the system's JavaScriptCore shell (jsc), with a fake D1 whose queries
+On macOS no Node is needed: the worker runs in the system's JavaScriptCore shell (jsc); elsewhere in Node, given jsc's
+print and readline. Either way with a fake D1 whose queries
 this script answers from an in-memory SQLite database. The JS side prints '@@{json}' requests and reads one JSON line
 back. The worker and the test are copied to a temporary folder, so nothing is written beside them.
 
@@ -21,6 +22,25 @@ import sys
 import tempfile
 
 JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc'
+# jsc's print and readline for Node: both must be synchronous.
+NODE_SHIM = r'''
+import { readSync, writeSync } from 'node:fs';
+let rest = Buffer.alloc(0);
+globalThis.print = (line) => {
+  const data = Buffer.from(line + '\n');
+  for (let at = 0; at < data.length;) {
+    try { at += writeSync(1, data, at); } catch (e) { if (e.code !== 'EAGAIN') throw e; }
+  }
+};
+globalThis.readline = () => {
+  const chunk = Buffer.alloc(1 << 16);
+  for (;;) {
+    const end = rest.indexOf(10);
+    if (end >= 0) { const line = rest.subarray(0, end).toString('utf8'); rest = rest.subarray(end + 1); return line; }
+    try { const n = readSync(0, chunk); if (n === 0) return null; rest = Buffer.concat([rest, chunk.subarray(0, n)]); } catch (e) { if (e.code !== 'EAGAIN') throw e; }
+  }
+};
+'''
 here = os.path.dirname(os.path.abspath(__file__))
 bot = os.path.dirname(here)
 
@@ -95,7 +115,13 @@ with tempfile.TemporaryDirectory() as work:
     with open(os.path.join(work, 'worker.mjs'), 'w', encoding='utf-8') as f:
         f.write(source)
     shutil.copy(os.path.join(here, 'sync_test.mjs'), os.path.join(work, 'sync_test.mjs'))
-    proc = subprocess.Popen([JSC, '-m', os.path.join(work, 'sync_test.mjs')], cwd=work, stdin=subprocess.PIPE,
+    command = [JSC, '-m']
+    if not os.path.exists(JSC):
+        shim = os.path.join(work, 'jsc.mjs')
+        with open(shim, 'w', encoding='utf-8') as f:
+            f.write(NODE_SHIM)
+        command = ['node', '--import', 'file://' + shim]
+    proc = subprocess.Popen([*command, os.path.join(work, 'sync_test.mjs')], cwd=work, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, bufsize=1)
     failed = False
     for line in proc.stdout:
