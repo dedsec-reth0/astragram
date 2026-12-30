@@ -163,9 +163,20 @@ public class AstraGiftCatalog {
         return AstraStrings.t("Подарок", "Gift").equals(gift.title);
     }
 
+    private static final java.util.Set<Long> own = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * A sticker of the app's own has no preview to show while Telegram prepares its frames (it does so on all but the
+     * fastest phones), so it is drawn from the first frame on.
+     */
+    public static boolean isOwn(org.telegram.messenger.ImageLocation location) {
+        return location != null && location.document != null && own.contains(location.document.id);
+    }
+
     /** A sticker of a file of the app's own: put where the loader looks for a loaded one. */
     private static TLRPC.Document document(int account, long id, String asset, byte[] bytes) {
         TLRPC.TL_document document = new TLRPC.TL_document();
+        own.add(id);
         document.id = id;
         document.dc_id = 2;
         document.file_reference = new byte[0];

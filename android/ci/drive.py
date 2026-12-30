@@ -522,7 +522,7 @@ MONEY = [
     screen('gram', 'gram', '25', 1), screen('ogram', 'gram_telegram'),
     screen('send:%d' % ALICE, 'gram_send'),
     screen('shop:%d' % ALICE, 'shop', None, 1, 15), screen('oshop:%d' % ALICE, 'shop_telegram', None, 1), screen('shop:0', 'shop_self', None, 0, 15),
-    screen('osend:%d' % ALICE, 'gift_buy_telegram'),
+    screen('osend:%d' % ALICE, 'gift_buy_telegram', None, 0, 9),
     screen('gift:990000100:0', 'gift_unique', None, 1), screen('ogift:990000100:0', 'gift_unique_telegram', None, 1),
     screen('gift:990000100:1', 'gift_plain'), screen('ogift:990000100:1', 'gift_plain_telegram'),
     screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ((540, 2245), (540, 2245), (540, 2245))),
