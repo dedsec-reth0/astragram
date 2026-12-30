@@ -469,6 +469,8 @@ MONEY = [
     screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ('^(Улучшить|Upgrade).*', '^(Улучшить|Upgrade).*')),
     screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:1' % ALICE, 'gift_alice_unique'),
     screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1),
+    screen('profile:0', 'own_username', None, 0, 5, ('@astra_star',)), screen('profile:0', 'own_number', None, 0, 5, ('888 0123',)),
+    screen('profile:%d' % ALICE, 'alice_rating', None, 0, 5, ('^(Уровень|Level) 17',)), screen('profile:%d' % ALICE, 'alice_username', None, 0, 5, ('^@alisa[^_]*$',)),
 ]
 
 
