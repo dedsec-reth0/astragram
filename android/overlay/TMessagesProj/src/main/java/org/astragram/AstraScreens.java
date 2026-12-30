@@ -16,6 +16,10 @@ public class AstraScreens {
     }
 
     static void fillRootExtras(ArrayList<UItem> items, int account) {
+        if (AstraPlus.isOffered(account)) {
+            items.add(AstraSettingsActivity.root(1019, IconBackgroundColors.PURPLE, R.drawable.msg_premium_liststar, "AstraGram Plus", AstraPlus.isActive(account) ? AstraStrings.t("Включён", "On") : ""));
+        }
+        items.add(AstraSettingsActivity.root(1020, IconBackgroundColors.GREEN, R.drawable.msg_search, AstraStrings.askChats(), ""));
         items.add(AstraSettingsActivity.root(1021, IconBackgroundColors.ORANGE, R.drawable.msg_reactions, AstraStrings.pageStreaks(), AstraSettingsActivity.count(AstraStreaks.all(account).size())));
         items.add(AstraSettingsActivity.root(1022, IconBackgroundColors.PURPLE, R.drawable.msg_premium_liststar, AstraStrings.t("Магазин подарков", "Gift Shop"), "⭐️ " + AstraOwn.grouped(AstraOwn.stars(account))));
         items.add(AstraSettingsActivity.root(1025, IconBackgroundColors.BLUE, R.drawable.menu_cashtag, "Money", AstraOwn.grams(AstraOwn.number(account, "wallet"))));
@@ -53,6 +57,7 @@ public class AstraScreens {
         items.add(UItem.asButton(101, AstraStrings.aiSettings(), AstraAI.hasOwnKey() ? AstraConfig.aiModel : AstraStrings.aiFree()));
         items.add(UItem.asButton(102, AstraStrings.templates(), AstraSettingsActivity.count(AstraConfig.messageTemplates.size())));
         items.add(UItem.asButton(103, AstraStrings.keywordAlerts(), AstraSettingsActivity.count(AstraConfig.keywordAlerts.size())));
+        items.add(UItem.asButton(194, AstraStrings.bulkSave(), ""));
         items.add(UItem.asButton(7010, AstraStrings.t("Саундпад", "Soundpad"), ""));
         items.add(UItem.asShadow(null));
     }
@@ -62,8 +67,53 @@ public class AstraScreens {
         items.add(UItem.asShadow(null));
     }
 
+    /** Ask This Chat, from a chat's menu or its profile. */
+    public static void askChat(BaseFragment from, long dialog) {
+        from.presentFragment(new AstraAskPage(dialog));
+    }
+
+    public static void bulkSave(BaseFragment from, long dialog) {
+        from.presentFragment(new AstraBulkSave(dialog));
+    }
+
+    public static void giftPlus(BaseFragment from, long user) {
+        org.telegram.tgnet.TLRPC.User person = from.getMessagesController().getUser(user);
+        if (person != null) {
+            AstraPlusGift.open(from, person);
+        }
+    }
+
+    public static boolean isPlusOffered(int account) {
+        return AstraPlus.isOffered(account);
+    }
+
+    interface DialogCallback {
+        void run(long dialog);
+    }
+
+    static void pickChat(BaseFragment from, DialogCallback callback) {
+        android.os.Bundle args = new android.os.Bundle();
+        args.putBoolean("onlySelect", true);
+        args.putBoolean("checkCanWrite", false);
+        args.putInt("dialogsType", org.telegram.ui.DialogsActivity.DIALOGS_TYPE_DEFAULT);
+        org.telegram.ui.DialogsActivity picker = new org.telegram.ui.DialogsActivity(args);
+        picker.setDelegate((fragment, dids, message, param, notify, scheduleDate, repeat, topics) -> {
+            if (dids.isEmpty()) {
+                return false;
+            }
+            long dialog = dids.get(0).dialogId;
+            fragment.finishFragment();
+            org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> callback.run(dialog), 300);
+            return true;
+        });
+        from.presentFragment(picker);
+    }
+
     static void open(BaseFragment from, int id) {
         switch (id) {
+            case 1019: from.presentFragment(new AstraPlusPage()); break;
+            case 1020: from.presentFragment(new AstraAskPage(0)); break;
+            case 194: pickChat(from, dialog -> from.presentFragment(new AstraBulkSave(dialog))); break;
             case 1022: AstraGiftShop.open(from, 0); break;
             case 1025: from.presentFragment(new AstraMoney()); break;
             case 81: AstraApiKeysActivity.open(from.getParentActivity()); break;
@@ -94,6 +144,21 @@ public class AstraScreens {
                 break;
             case "dedsecSilence":
                 AstraDedsecSilence.sync();
+                break;
+            case "astraBadge":
+                AstraBadges.sync();
+                redrawChats();
+                break;
+            case "localPremium":
+                AstraGifts.changed();
+                for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+                    if (UserConfig.getInstance(account).isClientActivated()) {
+                        AstraGifts.sendProfile(account);
+                    }
+                }
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.premiumStatusChangedGlobal);
+                NotificationCenter.getInstance(from.getCurrentAccount()).postNotificationName(NotificationCenter.currentUserPremiumStatusChanged);
+                redrawChats();
                 break;
             case "backgroundNotifications":
                 org.telegram.messenger.ApplicationLoader.startPushService();

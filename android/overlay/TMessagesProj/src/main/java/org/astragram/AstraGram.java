@@ -19,6 +19,7 @@ public class AstraGram {
             AstraOnlineAlerts.start();
             AstraStreaks.start();
             AstraGifts.start();
+            AstraLocalBusiness.start();
         }, 1000);
     }
 

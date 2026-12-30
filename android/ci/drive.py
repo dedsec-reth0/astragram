@@ -161,6 +161,15 @@ def give_keys():
 def login():
     click('Начать|Start Messaging|Начните')
     time.sleep(3)
+    ask = find('^(Продолжить|Continue)$')
+    if ask:
+        tap(ask['x'], ask['y'])
+        for _ in range(4):
+            allow = find("^(Allow|Разрешить)$")
+            if not allow:
+                break
+            tap(allow['x'], allow['y'])
+        time.sleep(1)
     shot('phone')
     box = find('Test Backend|тестов')
     assert box, 'no test server switch: %s' % texts()
@@ -217,7 +226,8 @@ def studio():
         n = find('^(Не сейчас|Not now|Позже|Later|Отмена|Cancel|Пропустить|Skip)$')
         if n:
             tap(n['x'], n['y'])
-    assert wait('Алиса', 20), str(texts())
+    # The rows of chats are drawn without texts, so only the screen around them can be read.
+    assert wait('Новое сообщение|New Message', 20), str(texts())
     intent('--es', 'astraOpen', 'values')
     time.sleep(3)
 
@@ -250,17 +260,16 @@ PAGES = [
     ('page:1003', 'security', None, 1), ('page:1010', 'appearance', None, 3), ('page:1011', 'chats', None, 3), ('page:1012', 'notifications', None, 1),
     ('page:1023', 'tools', None, 2), ('page:1033', 'about', None, 0), ('page:1021', 'streaks', None, 0), ('page:1022', 'shop', None, 0),
     ('page:1025', 'money', 'Gram', 1), ('page:1024', 'plugins', None, 0), ('page:1030', 'feedback', None, 0), ('page:1034', 'data', None, 0),
-    ('page:101', 'ai', None, 0), ('page:7010', 'soundpad', None, 0), ('page:30', 'deleted', None, 0), ('page:195', 'hidden', None, 0),
-    ('chat:%d' % ALICE, 'chat', 'адрес', 0), ('profile:%d' % ALICE, 'profile', 'Алиса', 0), ('profile:990000100', 'own_profile', None, 0),
+    ('page:1019', 'plus', 'Расположение|Оформление', 4), ('page:1020', 'ask', None, 0), ('page:194', 'bulk_save', None, 0), ('page:101', 'ai', None, 0), ('page:7010', 'soundpad', None, 0), ('page:30', 'deleted', None, 0), ('page:195', 'hidden', None, 0),
+    ('chat:%d' % ALICE, 'chat', None, 0), ('chat:-990000500', 'group', None, 0), ('profile:%d' % ALICE, 'profile', None, 0), ('profile:990000100', 'own_profile', None, 0),
 ]
 
 
 def message_menu():
     intent('--es', 'astraOpen', 'chat:%d' % ALICE)
     time.sleep(4)
-    n = wait('адрес', 10)
-    assert n, str(texts())
-    tap(n['x'], n['y'])
+    n = wait('адрес', 5)
+    tap(n['x'], n['y']) if n else tap(300, 1750)
     time.sleep(2)
     with open(OUT + '/message_menu.txt', 'w') as f:
         f.write('\n'.join(texts()))

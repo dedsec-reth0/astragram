@@ -111,6 +111,9 @@ public class AstraGhost {
                 // timer does not send either of the two: AstraGram sends "offline" when something showed the account.
                 return AstraConfig.hideOnlineStatus && answer(onComplete, onCompleteTimestamp, new TLRPC.TL_boolTrue(), null);
             }
+            if (AstraLocalPremium.intercept(account, object, onComplete, onCompleteTimestamp)) {
+                return true;
+            }
             if (isHidden(object)) {
                 TLRPC.TL_error error = new TLRPC.TL_error();
                 error.code = -2000;
@@ -123,7 +126,15 @@ public class AstraGhost {
         return false;
     }
 
-    private static boolean answer(RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, TLObject response, TLRPC.TL_error error) {
+    public static void received(int account, TLObject request, TLObject response) {
+        try {
+            AstraLocalPremium.received(account, request, response);
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+    }
+
+    static boolean answer(RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, TLObject response, TLRPC.TL_error error) {
         Utilities.stageQueue.postRunnable(() -> {
             if (onComplete != null) {
                 onComplete.run(response, error);

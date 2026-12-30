@@ -52,6 +52,16 @@ public class AstraLooks {
             }
         }
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            JSONObject look = AstraLocalPremium.look(account);
+            if (look != null) {
+                long id = UserConfig.getInstance(account).getClientUserId();
+                looks.put(id, look);
+                if (look.has("status") && (look.optLong("statusUntil") == 0 || look.optLong("statusUntil") > AstraOwn.now())) {
+                    result.put(id, emoji(look.optLong("status")));
+                }
+            }
+        }
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
             if (!UserConfig.getInstance(account).isClientActivated()) {
                 continue;
             }
@@ -110,6 +120,11 @@ public class AstraLooks {
         return status == null ? user.emoji_status : status;
     }
 
+    /** Local Premium, this account's own or that of somebody whose AstraGram shared it. */
+    public static boolean looksPremium(int account, TLRPC.User user) {
+        return premium.containsKey(user.id) && (user.id != UserConfig.getInstance(account).getClientUserId() || AstraLocalPremium.is(account));
+    }
+
     /** nameColor, backgroundEmoji, profileColor or profileBackgroundEmoji of a Local Premium look; `value` without one. */
     public static long premium(TLRPC.User user, String key, long value) {
         JSONObject look = user == null ? null : premium.get(user.id);
@@ -123,17 +138,8 @@ public class AstraLooks {
         if (userId <= 0 || name == null) {
             return name;
         }
-        SpannableStringBuilder result = null;
         JSONObject plus = AstraPlus.look(account, userId);
-        JSONArray colors = plus == null ? null : plus.optJSONArray("name");
-        if (colors != null && colors.length() > 1) {
-            int[] values = new int[colors.length()];
-            for (int i = 0; i < values.length; i++) {
-                values[i] = 0xff000000 | colors.optInt(i);
-            }
-            result = new SpannableStringBuilder(name);
-            result.setSpan(new Gradient(values, name.toString()), 0, name.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
+        SpannableStringBuilder result = colored(name, plus);
         String check = AstraOwn.nameSuffix(account, userId);
         if (!check.isEmpty()) {
             result = result == null ? new SpannableStringBuilder(name) : result;
@@ -143,6 +149,30 @@ public class AstraLooks {
             result = badge(result == null ? new SpannableStringBuilder(name) : result, true);
         } else if (AstraBadges.has(userId)) {
             result = badge(result == null ? new SpannableStringBuilder(name) : result, false);
+        }
+        return result == null ? name : result;
+    }
+
+    /** The name in the colours of a look; null without them. */
+    private static SpannableStringBuilder colored(CharSequence name, JSONObject plus) {
+        JSONArray colors = plus == null ? null : plus.optJSONArray("name");
+        if (colors == null || colors.length() < 2) {
+            return null;
+        }
+        int[] values = new int[colors.length()];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = 0xff000000 | colors.optInt(i);
+        }
+        SpannableStringBuilder result = new SpannableStringBuilder(name);
+        result.setSpan(new Gradient(values, name.toString()), 0, name.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return result;
+    }
+
+    /** The name as somebody with this look has it. */
+    static CharSequence dressed(CharSequence name, JSONObject plus) {
+        SpannableStringBuilder result = colored(name, plus);
+        if ("plus".equals(plus.optString("badge"))) {
+            result = badge(result == null ? new SpannableStringBuilder(name) : result, true);
         }
         return result == null ? name : result;
     }

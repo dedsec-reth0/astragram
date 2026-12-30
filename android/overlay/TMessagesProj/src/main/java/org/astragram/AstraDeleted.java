@@ -59,6 +59,12 @@ public class AstraDeleted {
         }
 
         @Override
+        public void onOpen(SQLiteDatabase db) {
+            AstraReveal.createTable(db);
+            AstraAskReader.createTable(db);
+        }
+
+        @Override
         public void onConfigure(SQLiteDatabase db) {
             db.enableWriteAheadLogging();
         }
@@ -110,6 +116,34 @@ public class AstraDeleted {
         } catch (Throwable e) {
             FileLog.e(e);
         }
+    }
+
+    interface Work {
+        void run(SQLiteDatabase db);
+    }
+
+    /** Work with the database, off the main thread. */
+    static void run(Work work) {
+        queue.postRunnable(() -> {
+            try {
+                work.run(db());
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
+    /** The messages a chat shows as deleted or can show with their earlier text. */
+    static synchronized HashSet<Integer> hiddenIds(int account, long dialogId) {
+        ensureLoaded();
+        HashSet<Integer> result = new HashSet<>(keptIn(user(account), dialogId).keySet());
+        String prefix = dialogId + "_";
+        for (String each : previousOf(user(account)).keySet()) {
+            if (each.startsWith(prefix)) {
+                result.add(Integer.parseInt(each.substring(prefix.length())));
+            }
+        }
+        return result;
     }
 
     public static void init() {
@@ -345,6 +379,17 @@ public class AstraDeleted {
                 }
             });
             notifyChanged(account, changed);
+            HashMap<Long, HashSet<Integer>> chats = new HashMap<>();
+            for (Stored item : saved) {
+                HashSet<Integer> ids = chats.get(item.dialogId);
+                if (ids == null) {
+                    chats.put(item.dialogId, ids = new HashSet<>());
+                }
+                ids.add(item.mid);
+            }
+            for (HashMap.Entry<Long, HashSet<Integer>> each : chats.entrySet()) {
+                AstraReveal.onDeleted(account, each.getKey(), each.getValue());
+            }
             for (Stored item : saved) {
                 AstraKeptMedia.keep(account, item.message);
             }

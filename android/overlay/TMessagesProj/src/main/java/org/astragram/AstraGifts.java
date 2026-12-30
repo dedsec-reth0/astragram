@@ -458,7 +458,6 @@ public class AstraGifts {
             put(body, "check", check);
         }
         AstraOwn.addTo(account, body);
-        AstraPlus.addTo(account, body);
         AstraBot.request(account, "/api/gifts", body, (object, status) -> {
             if (object != null && self(account) == user) {
                 if (list.equals(String.valueOf(state(account).optJSONArray("mine")))) {

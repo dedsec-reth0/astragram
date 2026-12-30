@@ -139,6 +139,7 @@ public class AstraOwn {
         long user = user(account);
         JSONObject values = values(account);
         try {
+            body.put("premiumLook", AstraLocalPremium.shared(account));
             if (values.has("rating")) {
                 body.put("rating", values.optInt("rating"));
             } else if (prefs().getBoolean("ratingSent" + user, false)) {
