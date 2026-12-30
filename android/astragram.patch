@@ -2733,7 +2733,7 @@ index ffa7f55..523d533 100644
              if (glassRadius != radius) {
                  glassRadius = radius;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
-index 08f09ab..5281441 100644
+index 08f09ab..0167696 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
 @@ -1665,7 +1665,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
@@ -2741,7 +2741,7 @@ index 08f09ab..5281441 100644
          } else if (main_tab instanceof TLRPC.TL_profileTabPosts && (userInfo != null && userInfo.stories_pinned_available || chatInfo != null && chatInfo.stories_pinned_available || isStoriesView())) {
              this.initialTab = TAB_STORIES;
 -        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
-+        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (org.astragram.AstraGifts.has(profileActivity.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
++        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (org.astragram.AstraGifts.has(parent.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
              this.initialTab = TAB_GIFTS;
          } else if (main_tab instanceof TLRPC.TL_profileTabFiles && (hasMedia[1] == -1 || hasMedia[1] > 0)) {
              this.initialTab = TAB_FILES;
@@ -2750,7 +2750,7 @@ index 08f09ab..5281441 100644
          } else if (userInfo != null && userInfo.stories_pinned_available || chatInfo != null && chatInfo.stories_pinned_available || isStoriesView()) {
              this.initialTab = getInitialTab();
 -        } else if (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
-+        } else if (org.astragram.AstraGifts.has(profileActivity.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
++        } else if (org.astragram.AstraGifts.has(parent.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
              this.initialTab = TAB_GIFTS;
          } else if (initialTab != -1 && topicId == 0) {
              this.initialTab = initialTab;
@@ -2853,6 +2853,20 @@ index 456376c..c8783b2 100644
              return false;
          }
          return mc.transcribeAudioTrialCooldownUntil != 0 && cc.getCurrentTime() <= mc.transcribeAudioTrialCooldownUntil && mc.transcribeAudioTrialCurrentNumber <= 0;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalFragment.java
+index aa3938c..ea8b82a 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalFragment.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalFragment.java
+@@ -47,7 +47,8 @@ public abstract class UniversalFragment extends BaseFragment {
+             simpleActionBar.setActionBarMenuOnItemClick(onItemClick);
+         } else {
+             actionBar.setBackButtonDrawable(new BackDrawable(false));
+-            actionBar.setAllowOverlayTitle(true);
++            // AstraGram's pages keep their own names while the app is connecting.
++            actionBar.setAllowOverlayTitle(!getClass().getName().startsWith("org.astragram."));
+             actionBar.setTitle(getTitle());
+             actionBar.setActionBarMenuOnItemClick(onItemClick);
+         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 index c986ae7..fa6046c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java

@@ -203,7 +203,7 @@ def login():
             tap(allow['x'], allow['y'])
         time.sleep(1)
     shot('phone')
-    box = find('Test Backend|тестов')
+    box = find('Test Backend|тестов|Тестировать backend')
     assert box, 'no test server switch: %s' % texts()
     if not box['checked']:
         tap(box['x'], box['y'])
@@ -243,6 +243,11 @@ def login():
         if n:
             tap(n['x'], n['y'])
     assert wait('Чаты|Chats', 20), str(texts())
+    shot('logged-in')
+    # The account must outlive a restart of the app.
+    shell('am force-stop ' + APP)
+    launch(10)
+    assert wait('Чаты|Chats', 20), 'after a restart: %s' % texts()
 
 
 def intent(*extras):
@@ -264,7 +269,7 @@ def studio():
     time.sleep(3)
 
 
-def show(what, name, expect=None, scrolls=0, seconds=4):
+def show(what, name, expect=None, scrolls=0, seconds=4, restart=True):
     """Opens a screen of the offline account, takes its screenshots and goes back to the chats."""
     def body():
         intent('--es', 'astraOpen', what)
@@ -280,6 +285,9 @@ def show(what, name, expect=None, scrolls=0, seconds=4):
             time.sleep(1)
     body.__name__ = name
     ok = step(body)
+    if not restart:
+        back()
+        return ok
     shell('am force-stop ' + APP)
     intent('--ez', 'astraStudio', 'true')
     time.sleep(5)
@@ -353,6 +361,7 @@ def reveal():
 
 
 def dot_commands():
+    opened('chat:990000002')
     typed('.')
     save_texts('dot')
     assert find('plugins|Плагины'), str(texts()[:40])
@@ -429,6 +438,9 @@ def money_flow():
 
 FEATURES = [ghost_button, deleted_and_edited, reveal, message_menu, dot_commands, calculator, double_bottom, attach_menu, video_note, confirm_voice, soundpad, money_flow]
 
+ONLINE = [('page:1022', 'shop_online', None, 1, 15), ('page:1021', 'streaks_online', None, 0), ('page:1023', 'tools_online', None, 0), ('page:7010', 'soundpad_online', None, 0),
+          ('page:1025', 'money_online', None, 0), ('profile:0', 'own_profile_online', None, 1)]
+
 LOOKS = [
     ('frame', '{"frame":"galaxy","background":"night","effect":"snow","name":[16766720,16752640],"badge":"plus"}'),
     ('only_name', '{"background":"ocean","layout":{"avatar":"none","gifts":"none","entrance":"type"}}'),
@@ -465,7 +477,9 @@ def run(part):
     if step(give_keys):
         if part == 'login':
             shell('pm grant %s android.permission.POST_NOTIFICATIONS' % APP)
-            step(login)
+            if step(login):
+                for page in ONLINE:
+                    show(*page, restart=False)
         elif step(studio):
             if part == 'screens':
                 for page in PAGES:

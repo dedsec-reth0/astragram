@@ -35,14 +35,6 @@ public abstract class AstraPage extends UniversalFragment {
     }
 
     @Override
-    public android.view.View createView(android.content.Context context) {
-        android.view.View view = super.createView(context);
-        // The page's own name stays while the app is connecting.
-        actionBar.setAllowOverlayTitle(false);
-        return view;
-    }
-
-    @Override
     public void onResume() {
         super.onResume();
         update();

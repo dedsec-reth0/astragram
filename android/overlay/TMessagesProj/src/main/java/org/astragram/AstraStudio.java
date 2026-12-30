@@ -166,7 +166,8 @@ public class AstraStudio {
             if (what.startsWith("chat:")) {
                 last.presentFragment(ChatActivity.of(Long.parseLong(what.substring(5))));
             } else if (what.startsWith("profile:")) {
-                last.presentFragment(ProfileActivity.of(Long.parseLong(what.substring(8))));
+                long person = Long.parseLong(what.substring(8));
+                last.presentFragment(ProfileActivity.of(person == 0 ? UserConfig.getInstance(account).getClientUserId() : person));
             } else if (what.equals("settings")) {
                 AstraScreens.openSettings(last);
             } else if (what.equals("values")) {
@@ -197,7 +198,7 @@ public class AstraStudio {
                 String[] parts = what.split(":", 4);
                 long person = Long.parseLong(parts[1]);
                 TL_update.TL_updateEditMessage update = new TL_update.TL_updateEditMessage();
-                update.message = message(Integer.parseInt(parts[2]), person, person, parts[3], (int) (System.currentTimeMillis() / 1000) - 3600);
+                update.message = message(Integer.parseInt(parts[2]), person, person, parts[3], MessagesStorage.getInstance(account).getMessage(person, Integer.parseInt(parts[2])).date);
                 update.message.edit_date = (int) (System.currentTimeMillis() / 1000);
                 update.message.flags |= TLRPC.MESSAGE_FLAG_EDITED;
                 update(account, update);
