@@ -2583,6 +2583,14 @@ private final class GiftViewSheetContent: CombinedComponent {
                 if customAction.upgrade != nil, case .unique = arguments.gift {
                     menu = customAction.menuAfterUpgrade
                 }
+                if case let .unique(gift) = arguments.gift, !gift.attributes.contains(where: { attribute in
+                    if case .originalInfo = attribute {
+                        return true
+                    }
+                    return false
+                }) {
+                    menu.removeAll(where: { $0.icon == "Chat/Context Menu/Clear" })
+                }
                 let items: [ContextMenuItem] = menu.map { item in
                     return .action(ContextMenuActionItem(text: item.title, textColor: item.isDestructive ? .destructive : .primary, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: item.icon), color: item.isDestructive ? theme.contextMenu.destructiveColor : theme.contextMenu.primaryColor)

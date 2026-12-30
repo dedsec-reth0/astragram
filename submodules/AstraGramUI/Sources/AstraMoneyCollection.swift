@@ -129,7 +129,7 @@ enum AstraCardGifts {
         AstraCardGifts.changed.set(0)
     }
 
-    /// The list with the gift on the card (on the free place farthest from the others), or nil when the card is full.
+    /// The list with the gift on the card (on a free place), or nil when the card is full.
     static func adding(_ ref: String, isColor: Bool, to gifts: [AstraCardGift]) -> [AstraCardGift]? {
         var gifts = gifts
         if isColor {
@@ -142,15 +142,12 @@ enum AstraCardGifts {
         guard gifts.count < AstraCardGifts.limit else {
             return nil
         }
-        // Between the balance, the name and the link, which stand along the card's edges.
-        let places: [(x: Double, y: Double)] = [(0.72, 0.34), (0.60, 0.70), (0.80, 0.68), (0.40, 0.66), (0.54, 0.30), (0.22, 0.70), (0.70, 0.52), (0.50, 0.52), (0.30, 0.50), (0.84, 0.48)]
+        // Clear of the balance, the QR code, the name and the link; the later places are for a full card.
+        let places: [(x: Double, y: Double)] = [(0.50, 0.58), (0.80, 0.18), (0.28, 0.58), (0.62, 0.85), (0.12, 0.58), (0.39, 0.60), (0.78, 0.88), (0.64, 0.20), (0.20, 0.60), (0.50, 0.22)]
         func distance(_ place: (x: Double, y: Double)) -> Double {
             return gifts.map { hypot($0.x - place.x, ($0.y - place.y) * 220.0 / 370.0) }.min() ?? 1.0
         }
-        var best = places[0]
-        for place in places where distance(place) > distance(best) + 0.0001 {
-            best = place
-        }
+        let best = places.first(where: { distance($0) > 0.18 }) ?? places.max(by: { distance($0) < distance($1) }) ?? (0.5, 0.58)
         let angle = gifts.count % 2 == 0 ? 0.14 : -0.12
         gifts.append(AstraCardGift(ref: ref, x: best.x, y: best.y, angle: angle, scale: 0.9, isColor: isColor))
         return gifts

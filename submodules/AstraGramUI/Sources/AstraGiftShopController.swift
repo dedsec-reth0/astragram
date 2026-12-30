@@ -383,6 +383,9 @@ public func astraOpenGiftShop(context: AccountContext, giftTo: EnginePeer? = nil
 /// The action of a visual gift's screen: on one's own profile, a menu with what Telegram's own gifts can do (upgrade,
 /// wear, pin, hide, pass on, remove); on someone else's, giving them a gift. `push` shows a screen (picking whom to pass
 /// the gift to), `open` the gift's screen again (after an upgrade, to show what it became).
+/// "Remove Description" among the menu's items.
+public let astraRemoveDetailsIcon = "Chat/Context Menu/Clear"
+
 public struct AstraVisualGiftAction {
     public let title: String
     public let action: () -> Void
@@ -552,8 +555,9 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                 astraShareGift(context: context, ref: entry.ref)
             })
         ]
-        if AstraVisualGifts.keepsOriginalInfo(accountPeerId: accountPeerId, ref: entry.ref) {
-            upgradedItems.append((strings.Gift_RemoveDetails_Title, "Chat/Context Menu/Clear", false, later {
+        // An upgrade on the gift's screen decides it: the screen drops this item when the upgraded gift has no such line.
+        if entry.meta.unique == nil || AstraVisualGifts.keepsOriginalInfo(accountPeerId: accountPeerId, ref: entry.ref) {
+            upgradedItems.append((strings.Gift_RemoveDetails_Title, astraRemoveDetailsIcon, false, later {
                 astraConfirm(context: context, title: strings.Gift_RemoveDetails_Title, text: strings.Gift_RemoveDetails_Text, action: strings.Common_Delete, confirmed: {
                     AstraVisualGifts.setKeepsOriginalInfo(accountPeerId: accountPeerId, ref: entry.ref, keeps: false)
                     astraGiftToast(context: context, item: item, strings.Gift_RemoveDetails_Success(astraGiftName(item.gift)).string)
@@ -1023,10 +1027,9 @@ private func astraWearVisualGift(context: AccountContext, entry: AstraVisualGift
             return
         }
         AstraHaptics.success()
-        // What people without AstraGram see is the account's own Telegram status, set apart from the gift.
         astraToast(context: context, isRussian
-            ? "Подарок теперь рядом с вашим именем. В обычном Telegram остаётся ваш прежний статус"
-            : "The gift is now beside your name. The regular Telegram app keeps showing your own status")
+            ? "Подарок теперь рядом с вашим именем"
+            : "The gift is now beside your name")
     })
 }
 

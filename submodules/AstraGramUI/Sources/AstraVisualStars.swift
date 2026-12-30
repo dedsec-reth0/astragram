@@ -178,6 +178,7 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         // The list holds each gift once; more of a kind are kept on the server.
         let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId)
         if !ids.contains(gift.id) {
+            AstraVisualGifts.forgetGone(accountPeerId: accountPeerId, gift: gift.id)
             AstraVisualGifts.setMine(context: context, ids: ids + [gift.id], completion: { _ in })
             astraNoteStars(.bought, gift.price, gift: gift.title, giftId: gift.id, accountPeerId: accountPeerId)
             AstraHaptics.success()

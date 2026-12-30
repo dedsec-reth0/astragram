@@ -69,6 +69,8 @@ public enum AstraVisualGifts {
         public var date: Int32
         public var received: AstraReceivedGift?
         public var meta: AstraGiftMeta = AstraGiftMeta()
+        /// The own upgraded gift still shows who gave it, when and with what words; here so that a change redraws the lists.
+        public var keepsOriginalInfo = false
 
         /// How the server names this gift on its owner's profile.
         public var ref: String {
@@ -326,7 +328,14 @@ public enum AstraVisualGifts {
     public static func entriesSignal(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id) -> Signal<[Entry], NoError> {
         return AstraVisualGifts.changedPromise.get()
         |> map { _ -> [Entry] in
-            return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId)
+            var entries = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId)
+            if peerId == accountPeerId {
+                let refs = Set(UserDefaults.standard.stringArray(forKey: AstraVisualGifts.originalInfoKey(accountPeerId)) ?? [])
+                for index in entries.indices {
+                    entries[index].keepsOriginalInfo = refs.contains(entries[index].ref)
+                }
+            }
+            return entries
         }
         |> distinctUntilChanged
     }
@@ -361,6 +370,17 @@ public enum AstraVisualGifts {
                 })
             }
         })
+    }
+
+    /// A gift bought anew is not the one of the same kind that was given away: neither its date nor its words.
+    static func forgetGone(accountPeerId: EnginePeer.Id, gift: Int64) {
+        guard !AstraVisualGifts.mine(accountPeerId: accountPeerId).contains(gift) else {
+            return
+        }
+        var dates = AstraVisualGifts.mineDates(accountPeerId: accountPeerId)
+        dates["\(gift)"] = nil
+        UserDefaults.standard.set(dates.mapValues { NSNumber(value: $0) }, forKey: AstraVisualGifts.mineDatesKey(accountPeerId))
+        AstraVisualGifts.setKeepsOriginalInfo(accountPeerId: accountPeerId, ref: "o\(gift)", keeps: false)
     }
 
     /// Takes one of the account's own gifts off its profile.

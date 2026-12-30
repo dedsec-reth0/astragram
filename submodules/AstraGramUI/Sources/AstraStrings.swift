@@ -880,7 +880,7 @@ public struct AstraStrings {
     public var plusFirstText: String { t("Этот аккаунт пользовался AstraGram ещё до запуска Plus. Купить эту надпись нельзя", "This account used AstraGram before Plus was launched. This can't be bought") }
 
     // The Money screen.
-    public var money: String { "Money" }
+    public var money: String { t("Деньги", "Money") }
     public var moneyTopUp: String { t("Пополнить", "Add Funds") }
     public var moneyToppedUp: String { t("Пополнение", "Top-up") }
     public var moneySend: String { t("Отправить", "Send") }
