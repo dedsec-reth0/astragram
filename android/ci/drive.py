@@ -569,8 +569,11 @@ def chat_cards():
     opened('chat:%d' % ALICE, 6)
     n = find('За кофе|Перевод')
     tap(n['x'], n['y']) if n else tap(540, 1300)
-    time.sleep(4)
+    # The sheet opens late on a slow emulator, and its gift is drawn after it.
+    assert wait('^Владелец$|^Комментарий$|^Стоимость$|^Сервис$', 20), 'the card in the chat opened nothing'
+    time.sleep(6)
     save_texts('card_receipt')
+    shot('card_receipt')
 
 
 ONLINE = [('page:1022', 'shop_online', None, 1, 15), ('page:1021', 'streaks_online', None, 0), ('page:1023', 'tools_online', None, 0), ('page:7010', 'soundpad_online', None, 0),
