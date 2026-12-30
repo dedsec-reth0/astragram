@@ -27,7 +27,7 @@ def shot(name):
 
 
 def nodes():
-    for _ in range(4):
+    for _ in range(6):
         shell('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml')
         text = adb('exec-out', 'cat', '/sdcard/u.xml').decode('utf-8', 'replace')
         try:
@@ -41,6 +41,12 @@ def nodes():
             x1, y1, x2, y2 = map(int, re.findall(r'\d+', n.get('bounds')))
             found.append(dict(text=label, desc=n.get('content-desc') or '', cls=n.get('class'), x=(x1 + x2) // 2, y=(y1 + y2) // 2,
                               box=(x1, y1, x2, y2), checked=n.get('checked') == 'true'))
+        # The emulator's own apps hang while it warms up.
+        if any(n['text'] == 'Wait' for n in found) and any("isn't responding" in n['text'] for n in found):
+            wait_button = [n for n in found if n['text'] == 'Wait'][0]
+            shell('input tap %d %d' % (wait_button['x'], wait_button['y']))
+            time.sleep(2)
+            continue
         return found
     return []
 
@@ -198,10 +204,79 @@ def login():
     assert wait('Чаты|Chats', 20), str(texts())
 
 
+def intent(*extras):
+    shell('am start -n %s/org.telegram.ui.LaunchActivity %s' % (APP, ' '.join(extras)))
+
+
+def studio():
+    """The offline account with made-up chats (AstraStudio): every screen can be looked at without a server."""
+    shell('am force-stop ' + APP)
+    intent('--ez', 'astraStudio', 'true')
+    time.sleep(14)
+    for _ in range(3):
+        n = find('^(Не сейчас|Not now|Позже|Later|Отмена|Cancel|Пропустить|Skip)$')
+        if n:
+            tap(n['x'], n['y'])
+    assert wait('Алиса', 20), str(texts())
+    intent('--es', 'astraOpen', 'values')
+    time.sleep(3)
+
+
+def show(what, name, expect=None, scrolls=0, seconds=4):
+    """Opens a screen of the offline account, takes its screenshots and goes back to the chats."""
+    def body():
+        intent('--es', 'astraOpen', what)
+        time.sleep(seconds)
+        found = texts()
+        with open('%s/%s.txt' % (OUT, name), 'w') as f:
+            f.write('\n'.join(found))
+        if expect:
+            assert find(expect), 'no "%s": %s' % (expect, found[:40])
+        for i in range(scrolls):
+            shot(name)
+            shell('input swipe 540 1900 540 500 400')
+            time.sleep(1)
+    body.__name__ = name
+    ok = step(body)
+    shell('am force-stop ' + APP)
+    intent('--ez', 'astraStudio', 'true')
+    time.sleep(5)
+    return ok
+
+
+ALICE = 990000001
+PAGES = [
+    ('settings', 'astragram', 'Призрак', 1), ('page:1000', 'ghost', None, 1), ('page:1001', 'history', None, 1), ('page:1002', 'privacy', None, 1),
+    ('page:1003', 'security', None, 1), ('page:1010', 'appearance', None, 3), ('page:1011', 'chats', None, 3), ('page:1012', 'notifications', None, 1),
+    ('page:1023', 'tools', None, 2), ('page:1033', 'about', None, 0), ('page:1021', 'streaks', None, 0), ('page:1022', 'shop', None, 0),
+    ('page:1025', 'money', 'Gram', 1), ('page:1024', 'plugins', None, 0), ('page:1030', 'feedback', None, 0), ('page:1034', 'data', None, 0),
+    ('page:101', 'ai', None, 0), ('page:7010', 'soundpad', None, 0), ('page:30', 'deleted', None, 0), ('page:195', 'hidden', None, 0),
+    ('chat:%d' % ALICE, 'chat', 'адрес', 0), ('profile:%d' % ALICE, 'profile', 'Алиса', 0), ('profile:990000100', 'own_profile', None, 0),
+]
+
+
+def message_menu():
+    intent('--es', 'astraOpen', 'chat:%d' % ALICE)
+    time.sleep(4)
+    n = wait('адрес', 10)
+    assert n, str(texts())
+    tap(n['x'], n['y'])
+    time.sleep(2)
+    with open(OUT + '/message_menu.txt', 'w') as f:
+        f.write('\n'.join(texts()))
+
+
 def run():
     step(keys_screen)
     if step(give_keys):
-        step(login)
+        if step(studio):
+            for page in PAGES:
+                show(*page)
+            step(message_menu)
+        shell('pm clear ' + APP)
+        shell('pm grant %s android.permission.POST_NOTIFICATIONS' % APP)
+        if step(give_keys):
+            step(login)
     print('\n'.join('%s %s %s' % ('PASS' if ok else 'FAIL', name, note) for ok, name, note in results))
     with open(OUT + '/results.txt', 'w') as f:
         f.write('\n'.join('%s %s %s' % ('PASS' if ok else 'FAIL', name, note) for ok, name, note in results))

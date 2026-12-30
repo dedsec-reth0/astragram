@@ -2226,7 +2226,7 @@ index 9f8f097..c1fd05c 100644
                  return bm;
              }, 22);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
-index 52638cf..b4089ae 100644
+index 52638cf..2aba4ec 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 @@ -402,6 +402,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
@@ -2244,7 +2244,15 @@ index 52638cf..b4089ae 100644
          isActive = true;
          activeInstanceCount++;
          if (BuildVars.DEBUG_VERSION) {
-@@ -450,7 +458,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -415,6 +423,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+         }
+ 
+         instance = this;
++        org.astragram.AstraStudio.prepare(this);
+         ApplicationLoader.postInitApplication();
+         AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
+         currentAccount = UserConfig.selectedAccount;
+@@ -450,7 +459,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
          getWindow().setBackgroundDrawable(new ActivityWindowEmptyBackgroundDrawable());
          getWindow().setFormat(PixelFormat.OPAQUE);
  
@@ -2253,7 +2261,7 @@ index 52638cf..b4089ae 100644
          flagSecureReason.attach();
  
          super.onCreate(savedInstanceState);
-@@ -6133,8 +6141,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6133,8 +6142,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
          return foundContacts;
      }
  
@@ -2272,7 +2280,17 @@ index 52638cf..b4089ae 100644
          if (!ApplicationLoader.isStandaloneBuild() && !ApplicationLoader.isBetaBuild()) {
              return;
          }
-@@ -6917,6 +6935,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6301,6 +6320,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+     @Override
+     public void onNewIntent(Intent intent) {
+         super.onNewIntent(intent);
++        if (intent != null && intent.hasExtra("astraOpen")) {
++            setIntent(intent);
++        }
+         // a fold / unfold in the background may already have switched isTablet() (the application gets the new
+         // configuration first) while this activity's layouts are still the old ones: switch them before opening anything
+         invalidateTabletMode();
+@@ -6917,6 +6939,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
      @Override
      protected void onPause() {
          super.onPause();
@@ -2280,7 +2298,7 @@ index 52638cf..b4089ae 100644
          isResumed = false;
          WidgetMedia.onAppPaused(true);
          PipCoordinator.getInstance().onActivityPause(this);
-@@ -6987,9 +7006,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6987,9 +7010,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
          }
      }
  
@@ -2300,7 +2318,7 @@ index 52638cf..b4089ae 100644
          GramWalletStorageAuth.onActivityStopped(this);
          isStarted = false;
          PipCoordinator.getInstance().onActivityStop(this);
-@@ -7119,6 +7148,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -7119,6 +7152,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
  
      @Override
      protected void onDestroy() {
@@ -2311,11 +2329,12 @@ index 52638cf..b4089ae 100644
          GramWalletStorageAuth.onActivityDestroyed(this);
          PipCoordinator.getInstance().onActivityDestroy(this);
          isActive = false;
-@@ -7234,6 +7267,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -7234,6 +7271,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
      @Override
      protected void onResume() {
          super.onResume();
 +        org.astragram.AstraGram.onResume(this);
++        org.astragram.AstraStudio.open(this);
          WidgetMedia.onAppPaused(false);
          isResumed = true;
          PipCoordinator.getInstance().onActivityResume(this);

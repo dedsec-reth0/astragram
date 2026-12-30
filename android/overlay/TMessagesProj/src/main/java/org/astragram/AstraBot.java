@@ -73,7 +73,7 @@ public class AstraBot {
 
     /** Test servers have other people under the same numbers: such an account never goes to AstraGram's server. */
     static boolean isTest(int account) {
-        return ConnectionsManager.getInstance(account).isTestBackend();
+        return ConnectionsManager.getInstance(account).isTestBackend() || AstraStudio.isStudio(account);
     }
 
     static String token(long userId) {

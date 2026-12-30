@@ -401,6 +401,15 @@ public class AstraSettingsActivity extends UniversalFragment {
 
     // Actions.
 
+    /** Taps the row `id` once the page is shown (AstraStudio). */
+    void openLater(int id) {
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+            UItem item = new UItem(0, false);
+            item.id = id;
+            onClick(item, fragmentView, 0, 0, 0);
+        }, 900);
+    }
+
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         String setting = flags.get(item.id);

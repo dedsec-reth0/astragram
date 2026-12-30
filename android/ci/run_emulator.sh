@@ -4,6 +4,7 @@ set -u
 mkdir -p /tmp/shots
 APK=$(find "$APK_DIR" -name '*.apk' | head -1)
 adb install -r -g "$APK" || exit 1
+adb shell settings put global hide_error_dialogs 1
 adb logcat -G 16M
 adb logcat -c
 adb shell settings put secure show_ime_with_hard_keyboard 0
