@@ -16,6 +16,9 @@ public class AstraScreens {
     }
 
     static void fillRootExtras(ArrayList<UItem> items, int account) {
+        items.add(AstraSettingsActivity.root(1021, IconBackgroundColors.ORANGE, R.drawable.msg_reactions, AstraStrings.pageStreaks(), AstraSettingsActivity.count(AstraStreaks.all(account).size())));
+        items.add(AstraSettingsActivity.root(1022, IconBackgroundColors.PURPLE, R.drawable.msg_premium_liststar, AstraStrings.t("Магазин подарков", "Gift Shop"), "⭐️ " + AstraOwn.grouped(AstraOwn.stars(account))));
+        items.add(AstraSettingsActivity.root(1025, IconBackgroundColors.BLUE, R.drawable.menu_cashtag, "Money", AstraOwn.grams(AstraOwn.number(account, "wallet"))));
         items.add(AstraSettingsActivity.root(1024, IconBackgroundColors.CYAN, R.drawable.msg_addbot, AstraStrings.plugins(), AstraSettingsActivity.count(AstraPlugins.enabledCount())));
     }
 
@@ -61,6 +64,8 @@ public class AstraScreens {
 
     static void open(BaseFragment from, int id) {
         switch (id) {
+            case 1022: AstraGiftShop.open(from, 0); break;
+            case 1025: from.presentFragment(new AstraMoney()); break;
             case 81: AstraApiKeysActivity.open(from.getParentActivity()); break;
             case 85: AstraUpdates.checkNow(from); break;
             case 61: from.presentFragment(AstraToolPages.filters()); break;

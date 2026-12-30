@@ -315,14 +315,19 @@ public class AstraLook {
         }
     }
 
+    static boolean reducesMotion() {
+        return !org.telegram.messenger.SharedConfig.animationsEnabled();
+    }
+
     // Profile rows.
 
-    public static final int ROW_ID = 0, ROW_REGISTERED = 1, ROW_DATA_CENTER = 2;
+    public static final int ROW_ID = 0, ROW_REGISTERED = 1, ROW_DATA_CENTER = 2, ROW_STREAK = 3;
 
     public static String rowTitle(int row) {
         switch (row) {
             case ROW_ID: return "ID";
             case ROW_REGISTERED: return AstraStrings.t("Регистрация", "Registered");
+            case ROW_STREAK: return AstraStrings.t("Огонёк", "Streak");
             default: return AstraStrings.t("Дата-центр", "Data center");
         }
     }
@@ -337,6 +342,8 @@ public class AstraLook {
                 return user != null ? "" + user.id : chat != null ? "" + AstraMessageDetails.botApiId(account, -chat.id) : null;
             case ROW_REGISTERED:
                 return AstraConfig.showRegistrationDate && user != null && !user.bot ? registered(account, user) : null;
+            case ROW_STREAK:
+                return user != null && !user.bot && !user.self && !user.support && !user.deleted ? AstraStreaks.summary(account, user.id) : null;
             default: {
                 if (!AstraConfig.showDataCenter) {
                     return null;

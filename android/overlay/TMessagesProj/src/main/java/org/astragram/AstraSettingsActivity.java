@@ -162,6 +162,7 @@ public class AstraSettingsActivity extends UniversalFragment {
         items.add(root(1023, IconBackgroundColors.GRAY, R.drawable.msg_settings, AstraStrings.pageTools(), ""));
         items.add(UItem.asShadow(null));
         items.add(root(1030, IconBackgroundColors.BLUE_ALT, R.drawable.msg_discussion, AstraStrings.pageFeedback(), ""));
+        items.add(root(1032, IconBackgroundColors.ORANGE, R.drawable.msg_premium_liststar, AstraStrings.pageDonate(), ""));
         items.add(root(1033, IconBackgroundColors.GRAY, R.drawable.msg_info, AstraStrings.pageAbout(), ""));
         items.add(root(1034, IconBackgroundColors.CYAN, R.drawable.msg_policy, AstraStrings.t("Конфиденциальность и данные", "Privacy & Data"), ""));
         items.add(root(1037, IconBackgroundColors.GREEN, R.drawable.msg_shareout, AstraStrings.pageShareApp(), ""));
@@ -422,6 +423,10 @@ public class AstraSettingsActivity extends UniversalFragment {
             case 1012: presentFragment(new AstraSettingsActivity(Page.NOTIFICATIONS)); break;
             case 1023: presentFragment(new AstraSettingsActivity(Page.TOOLS)); break;
             case 1033: presentFragment(new AstraSettingsActivity(Page.ABOUT)); break;
+            case 1021: presentFragment(new AstraStreakActivity.All()); break;
+            case 1030: presentFragment(new AstraFeedbackPage(false)); break;
+            case 1032: AstraFeedbackPage.donate(this); break;
+            case 1034: presentFragment(new AstraPrivacyPage()); break;
             case 1037: {
                 Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, AstraStrings.shareAppText() + "\n" + AstraLinks.installPage());
                 getParentActivity().startActivity(Intent.createChooser(intent, AstraStrings.pageShareApp()));

@@ -267,9 +267,27 @@ index 41ce86e..ced21e1 100644
                      } catch (Exception ignore) {
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/DialogObject.java b/TMessagesProj/src/main/java/org/telegram/messenger/DialogObject.java
-index dc5cb1d..50495b9 100644
+index dc5cb1d..1ce020e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/DialogObject.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/DialogObject.java
+@@ -378,7 +378,7 @@ public class DialogObject {
+         if (dialogId >= 0) {
+             final TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
+             if (user == null) return false;
+-            return isEmojiStatusCollectible(user.emoji_status);
++            return isEmojiStatusCollectible(org.astragram.AstraLooks.status(user));
+         } else {
+             final TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
+             if (chat == null) return false;
+@@ -401,7 +401,7 @@ public class DialogObject {
+         if (dialogId >= 0) {
+             final TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
+             if (user == null) return 0;
+-            return getEmojiStatusDocumentId(user.emoji_status);
++            return getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user));
+         } else {
+             final TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
+             if (chat == null) return 0;
 @@ -410,6 +410,9 @@ public class DialogObject {
      }
  
@@ -398,7 +416,7 @@ index 2750d4c..d1ac209 100644
          int index;
          int start = -1;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
-index 7c46423..4dcd6df 100644
+index 7c46423..2b4cd58 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
 @@ -269,8 +269,8 @@ public class MessageObject {
@@ -455,18 +473,54 @@ index 7c46423..4dcd6df 100644
          if (type == TYPE_ARTICLE) {
              final int maxWidth = getMaxMessageTextWidth();
              if (richLayout == null || messageOwner != null && richLayout.needsUpdate(getDisplayRichMessage(), maxWidth)) {
-@@ -9016,7 +9018,9 @@ public class MessageObject {
+@@ -9016,7 +9018,13 @@ public class MessageObject {
          if (type != TYPE_TEXT && type != TYPE_EMOJIS && type != TYPE_STORY_MENTION || messageOwner.peer_id == null || TextUtils.isEmpty(messageText) && !isBotPendingDraft) {
              return;
          }
+-        boolean hasUrls = applyEntities();
 +        messageText = org.astragram.AstraMarks.withoutPrevious(messageText);
-         boolean hasUrls = applyEntities();
++        final CharSequence astraCard = org.astragram.AstraGiftMessages.cardText(this);
++        if (astraCard != null) {
++            messageText = astraCard;
++        }
++        boolean hasUrls = astraCard == null && applyEntities();
 +        messageText = org.astragram.AstraMarks.withPrevious(this, messageText);
          boolean noforwards = messageOwner != null && messageOwner.noforwards;
          if (!noforwards) {
              final long dialogId = getDialogId();
+@@ -11440,7 +11448,7 @@ public class MessageObject {
+     public boolean isStakedDice() {
+         final TLRPC.MessageMedia media = getMedia(messageOwner);
+         if (media instanceof TLRPC.TL_messageMediaDice)
+-            return ((TLRPC.TL_messageMediaDice) media).game_outcome != null;
++            return org.astragram.AstraDice.outcome(currentAccount, messageOwner, (TLRPC.TL_messageMediaDice) media) != null;
+         return false;
+     }
+ 
+@@ -11457,8 +11465,8 @@ public class MessageObject {
+ 
+     public long getStakedDiceWinAmount() {
+         final TLRPC.MessageMedia media = getMedia(messageOwner);
+-        if (media instanceof TLRPC.TL_messageMediaDice && ((TLRPC.TL_messageMediaDice) media).game_outcome != null) {
+-            final TLRPC.TL_messages_emojiGameOutcome outcome = ((TLRPC.TL_messageMediaDice) media).game_outcome;
++        if (media instanceof TLRPC.TL_messageMediaDice && isStakedDice()) {
++            final TLRPC.TL_messages_emojiGameOutcome outcome = org.astragram.AstraDice.outcome(currentAccount, messageOwner, (TLRPC.TL_messageMediaDice) media);
+             if (outcome.ton_amount > 0) {
+                 return outcome.ton_amount;
+             } else {
+@@ -11470,8 +11478,8 @@ public class MessageObject {
+ 
+     public long getStakedDiceAmount() {
+         final TLRPC.MessageMedia media = getMedia(messageOwner);
+-        if (media instanceof TLRPC.TL_messageMediaDice && ((TLRPC.TL_messageMediaDice) media).game_outcome != null) {
+-            return ((TLRPC.TL_messageMediaDice) media).game_outcome.stake_ton_amount;
++        if (media instanceof TLRPC.TL_messageMediaDice && isStakedDice()) {
++            return org.astragram.AstraDice.outcome(currentAccount, messageOwner, (TLRPC.TL_messageMediaDice) media).stake_ton_amount;
+         }
+         return 0;
+     }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index 5e8a3a7..d4ceac0 100644
+index 5e8a3a7..fb2b1ac 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 @@ -7440,6 +7440,9 @@ public class MessagesController extends BaseController implements NotificationCe
@@ -510,7 +564,15 @@ index 5e8a3a7..d4ceac0 100644
                          continue;
                      }
                      if (includePeers) {
-@@ -17659,6 +17670,10 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -14312,6 +14323,7 @@ public class MessagesController extends BaseController implements NotificationCe
+     }
+ 
+     public void performLogout(int type) {
++        org.astragram.AstraGram.onLogout(currentAccount);
+         if (type == 1) {
+             GramWalletStorage.wipeForUser(ApplicationLoader.applicationContext, currentAccount, getUserConfig().getClientUserId());
+             unregistedPush();
+@@ -17659,6 +17671,10 @@ public class MessagesController extends BaseController implements NotificationCe
                          message.out = true;
                      }
                  }
@@ -521,7 +583,7 @@ index 5e8a3a7..d4ceac0 100644
                  if (!message.out) {
                      long from_id = DialogObject.getPeerDialogId(message.from_id);
                      if (from_id == clientUserId) {
-@@ -19294,6 +19309,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19294,6 +19310,7 @@ public class MessagesController extends BaseController implements NotificationCe
          LongSparseIntArray markAsReadMessagesOutboxFinal = markAsReadMessagesOutbox;
          LongSparseArray<ArrayList<Integer>> markContentAsReadMessagesFinal = markContentAsReadMessages;
          SparseIntArray markAsReadEncryptedFinal = markAsReadEncrypted;
@@ -529,7 +591,7 @@ index 5e8a3a7..d4ceac0 100644
          LongSparseArray<ArrayList<Integer>> deletedMessagesFinal = deletedMessages;
          LongSparseArray<ArrayList<Integer>> deletedQuickRepliesMessagesFinal = deletedQuickReplyMessages;
          LongSparseArray<ArrayList<Integer>> scheduledDeletedMessagesFinal = scheduledDeletedMessages;
-@@ -19904,6 +19920,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19904,6 +19921,9 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
@@ -539,7 +601,7 @@ index 5e8a3a7..d4ceac0 100644
          SponsoredMessagesInfo info = sponsoredMessages.get(dialogId);
          if (info != null && (info.loading || Math.abs(SystemClock.elapsedRealtime() - info.loadTime) <= 5 * 60 * 1000)) {
              return info;
-@@ -20675,6 +20694,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20675,6 +20695,9 @@ public class MessagesController extends BaseController implements NotificationCe
                  }
                  for (int a = 0, N = allDialogs.size(); a < N; a++) {
                      final TLRPC.Dialog d = allDialogs.get(a);
@@ -549,7 +611,7 @@ index 5e8a3a7..d4ceac0 100644
                      final boolean isCommunity = d instanceof TLRPC.TL_dialogCommunity;
                      if (d instanceof TLRPC.TL_dialog || isCommunity) {
                          long dialogId = d.id;
-@@ -20717,6 +20739,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20717,6 +20740,9 @@ public class MessagesController extends BaseController implements NotificationCe
          }
          for (int a = 0, N = allDialogs.size(); a < N; a++) {
              TLRPC.Dialog d = allDialogs.get(a);
@@ -559,7 +621,7 @@ index 5e8a3a7..d4ceac0 100644
              if (d instanceof TLRPC.TL_dialog) {
                  ArrayList<MessageObject> messageObjects = dialogMessage.get(d.id);
                  if (messageObjects != null) {
-@@ -20757,6 +20782,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20757,6 +20783,7 @@ public class MessagesController extends BaseController implements NotificationCe
                          if (chatsDict != null) {
                              TLRPC.Chat chat = chatsDict.get(-d.id);
                              if (chat != null && chat.migrated_to != null) {
@@ -567,7 +629,7 @@ index 5e8a3a7..d4ceac0 100644
                                  allDialogs.remove(a);
                                  a--;
                                  N--;
-@@ -20944,7 +20970,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20944,7 +20971,7 @@ public class MessagesController extends BaseController implements NotificationCe
              if ("sensitive".equals(reason.reason)) continue;
              if (
                  "all".equals(reason.platform) ||
@@ -576,7 +638,7 @@ index 5e8a3a7..d4ceac0 100644
                  "android-all".equals(reason.platform)
              ) {
                  return reason.text;
-@@ -22083,7 +22109,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22083,7 +22110,7 @@ public class MessagesController extends BaseController implements NotificationCe
  
      /** The Calls main tab takes the place of Settings: the user turned it on, and News are not there instead. */
      public boolean callsTabShown() {
@@ -585,7 +647,7 @@ index 5e8a3a7..d4ceac0 100644
      }
  
      /** The speech_to_text app config: on-device speech recognition offered to this user. */
-@@ -22144,6 +22170,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22144,6 +22171,9 @@ public class MessagesController extends BaseController implements NotificationCe
  
      private HashMap<Long, ChannelRecommendations> cachedChannelRecommendations;
      public ChannelRecommendations getCachedChannelRecommendations(long dialogId) {
@@ -595,7 +657,7 @@ index 5e8a3a7..d4ceac0 100644
          if (cachedChannelRecommendations == null) {
              return null;
          }
-@@ -22151,6 +22180,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22151,6 +22181,9 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public ChannelRecommendations getChannelRecommendations(long dialogId) {
@@ -821,7 +883,7 @@ index a32cd26..e39b534 100644
              intent.setPackage(getPackageName());
              sendBroadcast(intent);
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-index d667d9c..7c44bc8 100644
+index d667d9c..7c94e33 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 @@ -2235,8 +2235,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
@@ -854,11 +916,35 @@ index d667d9c..7c44bc8 100644
          final SendMessageChatArguments sendMessageChatArguments = sendMessageParams.sendMessageChatArguments != null ?
                  sendMessageParams.sendMessageChatArguments : SendMessageChatArguments.EMPTY;
          String message = sendMessageParams.message;
+@@ -4720,6 +4725,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+                             mediaDice.game_outcome.seed = new byte[] {};
+                             mediaDice.game_outcome.ton_amount = 0;
+                             mediaDice.game_outcome.stake_ton_amount = sendMessageParams.dice_stake;
++                            if (org.astragram.AstraDice.isOwn(currentAccount)) {
++                                mediaDice.game_outcome = org.astragram.AstraDice.rolling(sendMessageParams.dice_stake);
++                                sendMessageParams.dice_stake = 0;
++                            }
+                         }
+                         newMsg.media = mediaDice;
+                         type = MEDIA_TYPE_DICE;
+@@ -8695,6 +8704,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+             } else if (newMsgObj.isLiveLocation() && sentMessage.media instanceof TLRPC.TL_messageMediaGeoLive) {
+                 newMsg.media.period = sentMessage.media.period;
+             } else if (newMsgObj.isDice()) {
++                org.astragram.AstraDice.sent(currentAccount, newMsg, sentMessage);
+                 TLRPC.TL_messageMediaDice mediaDice = (TLRPC.TL_messageMediaDice) newMsg.media;
+                 TLRPC.TL_messageMediaDice mediaDiceNew = (TLRPC.TL_messageMediaDice) sentMessage.media;
+                 mediaDice.value = mediaDiceNew.value;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/UserObject.java b/TMessagesProj/src/main/java/org/telegram/messenger/UserObject.java
-index 1514086..59264e2 100644
+index 1514086..5a35774 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/UserObject.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/UserObject.java
-@@ -178,7 +178,7 @@ public class UserObject {
+@@ -174,11 +174,11 @@ public class UserObject {
+         if (user == null) {
+             return null;
+         }
+-        return getEmojiStatusDocumentId(user.emoji_status);
++        return getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user));
      }
  
      public static Long getEmojiStatusDocumentId(TLRPC.EmojiStatus emojiStatus) {
@@ -867,6 +953,56 @@ index 1514086..59264e2 100644
              return null;
          }
          if (emojiStatus instanceof TLRPC.TL_emojiStatus) {
+@@ -211,37 +211,45 @@ public class UserObject {
+ 
+     public static int getColorId(TLRPC.User user) {
+         if (user == null) return 0;
++        final long astra = org.astragram.AstraLooks.premium(user, "nameColor", -1);
++        if (astra >= 0) return (int) astra;
+         if (user.color instanceof TLRPC.TL_peerColor && (user.color.flags & 1) != 0) return user.color.color;
+         return (int) (user.id % 7);
+     }
+ 
+     public static long getEmojiId(TLRPC.User user) {
++        final long astra = org.astragram.AstraLooks.premium(user, "backgroundEmoji", 0);
++        if (astra != 0) return astra;
+         if (user != null && user.color instanceof TLRPC.TL_peerColor && (user.color.flags & 2) != 0) return user.color.background_emoji_id;
+         return 0;
+     }
+ 
+     public static int getProfileColorId(TLRPC.User user) {
+         if (user == null) return 0;
++        final long astra = org.astragram.AstraLooks.premium(user, "profileColor", -1);
++        if (astra >= 0) return (int) astra;
+         if (user.profile_color instanceof TLRPC.TL_peerColor && (user.profile_color.flags & 1) != 0) return user.profile_color.color;
+         return -1;
+     }
+ 
+     public static long getProfileEmojiId(TLRPC.User user) {
+-        if (user != null && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
+-            return ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).pattern_document_id;
++        if (user != null && org.astragram.AstraLooks.status(user) instanceof TLRPC.TL_emojiStatusCollectible) {
++            return ((TLRPC.TL_emojiStatusCollectible) org.astragram.AstraLooks.status(user)).pattern_document_id;
+         }
+         if (user != null && user.profile_color != null && (user.profile_color.flags & 2) != 0) return user.profile_color.background_emoji_id;
+         return 0;
+     }
+ 
+     public static long getOnlyProfileEmojiId(TLRPC.User user) {
++        final long astra = org.astragram.AstraLooks.premium(user, "profileBackgroundEmoji", 0);
++        if (astra != 0) return astra;
+         if (user != null && user.profile_color instanceof TLRPC.TL_peerColor && (user.profile_color.flags & 2) != 0) return user.profile_color.background_emoji_id;
+         return 0;
+     }
+ 
+     public static long getProfileCollectibleId(TLRPC.User user) {
+-        if (user != null && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
+-            return ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).collectible_id;
++        if (user != null && org.astragram.AstraLooks.status(user) instanceof TLRPC.TL_emojiStatusCollectible) {
++            return ((TLRPC.TL_emojiStatusCollectible) org.astragram.AstraLooks.status(user)).collectible_id;
+         }
+         return 0;
+     }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/browser/Browser.java b/TMessagesProj/src/main/java/org/telegram/messenger/browser/Browser.java
 index 8270208..f23d879 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/browser/Browser.java
@@ -1031,7 +1167,7 @@ index 270ccb7..468b4e5 100644
              textLayout = null;
              textHeight = 0;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
-index a96c7d9..e7b65ae 100644
+index a96c7d9..dfa845b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
 @@ -1867,7 +1867,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
@@ -1117,6 +1253,28 @@ index a96c7d9..e7b65ae 100644
          } else if (currentMessageObject != null && currentMessageObject.isSponsored()) {
              return currentMessageObject.sponsoredTitle;
          }
+@@ -17183,8 +17190,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+         if (currentUser != null) {
+             Long emojiStatusId = UserObject.getEmojiStatusDocumentId(currentUser);
+             if (emojiStatusId != null) {
+-                if (currentUser.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
+-                    nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) currentUser.emoji_status).slug;
++                if (org.astragram.AstraLooks.status(currentUser) instanceof TLRPC.TL_emojiStatusCollectible) {
++                    nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) org.astragram.AstraLooks.status(currentUser)).slug;
+                 }
+                 return emojiStatusId;
+             } else if (currentUser.premium) {
+@@ -17195,8 +17202,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+                 long did = DialogObject.getPeerDialogId(currentMessageObject.messageOwner.from_id);
+                 if (did >= 0) {
+                     TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
+-                    if (user != null && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
+-                        nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).slug;
++                    if (user != null && org.astragram.AstraLooks.status(user) instanceof TLRPC.TL_emojiStatusCollectible) {
++                        nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) org.astragram.AstraLooks.status(user)).slug;
+                     }
+                     return UserObject.getEmojiStatusDocumentId(user);
+                 } else {
 @@ -20278,7 +20285,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                  // draw reply background
                  leftRad = bottomRad; // line redesign
@@ -1149,10 +1307,32 @@ index 2186c4e..6f0bcf1 100644
          final boolean isAnonymousPoll = !media.poll.public_voters;
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
-index d651923..de4cbb3 100644
+index d651923..22e91f4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
-@@ -2726,6 +2726,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -1576,7 +1576,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+                             if (emojiStatusId != null) {
+                                 nameLayoutEllipsizeByGradient = true;
+                                 emojiStatus.set(emojiStatusId, false);
+-                                emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), false);
++                                emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(org.astragram.AstraLooks.status(user)), false);
+                             } else {
+                                 nameLayoutEllipsizeByGradient = true;
+                                 emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, false);
+@@ -2313,7 +2313,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+                         topicIconInName[0] = null;
+                         nameString = showTopicIconInName ? ForumUtilities.getTopicSpannedName(forumTopic, Theme.dialogs_namePaint[paintIndex], topicIconInName, false) : AndroidUtilities.escape(forumTopic.title);
+                     } else {
+-                        nameString = AndroidUtilities.escape(UserObject.getUserName(user));
++                        nameString = org.astragram.AstraLooks.name(currentAccount, user.id, AndroidUtilities.escape(UserObject.getUserName(user)));
++                        final int astraStreak = org.astragram.AstraStreaks.shown(currentAccount, user.id);
++                        if (astraStreak > 0) {
++                            nameString = TextUtils.concat(nameString, " 🔥" + astraStreak);
++                        }
+                     }
+                 }
+                 if (nameString != null && nameString.length() == 0) {
+@@ -2726,6 +2730,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              }
          }
  
@@ -1166,7 +1346,21 @@ index d651923..de4cbb3 100644
          if (checkMessage) {
              if (messageString == null) {
                  messageString = "";
-@@ -3778,7 +3785,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -3434,10 +3445,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+                     long dialogBotVerificationIcon = 0;
+                     if (user != null) {
+                         user = MessagesController.getInstance(currentAccount).getUser(user.id);
+-                        if (user != null && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
++                        if (user != null && DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user)) != 0) {
+                             nameLayoutEllipsizeByGradient = true;
+-                            emojiStatus.set(DialogObject.getEmojiStatusDocumentId(user.emoji_status), animated);
+-                            emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), animated);
++                            emojiStatus.set(DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user)), animated);
++                            emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(org.astragram.AstraLooks.status(user)), animated);
+                         } else {
+                             nameLayoutEllipsizeByGradient = true;
+                             emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
+@@ -3778,7 +3789,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              } else if (chat != null && chat.forum && currentDialogFolderId == 0 && !useFromUserAsAvatar || !isSavedDialog && user != null && user.self && MessagesController.getInstance(currentAccount).savedViewAsChats) {
                  avatarRadius = dp(16);
              } else {
@@ -1175,10 +1369,36 @@ index d651923..de4cbb3 100644
              }
  
              avatarImage.setRoundRadius(avatarRadius);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/GroupCallUserCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/GroupCallUserCell.java
+index facd771..2fdc9c5 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/GroupCallUserCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/GroupCallUserCell.java
+@@ -483,8 +483,8 @@ public class GroupCallUserCell extends FrameLayout implements Theme.Colorable {
+             botVerificationIcon = DialogObject.getBotVerificationIcon(currentUser);
+             if (currentUser != null && currentUser.verified) {
+                 rightDrawable.set(verifiedDrawable = (verifiedDrawable == null ? new VerifiedDrawable(getContext()) : verifiedDrawable), animated);
+-            } else if (currentUser != null && DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0) {
+-                rightDrawable.set(DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status), animated);
++            } else if (currentUser != null && DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(currentUser)) != 0) {
++                rightDrawable.set(DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(currentUser)), animated);
+             } else if (currentUser != null && currentUser.premium) {
+                 if (premiumDrawable == null) {
+                     premiumDrawable = getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ProfileSearchCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ProfileSearchCell.java
-index 09db0b9..4bdb663 100644
+index 09db0b9..822f481 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ProfileSearchCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ProfileSearchCell.java
+@@ -815,8 +815,8 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
+         } else if (allowEmojiStatus && verified) {
+             statusDrawable.set(new CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable, 0, 0), animated);
+             statusDrawable.setColor(null);
+-        } else if (allowEmojiStatus && user != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
+-            statusDrawable.set(DialogObject.getEmojiStatusDocumentId(user.emoji_status), animated);
++        } else if (allowEmojiStatus && user != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user)) != 0) {
++            statusDrawable.set(DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user)), animated);
+             statusDrawable.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+         } else if (allowEmojiStatus && chat != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
+             statusDrawable.set(DialogObject.getEmojiStatusDocumentId(chat.emoji_status), animated);
 @@ -889,7 +889,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
              avatarImage.setImage(null, null, avatarDrawable, null, null, 0);
          }
@@ -1189,9 +1409,20 @@ index 09db0b9..4bdb663 100644
              boolean continueUpdate = false;
              if ((mask & MessagesController.UPDATE_MASK_AVATAR) != 0 && user != null || (mask & MessagesController.UPDATE_MASK_CHAT_AVATAR) != 0 && chat != null) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
-index ceb50c2..e819713 100644
+index ceb50c2..2f41489 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
+@@ -687,8 +687,8 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
+             nameTextView.setLeftDrawable(botVerification);
+         }
+         if (currentUser != null && MessagesController.getInstance(currentAccount).isPremiumUser(currentUser) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked()) {
+-            if (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0) {
+-                emojiStatus.set(DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status), false);
++            if (DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(currentUser)) != 0) {
++                emojiStatus.set(DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(currentUser)), false);
+                 emojiStatus.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+                 nameTextView.setRightDrawable(emojiStatus);
+             } else {
 @@ -753,7 +753,7 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
          }
  
@@ -1202,7 +1433,7 @@ index ceb50c2..e819713 100644
          ThemeBind.textColor(nameTextView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d..e8236aa 100644
+index 64cc01d..4b77804 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -1559,6 +1559,54 @@ public class ChatActivity extends BaseFragment implements
@@ -1313,7 +1544,17 @@ index 64cc01d..e8236aa 100644
          );
  
          if (oldMessage != null) {
-@@ -16465,6 +16517,15 @@ public class ChatActivity extends BaseFragment implements
+@@ -12046,6 +12098,9 @@ public class ChatActivity extends BaseFragment implements
+                 super.showWithAction(did, action, infoObject, infoObject2, actionRunnable, cancelRunnable);
+             }
+         };
++        if (chatMode == 0 && !isInPreviewMode() && currentUser != null && !currentUser.bot && !currentUser.self) {
++            org.astragram.AstraStreakPet.Floating.attach(this, contentView, dialog_id);
++        }
+         contentView.addView(topUndoView, 17, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 8, 8, 8, 0));
+     }
+ 
+@@ -16465,6 +16520,15 @@ public class ChatActivity extends BaseFragment implements
          if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.destroyTime != 0 || messageObject.messageOwner.ttl <= 0) {
              return null;
          }
@@ -1329,7 +1570,7 @@ index 64cc01d..e8236aa 100644
          if (readNow) {
              final boolean delete = messageObject.messageOwner.ttl != 0x7FFFFFFF;
              final int ttl = messageObject.messageOwner.ttl == 0x7FFFFFFF ? 0 : messageObject.messageOwner.ttl;
-@@ -16491,7 +16552,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -16491,7 +16555,7 @@ public class ChatActivity extends BaseFragment implements
      }
  
      private Runnable sendSecretMediaDelete(MessageObject messageObject) {
@@ -1338,7 +1579,34 @@ index 64cc01d..e8236aa 100644
              return null;
          }
          final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
-@@ -24700,6 +24761,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -20724,7 +20788,7 @@ public class ChatActivity extends BaseFragment implements
+                     }
+                 } else if (threadMessageId > 0) {
+                     final TLRPC.User user = getMessagesController().getUser(threadMessageId);
+-                    avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, user.premium, user.emoji_status, animated);
++                    avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, user.premium, org.astragram.AstraLooks.status(user), animated);
+                 } else {
+                     TLRPC.Chat chat = getMessagesController().getChat(-threadMessageId);
+                     if (chat == null) chat = currentChat;
+@@ -20804,7 +20868,7 @@ public class ChatActivity extends BaseFragment implements
+                 // a spam-marked chat shows the SPAM badge instead of the premium star and emoji status
+                 final boolean spam = isSpamMarkedDialog();
+                 final boolean premium = !spam && getMessagesController().isPremiumUser(currentUser);
+-                final TLRPC.EmojiStatus emojiStatus = !spam && !titleEmojiStatusHidden ? currentUser.emoji_status : null;
++                final TLRPC.EmojiStatus emojiStatus = !spam && !titleEmojiStatusHidden ? org.astragram.AstraLooks.status(currentUser) : null;
+                 if (!TextUtils.isEmpty(currentUser.phone)) {
+                     avatarContainer.setTitle(PhoneFormat.getInstance().format("+" + currentUser.phone), currentUser.scam, currentUser.fake, spam, currentUser.verified, premium, emojiStatus, animated);
+                 } else {
+@@ -20812,7 +20876,7 @@ public class ChatActivity extends BaseFragment implements
+                 }
+             } else {
+                 final boolean spam = isSpamMarkedDialog();
+-                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, spam, currentUser.verified, !spam && getMessagesController().isPremiumUser(currentUser), !spam && !titleEmojiStatusHidden && !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated);
++                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, spam, currentUser.verified, !spam && getMessagesController().isPremiumUser(currentUser), !spam && !titleEmojiStatusHidden && !MessagesController.isSupportUser(currentUser) ? org.astragram.AstraLooks.status(currentUser) : null, animated);
+             }
+         }
+         setParentActivityTitle(avatarContainer.getTitleTextView().getText());
+@@ -24700,6 +24764,8 @@ public class ChatActivity extends BaseFragment implements
                      }
                  }
              }
@@ -1347,7 +1615,27 @@ index 64cc01d..e8236aa 100644
          } else if (id == NotificationCenter.replaceMessagesObjects) {
              long did = (long) args[0];
              final ArrayList<MessageObject> messageObjects = (ArrayList<MessageObject>) args[1];
-@@ -34279,6 +34342,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -30631,7 +30697,7 @@ public class ChatActivity extends BaseFragment implements
+             titleEmojiStatusHidden = suspiciousPeer;
+             updateTitle(animated);
+         }
+-        TLRPC.EmojiStatus showEmojiStatusReport = currentUser != null && (showReport || showBlock) && !suspiciousPeer ? DialogObject.filterEmojiStatus(currentUser.emoji_status) : null;
++        TLRPC.EmojiStatus showEmojiStatusReport = currentUser != null && (showReport || showBlock) && !suspiciousPeer ? DialogObject.filterEmojiStatus(org.astragram.AstraLooks.status(currentUser)) : null;
+         TL_bots.BotVerification showBotVerificationReport = (show && (showReport || showBlock) || shownBotVerification || preferences.getBoolean("dialog_bar_botver" + did, true)) ? (userInfo != null && !UserObject.isUserSelf(currentUser) && userInfo.bot_verification != null ? userInfo.bot_verification : chatInfo != null && chatInfo.bot_verification != null ? chatInfo.bot_verification : null) : null;
+         long showCost = 0;
+         if (ChatObject.isMonoForum(currentChat) && ChatObject.canManageMonoForum(currentAccount, currentChat)) {
+@@ -31098,8 +31164,8 @@ public class ChatActivity extends BaseFragment implements
+                 SpannableStringBuilder text = new SpannableStringBuilder(AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.ReportSpamUserEmojiStatusHint2), openStatus));
+                 SpannableString emoji = new SpannableString("x");
+                 Long docid = null;
+-                if (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0) {
+-                    docid = DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status);
++                if (DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(currentUser)) != 0) {
++                    docid = DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(currentUser));
+                 }
+                 if (docid != null) {
+                     AnimatedEmojiSpan span = new AnimatedEmojiSpan(docid, emojiStatusSpamHint.getPaint().getFontMetricsInt());
+@@ -34279,6 +34345,9 @@ public class ChatActivity extends BaseFragment implements
                  } else if (chatMode != MODE_SUGGESTIONS && (currentUser == null || currentUser.self || currentUser.deleted || userBlocked)) {
                      emptyMessage = LocaleController.getString(R.string.NoMessages);
                  }
@@ -1357,7 +1645,7 @@ index 64cc01d..e8236aa 100644
                  if (emptyMessage == null) {
                      greetingsViewContainer = new ChatGreetingsView(getContext(), currentUser, currentAccount, preloadedGreetingsSticker, themeDelegate) {
                          @Override
-@@ -34888,7 +34954,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -34888,7 +34957,7 @@ public class ChatActivity extends BaseFragment implements
          if (!TextUtils.isEmpty(restrictionReason)) {
              str.append(restrictionReason);
          } else if (messageObject.caption != null) {
@@ -1366,7 +1654,7 @@ index 64cc01d..e8236aa 100644
          } else {
              str.append(messageObject.messageText);
          }
-@@ -34991,6 +35057,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -34991,6 +35060,12 @@ public class ChatActivity extends BaseFragment implements
          if (selectedObject == null || getParentActivity() == null) {
              return;
          }
@@ -1379,7 +1667,7 @@ index 64cc01d..e8236aa 100644
          boolean preserveDim = false;
          switch (option) {
              case OPTION_RETRY: {
-@@ -38796,6 +38868,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -38796,6 +38871,9 @@ public class ChatActivity extends BaseFragment implements
          @Override
          public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
              View view = null;
@@ -1389,7 +1677,7 @@ index 64cc01d..e8236aa 100644
              if (viewType == 0) {
                  view = new ChatMessageCell(mContext, currentAccount, true, sharedResources, themeDelegate);
                  ChatMessageCell chatMessageCell = (ChatMessageCell) view;
-@@ -39270,6 +39345,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -39270,6 +39348,9 @@ public class ChatActivity extends BaseFragment implements
                      final ChatMessageCell messageCell = (ChatMessageCell) view;
                      MessageObject.GroupedMessages groupedMessages = getValidGroupedMessage(message);
                      messageCell.isChat = currentChat != null || UserObject.isUserSelf(currentUser) || UserObject.isReplyUser(currentUser) || (chatMode == MODE_SEARCH);
@@ -1399,7 +1687,7 @@ index 64cc01d..e8236aa 100644
                      messageCell.setSponsoredMessageVisible(true, false);
                      messageCell.isBotForum = UserObject.isBotForum(currentUser);
                      messageCell.isReportChat = isReport();
-@@ -39815,7 +39893,11 @@ public class ChatActivity extends BaseFragment implements
+@@ -39815,7 +39896,11 @@ public class ChatActivity extends BaseFragment implements
                  } else {
                      messages = ChatActivity.this.messages;
                  }
@@ -1412,7 +1700,16 @@ index 64cc01d..e8236aa 100644
              } else if (position == botInfoRow) {
                  return 3;
              } else if (position == userInfoRow) {
-@@ -47882,6 +47964,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -43265,7 +43350,7 @@ public class ChatActivity extends BaseFragment implements
+ 
+                 if (message.isStakeableDice()) {
+                     getMessagesController().loadStakeDiceInfo(available -> {
+-                        if (available) {
++                        if (available || org.astragram.AstraDice.isOwn(currentAccount)) {
+                             StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), stake -> {
+                                 if (checkSlowModeAlert()) {
+                                     SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.getDiceEmoji(), dialog_id, replyingMessageObject, getThreadMessage(), null, false, null, null, null, true, 0, 0, null, false);
+@@ -47882,6 +47967,7 @@ public class ChatActivity extends BaseFragment implements
              options.add(OPTION_WELCOME_REVERT);
              icons.add(R.drawable.outline_revert_24);
          }
@@ -1496,7 +1793,7 @@ index 358e4c4..1429aa9 100644
          GalleryStore.getInstance().addListener(galleryListener);
          NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.cameraInitied);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
-index f1e5a20..ac61828 100644
+index f1e5a20..ca18f3e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
 @@ -264,7 +264,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
@@ -1508,7 +1805,21 @@ index f1e5a20..ac61828 100644
          addView(avatarImageView);
          if (avatarClickable) {
              final TLRPC.Chat chat = parentFragment != null ? parentFragment.getCurrentChat() : null;
-@@ -1394,7 +1394,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -954,6 +954,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+     }
+ 
+     public void setTitle(CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
++        if (parentFragment != null && value != null && parentFragment.getChatMode() == 0) {
++            value = org.astragram.AstraLooks.name(currentAccount, parentFragment.getDialogId(), value);
++        }
++        final int astraStreak = parentFragment != null && value != null && parentFragment.getChatMode() == 0 ? org.astragram.AstraStreaks.shown(currentAccount, parentFragment.getDialogId()) : 0;
++        if (astraStreak > 0) {
++            value = TextUtils.concat(value, " 🔥" + astraStreak);
++        }
+         if (value != null) {
+             value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);
+         }
+@@ -1394,7 +1401,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
          avatarDrawable.setInfo(currentAccount, chat);
          if (avatarImageView != null) {
              avatarImageView.setForUserOrChat(chat, avatarDrawable);
@@ -1517,7 +1828,7 @@ index f1e5a20..ac61828 100644
          }
      }
  
-@@ -1502,7 +1502,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1502,7 +1509,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                  avatarImageView.setAnimatedEmojiDrawable(null);
                  ForumUtilities.setMonoForumAvatar(currentAccount, chat, avatarDrawable, avatarImageView);
              }
@@ -1526,7 +1837,7 @@ index f1e5a20..ac61828 100644
          } else if (chat != null) {
              avatarDrawable.setScaleSize(1f);
              avatarDrawable.setInfo(currentAccount, chat);
-@@ -1510,7 +1510,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1510,7 +1517,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
              if (avatarImageView != null) {
                  avatarImageView.setAnimatedEmojiDrawable(null);
                  avatarImageView.setForUserOrChat(chat, avatarDrawable);
@@ -1594,8 +1905,67 @@ index 8d4bcff..371d6f0 100644
              try {
                  FingerprintManagerCompat fingerprintManager = FingerprintManagerCompat.from(ApplicationLoader.applicationContext);
                  return fingerprintManager.isHardwareDetected() && fingerprintManager.hasEnrolledFingerprints() && FingerprintController.isKeyReady() && !FingerprintController.checkDeviceFingerprintsChanged();
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
+index 08f09ab..5281441 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
+@@ -1665,7 +1665,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
+             this.initialTab = TAB_STORIES;
+         } else if (main_tab instanceof TLRPC.TL_profileTabPosts && (userInfo != null && userInfo.stories_pinned_available || chatInfo != null && chatInfo.stories_pinned_available || isStoriesView())) {
+             this.initialTab = TAB_STORIES;
+-        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
++        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (org.astragram.AstraGifts.has(profileActivity.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
+             this.initialTab = TAB_GIFTS;
+         } else if (main_tab instanceof TLRPC.TL_profileTabFiles && (hasMedia[1] == -1 || hasMedia[1] > 0)) {
+             this.initialTab = TAB_FILES;
+@@ -1679,7 +1679,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
+             this.initialTab = TAB_VOICE;
+         } else if (userInfo != null && userInfo.stories_pinned_available || chatInfo != null && chatInfo.stories_pinned_available || isStoriesView()) {
+             this.initialTab = getInitialTab();
+-        } else if (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
++        } else if (org.astragram.AstraGifts.has(profileActivity.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
+             this.initialTab = TAB_GIFTS;
+         } else if (initialTab != -1 && topicId == 0) {
+             this.initialTab = initialTab;
+@@ -6795,7 +6795,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
+         boolean hasEditBotPreviews = user != null && user.bot && user.bot_has_main_app && user.bot_can_edit;
+         boolean hasBotPreviews = user != null && user.bot && !user.bot_can_edit && (userInfo != null && userInfo.bot_info != null && userInfo.bot_info.has_preview_medias) && !hasEditBotPreviews;
+         boolean hasStories = (DialogObject.isUserDialog(dialog_id) || DialogObject.isChatDialog(dialog_id)) && !DialogObject.isEncryptedDialog(dialog_id) && (userInfo != null && userInfo.stories_pinned_available || info != null && info.stories_pinned_available || isStoriesView()) && includeStories();
+-        boolean hasGifts = giftsContainer != null && (userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
++        boolean hasGifts = giftsContainer != null && (org.astragram.AstraGifts.has(profileActivity.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
+         final TLRPC.ProfileTab main_tab = info != null ? info.main_tab : userInfo != null ? userInfo.main_tab : null;
+         int changed = 0;
+         if (wasReordering != scrollSlidingTextTabStrip.isReordering()) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/StatusBadgeComponent.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/StatusBadgeComponent.java
+index c3c7917..aea8dbc 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/StatusBadgeComponent.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/StatusBadgeComponent.java
+@@ -42,8 +42,8 @@ public class StatusBadgeComponent {
+         } else if (user != null && user.verified) {
+             statusDrawable.set(verifiedDrawable = (verifiedDrawable == null ? new CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable) : verifiedDrawable), animated);
+             statusDrawable.setColor(null);
+-        } else if (user != null && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
+-            statusDrawable.set(DialogObject.getEmojiStatusDocumentId(user.emoji_status), animated);
++        } else if (user != null && DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user)) != 0) {
++            statusDrawable.set(DialogObject.getEmojiStatusDocumentId(org.astragram.AstraLooks.status(user)), animated);
+             statusDrawable.setColor(colorFilter);
+         } else if (user != null && user.premium) {
+             statusDrawable.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/TableView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/TableView.java
+index b9fcec4..7d68aaa 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/TableView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/TableView.java
+@@ -261,7 +261,7 @@ public class TableView extends TableLayout implements Theme.Colorable {
+             TLRPC.EmojiStatus emoji_status;
+             if (did > 0) {
+                 TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
+-                emoji_status = user != null ? user.emoji_status : null;
++                emoji_status = user != null ? org.astragram.AstraLooks.status(user) : null;
+                 isPremium = user != null && user.premium;
+             } else {
+                 TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
-index c986ae7..6b8e4a3 100644
+index c986ae7..21138e0 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 @@ -525,6 +525,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
@@ -1637,6 +2007,20 @@ index c986ae7..6b8e4a3 100644
  
          return true;
      }
+@@ -2921,11 +2924,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
+         statusDrawableGiftId = null;
+         if (emojiStatusId != null) {
+-            final boolean isCollectible = user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible;
++            final boolean isCollectible = org.astragram.AstraLooks.status(user) instanceof TLRPC.TL_emojiStatusCollectible;
+             statusDrawable.set(emojiStatusId, animated);
+             statusDrawable.setParticles(isCollectible, animated);
+             if (isCollectible) {
+-                statusDrawableGiftId = ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).collectible_id;
++                statusDrawableGiftId = ((TLRPC.TL_emojiStatusCollectible) org.astragram.AstraLooks.status(user)).collectible_id;
+             }
+             actionBar.setRightDrawableOnClick(e -> {
+                 if (dialogStoriesCellVisible && dialogStoriesCell != null && !dialogStoriesCell.isExpanded()) {
 @@ -3438,7 +3441,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
              } else {
                  statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
@@ -1655,6 +2039,17 @@ index c986ae7..6b8e4a3 100644
                          return 0;
                      }
                      if (tabId == filterTabsView.getDefaultTabId()) {
+@@ -5880,8 +5883,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 }
+             }
+         };
+-        if (user != null && DialogObject.getEmojiStatusUntil(user.emoji_status) > 0) {
+-            popupLayout.setExpireDateHint(DialogObject.getEmojiStatusUntil(user.emoji_status));
++        if (user != null && DialogObject.getEmojiStatusUntil(org.astragram.AstraLooks.status(user)) > 0) {
++            popupLayout.setExpireDateHint(DialogObject.getEmojiStatusUntil(org.astragram.AstraLooks.status(user)));
+         }
+         if (statusDrawableGiftId != null) {
+             popupLayout.setSelected(statusDrawableGiftId);
 @@ -6545,7 +6548,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          if (filterTabsView != null) {
              filterTabsView.setTranslationY(totalOffset - searchOffset);
@@ -1734,6 +2129,64 @@ index c986ae7..6b8e4a3 100644
                  + (topPanelLayout != null && topPanelLayout.getVisibility() == View.VISIBLE ? topPanelLayout.getSumHeightOfAllVisibleChild() : 0)
                  + ((int) scrollYOffset);
  
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
+index 4d611fb..b0bc51f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
+@@ -2276,6 +2276,13 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+         }
+ 
+         private void updateRibbonText() {
++            if (userGift instanceof org.astragram.AstraGifts.Saved && org.astragram.AstraConfig.getBool("showAstraGiftRibbon")) {
++                ribbon.setVisibility(View.VISIBLE);
++                ribbon.setBackdrop(null);
++                setRibbonColor(0xff7a5cff);
++                ribbon.setText(9, "AstraGram", true);
++                return;
++            }
+             if (userGift != null) {
+                 if (userGift.gift instanceof TL_stars.TL_starGiftUnique) {
+                     ribbon.setVisibility(View.VISIBLE);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
+index 6d54093..350941e 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
+@@ -748,6 +748,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+             if (list == null) return;
+             if (item.object instanceof TL_stars.SavedStarGift) {
+                 final TL_stars.SavedStarGift userGift = (TL_stars.SavedStarGift) item.object;
++                if (userGift instanceof org.astragram.AstraGifts.Saved) {
++                    if (!reordering) {
++                        org.astragram.AstraGiftSheet.open(parent.fragment, (org.astragram.AstraGifts.Saved) userGift);
++                    }
++                    return;
++                }
+                 if (reordering) {
+                     if (isCollection) return;
+                     if (!(userGift.gift instanceof TL_stars.TL_starGiftUnique)) {
+@@ -801,6 +807,10 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+         }
+ 
+         public boolean onItemLongPress(UItem item, View view, int position, float x, float y) {
++            if (item.object instanceof org.astragram.AstraGifts.Saved) {
++                org.astragram.AstraGiftSheet.open(parent.fragment, (org.astragram.AstraGifts.Saved) item.object);
++                return true;
++            }
+             if (list == null) return false;
+             if (view instanceof GiftSheet.GiftCell && item.object instanceof TL_stars.SavedStarGift) {
+                 final GiftSheet.GiftCell cell = (GiftSheet.GiftCell) view;
+@@ -1828,9 +1838,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+     public int getGiftsCount() {
+         final Page page = getCurrentPage();
+         if (page == null || page.list == list) {
+-            if (list != null && list.totalCount > 0) return list.totalCount;
++            if (list != null && list.getTotalCount() > 0) return list.getTotalCount();
+         } else {
+-            if (page.list != null && page.list.totalCount > 0) return page.list.totalCount;
++            if (page.list != null && page.list.getTotalCount() > 0) return page.list.getTotalCount();
+         }
+         if (dialogId >= 0) {
+             final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/IntroActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/IntroActivity.java
 index 9f8f097..c1fd05c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/IntroActivity.java
@@ -1947,18 +2400,50 @@ index cf5884d..70dbc0f 100644
                  windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
                  AndroidUtilities.logFlagSecure();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
-index 9c844fe..cfdf3e8 100644
+index 9c844fe..61c55ec 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
-@@ -678,6 +678,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -678,6 +678,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
      private int userInfoRow;
      private int channelInfoRow;
      private int usernameRow;
-+    private final int[] astraRows = {-1, -1, -1};
++    private final int[] astraRows = new int[24];
++    {
++        java.util.Arrays.fill(astraRows, -1);
++    }
++    private ArrayList<String[]> astraValues = new ArrayList<>();
++    private final Runnable astraChanged = () -> {
++        if (!isPaused && listAdapter != null && !isSettings()) {
++            updateProfileData(true);
++            updateListAnimated(false);
++            if (sharedMediaLayout != null) {
++                sharedMediaLayout.updateTabs(true);
++            }
++        }
++    };
      private int notificationsDividerRow;
      private int notificationsRow;
      private int bizHoursRow;
-@@ -2965,7 +2966,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -2669,6 +2683,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         getNotificationCenter().addWeakObserver(this, NotificationCenter.channelRecommendationsLoaded);
+         getNotificationCenter().addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
+         getNotificationCenter().addWeakObserver(this, NotificationCenter.profileMusicUpdated);
++        org.astragram.AstraGifts.listeners.add(astraChanged);
++        if (userId != 0) {
++            org.astragram.AstraGifts.lookUp(currentAccount, userId);
++        }
+         getNotificationCenter().addWeakObserver(this, NotificationCenter.updatedChatRanks);
+         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
+         updateRowsIds();
+@@ -2818,6 +2836,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         getNotificationCenter().removeObserver(this, NotificationCenter.channelRecommendationsLoaded);
+         getNotificationCenter().removeObserver(this, NotificationCenter.starUserGiftsLoaded);
+         getNotificationCenter().removeObserver(this, NotificationCenter.profileMusicUpdated);
++        org.astragram.AstraGifts.listeners.remove(astraChanged);
+         getNotificationCenter().removeObserver(this, NotificationCenter.updatedChatRanks);
+         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
+         if (avatarsViewPager != null) {
+@@ -2965,7 +2984,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              flagSecure = null;
          }
          if (layout != null && layout.getParentActivity() != null) {
@@ -1967,12 +2452,35 @@ index 9c844fe..cfdf3e8 100644
          }
      }
  
-@@ -7992,7 +7993,31 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -4125,7 +4144,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         int initialTab = -1;
+         if (openCommonChats) {
+             initialTab = SharedMediaLayout.TAB_COMMON_GROUPS;
+-        } else if (openGifts && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
++        } else if (openGifts && (org.astragram.AstraGifts.has(currentAccount, userId) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
+             initialTab = SharedMediaLayout.TAB_GIFTS;
+             openedGifts = true;
+         } else if (openSimilar) {
+@@ -7498,7 +7517,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         };
+         TLRPC.User user = getMessagesController().getUser(userId);
+         if (user != null) {
+-            popupLayout.setExpireDateHint(DialogObject.getEmojiStatusUntil(user.emoji_status));
++            popupLayout.setExpireDateHint(DialogObject.getEmojiStatusUntil(org.astragram.AstraLooks.status(user)));
+         }
+         if (emojiStatusGiftId != null) {
+             popupLayout.setSelected(emojiStatusGiftId);
+@@ -7992,7 +8011,49 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          presentFragment(fragment);
      }
  
 +    private void addAstraRows() {
-+        for (int a = 0; a < astraRows.length; a++) {
++        final TLRPC.User astraUser = userId != 0 ? getMessagesController().getUser(userId) : null;
++        astraValues = astraUser != null && !astraUser.bot ? org.astragram.AstraMoney.profileRows(currentAccount, userId) : new ArrayList<>();
++        for (int a = 0; a < astraValues.size() && a + 4 < astraRows.length; a++) {
++            astraRows[a + 4] = rowCount++;
++        }
++        for (int a = 0; a < 4; a++) {
 +            if (org.astragram.AstraLook.rowText(currentAccount, a, userId != 0 ? getMessagesController().getUser(userId) : null, currentChat) != null) {
 +                astraRows[a] = rowCount++;
 +            }
@@ -1989,6 +2497,19 @@ index 9c844fe..cfdf3e8 100644
 +    }
 +
      private boolean processOnClickOrPress(final int position, final View view, final float x, final float y) {
++        if (astraRow(position) >= 4) {
++            if (userId == getUserConfig().getClientUserId()) {
++                presentFragment(new org.astragram.AstraMoney.Own());
++            } else {
++                final String[] value = astraValues.get(astraRow(position) - 4);
++                org.astragram.AstraUI.message(getParentActivity(), value[0], value[1]);
++            }
++            return true;
++        }
++        if (astraRow(position) == org.astragram.AstraLook.ROW_STREAK) {
++            org.astragram.AstraStreakActivity.open(this, userId);
++            return true;
++        }
 +        if (astraRow(position) >= 0) {
 +            final String text = org.astragram.AstraLook.rowText(currentAccount, astraRow(position), userId != 0 ? getMessagesController().getUser(userId) : null, currentChat);
 +            if (text != null && AndroidUtilities.addToClipboard(text)) {
@@ -1999,7 +2520,7 @@ index 9c844fe..cfdf3e8 100644
          if (position == usernameRow || position == setUsernameRow) {
              final String username;
              final TLRPC.TL_username usernameObj;
-@@ -11566,6 +11591,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11566,6 +11627,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          locationRow = -1;
          channelInfoRow = -1;
          usernameRow = -1;
@@ -2007,7 +2528,16 @@ index 9c844fe..cfdf3e8 100644
          settingsTimerRow = -1;
          settingsKeyRow = -1;
          notificationsDividerRow = -1;
-@@ -11762,6 +11788,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11634,7 +11696,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         if (!hasMedia && userInfo != null && userInfo.bot_info != null) {
+             hasMedia = userInfo.bot_info.has_preview_medias;
+         }
+-        if (!hasMedia && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
++        if (!hasMedia && (org.astragram.AstraGifts.has(currentAccount, userId) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
+             hasMedia = true;
+         }
+         if (!hasMedia && chatInfo != null) {
+@@ -11762,6 +11824,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  if (user != null && username != null) {
                      usernameRow = rowCount++;
                  }
@@ -2015,7 +2545,7 @@ index 9c844fe..cfdf3e8 100644
                  if (userInfo != null) {
                      if (userInfo.birthday != null) {
                          birthdayRow = rowCount++;
-@@ -11925,6 +11952,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11925,6 +11988,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  if (ChatObject.isPublic(currentChat)) {
                      usernameRow = rowCount++;
                  }
@@ -2025,17 +2555,38 @@ index 9c844fe..cfdf3e8 100644
              }
              if (emptyRow < 0 && emptyRow2 < 0) {
                  if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
-@@ -14348,6 +14378,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12344,7 +12410,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                 photoBig = user.photo.photo_big;
+             }
+             avatarDrawable.setInfo(currentAccount, user);
+-            final TLRPC.EmojiStatus emojiStatus = getMessagesController().isSuspiciousPeer(user.id) ? null : user.emoji_status;
++            final TLRPC.EmojiStatus emojiStatus = getMessagesController().isSuspiciousPeer(user.id) ? null : org.astragram.AstraLooks.status(user);
+ 
+             final MessagesController.PeerColor wasPeerColor = peerColor;
+             peerColor = MessagesController.PeerColor.fromCollectible(emojiStatus);
+@@ -12445,6 +12511,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+             hasCustomPhoto = user.photo != null && user.photo.personal;
+             try {
+                 newString = Emoji.replaceEmoji(newString, nameTextView.getPaint().getFontMetricsInt(), false);
++                newString = org.astragram.AstraLooks.name(currentAccount, user.id, newString);
+             } catch (Exception ignore) {
+             }
+             if (copyFromChatActivity) {
+@@ -14348,6 +14415,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
  
                              containsGift = !myProfile && today && !getMessagesController().premiumPurchaseBlocked();
                          }
++                    } else if (astraRow(position) >= 4) {
++                        final int index = astraRow(position) - 4;
++                        final String[] value = index < astraValues.size() ? astraValues.get(index) : new String[]{"", ""};
++                        detailCell.setTextAndValue(value[0], value[1], false);
 +                    } else if (astraRow(position) >= 0) {
 +                        final String text = org.astragram.AstraLook.rowText(currentAccount, astraRow(position), userId != 0 ? getMessagesController().getUser(userId) : null, currentChat);
 +                        detailCell.setTextAndValue(text == null ? "" : text, org.astragram.AstraLook.rowTitle(astraRow(position)), false);
                      } else if (position == phoneRow) {
                          String text;
                          TLRPC.User user = getMessagesController().getUser(userId);
-@@ -15212,7 +15245,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -15212,7 +15286,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                      position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                  return VIEW_TYPE_HEADER;
@@ -2044,7 +2595,7 @@ index 9c844fe..cfdf3e8 100644
                  return VIEW_TYPE_TEXT_DETAIL;
              } else if (position == usernameRow || position == setUsernameRow) {
                  return VIEW_TYPE_TEXT_DETAIL_MULTILINE;
-@@ -16586,6 +16619,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -16586,6 +16660,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              put(++pointer, userInfoRow, sparseIntArray);
              put(++pointer, channelInfoRow, sparseIntArray);
              put(++pointer, usernameRow, sparseIntArray);
@@ -2121,8 +2672,110 @@ index 6c90195..1e754f7 100644
          if (item.object instanceof TLRPC.TL_attachMenuBot) {
              TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
              if (attachMenuBot.inactive || attachMenuBot.side_menu_disclaimer_needed) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
+index 12b7547..68676d7 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
+@@ -96,7 +96,7 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+             new StarsIntroActivity.StarsOptionsSheet(context, resourcesProvider).show();
+         });
+ 
+-        final TLRPC.EmojiGameInfo stakeDiceInfo = MessagesController.getInstance(currentAccount).stakeDiceInfo;
++        final TLRPC.EmojiGameInfo stakeDiceInfo = org.astragram.AstraDice.info(currentAccount);
+         if (!(stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo)) return;
+         final TLRPC.TL_emojiGameDiceInfo info = (TLRPC.TL_emojiGameDiceInfo) stakeDiceInfo;
+ 
+@@ -368,6 +368,13 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+                 return;
+             }
+ 
++            if (org.astragram.AstraDice.isOwn(currentAccount)) {
++                dismiss();
++                if (org.astragram.AstraDice.covers(currentAccount, (long) (ton * 1_000_000_000L))) {
++                    send.run((long) (ton * 1_000_000_000L));
++                }
++                return;
++            }
+             final StarsController sc = StarsController.getInstance(currentAccount, true);
+             if (sc.balance.toDouble() < ton) {
+                 new TONIntroActivity.StarsNeededSheet(
+@@ -459,7 +466,7 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+ 
+         final BaseFragment f = fragment;
+ 
+-        final TLRPC.EmojiGameInfo stakeDiceInfo = MessagesController.getInstance(f.getCurrentAccount()).stakeDiceInfo;
++        final TLRPC.EmojiGameInfo stakeDiceInfo = org.astragram.AstraDice.info(f.getCurrentAccount());
+         if (!(stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo)) {
+             return;
+         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java
+index adf3397..cf1c0ca 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java
+@@ -391,7 +391,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+         final TLRPC.EmojiStatus emojiStatus;
+         if (dialogId >= 0) {
+             final TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
+-            emojiStatus = user == null ? null : user.emoji_status;
++            emojiStatus = user == null ? null : org.astragram.AstraLooks.status(user);
+         } else {
+             final TLRPC.User chat = MessagesController.getInstance(currentAccount).getUser(-dialogId);
+             emojiStatus = chat == null ? null : chat.emoji_status;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
+index f5cb36f..149b59d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
+@@ -3733,9 +3733,11 @@ public class StarsController {
+         public ArrayList<TL_stars.SavedStarGift> gifts = new ArrayList<>();
+         public int currentRequestId = -1;
+         public int totalCount;
++        /** AstraGram's gifts among {@link #gifts}. */
++        public int astraCount;
+ 
+         public int getTotalCount() {
+-            return totalCount;
++            return totalCount + astraCount;
+         }
+ 
+         public int getLoadedCount() {
+@@ -3820,6 +3822,8 @@ public class StarsController {
+ 
+                     if (first) {
+                         gifts.clear();
++                    } else {
++                        gifts.removeIf(org.astragram.AstraGifts::isOwn);
+                     }
+                     gifts.addAll(rez.gifts);
+                     lastOffset = rez.next_offset;
+@@ -3829,6 +3833,9 @@ public class StarsController {
+                 } else {
+                     endReached = true;
+                 }
++                if (craftingGiftId == 0) {
++                    org.astragram.AstraGifts.mix(GiftsList.this);
++                }
+                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
+             }));
+         }
+@@ -3882,14 +3889,14 @@ public class StarsController {
+         }
+ 
+         public int getCount() {
+-            return totalCount;
++            return totalCount + astraCount;
+         }
+ 
+         public ArrayList<TL_stars.SavedStarGift> getPinned() {
+             final ArrayList<TL_stars.SavedStarGift> pinned = new ArrayList<>();
+             for (int i = 0; i < gifts.size(); ++i) {
+                 final TL_stars.SavedStarGift gift = gifts.get(i);
+-                if (gift.pinned_to_top && !gift.unsaved) {
++                if (gift.pinned_to_top && !gift.unsaved && !org.astragram.AstraGifts.isOwn(gift)) {
+                     pinned.add(gift);
+                 }
+             }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/DialogStoriesCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/DialogStoriesCell.java
-index 81ccaa5..3305adc 100644
+index 81ccaa5..079db1e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/DialogStoriesCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stories/DialogStoriesCell.java
 @@ -336,11 +336,11 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
@@ -2139,6 +2792,30 @@ index 81ccaa5..3305adc 100644
  
          statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
          statusDrawable.center = true;
+@@ -2179,7 +2179,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
+         }
+         Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
+         if (emojiStatusId != null) {
+-            final boolean isCollectible = user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible;
++            final boolean isCollectible = org.astragram.AstraLooks.status(user) instanceof TLRPC.TL_emojiStatusCollectible;
+             statusDrawable.set(emojiStatusId, animated);
+             statusDrawable.setParticles(isCollectible, animated);
+         } else if (user != null && MessagesController.getInstance(currentAccount).isPremiumUser(user)) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/ProfileStoriesView.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/ProfileStoriesView.java
+index 3d85d0c..fec6ae0 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/ProfileStoriesView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stories/ProfileStoriesView.java
+@@ -398,8 +398,8 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
+ 
+         if (dialogId >= 0) {
+             final TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
+-            if (user != null && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
+-                gradientTools.setColor(MessagesController.PeerColor.fromCollectible(user.emoji_status), animated);
++            if (user != null && org.astragram.AstraLooks.status(user) instanceof TLRPC.TL_emojiStatusCollectible) {
++                gradientTools.setColor(MessagesController.PeerColor.fromCollectible(org.astragram.AstraLooks.status(user)), animated);
+             } else {
+                 gradientTools.setUser(user, animated);
+             }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoryViewer.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoryViewer.java
 index ac8b9f2..fbbdc3e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoryViewer.java
@@ -8347,6 +9024,18 @@ index 4dc99f2..a95f341 100644
      android:icon="@drawable/ic_launcher_dr"
      android:smallIcon="@drawable/ic_launcher_dr"
      android:label="@string/AppName"
+diff --git a/TMessagesProj/src/main/res/xml/provider_paths.xml b/TMessagesProj/src/main/res/xml/provider_paths.xml
+index 4bb9269..44c6b7f 100644
+--- a/TMessagesProj/src/main/res/xml/provider_paths.xml
++++ b/TMessagesProj/src/main/res/xml/provider_paths.xml
+@@ -3,5 +3,6 @@
+     <external-path name="media" path="."/>
+     <files-path name="logs" path="/logs/"/>
+     <files-path name="cache" path="/cache/"/>
++    <cache-path name="updates" path="updates/"/>
+     <root-path name="external_files" path="/storage/" />
+ </paths>
+\ No newline at end of file
 diff --git a/TMessagesProj/src/main/res/xml/sync_contacts.xml b/TMessagesProj/src/main/res/xml/sync_contacts.xml
 index 9e9962e..43bc4eb 100644
 --- a/TMessagesProj/src/main/res/xml/sync_contacts.xml
