@@ -666,15 +666,76 @@ async function handleBadge(request, env) {
   return json({ users });
 }
 
-// The app's launch gate. The app reads this at launch; when blocked it refuses to run and shows the message. The
-// state is set only through /api/control, which needs the owner token (APP_CONTROL_TOKEN, a Worker secret). Without
-// that secret the control endpoint does not exist and the app is never blocked.
+// The app's launch gate, for closing AstraGram altogether. The admin's site alone sets it ('app_close', which wants the word
+// APP_CLOSE_WORD typed, and 'app_open'). The apps (AstraGate) ask at launch and on every return, sending nothing about the
+// person, and only a clear `blocked: true` closes them: an error or silence here changes nothing. `allow`: SHA-256 of
+// 'astragram-gate:<id>' of the accounts AstraGram stays open for, which the app compares with its own by itself.
+// Apps older than the gate never ask: for them the server's own part stops (closedTo) and closed_notice.py tells the people.
+const APP_CLOSE_WORD = 'ЗАКРЫТЬ';
+const APP_CLOSED_TEXT = {
+  ru: 'Ваш аккаунт и переписка на месте: войдите в обычный Telegram.',
+  en: 'Your account and chats are safe: sign in to the regular Telegram app.',
+};
+const APP_CLOSED_URL = 'https://t.me/astragram_news';
+const APP_CLOSED_RENEWALS = 86400;   // renewals of Plus go on this long, so a closing taken back at once stops none
+// The app's calls that stop. Deleting one's data and writing to support stay open.
+const APP_CLOSED_PATHS = new Set(['/api/sync', '/api/badge', '/api/hello', '/api/gifts', '/api/donate', '/api/plus', '/api/plus/media']);
+
+async function appState(env) {
+  const row = await env.DB.prepare('SELECT blocked, message, message_en, url, updated_at FROM app_state WHERE id = 1').first();
+  return row && row.blocked === 1 ? { closed: true, ru: row.message || APP_CLOSED_TEXT.ru, en: row.message_en || APP_CLOSED_TEXT.en, url: row.url, since: row.updated_at }
+    : { closed: false, ru: (row && row.message) || APP_CLOSED_TEXT.ru, en: (row && row.message_en) || APP_CLOSED_TEXT.en, url: '', since: 0 };
+}
+
 async function handleStatus(env) {
-  const row = await env.DB.prepare('SELECT blocked, message, message_en, url FROM app_state WHERE id = 1').first();
-  if (!row || !row.blocked) {
-    return json({ blocked: false });
+  const state = await appState(env);
+  const response = json(state.closed
+    ? { blocked: true, message: state.ru, messageEn: state.en, url: state.url, allow: [await sha256Hex(`astragram-gate:${ADMIN_ID}`)] }
+    : { blocked: false });
+  response.headers.set('cache-control', 'no-store');
+  return response;
+}
+
+// Kept for a minute, as these calls are many. A state that cannot be read closes nothing.
+let closedKept = { at: 0, closed: false };
+async function appClosed(env) {
+  const t = now();
+  if (t - closedKept.at >= 60) {
+    try {
+      closedKept = { at: t, closed: (await appState(env)).closed };
+    } catch {
+      return false;
+    }
   }
-  return json({ blocked: true, message: row.message || '', messageEn: row.message_en || '', url: row.url || '' });
+  return closedKept.closed;
+}
+
+async function closedTo(request, env) {
+  if (!(await appClosed(env))) return false;
+  const owner = await ownerFromRequest(request, env);
+  return !(owner && isAdmin(owner.tg_id));
+}
+
+async function setAppState(env, closed, ru, en, t) {
+  await env.DB.prepare(`INSERT INTO app_state (id, blocked, message, message_en, url, updated_at) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+    ON CONFLICT (id) DO UPDATE SET updated_at = CASE WHEN app_state.blocked = excluded.blocked THEN app_state.updated_at ELSE excluded.updated_at END,
+      blocked = excluded.blocked, message = excluded.message, message_en = excluded.message_en, url = excluded.url`)
+    .bind(closed ? 1 : 0, ru, en, APP_CLOSED_URL, t).run();
+  closedKept = { at: 0, closed: false };
+}
+
+async function adminApp(env, t) {
+  const c = await env.DB.prepare("SELECT COUNT(DISTINCT tg_id) AS c FROM plus_payments WHERE kind = 'month' AND first = 1 AND refunded = 0 AND canceled = 0").first();
+  return { ok: true, at: t, ...(await appState(env)), renewals: c.c };
+}
+
+// Nobody pays for a closed app: a day after the closing the monthly renewals of Plus are stopped, some every hour.
+async function stopRenewalsWhenClosed(env) {
+  const state = await appState(env), t = now();
+  if (!state.closed || t - state.since < APP_CLOSED_RENEWALS) return;
+  const rows = (await env.DB.prepare(`SELECT DISTINCT p.tg_id FROM plus_payments p WHERE p.kind = 'month' AND p.first = 1 AND p.refunded = 0 AND p.canceled = 0
+    AND EXISTS (SELECT 1 FROM plus_payments x WHERE x.tg_id = p.tg_id AND x.kind = 'month' AND x.refunded = 0 AND x.expires_at > ?) ORDER BY RANDOM() LIMIT 10`).bind(t - PLUS_GRACE).all()).results || [];
+  for (const row of rows) await plusStopRenewal(env, row.tg_id, t);
 }
 
 // GET /api/stats: AstraGram in numbers, for the owner's Home Screen widget. Only sums, nothing about any person. Open to
@@ -729,33 +790,6 @@ function timingSafeEqual(a, b) {
   let out = 0;
   for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return out === 0;
-}
-
-async function handleControl(request, env) {
-  if (!env.APP_CONTROL_TOKEN) {
-    return json({ error: 'not found' }, 404);
-  }
-  const auth = request.headers.get('authorization') || '';
-  const match = auth.match(/^Bearer (.+)$/);
-  if (!match || !timingSafeEqual(match[1], env.APP_CONTROL_TOKEN)) {
-    return json({ error: 'forbidden' }, 403);
-  }
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ error: 'bad json' }, 400);
-  }
-  const blocked = body.blocked ? 1 : 0;
-  const message = String(body.message || '').slice(0, 2000);
-  const messageEn = String(body.messageEn || '').slice(0, 2000);
-  const url = String(body.url || '').slice(0, 500);
-  await env.DB.prepare(
-    `INSERT INTO app_state (id, blocked, message, message_en, url, updated_at) VALUES (1, ?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET blocked = excluded.blocked, message = excluded.message,
-       message_en = excluded.message_en, url = excluded.url, updated_at = excluded.updated_at`
-  ).bind(blocked, message, messageEn, url, now()).run();
-  return json({ ok: true, blocked: !!blocked });
 }
 
 // Visual gifts: the gift shop in AstraGram puts Telegram gifts on a profile without buying them; only AstraGram shows
@@ -1560,7 +1594,7 @@ const PLUS_GIFT_PAYLOAD = /^plusgift:(month|year):(\d+):(\d{1,16})$/;  // the la
 const PLUS_GIFT_AHEAD = 2 * 365 * 86400; // nobody is given more than this at once
 
 async function plusOnSale(env, tgId) {
-  return isAdmin(tgId) || (await kvGet(env, 'plus_sales')) === '1';
+  return isAdmin(tgId) || ((await kvGet(env, 'plus_sales')) === '1' && !(await appClosed(env)));
 }
 
 async function plusPrices(env) {
@@ -3793,7 +3827,7 @@ export default {
     if (request.method === 'POST' && url.pathname === '/tg') return handleTelegram(request, env);
     if (request.method === 'GET' && url.pathname === '/api/status') return handleStatus(env);
     if (request.method === 'GET' && url.pathname === '/api/stats') return handleStats(env);
-    if (request.method === 'POST' && url.pathname === '/api/control') return handleControl(request, env);
+    if (request.method === 'POST' && APP_CLOSED_PATHS.has(url.pathname) && await closedTo(request, env)) return json({ error: 'closed' }, 503);
     if (request.method === 'POST' && url.pathname === '/api/sync') return handleSync(request, env);
     if (request.method === 'POST' && url.pathname === '/api/badge') return handleBadge(request, env);
     if (request.method === 'POST' && url.pathname === '/api/hello') return handleHello(request, env);
@@ -3841,13 +3875,14 @@ export default {
       if (minute === 9) {
         try {
           await plusReconcile(env);
+          await stopRenewalsWhenClosed(env);
         } catch (error) {
           console.error('Plus payments check failed', error && error.message);
         }
       }
       if (minute % 10 === 5) {
         try {
-          await remind(env);
+          if (!(await appClosed(env))) await remind(env);
         } catch (error) {
           console.error('reminders failed', error && error.message);
         }
@@ -4475,6 +4510,19 @@ async function siteAdminAction(env, ctx, action, body, t) {
         restriction: await restrictionOf(env, id, t),
         plus: await adminPersonPlus(env, id, t),
       };
+    }
+    case 'app':
+      return adminApp(env, t);
+    case 'app_close': {
+      // The word is checked here too, so no single wrong request closes the app.
+      if (String(body.word || '').trim().toUpperCase() !== APP_CLOSE_WORD) return { ok: false, text: `Чтобы закрыть, введите слово ${APP_CLOSE_WORD}` };
+      await setAppState(env, true, clip(body.ru, 500) || APP_CLOSED_TEXT.ru, clip(body.en, 500) || APP_CLOSED_TEXT.en, t);
+      return adminApp(env, t);
+    }
+    case 'app_open': {
+      const state = await appState(env);
+      await setAppState(env, false, state.ru, state.en, t);
+      return adminApp(env, t);
     }
     case 'plus':
       return adminPlus(env, t);

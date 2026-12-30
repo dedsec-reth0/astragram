@@ -1611,6 +1611,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             astraRegisterAll()
         })
 
+        // AstraGram: the owner can close the app for everyone else (AstraGate).
+        AstraGate.start(accountIds: self.sharedContextPromise.get()
+        |> mapToSignal { sharedApplicationContext -> Signal<[Int64], NoError> in
+            return sharedApplicationContext.sharedContext.activeAccountContexts
+            |> map { $0.accounts.map { $0.1.account.peerId.id._internalGetInt64Value() } }
+        }
+        |> distinctUntilChanged)
+
         // AstraGram: notifications when chosen people come online, in every logged-in account.
         let _ = (self.sharedContextPromise.get()
         |> mapToSignal { sharedApplicationContext -> Signal<[AccountContext], NoError> in
