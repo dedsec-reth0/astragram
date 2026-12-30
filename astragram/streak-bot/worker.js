@@ -4364,7 +4364,9 @@ async function siteSupport(env, from, text, ru, file = null) {
 
 async function sitePlus(env, id, ru, t) {
   const { look, number, giftsPaidFrom, first, ...state } = await plusState(env, id, t);
-  return { ok: true, at: t, ...state, earlyBuyers: PLUS_EARLY_BUYERS, refundDays: PLUS_REFUND_DAYS, terms: plusTerms(ru, giftsPaidFrom > 0) };
+  // Plus is used in AstraGram: who has not connected it is told so before paying.
+  const linked = Boolean(await env.DB.prepare('SELECT 1 FROM owners WHERE tg_id = ?').bind(id).first());
+  return { ok: true, at: t, ...state, linked, earlyBuyers: PLUS_EARLY_BUYERS, refundDays: PLUS_REFUND_DAYS, terms: plusTerms(ru, giftsPaidFrom > 0) };
 }
 
 // ---- Files from the sites. The page sends the file alone as the body, with x-pass, x-kind (photo | video | document),
