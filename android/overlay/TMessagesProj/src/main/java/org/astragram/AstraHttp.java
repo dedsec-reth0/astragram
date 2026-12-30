@@ -50,6 +50,7 @@ public class AstraHttp {
                 body = result.toString();
             } catch (Throwable e) {
                 FileLog.e(e);
+                android.util.Log.w("AstraGram", "no answer: " + e.getClass().getSimpleName());
             }
             final int finalCode = code;
             final String finalBody = body;

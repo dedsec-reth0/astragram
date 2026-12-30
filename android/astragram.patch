@@ -5527,7 +5527,7 @@ index adf3397..066be77 100644
      }
  }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
-index d288aba..8a35fff 100644
+index d288aba..dbbf6be 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
 @@ -893,6 +893,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
@@ -6034,7 +6034,59 @@ index d288aba..8a35fff 100644
          if (dialogId < 0) {
              final TL_stars.TL_inputSavedStarGiftChat stargift = new TL_stars.TL_inputSavedStarGiftChat();
              stargift.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-@@ -10580,6 +10775,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -8878,6 +9073,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     public static class GiftTransferTopView extends View implements Theme.Colorable {
+ 
+         private final StarGiftDrawableIcon giftDrawable;
++        /** AstraGram's ordinary gift, which has no backdrop: only its sticker. */
++        private ImageReceiver plainGift;
+         private final ImageReceiver userImageReceiver;
+ 
+         private final Path arrowPath = new Path();
+@@ -8894,6 +9091,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             userImageReceiver.setRoundRadius(dp(30));
+             userImageReceiver.setForUserOrChat(obj, avatarDrawable);
+ 
++            if (!(gift instanceof TL_stars.TL_starGiftUnique)) {
++                plainGift = new ImageReceiver(this);
++                setGiftImage(plainGift, gift, 60);
++            }
++
+             arrowPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText7));
+             arrowPaint.setStyle(Paint.Style.STROKE);
+             arrowPaint.setStrokeCap(Paint.Cap.ROUND);
+@@ -8939,8 +9141,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         protected void onDraw(@NonNull Canvas canvas) {
+             final int width = dp(60 + 36 + 60);
+             int left = getWidth() / 2 - width / 2, top = getHeight() / 2 - dp(30);
+-            giftDrawable.setBounds(left, top, left + dp(60), top + dp(60));
+-            giftDrawable.draw(canvas);
++            if (plainGift != null) {
++                plainGift.setImageCoords(left, top, dp(60), dp(60));
++                plainGift.draw(canvas);
++            } else {
++                giftDrawable.setBounds(left, top, left + dp(60), top + dp(60));
++                giftDrawable.draw(canvas);
++            }
+ 
+             canvas.save();
+             canvas.translate(getWidth() / 2.0f - dp(6.166f) / 2.0f, getHeight() / 2.0f);
+@@ -8955,12 +9162,14 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         protected void onAttachedToWindow() {
+             super.onAttachedToWindow();
+             userImageReceiver.onAttachedToWindow();
++            if (plainGift != null) plainGift.onAttachedToWindow();
+         }
+ 
+         @Override
+         protected void onDetachedFromWindow() {
+             super.onDetachedFromWindow();
+             userImageReceiver.onDetachedFromWindow();
++            if (plainGift != null) plainGift.onDetachedFromWindow();
+         }
+     
+         private int colorsGeneration = ThemeBind.generation();
+@@ -10580,6 +10789,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                      AndroidUtilities.shakeViewSpring(button);
                      return;
                  }
@@ -6046,7 +6098,7 @@ index d288aba..8a35fff 100644
                  playAnimation();
              });
  
-@@ -10742,9 +10942,22 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -10742,9 +10956,22 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
              buttonTitle.setTranslationY(0);
              buttonSubtitle.setAlpha(1.0f);
  
@@ -6072,7 +6124,7 @@ index d288aba..8a35fff 100644
                  previewAttributes = attrs;
                  variantsButton.animate()
                      .alpha(attributesTwoLines ? 0.0f : previewAttributes != null ? 1.0f : 0.25f)
-@@ -10770,7 +10983,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -10770,7 +10997,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                  }
                  ssb.append(replaceArrows(getString(R.string.GiftCraftViewAllVariants), false, dp(1), dp(1)));
                  variantsButton.setText(ssb);
@@ -6080,7 +6132,7 @@ index d288aba..8a35fff 100644
          }
  
          private void setupGiftButtons() {
-@@ -11106,7 +11318,19 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -11106,7 +11332,19 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
              bg.setColors(BACKGROUND_COLORS[2 * i + 0], BACKGROUND_COLORS[2 * i + 1]);
              rays.setColor(COLORS[2 * i + 1], COLORS[2 * i + 0]);
  
@@ -6101,7 +6153,7 @@ index d288aba..8a35fff 100644
                  final TL_stars.StarGift firstGift = getFirstGift();
                  if (firstGift != null) {
                      final SpannableString gift = new SpannableString("x");
-@@ -11169,6 +11393,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -11169,6 +11407,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                  if (gifts[j] != null && gifts[j].getGift() != null) {
                      giftsCount++;
                      final TL_stars.StarGift gift = gifts[j].getGift();
@@ -6110,7 +6162,7 @@ index d288aba..8a35fff 100644
                      final TL_stars.starGiftAttributePattern pattern = findAttribute(gift.attributes, TL_stars.starGiftAttributePattern.class);
                      final TL_stars.starGiftAttributeBackdrop backdrop = findAttribute(gift.attributes, TL_stars.starGiftAttributeBackdrop.class);
                      backdropFreq.put(backdrop.backdrop_id, backdropFreq.getOrDefault(backdrop.backdrop_id, 0) + 1);
-@@ -11286,6 +11512,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -11286,6 +11526,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                      chance += gifts[i].getGift().craft_chance_permille;
                  }
              }

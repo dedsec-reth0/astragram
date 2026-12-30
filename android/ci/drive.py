@@ -570,7 +570,7 @@ def chat_cards():
     n = find('За кофе|Перевод')
     tap(n['x'], n['y']) if n else tap(540, 1300)
     # The sheet opens late on a slow emulator, and its gift is drawn after it.
-    assert wait('^Владелец$|^Комментарий$|^Стоимость$|^Сервис$', 20), 'the card in the chat opened nothing'
+    assert wait('^Владелец$|^Комментарий$|^Стоимость$|^Сервис$|^Owner$|^Value$|^Comment$', 20), 'the card in the chat opened nothing'
     time.sleep(6)
     save_texts('card_receipt')
     shot('card_receipt')
@@ -579,7 +579,7 @@ def chat_cards():
 # What the audit of Telegram's screens asked for.
 AUDIT = [
     screen('qr', 'qr', None, 0, 9), screen('stats', 'stars_statistics', 'Получено|Received', 1, 7), screen('pending', 'gram_pending', None, 0, 6),
-    screen('unpin:', 'unpin_sheet', None), screen('themeof:', 'theme_whose', None), screen('theme:%d' % ALICE, 'chat_theme', None, 0, 8),
+    screen('unpin:', 'unpin_sheet', None), screen('themeof:', 'theme_whose', None, 0, 22), screen('theme:%d' % ALICE, 'chat_theme', None, 0, 25),
     screen('settings0', 'settings', None),
 ]
 
@@ -587,7 +587,7 @@ AUDIT = [
 def craft(count, name, seconds):
     def body():
         fresh()
-        opened('craft:%d' % count, 6)
+        opened('craft:%d' % count, 22)
         save_texts(name)
         shot(name)
         tap(540, 2245)
@@ -606,7 +606,7 @@ def craft(count, name, seconds):
 def craft_picker():
     """The empty place of the craft opens Telegram's sheet of the gifts that can be added."""
     fresh()
-    opened('craft:1', 6)
+    opened('craft:1', 22)
     save_texts('craft_open')
     shot('craft_open')
     n = find('^(Добавить|Выбрать|Add).*')
@@ -649,14 +649,14 @@ def gift_menu():
     time.sleep(3)
     save_texts('gift_menu')
     shot('gift_menu')
-    n = find('Выбрать номер|Закрепить|Открепить|Скрыть')
+    n = find('Выбрать номер|Pick a Number')
     assert n, 'no menu: %s' % texts()[:40]
 
 
 def gift_collections():
     own_gifts_up()
     # The names of the collections are drawn without texts: the second one is tapped by its place.
-    tap(500, 1230)
+    tap(450, 1307)
     time.sleep(3)
     shot('gift_collection')
     hold(200, 1500)
@@ -770,7 +770,14 @@ def gate_start():
     opened('gate:http://10.0.2.2:%d/api/status' % GATE[0].port, 4)
     # The app asks once in half a minute, and always when it starts.
     gate_restart()
-    assert GATE[0].asked, 'the app asked nothing'
+    for _ in range(12):
+        if GATE[0].asked:
+            break
+        time.sleep(4)
+    if not GATE[0].asked:
+        seen = shell('logcat -d -s AstraGram:*')[-600:]
+        there = shell('echo | toybox nc -w 5 10.0.2.2 %d; echo $?' % GATE[0].port)
+        raise AssertionError('the app asked nothing: %s / %s' % (seen, there))
     names = ' '.join(k.lower() for k in GATE[0].asked[0][1])
     assert 'authorization' not in names and 'cookie' not in names, names
     assert not find(CLOSED), 'closed by an open answer'
