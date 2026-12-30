@@ -1,0 +1,30 @@
+name: Closed Notice
+
+# While AstraGram is closed on the admin's site, tells the people on versions without the closing screen
+# (astragram/ci/closed_notice.py). With AstraGram open it changes nothing.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
+
+concurrency:
+  group: closed-notice
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  notice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: astragram/ci
+      - name: Notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 astragram/ci/closed_notice.py

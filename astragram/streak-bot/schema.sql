@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS restore_requests (
   PRIMARY KEY (owner_id, friend_id, day)
 );
 
--- A single row the app reads at launch to decide whether it may run. Set only through POST /api/control (owner token).
+-- A single row: whether AstraGram is closed (blocked = 1) for everyone but the admin, and what its closed screen says. Set only
+-- on the admin's site.
 CREATE TABLE IF NOT EXISTS app_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   blocked INTEGER NOT NULL DEFAULT 0,

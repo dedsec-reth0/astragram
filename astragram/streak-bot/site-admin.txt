@@ -36,7 +36,8 @@ var TOOLS = {
   post: ['plane', 'Рассылка', 'Пост всем, кто пользуется ботом'],
   plus: ['star', 'AstraGram Plus', 'Продажи, цены и подарки'],
   ai: ['spark', 'ИИ-помощник', 'Включить, перезапустить, проверить ответ'],
-  bans: ['lock', 'Ограничения', 'Кто заблокирован или не может писать в поддержку']
+  bans: ['lock', 'Ограничения', 'Кто заблокирован или не может писать в поддержку'],
+  app: ['flag', 'Закрыть AstraGram', 'Отключить приложение у всех, кроме вас']
 };
 VIEWS.tools = function (put) {
   put(h('h1', { style: 'margin-bottom:16px' }, 'Ещё'), h('div', { class: 'list' }, Object.keys(TOOLS).map(function (k) { var x = TOOLS[k]; return row(x[0], x[1], x[2], function () { push(show(k, x[1], true)); }); })));
@@ -205,6 +206,32 @@ PART.bans = async function (put, fail) {
   put(h('div', { class: 'list' }, r.list.length ? r.list.map(function (x) {
     return h('button', { class: 'row', onclick: function () { openPerson(x.id); } }, avatar(x.name || x.username, 'off'), h('span', { class: 't' }, h('b', null, x.name || (x.username ? '@' + x.username : 'ID ' + x.id)), h('span', null, (x.kind === 'ban' ? 'Заблокирован' : 'Не пишет в поддержку') + (x.reason ? ': ' + x.reason : ''))), h('span', { class: 'end' }, x.until ? 'до ' + stamp(x.until) : 'бессрочно'));
   }) : empty('Ограничений нет', 'Заблокировать или ограничить можно в карточке человека.')));
+};
+// Closing AstraGram for everyone but the admin. The switch only opens the question; the word has to be typed.
+PART.app = async function (put, fail) {
+  var paint = function (r) {
+    var ruText = h('textarea', { maxlength: 500, value: r.ru }), enText = h('textarea', { maxlength: 500, value: r.en });
+    var close = async function (button) {
+      var word = h('input', { type: 'text', 'aria-label': 'Слово ЗАКРЫТЬ', placeholder: 'ЗАКРЫТЬ', autocomplete: 'off', autocapitalize: 'characters' });
+      if (!await ask('Закрыть AstraGram для всех?', ['Приложение перестанет открываться у всех, кроме вас. Огоньки, подарки и продажи остановятся, через сутки выключится и продление Plus у подписчиков (сейчас ' + num(r.renewals) + '). Данные людей останутся.', 'Чтобы закрыть, введите слово ЗАКРЫТЬ.', word], 'Закрыть для всех', true)) return;
+      var x = await act(button, 'app_close', { word: word.value, ru: ruText.value, en: enText.value });
+      if (x.ok) { paint(x); toast('AstraGram закрыт для всех, кроме вас'); }
+    };
+    put(h('div', { class: 'list' }, h('button', { class: 'row', role: 'switch', 'aria-checked': String(r.closed), onclick: async function (e) {
+      var button = e.currentTarget;
+      if (!r.closed) return close(button);
+      if (!await ask('Открыть AstraGram снова?', 'Приложение заработает у всех, когда они его откроют. Выключенные продления Plus сами не вернутся.', 'Открыть')) return;
+      var x = await act(button, 'app_open');
+      if (x.ok) { paint(x); toast('AstraGram снова открыт'); }
+    } }, h('span', { class: 't' }, h('b', null, 'AstraGram закрыт'), h('span', null, r.closed ? 'С ' + stamp(r.since) + ', работает только у вас' : 'Сейчас открыт для всех')), h('span', { class: 'switch' }))),
+    h('p', { class: 'muted', style: 'margin-top:12px' }, 'Закрываются версии, в которых есть эта проверка. У более старых остановятся огоньки, подарки и Plus и раз в день будет появляться сообщение о закрытии, но переписка в них продолжит работать.'),
+    h('h2', null, 'Что увидят люди'),
+    h('label', { class: 'f', style: 'margin-top:0' }, 'По-русски', ruText), h('label', { class: 'f' }, 'По-английски', enText),
+    r.closed && h('button', { class: 'btn', style: 'margin-top:12px', onclick: async function (e) { var x = await act(e.currentTarget, 'app_close', { word: 'ЗАКРЫТЬ', ru: ruText.value, en: enText.value }); if (x.ok) { paint(x); toast('Текст сохранён'); } } }, 'Сохранить текст'));
+  };
+  var r = await call('app');
+  if (!r.ok) return fail(r);
+  paint(r);
 };
 PART.plus = async function (put, fail) {
   var paint = function (r) {
