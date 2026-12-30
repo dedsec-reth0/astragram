@@ -3372,7 +3372,7 @@ index 61ebaeb..f96d836 100644
                  copy.run();
                  sheet.dismiss();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
-index 4d611fb..906b6d9 100644
+index 4d611fb..dde628c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
 @@ -203,7 +203,41 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
@@ -3537,7 +3537,16 @@ index 4d611fb..906b6d9 100644
          boolean pushedTopView = false;
          if (!self && dialogId >= 0 && !(userSettings != null && userSettings.disallow_premium_gifts)) {
              items.add(UItem.asCustom(topView));
-@@ -2276,6 +2341,13 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+@@ -1925,6 +1990,8 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+             TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, dp(100));
+             SvgHelper.SvgDrawable svgThumb = DocumentObject.getSvgThumb(document, Theme.key_windowBackgroundGray, 0.3f);
+ 
++            // AstraGram: its own gifts have no outline to show while the animation is being prepared
++            imageView.getImageReceiver().setAllowDrawWhileCacheGenerating(document.thumbs == null || document.thumbs.isEmpty());
+             imageView.setImage(
+                 ImageLocation.getForDocument(document), "80_80_nolimit_pcache",
+                 ImageLocation.getForDocument(photoSize, document), "80_80_nolimit_pcache",
+@@ -2276,6 +2343,13 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
          }
  
          private void updateRibbonText() {

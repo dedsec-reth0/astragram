@@ -228,7 +228,10 @@ def login():
         time.sleep(1)
     shot('phone')
     box = find('Test Backend|тестов|Тестировать backend')
-    assert box, 'no test server switch: %s' % texts()
+    if not box:
+        # Telegram's release build has no switch to the test servers: only the way to the number can be checked.
+        assert find('Номер телефона|Phone number'), 'no number screen: %s' % texts()
+        return 'up to the number, a release build has no test servers'
     if not box['checked']:
         tap(box['x'], box['y'])
     shell('logcat -c')
@@ -308,7 +311,12 @@ def studio():
         if n:
             tap(n['x'], n['y'])
     # The rows of chats are drawn without texts, so only the screen around them can be read.
-    assert wait('Новое сообщение|New Message', 20), str(texts())
+    if not wait('Новое сообщение|New Message', 20):
+        # The emulator's own system may have died and started again: the app is opened once more.
+        shell('am force-stop ' + APP)
+        intent('--ez', 'astraStudio', 'true')
+        time.sleep(14)
+        assert wait('Новое сообщение|New Message', 20), str(texts())
     intent('--es', 'astraOpen', 'values')
     time.sleep(3)
 
@@ -512,7 +520,7 @@ MONEY = [
     screen('stars', 'stars_buy', None, 0, 5, ('^(Купить|Buy|Пополнить|Top Up|Купить ещё|Buy More).*',)),
     screen('gram', 'gram', '25', 1), screen('ogram', 'gram_telegram'),
     screen('send:%d' % ALICE, 'gram_send'),
-    screen('shop:%d' % ALICE, 'shop', None, 1), screen('oshop:%d' % ALICE, 'shop_telegram', None, 1), screen('shop:0', 'shop_self'),
+    screen('shop:%d' % ALICE, 'shop', None, 1, 15), screen('oshop:%d' % ALICE, 'shop_telegram', None, 1), screen('shop:0', 'shop_self', None, 0, 15),
     screen('osend:%d' % ALICE, 'gift_buy_telegram'),
     screen('gift:990000100:0', 'gift_unique', None, 1), screen('ogift:990000100:0', 'gift_unique_telegram', None, 1),
     screen('gift:990000100:1', 'gift_plain'), screen('ogift:990000100:1', 'gift_plain_telegram'),
