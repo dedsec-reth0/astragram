@@ -3836,7 +3836,7 @@ index 4d611fb..906b6d9 100644
                  if (userGift.gift instanceof TL_stars.TL_starGiftUnique) {
                      ribbon.setVisibility(View.VISIBLE);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
-index 6d54093..56b2cc0 100644
+index 6d54093..4cfa624 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 @@ -595,6 +595,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
@@ -3914,12 +3914,15 @@ index 6d54093..56b2cc0 100644
          }
          if (dialogId >= 0) {
              final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
-@@ -2020,12 +2033,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -2019,13 +2032,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+ 
              final StarsController.GiftsList giftsList = StarsController.getInstance(currentAccount).getProfileGiftsList(dialogId);
              final UniversalRecyclerView listView = new UniversalRecyclerView(context, currentAccount, 0, (items, adapter) -> {
-                 for (TL_stars.SavedStarGift g : giftsList.gifts) {
+-                for (TL_stars.SavedStarGift g : giftsList.gifts) {
 -                    if (g.pinned_to_top) {
 -                        items.add(PeerColorActivity.GiftCell.Factory.asGiftCell(g).setChecked(selectedGift == g.gift.id).setSpanCount(1));
++                // AstraGram's own ones are here before the profile's list is loaded.
++                for (TL_stars.SavedStarGift g : org.astragram.AstraGifts.isOwn(newPinned) ? org.astragram.AstraGiftSheet.pinned(currentAccount) : giftsList.gifts) {
 +                    if (g.pinned_to_top && org.astragram.AstraGifts.isOwn(g) == org.astragram.AstraGifts.isOwn(newPinned)) {
 +                        items.add(PeerColorActivity.GiftCell.Factory.asGiftCell(g).setChecked(selectedGift == PeerColorActivity.GiftCell.idOf(g)).setSpanCount(1));
                      }
@@ -3930,7 +3933,12 @@ index 6d54093..56b2cc0 100644
                  if (selectedGift == id) {
                      selectedGift = 0;
                  } else {
-@@ -2060,7 +2073,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -2056,11 +2070,11 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+             layout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 22, 9, 22, 9));
+             button.setEnabled(false);
+             button.setOnClickListener(v -> {
+-                final ArrayList<TL_stars.SavedStarGift> pinned = giftsList.getPinned();
++                final ArrayList<TL_stars.SavedStarGift> pinned = org.astragram.AstraGifts.isOwn(newPinned) ? org.astragram.AstraGiftSheet.pinned(currentAccount) : giftsList.getPinned();
                  int index = -1;
                  TL_stars.SavedStarGift replacing = null;
                  for (int i = 0; i < pinned.size(); ++i) {
@@ -3939,7 +3947,7 @@ index 6d54093..56b2cc0 100644
                          index = i;
                          replacing = pinned.get(i);
                          break;
-@@ -2068,6 +2081,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -2068,6 +2082,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                  }
                  if (replacing == null) return;
  
@@ -3954,7 +3962,7 @@ index 6d54093..56b2cc0 100644
                  pinned.set(index, newPinned);
                  newPinned.pinned_to_top = true;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
-index bfd192f..14a8265 100644
+index bfd192f..4f3e187 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
 @@ -2034,6 +2034,15 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
@@ -4000,16 +4008,49 @@ index bfd192f..14a8265 100644
                  resaleList = new ResaleGiftsList(currentAccount, gift_id, this::update).forCraft();
              }
              private void update(boolean first) {
-@@ -2677,7 +2697,7 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+@@ -2671,6 +2691,15 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+                     currentListener.run();
+                 }
              }
++            private final Runnable ownChanged = this::reloadOwn;
++            private void reloadOwn() {
++                final java.util.ArrayList<TL_stars.SavedStarGift> now = org.astragram.AstraGiftSheet.craftable(currentAccount);
++                if (now.size() != list.gifts.size()) {
++                    list.gifts.clear();
++                    list.gifts.addAll(now);
++                    update(true);
++                }
++            }
+             private Runnable currentListener;
+             public void listen(Runnable listener) {
+                 currentListener = listener;
+@@ -2678,6 +2707,13 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
              private boolean attached;
              public void attach() {
--                if (attached) return;
-+                if (attached || giftId == 0) return;
+                 if (attached) return;
++                if (giftId == 0) {
++                    // AstraGram's gifts: the looks of some may still be loading.
++                    org.astragram.AstraGifts.listeners.add(ownChanged);
++                    attached = true;
++                    ownChanged.run();
++                    return;
++                }
                  NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
                  list.load();
                  resaleList.load();
-@@ -3095,6 +3115,11 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+@@ -2685,6 +2721,11 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+             }
+             public void detach() {
+                 if (!attached) return;
++                if (giftId == 0) {
++                    org.astragram.AstraGifts.listeners.remove(ownChanged);
++                    attached = false;
++                    return;
++                }
+                 NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
+                 list.cancel();
+                 resaleList.cancel();
+@@ -3095,6 +3136,11 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
              recyclerListView.setOnItemClickListener((view, position, x, y) -> {
                  final UItem item = adapter.getItem(position - 1);
                  if (item == null) return;
@@ -4021,7 +4062,7 @@ index bfd192f..14a8265 100644
                  if (item.object instanceof TL_stars.StarGift) {
                      final TL_stars.StarGift gift = (TL_stars.StarGift) item.object;
                      final boolean resale = item.red;
-@@ -3287,6 +3312,7 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+@@ -3287,6 +3333,7 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
              };
          }
  
@@ -4029,7 +4070,7 @@ index bfd192f..14a8265 100644
          private boolean hadResaleGifts;
          private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
              if (state == null || state.list == null || state.resaleList == null) return;
-@@ -3312,7 +3338,11 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+@@ -3312,7 +3359,11 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
                      items.add(UItem.asFlicker(1 + (i - (count % 3)), FlickerLoadingView.STAR_GIFT_SELECT).setSpanCount(1));
                  }
              } else if (giftsEmpty) {
@@ -7705,8 +7746,52 @@ index 98ec310..a2ef7a8 100644
          dirty = true;
          AndroidUtilities.cancelRunOnUIThread(sendCard);
          AndroidUtilities.runOnUIThread(sendCard, 1500);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletRecipientView.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletRecipientView.java
+index 5c2c2f9..7f18ffb 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletRecipientView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletRecipientView.java
+@@ -50,6 +50,15 @@ public class WalletRecipientView extends FrameLayout {
+     private final TextView addressInfoName;
+     private final AddressView addressInfoAddress;
+     private final ImageView addressInfoIcon;
++    /** AstraGram's own Gram: the person's username stands where the wallet's address does. */
++    private final TextView ownNote;
++
++    public void setOwn(TLRPC.User user) {
++        final String username = UserObject.getPublicUsername(user);
++        ownNote.setText(TextUtils.isEmpty(username) ? "AstraGram" : "@" + username);
++        ownNote.setVisibility(View.VISIBLE);
++        addressInfoAddress.setVisibility(View.GONE);
++    }
+     private TLRPC.User recipientUser;
+     private String address;
+ 
+@@ -83,6 +92,14 @@ public class WalletRecipientView extends FrameLayout {
+         addressInfoAddress = new AddressView(context);
+         content.addView(addressInfoAddress, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 60, 26, 14 + 24 + 14, 0));
+ 
++        ownNote = new TextView(context);
++        ownNote.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
++        ThemeBind.textColor(ownNote, Theme.key_windowBackgroundWhiteGrayText6, resourcesProvider);
++        ownNote.setSingleLine();
++        ownNote.setEllipsize(TextUtils.TruncateAt.END);
++        ownNote.setVisibility(View.GONE);
++        content.addView(ownNote, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 60, 25, 20, 0));
++
+         addressInfoIcon = new ImageView(context);
+         addressInfoIcon.setImageResource(R.drawable.msg2_help);
+         ThemeBind.colorFilter(addressInfoIcon, Theme.key_windowBackgroundWhiteGrayText6, resourcesProvider, PorterDuff.Mode.SRC_IN);
+@@ -165,7 +182,7 @@ public class WalletRecipientView extends FrameLayout {
+         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+ 
+         final FrameLayout.LayoutParams addressParams = (FrameLayout.LayoutParams) addressInfoAddress.getLayoutParams();
+-        final int requiredWidth = (int) Math.ceil(addressInfoAddress.getAddressWidth()) + 1
++        final int requiredWidth = addressInfoAddress.getVisibility() == View.GONE ? 0 : (int) Math.ceil(addressInfoAddress.getAddressWidth()) + 1
+                 + addressParams.leftMargin + addressParams.rightMargin;
+         setMeasuredDimension(resolveSize(Math.max(getMeasuredWidth(), requiredWidth), widthMeasureSpec), getMeasuredHeight());
+         final int contentWidth = Math.max(getMeasuredWidth(), requiredWidth);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java
-index 99e2149..8c794ba 100644
+index 99e2149..40e4599 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java
 @@ -967,6 +967,36 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
@@ -7781,7 +7866,15 @@ index 99e2149..8c794ba 100644
          });
  
          centerBottom.setVisibility(View.INVISIBLE);
-@@ -1425,7 +1456,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1409,6 +1440,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+     private void updateAddressInfo() {
+         if (addressInfoLayout != null) {
+             addressInfoLayout.setRecipient(recipientUser, getAddress());
++            if (own && recipientUser != null) addressInfoLayout.setOwn(recipientUser);
+         }
+     }
+ 
+@@ -1425,7 +1457,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
                  sb.setSpan(new ClickableSpan() {
                      @Override
                      public void onClick(@NonNull View view) {
@@ -7790,7 +7883,7 @@ index 99e2149..8c794ba 100644
                      }
                      @Override
                      public void updateDrawState(@NonNull TextPaint ds) {
-@@ -1448,12 +1479,12 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1448,12 +1480,12 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
      }
  
      private void loadFee() {
@@ -7805,7 +7898,7 @@ index 99e2149..8c794ba 100644
          if (
              wallet.isGaslessAvailable() &&
              !(GramWallet.addressEquals(wallet.getAddress(), getAddress())) &&
-@@ -1546,7 +1577,8 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1546,7 +1578,8 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
          container.addView(editText, LayoutHelper.createLinear(
              LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 4, 24, 4
          ));
@@ -7815,7 +7908,7 @@ index 99e2149..8c794ba 100644
          builder.setCustomViewOffset(6);
          builder.setView(container);
          builder.setWidth(dp(292));
-@@ -1559,7 +1591,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1559,7 +1592,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
                  AndroidUtilities.shakeViewSpring(editText, shakeDp = -shakeDp);
                  return;
              }
@@ -7824,7 +7917,7 @@ index 99e2149..8c794ba 100644
              comment = TextUtils.isEmpty(text) ? null : text;
              comment_encrypted = !publicCommentCell.isChecked();
  
-@@ -1839,7 +1871,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1839,7 +1872,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
      }
  
      private void updateInputModeViews() {
@@ -7833,7 +7926,7 @@ index 99e2149..8c794ba 100644
      }
  
      private int getCurrencyAmountFractionDigits(BigDecimal currencyPerGram) {
-@@ -1877,7 +1909,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1877,7 +1910,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
      }
  
      private BigDecimal getCurrencyPerGram() {
@@ -7842,7 +7935,7 @@ index 99e2149..8c794ba 100644
          wallet.currencies.getCurrencies();
          final double currencyRate = wallet.currencies.getCurrencyRate();
          final double gramUsdRate = MessagesController.getInstance(currentAccount).config.tonUsdRate.get();
-@@ -1894,11 +1926,11 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1894,11 +1927,11 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
          if (rate != null) {
              return rate.exp;
          }
@@ -7856,7 +7949,7 @@ index 99e2149..8c794ba 100644
          final TL_wallet.currencyRates rates = wallet.currencies.getCurrencies();
          if (rates == null) {
              return null;
-@@ -1917,10 +1949,10 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1917,10 +1950,10 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
              return;
          }
  
@@ -7869,7 +7962,7 @@ index 99e2149..8c794ba 100644
          if (amount > 0 && amount < minAmount) {
              final String minimum = inputInCurrency
                      ? formatCurrencyInput(minAmount, getCurrencyPerGram())
-@@ -1931,7 +1963,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1931,7 +1964,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
              return;
          }
          final boolean valid = (
@@ -7878,7 +7971,7 @@ index 99e2149..8c794ba 100644
              && !loadingRecipient
              && amount > 0
              && amount <= balance
-@@ -1984,13 +2016,13 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -1984,13 +2017,13 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
  
      private void send() {
          if (!sendButton.isEnabled() || sendButton.isLoading()) return;
@@ -7895,7 +7988,7 @@ index 99e2149..8c794ba 100644
          if (_amount < minAmount) {
              final String minimum = inputInCurrency
                      ? formatCurrencyInput(minAmount, getCurrencyPerGram())
-@@ -2010,6 +2042,18 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -2010,6 +2043,18 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
          }
          final long amount = _amount;
          hideAmountKeyboard();
@@ -7914,7 +8007,7 @@ index 99e2149..8c794ba 100644
          sendButton.setLoading(true);
          queuedTransaction = null;
          if (recipientUser != null && TextUtils.isEmpty(recipientDomain)) {
-@@ -2143,10 +2187,11 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -2143,10 +2188,11 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
          }
          final List<BaseFragment> remaining = layout.getFragmentStack();
          if (remaining.size() >= 2 && remaining.get(remaining.size() - 2) instanceof WalletActivity
@@ -7927,7 +8020,7 @@ index 99e2149..8c794ba 100644
              walletActivity.setCurrentAccount(currentAccount);
              if (layout.addFragmentToStack(walletActivity, remaining.size() - 1)) {
                  sendDestination = walletActivity;
-@@ -2201,7 +2246,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+@@ -2201,7 +2247,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
          if (balanceView == null) {
              return;
          }
@@ -7937,7 +8030,7 @@ index 99e2149..8c794ba 100644
          hasEnteredAmount |= amountEdit != null && !TextUtils.isEmpty(amountEdit.getText());
          final boolean showFee = !(wallet.isGaslessAvailable() && !GramWallet.addressEquals(wallet.getAddress(), getAddress())) && hasEnteredAmount;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java
-index 5d7e9fb..2c49a4e 100644
+index 5d7e9fb..fb5e943 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java
 @@ -78,6 +78,14 @@ public class WalletSendSelectSender extends UniversalFragment {
@@ -7966,7 +8059,15 @@ index 5d7e9fb..2c49a4e 100644
          if (collectible == null) {
              presentFragment(user != null ? new WalletSendEnterAmount(user) : new WalletSendEnterAmount(address).setRecipientDomain(TextUtils.equals(address, validAddress) ? recipientDomain : null));
              return;
-@@ -273,7 +285,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -190,6 +202,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+     private FrameLayout recipientRow;
+     private EditTextBoldCursor recipientEdit;
+     private TextView pasteButton;
++    private int pasteWidth = 58;
+     private ImageView scanButton;
+     private boolean pasteButtonVisible = true;
+     private boolean scanButtonVisible = true;
+@@ -273,7 +286,7 @@ public class WalletSendSelectSender extends UniversalFragment {
                  if (destroyed || id != searchId) {
                      return;
                  }
@@ -7975,7 +8076,7 @@ index 5d7e9fb..2c49a4e 100644
              }
          });
          getNotificationCenter().addWeakObserver(hintsObserver, NotificationCenter.reloadHints);
-@@ -317,6 +329,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -317,6 +330,7 @@ public class WalletSendSelectSender extends UniversalFragment {
                  68,
                  Gravity.BOTTOM | Gravity.FILL_HORIZONTAL
          ));
@@ -7983,7 +8084,7 @@ index 5d7e9fb..2c49a4e 100644
          updateBottomLayout();
  
          listView.adapter.update(false);
-@@ -356,7 +369,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -356,7 +370,7 @@ public class WalletSendSelectSender extends UniversalFragment {
          ThemeBind.textColor(recipientEdit, Theme.key_windowBackgroundWhiteBlackText, getResourceProvider());
          ThemeBind.hintTextColor(recipientEdit, ThemeBind.multAlpha(Theme.key_windowBackgroundWhiteHintText, 0.72f), getResourceProvider());
          recipientEdit.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
@@ -7992,7 +8093,35 @@ index 5d7e9fb..2c49a4e 100644
          recipientEdit.setSingleLine(true);
          recipientEdit.setBackground(null);
          recipientEdit.setPadding(dp(12), 0, dp(12), 0);
-@@ -510,8 +523,8 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -378,6 +392,9 @@ public class WalletSendSelectSender extends UniversalFragment {
+         pasteButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+         pasteButton.setTypeface(AndroidUtilities.bold());
+         pasteButton.setGravity(Gravity.CENTER);
++        pasteButton.setSingleLine();
++        // The word is longer than Telegram's place for it in some languages.
++        pasteWidth = Math.max(58, (int) Math.ceil(pasteButton.getPaint().measureText(pasteButton.getText().toString()) / AndroidUtilities.density) + 16);
+         final int pasteColor = Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), 0.10f);
+         ThemeBind.selectorBackground(pasteButton, Theme.createSimpleSelectorRoundRectDrawable(
+                 dp(16),
+@@ -387,7 +404,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+         pasteButton.setOnClickListener(v -> pasteRecipient());
+         ScaleStateListAnimator.apply(pasteButton, 0.04f, 1.2f);
+         row.addView(pasteButton, LayoutHelper.createFrame(
+-                58,
++                pasteWidth,
+                 32,
+                 Gravity.RIGHT | Gravity.CENTER_VERTICAL,
+                 0, 0, 62, 0
+@@ -470,7 +487,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+             animateRecipientButton(scanButton, empty, animated);
+         }
+         final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) recipientEdit.getLayoutParams();
+-        final int rightMargin = dp(pasteButtonVisible ? 128 : scanButtonVisible ? 60 : 8);
++        final int rightMargin = dp(pasteButtonVisible ? 70 + pasteWidth : scanButtonVisible ? 60 : 8);
+         if (params.rightMargin != rightMargin) {
+             params.rightMargin = rightMargin;
+             recipientEdit.setLayoutParams(params);
+@@ -510,8 +527,8 @@ public class WalletSendSelectSender extends UniversalFragment {
              );
              return;
          }
@@ -8003,7 +8132,7 @@ index 5d7e9fb..2c49a4e 100644
              if (isFinished || recipientEdit == null || recipient == null) {
                  return;
              }
-@@ -534,6 +547,14 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -534,6 +551,14 @@ public class WalletSendSelectSender extends UniversalFragment {
          }, () -> scanOverlay = null);
      }
  
@@ -8018,7 +8147,7 @@ index 5d7e9fb..2c49a4e 100644
      /** The recipient of a scanned wallet link: an address, or "@username"; null when there is none. */
      @Nullable
      private static String scannedRecipient(String text) {
-@@ -606,6 +627,12 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -606,6 +631,12 @@ public class WalletSendSelectSender extends UniversalFragment {
          ).show());
      }
  
@@ -8031,7 +8160,7 @@ index 5d7e9fb..2c49a4e 100644
      private void loadRecentUsers() {
          recentUsers.clear();
          DialogsSearchAdapter.loadRecentSearch(currentAccount, org.telegram.ui.DialogsActivity.DIALOGS_TYPE_DEFAULT, (objects, byId) -> {
-@@ -635,9 +662,15 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -635,9 +666,15 @@ public class WalletSendSelectSender extends UniversalFragment {
              getConnectionsManager().cancelRequest(dnsRequestId, true);
              dnsRequestId = 0;
          }
@@ -8049,7 +8178,7 @@ index 5d7e9fb..2c49a4e 100644
          searchLoading = !TextUtils.isEmpty(query) && validAddress == null;
          searchAdapterHelper.queryServerSearch(null, true, false, false, false, false, 0, false, 0, id);
          updateContinueButton();
-@@ -664,7 +697,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -664,7 +701,7 @@ public class WalletSendSelectSender extends UniversalFragment {
          rebuildSearchUsers(query);
          searchRunnable = () -> {
              searchRunnable = null;
@@ -8058,7 +8187,7 @@ index 5d7e9fb..2c49a4e 100644
                  if (destroyed || id != searchId) return;
                  searchLoading = false;
                  listView.adapter.update(true);
-@@ -758,7 +791,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -758,7 +795,7 @@ public class WalletSendSelectSender extends UniversalFragment {
          items.add(UItem.asCustom(recipientRow, 50));
          adapter.whiteSectionEnd();
  
@@ -8067,7 +8196,7 @@ index 5d7e9fb..2c49a4e 100644
          final String query = rawQuery.toLowerCase(Locale.ROOT);
          if (validAddress != null) {
              if (addressResult == null) {
-@@ -783,6 +816,12 @@ public class WalletSendSelectSender extends UniversalFragment {
+@@ -783,6 +820,12 @@ public class WalletSendSelectSender extends UniversalFragment {
              for (TLRPC.User user : recentUsers) {
                  if (added.add(user.id)) users.add(user);
              }

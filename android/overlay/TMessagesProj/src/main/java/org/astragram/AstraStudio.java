@@ -371,12 +371,19 @@ public class AstraStudio {
             return;
         }
         intent.removeExtra("astraOpen");
-        AndroidUtilities.runOnUIThread(() -> {
+        AndroidUtilities.runOnUIThread(() -> run(activity, what, 0), 1200);
+    }
+
+    private static void run(LaunchActivity activity, String what, int tries) {
             BaseFragment last = LaunchActivity.getLastFragment();
             if (last == null) {
                 return;
             }
             int account = last.getCurrentAccount();
+            if ((what.startsWith("craft:") || what.startsWith("theme")) && AstraGiftSheet.craftable(account).size() < 4 && tries < 40) {
+                AndroidUtilities.runOnUIThread(() -> run(activity, what, tries + 1), 500);
+                return;
+            }
             if (what.startsWith("chat:")) {
                 last.presentFragment(ChatActivity.of(Long.parseLong(what.substring(5))));
             } else if (what.startsWith("profile:")) {
@@ -406,6 +413,19 @@ public class AstraStudio {
                     }
                 }, 1000);
             } else if (what.startsWith("giveaway:")) {
+                org.telegram.messenger.ContactsController contacts = org.telegram.messenger.ContactsController.getInstance(account);
+                if (contacts.contacts.isEmpty()) {
+                    for (int i = 0; i < PEOPLE.length; i++) {
+                        TLRPC.TL_contact contact = new TLRPC.TL_contact();
+                        contact.user_id = 990000001L + i;
+                        contacts.contacts.add(contact);
+                        String letter = PEOPLE[i][0].substring(0, 1);
+                        contacts.usersSectionsDict.computeIfAbsent(letter, key -> new ArrayList<>()).add(contact);
+                        if (!contacts.sortedUsersSectionsArray.contains(letter)) {
+                            contacts.sortedUsersSectionsArray.add(letter);
+                        }
+                    }
+                }
                 AstraGiftSheet.giveAway(last, AstraGifts.saved(account, SELF, AstraGifts.entries(account, SELF).get(Integer.parseInt(what.substring(9)))));
             } else if (what.startsWith("unpin:")) {
                 // As many pinned as fit, and one more
@@ -541,6 +561,5 @@ public class AstraStudio {
                 settings.openLater(Integer.parseInt(what.substring(5)));
                 last.presentFragment(settings);
             }
-        }, 1200);
     }
 }

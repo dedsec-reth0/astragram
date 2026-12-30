@@ -518,7 +518,7 @@ def screen(what, name, expect=None, swipes=0, seconds=5, taps=()):
 
 MONEY = [
     screen('stars', 'stars', '50.?000', 1), screen('ostars', 'stars_telegram'),
-    screen('stars', 'stars_buy', None, 0, 5, ('^(Купить|Buy|Пополнить|Top Up|Купить ещё|Buy More).*',)),
+    screen('stars', 'stars_buy', None, 0, 5, ('Купить|Buy|Пополнить|Top Up',)),
     screen('gram', 'gram', '25', 1), screen('ogram', 'gram_telegram'),
     screen('send:%d' % ALICE, 'gram_send'),
     screen('shop:%d' % ALICE, 'shop', None, 1, 15), screen('oshop:%d' % ALICE, 'shop_telegram', None, 1), screen('shop:0', 'shop_self', None, 0, 15),
@@ -580,7 +580,7 @@ def chat_cards():
 AUDIT = [
     screen('qr', 'qr', None, 0, 9), screen('stats', 'stars_statistics', 'Получено|Received', 1, 7), screen('pending', 'gram_pending', None, 0, 6),
     screen('unpin:', 'unpin_sheet', None), screen('themeof:', 'theme_whose', None), screen('theme:%d' % ALICE, 'chat_theme', None, 0, 8),
-    screen('settings0', 'settings', None), screen('profile:0', 'gift_collections', None, 0, 5, ('^(Подарки|Gifts).*', '^Любимые$')),
+    screen('settings0', 'settings', None),
 ]
 
 
@@ -607,6 +607,8 @@ def craft_picker():
     """The empty place of the craft opens Telegram's sheet of the gifts that can be added."""
     fresh()
     opened('craft:1', 6)
+    save_texts('craft_open')
+    shot('craft_open')
     n = find('^(Добавить|Выбрать|Add).*')
     tap(n['x'], n['y']) if n else tap(230, 1000)
     time.sleep(4)
@@ -619,7 +621,8 @@ def give_away():
     opened('giveaway:1', 5)
     save_texts('give_away')
     shot('give_away_whom')
-    click('Алиса|Марк|Соня', 8)
+    n = wait('Алиса|Марк|Соня', 5)
+    tap(n['x'], n['y']) if n else tap(540, 1250)
     time.sleep(3)
     save_texts('give_away_ask')
     shot('give_away_ask')
@@ -628,15 +631,37 @@ def give_away():
     shot('give_away_done')
 
 
-def gift_menu():
-    """The menu of a held gift on the own profile."""
+def own_gifts_up():
     fresh()
     opened('profile:0', 5)
     click('^(Подарки|Gifts).*', 6)
     time.sleep(3)
-    hold(200, 1900)
-    time.sleep(2)
+    shell('input swipe 540 1800 540 900 700')
+    time.sleep(3)
+    save_texts('own_gifts_up')
+    shot('own_gifts_up')
+
+
+def gift_menu():
+    """The menu of a held gift on the own profile."""
+    own_gifts_up()
+    hold(200, 1500)
+    time.sleep(3)
     save_texts('gift_menu')
+    shot('gift_menu')
+    n = find('Выбрать номер|Закрепить|Открепить|Скрыть')
+    assert n, 'no menu: %s' % texts()[:40]
+
+
+def gift_collections():
+    own_gifts_up()
+    # The names of the collections are drawn without texts: the second one is tapped by its place.
+    tap(500, 1230)
+    time.sleep(3)
+    shot('gift_collection')
+    hold(200, 1500)
+    time.sleep(2)
+    save_texts('gift_collections')
 
 
 def gram_by_link():
@@ -659,7 +684,7 @@ def gram_by_link():
     time.sleep(1)
     shot('gram_amount')
     save_texts('gram_amount')
-    click('^(Отправить|Продолжить|Send|Continue).*', 6)
+    click('(Отправить|Send) 3', 6)
     time.sleep(1.5)
     shot('gram_sending')
     time.sleep(5)
@@ -743,6 +768,8 @@ def gate_start():
     GATE.append(Gate())
     fresh()
     opened('gate:http://10.0.2.2:%d/api/status' % GATE[0].port, 4)
+    # The app asks once in half a minute, and always when it starts.
+    gate_restart()
     assert GATE[0].asked, 'the app asked nothing'
     names = ' '.join(k.lower() for k in GATE[0].asked[0][1])
     assert 'authorization' not in names and 'cookie' not in names, names
@@ -882,7 +909,7 @@ def run(part):
                 for each in MONEY + [gift_buying, profile_wallet, chat_cards]:
                     step(each)
             elif part == 'audit':
-                for each in AUDIT + [craft(3, 'craft_failed', 14), craft(4, 'craft_made', 14), craft_picker, give_away, gift_menu, gram_by_link, stars_receipt, worn_gift, hidden_number]:
+                for each in AUDIT + [craft(3, 'craft_failed', 14), craft(4, 'craft_made', 14), craft_picker, give_away, gift_menu, gift_collections, gram_by_link, stars_receipt, worn_gift, hidden_number]:
                     step(each)
             elif part == 'gate':
                 for each in GATES:

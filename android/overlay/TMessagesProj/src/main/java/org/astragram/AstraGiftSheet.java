@@ -247,6 +247,18 @@ public class AstraGiftSheet {
         return result;
     }
 
+    public static ArrayList<TL_stars.SavedStarGift> pinned(int account) {
+        ArrayList<TL_stars.SavedStarGift> result = new ArrayList<>();
+        long self = AstraOwn.user(account);
+        for (AstraGifts.Entry entry : AstraGifts.entries(account, self)) {
+            AstraGifts.Saved saved = entry.pinned > 0 ? AstraGifts.saved(account, self, entry) : null;
+            if (saved != null) {
+                result.add(saved);
+            }
+        }
+        return result;
+    }
+
     /** {@code done} gets the crafted gift or null without luck, {@code failed} runs when nothing was crafted. */
     public static void craft(BaseFragment from, ArrayList<TL_stars.StarGift> gifts, Utilities.Callback<AstraGifts.Saved> done, Runnable failed) {
         if (from == null) {
