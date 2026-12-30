@@ -1,4 +1,4 @@
-<a href="https://dedsec-reth0.github.io/astragram/?lang=en"><img src="astragram/assets/readme/en/header.svg" alt="AstraGram — Telegram for iPhone that listens to you." width="100%"></a>
+<a href="https://dedsec-reth0.github.io/astragram/?lang=en"><img src="astragram/assets/readme/en/header.svg" alt="AstraGram — Telegram for iPhone and Android that listens to you." width="100%"></a>
 
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
 
@@ -13,12 +13,13 @@
   <a href="https://github.com/dedsec-reth0/astragram/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/dedsec-reth0/astragram/total?label=downloads&style=for-the-badge&labelColor=000000&color=1c1c22"></a>
   <a href="https://github.com/dedsec-reth0/astragram/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/dedsec-reth0/astragram?label=stars&style=for-the-badge&labelColor=000000&color=1c1c22"></a>
   <img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-1c1c22?style=for-the-badge&labelColor=000000">
+  <img alt="Android 6+" src="https://img.shields.io/badge/Android-6%2B-1c1c22?style=for-the-badge&labelColor=000000">
   <a href="LICENSE"><img alt="GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-1c1c22?style=for-the-badge&labelColor=000000"></a>
 </p>
 
 <br>
 
-<p align="center">AstraGram is an open-source, unofficial Telegram client for iPhone: ghost mode, deleted messages, Face ID chats, streaks, AI and plugins. Free via AltStore and SideStore.</p>
+<p align="center">AstraGram is an open-source, unofficial Telegram client for iPhone and Android: ghost mode, deleted messages, Face ID chats, streaks, AI and plugins. Free: via AltStore and SideStore on iPhone, as an APK on Android.</p>
 
 <h3 align="center">We took Telegram and <b>removed</b> everything that <b>gets in the way.</b> You decide whether to send <b>“online”</b> and <b>“read”.</b> Deleted messages <b>stay</b> with you. Clutter <b>disappears.</b> And all the code is <b>in plain sight.</b></h3>
 
@@ -71,6 +72,23 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/pla
 
 > [!NOTE]
 > AstraGram’s own screens are in Russian and English; the rest of the app is Telegram’s interface in any of its languages.
+
+### Android
+
+<p><a href="https://github.com/dedsec-reth0/astragram/releases/tag/android"><img alt="Download the Android APK" src="https://img.shields.io/badge/Download%20the%20Android%20APK-ffffff?style=for-the-badge&logo=android&logoColor=black"></a></p>
+
+You need Android 6 or later. Keep the regular Telegram: AstraGram installs next to it.
+
+1. Download the **AstraGram-….apk** file.
+2. Open it and allow installs from this source if Android asks.
+3. On first launch, enter your own API ID and Hash from my.telegram.org.
+
+AstraGram offers new versions by itself; your data and login are kept.
+
+> [!NOTE]
+> The Android version is new: we have not tested a full sign-in with a code ourselves yet. Can’t sign in? Write to [support](https://t.me/infoastragram_bot).
+
+The Android source is in the [android](android) folder. It is built on [Telegram for Android](https://github.com/DrKLO/Telegram) under GPL-2.0, and the APK is built on GitHub Actions.
 
 ### Which IPA to pick
 
