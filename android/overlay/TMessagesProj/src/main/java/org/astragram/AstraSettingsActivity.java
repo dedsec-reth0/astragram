@@ -410,6 +410,10 @@ public class AstraSettingsActivity extends AstraFragment {
     /** Taps the row `id` once the page is shown (AstraStudio). */
     void openLater(int id) {
         org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+            if (getParentLayout() == null || getParentLayout().isTransitionAnimationInProgress()) {
+                openLater(id);
+                return;
+            }
             UItem item = new UItem(0, false);
             item.id = id;
             onClick(item, fragmentView, 0, 0, 0);

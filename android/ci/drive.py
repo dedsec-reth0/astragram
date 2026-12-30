@@ -231,8 +231,10 @@ def login():
     assert box, 'no test server switch: %s' % texts()
     if not box['checked']:
         tap(box['x'], box['y'])
-    for attempt in range(4):
-        dc = random.choice('123')
+    shell('logcat -c')
+    # A server may refuse a number or its code: another number of another data centre is tried then.
+    for attempt in range(6):
+        dc = '213'[attempt % 3]
         number = '99966%s%04d' % (dc, random.randint(1000, 9999))
         fields = [n for n in nodes() if n['cls'].endswith('EditText')]
         assert fields, 'no fields'
@@ -247,20 +249,27 @@ def login():
         yes = find('^(Да|Yes|Готово|Continue|Продолжить|Done)$')
         if yes:
             tap(yes['x'], yes['y'])
-        time.sleep(4)
-        if not find('Некорректный номер|Invalid phone'):
+        if not wait('Введите код|Enter code', 20):
+            shot('no-code')
+            click('^OK$', 3) if find('^OK$') else None
+            continue
+        time.sleep(3)
+        shot('code')
+        for _ in range(4):
+            shell('input keyevent %d' % (7 + int(dc)))
+            time.sleep(0.5)
+        shot('code-typed')
+        shell('input keyevent %d' % (7 + int(dc)))
+        time.sleep(10)
+        if not find('Введите код|Enter code'):
             break
-        click('^OK$')
-    time.sleep(8)
-    shot('code')
-    write(dc * 5)
-    time.sleep(8)
-    for _ in range(2):
-        if find('Введите код|Enter code'):
-            for _ in range(5):
-                shell('input keyevent %d' % (7 + int(dc)))
-                time.sleep(0.4)
-            time.sleep(8)
+        shot('code-refused')
+        print(attempt, sorted(set(re.findall(r'(?:PHONE|CODE|SESSION|FLOOD|AUTH|API|NETWORK)_[A-Z_]+[0-9]*', shell('logcat -d', 60)))), flush=True)
+        back()
+        stop = find('^(Прервать|Остановить|Stop|Да|Yes|Изменить|Edit)$')
+        if stop:
+            tap(stop['x'], stop['y'])
+        time.sleep(3)
     shot('after-code')
     if find('Имя|First name'):
         write('Test')
@@ -305,7 +314,7 @@ def studio():
     time.sleep(3)
 
 
-def show(what, name, expect=None, scrolls=0, seconds=4, restart=True):
+def show(what, name, expect=None, scrolls=0, seconds=7, restart=True):
     """Opens a screen of the offline account, takes its screenshots and goes back to the chats."""
     def body():
         intent('--es', 'astraOpen', what)
@@ -313,6 +322,7 @@ def show(what, name, expect=None, scrolls=0, seconds=4, restart=True):
         found = texts()
         with open('%s/%s.txt' % (OUT, name), 'w') as f:
             f.write('\n'.join(found))
+        assert not (what.startswith('page:') and 'Режим призрака' in found and 'Конфиденциальность' in found), 'the page did not open'
         if expect:
             assert find(expect), 'no "%s": %s' % (expect, found[:40])
         for i in range(scrolls):
@@ -464,7 +474,17 @@ def soundpad():
     save_texts('soundpad_list')
 
 
-FEATURES = [ghost_button, deleted_and_edited, reveal, message_menu, dot_commands, calculator, double_bottom, attach_menu, video_note, confirm_voice, soundpad]
+def settings_rows():
+    opened('settings', 7)
+    for row in ('^Конфиденциальность$', '^Безопасность$', '^Чаты и медиа$'):
+        click(row)
+        time.sleep(4)
+        assert not find('^Режим призрака$'), 'a tap did not open ' + row
+        back()
+        time.sleep(3)
+
+
+FEATURES = [settings_rows, ghost_button, deleted_and_edited, reveal, message_menu, dot_commands, calculator, double_bottom, attach_menu, video_note, confirm_voice, soundpad]
 
 def screen(what, name, expect=None, swipes=0, seconds=5, taps=()):
     """A screen of the money and the gifts: its screenshots, then after swipes, then after taps on what is written."""
@@ -478,8 +498,8 @@ def screen(what, name, expect=None, swipes=0, seconds=5, taps=()):
             time.sleep(1.5)
             shot('%s_%d' % (name, i + 2))
         for i, pattern in enumerate(taps):
-            click(pattern, 6)
-            time.sleep(4)
+            tap(*pattern) if isinstance(pattern, tuple) else click(pattern, 6)
+            time.sleep(6)
             save_texts('%s_tap%d' % (name, i + 1))
             shot('%s_tap%d' % (name, i + 1))
         if expect:
@@ -497,8 +517,8 @@ MONEY = [
     screen('osend:%d' % ALICE, 'gift_buy_telegram'),
     screen('gift:990000100:0', 'gift_unique', None, 1), screen('ogift:990000100:0', 'gift_unique_telegram', None, 1),
     screen('gift:990000100:1', 'gift_plain'), screen('ogift:990000100:1', 'gift_plain_telegram'),
-    screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ('^(Улучшить|Upgrade).*', '^(Улучшить|Upgrade).*')),
-    screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:1' % ALICE, 'gift_alice_unique'),
+    screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ((540, 2245), (540, 2245))),
+    screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:2' % ALICE, 'gift_alice_unique'),
     screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1),
     screen('profile:0', 'own_username', None, 0, 5, ('@astra_star',)), screen('profile:0', 'own_number', None, 0, 5, ('888 0123',)),
     screen('profile:%d' % ALICE, 'alice_rating', None, 0, 5, ('^(Уровень|Level) 17',)), screen('profile:%d' % ALICE, 'alice_username', None, 0, 5, ('^@alisa[^_]*$',)),
