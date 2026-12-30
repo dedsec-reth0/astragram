@@ -1228,6 +1228,13 @@ async function handleGifts(request, env) {
     if (profile === null) {
       await env.DB.prepare('DELETE FROM custom_profile WHERE tg_id = ?').bind(owner.tg_id).run();
     } else {
+      // An app that knows no card (Android 1.0.133, an older iPhone) sends the profile without it: the one set on the
+      // account's other device stays.
+      if (profile.wallet && !profile.card) {
+        const stored = await env.DB.prepare('SELECT data FROM custom_profile WHERE tg_id = ?').bind(owner.tg_id).first();
+        const card = stored && JSON.parse(stored.data).card;
+        if (card) profile.card = card;
+      }
       await env.DB.prepare('INSERT INTO custom_profile (tg_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(owner.tg_id, JSON.stringify(profile), t).run();
     }
   }
