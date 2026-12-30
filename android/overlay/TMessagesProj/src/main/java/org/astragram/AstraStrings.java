@@ -91,7 +91,7 @@ public class AstraStrings {
     public static String translatorFooter() { return t("Кнопка «Перевести» в меню сообщения и перевод чатов.", "The Translate button in the message menu and chat translation."); }
     public static String aboutHeader() { return t("О ПРИЛОЖЕНИИ", "ABOUT"); }
     public static String resetSettings() { return t("Сбросить настройки AstraGram", "Reset AstraGram Settings"); }
-    public static String resetConfirm() { return t("Все настройки AstraGram вернутся к стандартным. Ключ AI, чаты под Face ID, Face ID для настроек и выбор подключения к серверу AstraGram останутся.", "All AstraGram settings return to their defaults. The AI key, chats locked with Face ID, Face ID for these settings and your AstraGram server connection choice stay."); }
+    public static String resetConfirm() { return t("Все настройки AstraGram вернутся к стандартным. Ключ AI, чаты под замком, отпечаток для настроек и выбор подключения к серверу AstraGram останутся.", "All AstraGram settings return to their defaults. The AI key, locked chats, the fingerprint for these settings and your AstraGram server connection choice stay."); }
     public static String resetDone() { return t("Настройки AstraGram сброшены", "AstraGram settings reset"); }
     public static String noDeletedMessages() { return t("Здесь появятся сообщения, которые были удалены.", "Deleted messages will appear here."); }
     public static String allChats() { return t("Все чаты", "All Chats"); }
@@ -161,7 +161,7 @@ public class AstraStrings {
     public static String pluginsEmpty() { return t("Плагинов пока нет. Готовые есть в магазине. Свой плагин — это файл .js с описанием в начале.", "No plugins yet. The store has ready ones. A plugin of your own is a .js file with a header."); }
     public static String pluginsDelete() { return t("Удалить", "Delete"); }
     public static String pluginsInvalid() { return t("Не удалось загрузить плагин", "Could not load the plugin"); }
-    public static String pluginsNoSource() { return t("Буфер обмена пуст или iOS не дала его прочитать. Скопируйте код плагина и при запросе разрешите вставку.", "The clipboard is empty or iOS did not let AstraGram read it. Copy the plugin's code and allow pasting when asked."); }
+    public static String pluginsNoSource() { return t("Буфер обмена пуст или Android не дал его прочитать. Скопируйте код плагина ещё раз.", "The clipboard is empty or Android did not let AstraGram read it. Copy the plugin's code again."); }
     public static String pluginsNoHeader() { return t("Это не плагин AstraGram: в первых строках нет «// @id …». Пример — в разделе «Как писать плагины».", "This is not an AstraGram plugin: its first lines have no \"// @id …\". See Writing Plugins for an example."); }
     public static String pluginsInstalledDone() { return t("Плагин установлен", "Plugin installed"); }
     public static String pluginsHelp() { return t("Как писать плагины", "Writing Plugins"); }
@@ -192,7 +192,7 @@ public class AstraStrings {
     public static String backgroundNotifications() { return t("Уведомления без push", "Notifications Without Push"); }
     public static String quietMentionsAndPins() { return t("Тихие упоминания и закрепы", "Quiet Mentions and Pins"); }
     public static String keepAliveInBackground() { return t("Держать соединение в фоне", "Stay Connected in Background"); }
-    public static String backgroundNotificationsFooter() { return t("Push-уведомления не приходят в приложения из AltStore. «Держать соединение в фоне» доставляет сообщения сразу, но тратит больше заряда.", "Push notifications don't reach apps from AltStore. Staying connected delivers messages at once but uses more battery."); }
+    public static String backgroundNotificationsFooter() { return t("AstraGram не пользуется push-уведомлениями Google. «Держать соединение в фоне» доставляет сообщения сразу, но тратит больше заряда.", "AstraGram does not use Google's push notifications. Staying connected delivers messages at once but uses more battery."); }
     public static String shortcutGhostOn() { return t("Включить режим призрака", "Turn On Ghost Mode"); }
     public static String shortcutGhostOff() { return t("Выключить режим призрака", "Turn Off Ghost Mode"); }
     public static String shortcutStateOn() { return t("Сейчас включён", "Now on"); }
@@ -277,7 +277,7 @@ public class AstraStrings {
     public static String showAstraGiftRibbon() { return t("Надпись AstraGram на подарках", "AstraGram Label on Gifts"); }
     public static String doubleTapAction() { return t("Двойной тап по сообщению", "Double Tap on a Message"); }
     public static String hideShareButton() { return t("Скрыть кнопку «Поделиться» у постов", "Hide Share Button on Posts"); }
-    public static String onDeviceTranscription() { return t("Запасная расшифровка Apple", "Apple Transcription as a Spare"); }
+    public static String onDeviceTranscription() { return t("Расшифровка на устройстве", "On-Device Transcription"); }
     public static String hideKeyboardOnScroll() { return t("Скрывать клавиатуру при прокрутке", "Hide Keyboard on Scroll"); }
     public static String commaAfterMention() { return t("Запятая после упоминания", "Comma After Mention"); }
     public static String disableMarkdown() { return t("Отправлять **разметку** как есть", "Send **Markdown** as Typed"); }
@@ -299,7 +299,7 @@ public class AstraStrings {
     public static String inlineCalculator() { return t("Калькулятор в поле ввода (2+2=)", "Calculator in Message Field (2+2=)"); }
     public static String pauseMediaOnMinimize() { return t("Пауза медиа при сворачивании", "Pause Media When Minimized"); }
     public static String galleryVideoNoteButton() { return t("Кнопка «Кружок» во вложениях", "Video Note Button in Attachments"); }
-    public static String showAppStoreRestricted() { return t("Каналы, скрытые для App Store", "Channels Hidden for the App Store"); }
+    public static String showAppStoreRestricted() { return t("Каналы, скрытые на Android", "Channels Hidden on Android"); }
     public static String showObservedActivity() { return t("Последняя активность в шапке чата", "Last Activity in Chat Header"); }
     public static String relativeLastSeen() { return t("«Был(а) 3 ч. назад»", "\u201CLast Seen 3 Hours Ago\u201D"); }
     public static String chatListTitle() { return t("Заголовок списка чатов", "Chat List Title"); }
@@ -348,13 +348,13 @@ public class AstraStrings {
     public static String astraBadgeNothing() { return t("В имени нет метки AstraGram, значок выключен", "Your name has no AstraGram mark; the badge is off"); }
     public static String securityHeader() { return t("БЕЗОПАСНОСТЬ", "SECURITY"); }
     public static String securityCheck() { return t("Проверка безопасности", "Security Check"); }
-    public static String lockedChats() { return t("Чаты под Face ID", "Chats Locked with Face ID"); }
+    public static String lockedChats() { return t("Чаты под замком", "Locked Chats"); }
     public static String bulkSave() { return t("Сохранить медиа и файлы", "Save Media and Files"); }
     public static String installation() { return t("Установка и подпись", "Installation and Signing"); }
     public static String hiddenChats() { return t("Скрытые чаты", "Hidden Chats"); }
     public static String hiddenChatsReason() { return t("Открыть скрытые чаты", "Open hidden chats"); }
     public static String hiddenChatsEmpty() { return t("Скрытых чатов нет.", "No hidden chats."); }
-    public static String hiddenChatsNote() { return t("Скрытые чаты не видны в списке и поиске. Уведомления отключены. Для входа нужен Face ID, Touch ID или код устройства. Удерживайте чат, чтобы вернуть его в список.", "Hidden chats are excluded from the list, search and notifications. Use Face ID, Touch ID or the device passcode to open them. Touch and hold a chat to unhide it."); }
+    public static String hiddenChatsNote() { return t("Скрытые чаты не видны в списке и поиске. Уведомления отключены. Для входа нужен отпечаток или код устройства. Удерживайте чат, чтобы вернуть его в список.", "Hidden chats are excluded from the list, search and notifications. Use a fingerprint or the device passcode to open them. Touch and hold a chat to unhide it."); }
     public static String hiddenChatsNeedsPasscode() { return t("Сначала установите код-пароль в настройках устройства. Он понадобится для доступа к скрытым чатам.", "Set a passcode in your device settings first. You’ll need it to access hidden chats."); }
     public static String unhideChat() { return t("Показать чат", "Unhide Chat"); }
     public static String unhideChatConfirm() { return t("Вернуть чат в список и поиск? Уведомления снова будут зависеть от настроек чата.", "Show this chat in the list and search again? Its usual notification settings will apply."); }
@@ -365,8 +365,8 @@ public class AstraStrings {
     public static String secondPasscodeChange() { return t("Изменить второй код", "Change Second Passcode"); }
     public static String secondPasscodeNote() { return t("Введите его на экране блокировки вместо обычного, и AstraGram откроется без выбранных чатов. Вернуть их может только обычный код.", "Enter it on the lock screen instead of the ordinary one, and AstraGram opens without the chosen chats. Only the ordinary passcode brings them back."); }
     public static String secondPasscodeChats() { return t("Скрываемые чаты", "Chats to Hide"); }
-    public static String secondPasscodeChatsNote() { return t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных. Виджет, Siri и поиск iPhone не показывают эти чаты никогда.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too. The widget, Siri and iPhone search never show these chats."); }
-    public static String secondPasscodeRules() { return t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, Face ID не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду Face ID работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает iPhone.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, Face ID does not open AstraGram, as it would show every chat. After the second passcode is entered, Face ID works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: iPhone displays it."); }
+    public static String secondPasscodeChatsNote() { return t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных. Виджет не показывает эти чаты никогда.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too. The widget never shows these chats."); }
+    public static String secondPasscodeRules() { return t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, отпечаток не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду отпечаток работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает сам телефон.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, the fingerprint does not open AstraGram, as it would show every chat. After the second passcode is entered, the fingerprint works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: the phone displays it."); }
     public static String secondPasscodeSame() { return t("Второй код совпадает с обычным. Придумайте другой.", "The second passcode is the same as the ordinary one. Choose another."); }
     public static String secondPasscodeFailed() { return t("Не получилось сохранить. Попробуйте ещё раз.", "Could not save. Please try again."); }
     public static String secondPasscodeTurnOff() { return t("Выключить второй код", "Turn Off Second Passcode"); }
@@ -374,7 +374,7 @@ public class AstraStrings {
     public static String hiddenChatsEdit() { return t("Изменить список", "Edit list"); }
     public static String lockedChatsNone() { return t("Нет", "None"); }
     public static String lockedChatsReason() { return t("Изменить список защищённых чатов", "Change the list of locked chats"); }
-    public static String biometricForAstraGram() { return t("Face ID для настроек AstraGram", "Face ID for AstraGram Settings"); }
+    public static String biometricForAstraGram() { return t("Отпечаток для настроек AstraGram", "Fingerprint for AstraGram Settings"); }
     public static String hideInAppSwitcher() { return t("Скрывать в переключателе", "Hide in App Switcher"); }
     public static String blockThirdPartyKeyboards() { return t("Запретить сторонние клавиатуры", "Block Third-Party Keyboards"); }
     public static String botWidgets() { return t("Интерактивные сообщения ботов", "Interactive Bot Messages"); }
@@ -383,7 +383,7 @@ public class AstraStrings {
     public static String clipboardExpire() { return t("Очищать буфер через минуту", "Clear Clipboard in a Minute"); }
     public static String clipboardLocalOnly() { return t("Буфер только на этом устройстве", "Local-Only Clipboard"); }
     public static String telegramPrivacy() { return t("Конфиденциальность Telegram", "Telegram Privacy"); }
-    public static String securityFooter() { return t("Чаты под Face ID скрывают текст в списке. Сторонние клавиатуры видят всё, что вы набираете.", "Chats locked with Face ID hide their text in the chat list. Third-party keyboards see everything you type."); }
+    public static String securityFooter() { return t("Чаты под замком скрывают текст в списке. Сторонние клавиатуры видят всё, что вы набираете.", "Locked chats hide their text in the chat list. Third-party keyboards see everything you type."); }
     public static String pluginInstallTitle() { return t("Установить плагин?", "Install the Plugin?"); }
     public static String pluginInstallWarning() { return t("Плагин — это программа: она видит ваши сообщения и может менять то, что вы отправляете. Устанавливайте плагины только из источников, которым доверяете.", "A plugin is a program: it sees your messages and can change what you send. Install plugins only from sources you trust."); }
     public static String pluginInstallConfirm() { return t("Установить", "Install"); }
@@ -469,7 +469,7 @@ public class AstraStrings {
     public static String askCounting() { return t("Считаю сообщения… Остановить", "Counting messages… Stop"); }
     public static String askReadAll() { return t("Прочитать новые", "Read New Ones"); }
     public static String askForget() { return t("Забыть прочитанное", "Forget What Was Read"); }
-    public static String askForgetConfirm() { return t("AstraGram сотрёт с этого iPhone всё, что прочитал в голосовых и на фото. Сами сообщения останутся.", "AstraGram erases from this iPhone everything it read in voice messages and photos. The messages themselves stay."); }
+    public static String askForgetConfirm() { return t("AstraGram сотрёт с этого телефона всё, что прочитал в голосовых и на фото. Сами сообщения останутся.", "AstraGram erases from this phone everything it read in voice messages and photos. The messages themselves stay."); }
     public static String askNeedsPlus() { return t("Спросите своими словами, и AstraGram найдёт ответ в сообщениях, голосовых и на фото. Бесплатные вопросы закончились, дальше это часть AstraGram Plus.", "Ask in your own words, and AstraGram finds the answer in messages, voice messages and photos. The free questions are used up; from here it is part of AstraGram Plus."); }
     public static String plusOpen() { return t("Открыть Plus", "Open Plus"); }
     public static String plusTalk() { return t("В чатах: «Двойное дно». Напишите обычное сообщение, удержите кнопку отправки и выберите «Спрятать другой текст».\n\n«Спроси свои чаты»: ищет ответ в переписке, голосовых и на фото. Открывается в настройках AstraGram и в меню «…» профиля.", "In chats: Double Bottom. Write an ordinary message, hold the send button and pick “Hide Another Text”.\n\nAsk Your Chats: finds the answer in messages, voice messages and photos. It is in AstraGram settings and in the “…” menu of a profile."); }
@@ -607,7 +607,7 @@ public class AstraStrings {
     public static String pageDonate() { return t("Поддержать AstraGram", "Support AstraGram"); }
     public static String pageShareApp() { return t("Рассказать друзьям", "Tell Friends"); }
     public static String pageNewsChannel() { return t("Канал новостей", "News Channel"); }
-    public static String shareAppText() { return t("AstraGram — открытый клиент Telegram для iPhone: удалённые сообщения остаются, режим призрака, чаты под Face ID. Бесплатно через AltStore:", "AstraGram is an open-source Telegram client for iPhone: deleted messages stay, ghost mode, Face ID chats. Free via AltStore:"); }
+    public static String shareAppText() { return t("AstraGram — открытый клиент Telegram: удалённые сообщения остаются, режим призрака, чаты под замком. Бесплатно:", "AstraGram is an open-source Telegram client: deleted messages stay, ghost mode, locked chats. Free:"); }
     public static String pageTools() { return t("AI и инструменты", "AI and Tools"); }
     public static String pageAbout() { return t("Об AstraGram", "About AstraGram"); }
     public static String valueOn() { return t("Вкл.", "On"); }
@@ -693,13 +693,13 @@ public class AstraStrings {
             case 181: return t("Все сообщения уходят без звука — у собеседника не будет звукового уведомления.", "Every message is sent silently: the other person gets no notification sound.");
             case 182: return t("Не показывать эмодзи-статусы рядом с именами других людей — вместо них обычная звёздочка Premium. Ваши аккаунты свои статусы сохраняют. Полностью применяется после перезапуска.", "Hides the emoji statuses beside other people's names; the usual Premium star is shown instead. Your own accounts keep theirs. Fully applies after a restart.");
             case 183: return t("На иконке AstraGram не будет красного кружка с числом непрочитанных. Уведомления приходят как обычно.", "No red unread count on the AstraGram icon. Notifications still arrive.");
-            case 184: return t("Снег, сакура, листопад, звёзды, сердечки или светлячки поверх сообщений в чатах. «По сезону» меняется сам: зимой снег, весной сакура, летом светлячки, осенью листья. Нажатиям не мешают. Там же — тёмная или светлая клавиатура iOS.", "Snow, sakura, falling leaves, stars, hearts or fireflies over the messages in chats. By Season changes on its own. Taps go through. The dark or light iOS keyboard is chosen there too.");
+            case 184: return t("Снег, сакура, листопад, звёзды, сердечки или светлячки поверх сообщений в чатах. «По сезону» меняется сам: зимой снег, весной сакура, летом светлячки, осенью листья. Нажатиям не мешают.", "Snow, sakura, falling leaves, stars, hearts or fireflies over the messages in chats. By Season changes on its own. Taps go through.");
             case 185: return t("Своя клавиатура AstraGram с темами в поле сообщения: неон, сакура, матрица, золото и другие. Новые темы — из магазина или по ссылке.", "AstraGram's own themed keyboard in the message field: neon, sakura, matrix, gold and more. New themes come from the store or a link.");
             case 61: return t("Скрывает сообщения со словами или по регулярным выражениям, которые вы зададите.", "Hides messages matching words or regular expressions you set.");
             case 62: return t("Возвращает сообщения, которые вы скрыли на этом устройстве.", "Brings back messages you hid on this device.");
             case 64: return t("Сообщения занимают всю ширину экрана.", "Messages use the full screen width.");
             case 65: return t("Значок ◆ у постов, отправленных от имени канала в группах.", "A \u25C6 mark on posts sent as a channel in groups.");
-            case 177: return t("Голосовые расшифровывает сам Telegram на iPhone. Если он не знает язык или не справился, попробует распознавание Apple. Для некоторых языков iOS отправляет звук на серверы Apple.", "Telegram transcribes voice messages on the iPhone itself. When it does not know the language or fails, Apple's recognition tries. For some languages iOS sends the audio to Apple's servers.");
+            case 177: return t("Голосовые расшифровываются на самом телефоне, звук никуда не отправляется.", "Voice messages are transcribed on the phone itself; the sound is not sent anywhere.");
             case 76: return t("Дата регистрации аккаунта в профиле. Если Telegram её прислал, она точная до месяца, иначе примерная, по ID.", "The registration date in profiles. Exact to the month when Telegram sends it, otherwise approximate, from the account ID.");
             case 77: return t("Premium-оформление на этом устройстве: эмодзи-статус, цвет имени и профиля. Другие пользователи AstraGram его тоже видят.", "Premium looks on this device: emoji status, name and profile color. Other AstraGram users see them too.");
             case 67: return t("AstraGram сам показывает уведомления, даже без push от Telegram.", "AstraGram shows notifications itself, even without Telegram's push.");
@@ -719,14 +719,14 @@ public class AstraStrings {
             case 35: return t("Разрешает скриншоты в секретных чатах и там, где они запрещены.", "Allows screenshots in secret chats and wherever they are blocked.");
             case 36: return t("Содержимое AstraGram не попадает в запись экрана и трансляции.", "AstraGram's content stays out of screen recordings and broadcasts.");
             case 139: return t("Проверяет настройки аккаунта: пароль, сессии, кто видит номер.", "Checks your account: password, sessions, who sees your number.");
-            case 134: return t("Выбранные чаты открываются только по Face ID.", "Chosen chats open only with Face ID.");
-            case 133: return t("Настройки AstraGram открываются только по Face ID.", "AstraGram settings open only with Face ID.");
+            case 134: return t("Выбранные чаты открываются только по отпечатку или коду.", "Chosen chats open only with a fingerprint or passcode.");
+            case 133: return t("Настройки AstraGram открываются только по отпечатку или коду.", "AstraGram settings open only with a fingerprint or passcode.");
             case 131: return t("В переключателе приложений AstraGram закрыт заглушкой.", "AstraGram is covered in the app switcher.");
             case 132: return t("Запрещает сторонние клавиатуры — они могут читать то, что вы пишете.", "Blocks third-party keyboards, which could read what you type.");
             case 135: return t("Предупреждает перед открытием подозрительных ссылок.", "Warns before opening suspicious links.");
             case 136: return t("Убирает из ссылок метки слежки (utm, fbclid и подобные).", "Removes tracking tags (utm, fbclid and similar) from links.");
             case 137: return t("Скопированное из AstraGram стирается из буфера через минуту.", "What you copy from AstraGram is cleared from the clipboard after a minute.");
-            case 138: return t("Скопированное не уходит на другие ваши устройства Apple.", "Copied text does not go to your other Apple devices.");
+            case 138: return t("Android не показывает скопированное во всплывающем окне буфера.", "Android does not show copied text in the clipboard pop-up.");
             case 111: return t("Чёрно-белое оформление приложения.", "A black and white look for the app.");
             case 121: return t("Однотонный фон в чатах вместо обоев.", "A plain chat background instead of wallpaper.");
             case 112: return t("Круглые кнопки действий в профиле.", "Round action buttons in profiles.");
@@ -747,12 +747,12 @@ public class AstraStrings {
             case 190: return t("Уведомит, когда выбранный человек появится в сети. Работает, если он показывает вам время захода.", "Notifies you when a chosen person comes online. Works if they show you their last seen.");
             case 192: return t("Сколько времени вы провели в AstraGram и сколько сообщений отправили за неделю. Считается только на этом устройстве.", "How long you used AstraGram and how many messages you sent this week. Counted on this device only.");
             case 194: return t("Сохраняет сразу много фото, видео и файлов из выбранного чата.", "Saves many photos, videos and files from a chosen chat at once.");
-            case 195: return t("Чаты, которых не видно в списке, поиске и уведомлениях. Открываются по Face ID, Touch ID или коду устройства.", "Chats left out of the list, search and notifications. They open with Face ID, Touch ID or the device passcode.");
+            case 195: return t("Чаты, которых не видно в списке, поиске и уведомлениях. Открываются по отпечатку или коду устройства.", "Chats left out of the list, search and notifications. They open with a fingerprint or the device passcode.");
             case 217: return t("Код, который открывает AstraGram без выбранных чатов.", "A code that opens AstraGram without the chosen chats.");
             case 218: return t("Маленькая точка у времени сообщения, внутри которого спрятан другой текст. Видна только в AstraGram. Без неё прочитать можно так же: удерживайте сообщение.", "A small dot by the time of a message with another text hidden inside. It shows only in AstraGram. Without it you can still read the text: hold the message.");
             case 204: return t("Как установить AstraGram и продлить подпись, чтобы приложение не перестало открываться.", "How to install AstraGram and refresh its signature so the app keeps opening.");
             case 206: return t("Кнопка в меню вложений: отправляет видео из галереи как кружок.", "A button in the attachment menu that sends a video from the gallery as a round video message.");
-            case 207: return t("Показывает каналы и чаты, которые Telegram скрывает только в версии из App Store.", "Shows channels and chats that Telegram hides only in the App Store version.");
+            case 207: return t("Показывает каналы и чаты, которые Telegram скрывает только в версии из Google Play.", "Shows channels and chats that Telegram hides only in the Google Play version.");
             case 213: return t("Ставит ✎ рядом со значениями, которые вы сами задали в своём профиле. Пометку видите только вы.", "Puts ✎ beside the values you set yourself in your own profile. Only you see the mark.");
             case 214: return t("Помечает у других пользователей AstraGram то, что они придумали сами: галочку, баланс, рейтинг. Так вас не обманут.", "Marks what other AstraGram users made up themselves: a check mark, a balance, a rating, so you are not taken in.");
             default: return null;

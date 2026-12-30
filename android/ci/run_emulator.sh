@@ -3,6 +3,7 @@
 set -u
 mkdir -p /tmp/shots
 APK=$(find "$APK_DIR" -name '*.apk' | head -1)
+[ "${RELEASE:-}" = 1 ] && { adb root; sleep 5; adb wait-for-device; }
 adb install -r -g "$APK" || exit 1
 adb shell settings put global hide_error_dialogs 1
 adb logcat -G 16M

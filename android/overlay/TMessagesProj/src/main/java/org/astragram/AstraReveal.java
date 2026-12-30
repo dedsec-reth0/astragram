@@ -216,7 +216,7 @@ public class AstraReveal {
         if (!AstraConfig.chatReveal || chat.getChatMode() != 0 || chat.isInPreviewMode() || DialogObject.isEncryptedDialog(dialog) || dialog == UserConfig.getInstance(account).getClientUserId()) {
             return false;
         }
-        if (chat.getFragmentView() != null) {
+        if (AstraConfig.hapticFeedback && chat.getFragmentView() != null) {
             chat.getFragmentView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         }
         load(() -> {

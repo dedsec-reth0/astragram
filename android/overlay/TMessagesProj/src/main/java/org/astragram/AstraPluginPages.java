@@ -13,7 +13,7 @@ import java.util.HashSet;
 import java.util.Map;
 
 /** The plugins, their store and a plugin's page. */
-class AstraPluginPages {
+public class AstraPluginPages {
     private static final int REQUEST_FILE = 7311;
 
     private static String named(AstraPlugins.Info info) {
@@ -50,7 +50,7 @@ class AstraPluginPages {
             AstraPlugins.install(source, true, result -> installDone(from, result)));
     }
 
-    static class Installed extends AstraPage {
+    public static class Installed extends AstraPage {
         @Override
         protected CharSequence getTitle() {
             return AstraStrings.plugins();

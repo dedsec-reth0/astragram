@@ -106,6 +106,13 @@ public class AstraSettingsActivity extends UniversalFragment {
 
     // Rows.
 
+    private static final HashMap<Integer, String> OTHER_FLAGS = new HashMap<>();
+
+    static {
+        OTHER_FLAGS.put(121, "monochromePlainBackground");
+        OTHER_FLAGS.put(122, "astraBadge");
+    }
+
     private void flag(ArrayList<UItem> items, int id, String title, String setting) {
         flag(items, id, title, setting, true);
     }
@@ -412,7 +419,7 @@ public class AstraSettingsActivity extends UniversalFragment {
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        String setting = flags.get(item.id);
+        String setting = flags.containsKey(item.id) ? flags.get(item.id) : OTHER_FLAGS.get(item.id);
         if (setting != null) {
             if (item.enabled) {
                 AstraScreens.toggle(this, setting);

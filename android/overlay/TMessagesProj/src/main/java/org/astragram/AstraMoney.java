@@ -527,6 +527,20 @@ public class AstraMoney extends AstraPage {
         }
     }
 
+    /** A tap on a row of Plus; false for the other rows. */
+    public static boolean tapPlusRow(org.telegram.ui.ActionBar.BaseFragment from, String[] row) {
+        if (row.length < 3) {
+            return false;
+        }
+        if (row[2].equals("number")) {
+            org.telegram.messenger.AndroidUtilities.addToClipboard(row[0]);
+            AstraUI.done(from, AstraStrings.plusNumberCopied());
+        } else {
+            AstraUI.toast(from, AstraStrings.plusFirstText());
+        }
+        return true;
+    }
+
     /** What a profile shows of these values, one line each, with the mark: the title, then the value. */
     public static ArrayList<String[]> profileRows(int account, long user) {
         ArrayList<String[]> result = new ArrayList<>();
@@ -534,6 +548,14 @@ public class AstraMoney extends AstraPage {
         String mark = AstraOwn.mark(account, user);
         boolean own = user == AstraOwn.user(account);
         int style = AstraOwn.style(profile.optString("style"));
+        // A third word tells the profile that the row belongs to Plus.
+        JSONObject look = AstraPlus.look(account, user);
+        if (look != null && look.optLong("number") > 0) {
+            result.add(new String[]{"№" + look.optLong("number"), AstraStrings.plusNumber(), "number"});
+        }
+        if (AstraPlus.isFirst(account, user)) {
+            result.add(new String[]{AstraStrings.plusFirst(), "AstraGram", "first"});
+        }
         if (profile.optBoolean("check") && !own) {
             result.add(new String[]{AstraOwn.CHECK_SYMBOLS[style] + " " + AstraOwn.styleName(style) + mark, AstraStrings.t("Человек поставил его себе сам. Telegram аккаунт не подтверждал", "Added by the person themselves. Telegram has not verified the account")});
         }

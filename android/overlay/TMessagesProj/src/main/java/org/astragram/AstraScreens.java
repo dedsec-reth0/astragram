@@ -42,9 +42,15 @@ public class AstraScreens {
     }
 
     static void fillLook(ArrayList<UItem> items) {
+        if (AstraConfig.monochrome) {
+            items.add(UItem.asCheck(121, AstraStrings.monochromePlainBackground()).setChecked(AstraConfig.monochromePlainBackground));
+        }
+        items.add(UItem.asCheck(122, AstraStrings.astraBadge()).setChecked(AstraConfig.astraBadge));
+        items.add(UItem.asButton(184, AstraStrings.screenEffects(), AstraEffects.valueTitle()));
     }
 
     static void fillChatList(ArrayList<UItem> items) {
+        items.add(UItem.asButton(212, AstraStrings.pinHistory(), AstraSettingsActivity.count(AstraPins.lost(UserConfig.selectedAccount).size())));
     }
 
     static void fillFilters(ArrayList<UItem> items) {
@@ -63,6 +69,7 @@ public class AstraScreens {
     }
 
     static void fillAbout(ArrayList<UItem> items) {
+        items.add(UItem.asButton(79, AstraStrings.hiddenMenus(), ""));
         items.add(UItem.asButton(81, AstraStrings.t("API ID и Hash", "API ID and Hash"), ""));
         items.add(UItem.asShadow(null));
     }
@@ -114,6 +121,9 @@ public class AstraScreens {
             case 1019: from.presentFragment(new AstraPlusPage()); break;
             case 1020: from.presentFragment(new AstraAskPage(0)); break;
             case 194: pickChat(from, dialog -> from.presentFragment(new AstraBulkSave(dialog))); break;
+            case 79: from.presentFragment(new AstraToolPages.HiddenMenus()); break;
+            case 212: from.presentFragment(new AstraPins.Page()); break;
+            case 184: from.presentFragment(new AstraEffects.Picker()); break;
             case 1022: AstraGiftShop.open(from, 0); break;
             case 1025: from.presentFragment(new AstraMoney()); break;
             case 81: AstraApiKeysActivity.open(from.getParentActivity()); break;

@@ -532,6 +532,21 @@ public class AstraPlugins {
         }
     }
 
+    /** The commands to offer for what was typed after the dot, ".plugins" among them. */
+    public static void suggest(String typed, ArrayList<String> names, ArrayList<String> hints) {
+        String start = typed.toLowerCase();
+        for (Command command : commands) {
+            if (command.name.toLowerCase().startsWith(start)) {
+                names.add("." + command.name);
+                hints.add(command.hint == null || command.hint.isEmpty() ? command.plugin.title() : command.hint);
+            }
+        }
+        if ("plugins".startsWith(start)) {
+            names.add(".plugins");
+            hints.add(AstraStrings.plugins());
+        }
+    }
+
     public static boolean isCommand(CharSequence text) {
         if (text == null || text.length() < 2 || text.charAt(0) != '.') {
             return false;

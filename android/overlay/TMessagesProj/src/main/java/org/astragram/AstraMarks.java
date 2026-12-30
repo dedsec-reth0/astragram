@@ -80,6 +80,9 @@ public class AstraMarks {
                 return mark + " " + time;
             }
         }
+        if (AstraConfig.doubleBottomMark && message != null && message.messageOwner != null && AstraDoubleBottom.secret(message.messageOwner.message) != null) {
+            return "• " + time;
+        }
         return time;
     }
 

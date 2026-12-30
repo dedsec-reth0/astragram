@@ -9,7 +9,9 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_update;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.LaunchActivity;
@@ -28,7 +30,8 @@ public class AstraStudio {
     };
 
     private static boolean isDebug(Activity activity) {
-        return (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        // Android Studio's emulator too, so that the release build can be looked at the same way.
+        return (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 || "ranchu".equals(android.os.Build.HARDWARE);
     }
 
     static boolean isStudio(int account) {
@@ -140,6 +143,12 @@ public class AstraStudio {
         storage.putMessages(messages, false, true, false, 0, 0, 0);
     }
 
+    private static void update(int account, TLRPC.Update update) {
+        ArrayList<TLRPC.Update> updates = new ArrayList<>();
+        updates.add(update);
+        Utilities.stageQueue.postRunnable(() -> MessagesController.getInstance(account).processUpdateArray(updates, new ArrayList<>(), new ArrayList<>(), false, (int) (System.currentTimeMillis() / 1000)));
+    }
+
     /** Opens what the intent asks for: a page's number of the settings, "chat:…", "profile:…", "sheet:…". */
     public static void open(LaunchActivity activity) {
         Intent intent = activity.getIntent();
@@ -162,6 +171,43 @@ public class AstraStudio {
                 AstraScreens.openSettings(last);
             } else if (what.equals("values")) {
                 AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo");
+            } else if (what.startsWith("look:")) {
+                // look:PERSON:JSON, what a server would say of a person's Plus
+                String[] parts = what.split(":", 3);
+                try {
+                    org.json.JSONObject looks = new org.json.JSONObject().put(parts[1], new org.json.JSONObject(parts[2]));
+                    AstraOwn.storeOthers(account, "plus", looks, new long[]{Long.parseLong(parts[1])});
+                    AstraGifts.changed();
+                } catch (Exception e) {
+                    org.telegram.messenger.FileLog.e(e);
+                }
+            } else if (what.equals("plus")) {
+                AstraBot.prefs().edit().putLong("plusUntil" + AstraBot.userId(account), System.currentTimeMillis() / 1000 + 86400 * 30).apply();
+                AstraGifts.changed();
+            } else if (what.startsWith("remove:")) {
+                // remove:PERSON:MESSAGES, as when the other side deletes them
+                String[] parts = what.split(":", 3);
+                TL_update.TL_updateDeleteMessages update = new TL_update.TL_updateDeleteMessages();
+                for (String id : parts[2].split(",")) {
+                    update.messages.add(Integer.parseInt(id));
+                }
+                update(account, update);
+            } else if (what.startsWith("edit:")) {
+                // edit:PERSON:MESSAGE:TEXT, as when the other side edits it
+                String[] parts = what.split(":", 4);
+                long person = Long.parseLong(parts[1]);
+                TL_update.TL_updateEditMessage update = new TL_update.TL_updateEditMessage();
+                update.message = message(Integer.parseInt(parts[2]), person, person, parts[3], (int) (System.currentTimeMillis() / 1000) - 3600);
+                update.message.edit_date = (int) (System.currentTimeMillis() / 1000);
+                update.message.flags |= TLRPC.MESSAGE_FLAG_EDITED;
+                update(account, update);
+            } else if (what.startsWith("note:")) {
+                if (last instanceof ChatActivity) {
+                    AstraVideoNote.send((ChatActivity) last, android.net.Uri.fromFile(new java.io.File(what.substring(5))));
+                }
+            } else if (what.startsWith("int:")) {
+                String[] pair = what.substring(4).split("=");
+                AstraConfig.set(pair[0], Integer.parseInt(pair[1]));
             } else if (what.startsWith("set:")) {
                 String[] pair = what.substring(4).split("=");
                 AstraConfig.set(pair[0], pair[1].equals("true"));

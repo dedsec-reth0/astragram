@@ -92,6 +92,16 @@ public class AstraGhost {
         return dot >= 0 && !startsWithAny(name.substring(dot + 1).toLowerCase(Locale.US), READ_ONLY_METHODS);
     }
 
+    /** The ghost in the chat list's header. */
+    public static void toggle(org.telegram.ui.ActionBar.BaseFragment from) {
+        boolean enabled = !AstraConfig.isGhostModeFullyEnabled();
+        AstraConfig.setGhostMode(enabled);
+        if (AstraConfig.hapticFeedback && from.getFragmentView() != null) {
+            from.getFragmentView().performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+        }
+        AstraUI.toast(from, enabled ? AstraStrings.t("Режим призрака включён", "Ghost mode is on") : AstraStrings.t("Режим призрака выключен", "Ghost mode is off"));
+    }
+
     public static boolean isException(long dialogId) {
         return AstraConfig.ghostExceptions.contains(dialogId);
     }

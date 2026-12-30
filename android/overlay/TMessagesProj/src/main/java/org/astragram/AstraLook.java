@@ -21,6 +21,46 @@ import java.util.Locale;
 /** The small settings of appearance, writing and sending: each is one question that Telegram's code asks at its place. */
 public class AstraLook {
 
+    // The last time a person with a hidden status did something here.
+
+    private static android.content.SharedPreferences activity() {
+        return org.telegram.messenger.ApplicationLoader.applicationContext.getSharedPreferences("astra_activity", android.content.Context.MODE_PRIVATE);
+    }
+
+    public static void noteActivity(int account, long user, int date) {
+        String key = UserConfig.getInstance(account).getClientUserId() + "_" + user;
+        if (user > 0 && date - activity().getInt(key, 0) > 20) {
+            activity().edit().putInt(key, date).apply();
+        }
+    }
+
+    /** What the chat's header says instead of "last seen recently", null when nothing was noticed. */
+    public static String observed(int account, TLRPC.User user) {
+        if (!AstraConfig.showObservedActivity || user == null || user.bot || user.status == null || user.status.expires >= 0) {
+            return null;
+        }
+        int date = activity().getInt(UserConfig.getInstance(account).getClientUserId() + "_" + user.id, 0);
+        if (date == 0) {
+            return null;
+        }
+        String passed = lastSeen(org.telegram.tgnet.ConnectionsManager.getInstance(account).getCurrentTime(), date);
+        return passed != null ? passed : org.telegram.messenger.LocaleController.formatDateOnline(date, null);
+    }
+
+    /** A chat without wallpaper, for the black and white look. */
+    public static android.graphics.drawable.Drawable wallpaper(android.graphics.drawable.Drawable wallpaper) {
+        if (!AstraConfig.monochrome || !AstraConfig.monochromePlainBackground) {
+            return wallpaper;
+        }
+        int color = org.telegram.ui.ActionBar.Theme.isCurrentThemeDark() ? Color.BLACK : Color.WHITE;
+        if (plain == null || plain.getColor() != color) {
+            plain = new android.graphics.drawable.ColorDrawable(color);
+        }
+        return plain;
+    }
+
+    private static android.graphics.drawable.ColorDrawable plain;
+
     // Avatars.
 
     /** The corner radius of an avatar in lists and chats: a circle's, or a rounded square's. */

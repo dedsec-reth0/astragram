@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 
 APP = 'org.astragram.messenger'
 OUT = '/tmp/shots'
+RELEASE = os.environ.get('RELEASE') == '1'
 results = []
 counter = [0]
 
@@ -17,6 +18,16 @@ def adb(*args, data=None, timeout=60):
 
 def shell(command, timeout=60):
     return adb('shell', command, timeout=timeout).decode('utf-8', 'replace')
+
+
+def as_app(command, data):
+    """Runs a command in the app's folder as the app: with run-as in the debug build, with root in the release one."""
+    if RELEASE:
+        uid = shell('stat -c %u /data/data/' + APP).strip()
+        full = "su %s sh -c 'cd /data/data/%s && %s'" % (uid, APP, command)
+    else:
+        full = "run-as %s sh -c '%s'" % (APP, command)
+    print(adb('shell', full, data=data).decode('utf-8', 'replace')[:300])
 
 
 def shot(name):
@@ -153,7 +164,7 @@ def give_keys():
     assert api_id and api_hash, 'no keys in the environment'
     shell('am force-stop ' + APP)
     xml = '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><int name="id" value="%s" /><string name="hash">%s</string></map>' % (api_id, api_hash.lower())
-    subprocess.run(['adb', 'shell', 'run-as %s sh -c "mkdir -p shared_prefs; cat > shared_prefs/astragram_api.xml"' % APP], input=xml.encode(), timeout=30)
+    as_app('mkdir -p shared_prefs; cat > shared_prefs/astragram_api.xml', xml.encode())
     launch(12)
     assert wait('Начать|Start Messaging|Начните', 30), str(texts())
 
@@ -260,36 +271,200 @@ PAGES = [
     ('page:1003', 'security', None, 1), ('page:1010', 'appearance', None, 3), ('page:1011', 'chats', None, 3), ('page:1012', 'notifications', None, 1),
     ('page:1023', 'tools', None, 2), ('page:1033', 'about', None, 0), ('page:1021', 'streaks', None, 0), ('page:1022', 'shop', None, 0),
     ('page:1025', 'money', 'Gram', 1), ('page:1024', 'plugins', None, 0), ('page:1030', 'feedback', None, 0), ('page:1034', 'data', None, 0),
-    ('page:1019', 'plus', 'Расположение|Оформление', 4), ('page:1020', 'ask', None, 0), ('page:194', 'bulk_save', None, 0), ('page:101', 'ai', None, 0), ('page:7010', 'soundpad', None, 0), ('page:30', 'deleted', None, 0), ('page:195', 'hidden', None, 0),
+    ('page:1019', 'plus', 'Расположение|Оформление', 4), ('page:1020', 'ask', None, 0), ('page:194', 'bulk_save', None, 0), ('page:101', 'ai', None, 0), ('page:7010', 'soundpad', None, 0), ('page:30', 'deleted', None, 0), ('page:195', 'hidden', None, 0), ('page:79', 'hidden_menus', None, 1), ('page:184', 'effects', None, 1), ('page:212', 'pins', None, 0),
     ('chat:%d' % ALICE, 'chat', None, 0), ('chat:-990000500', 'group', None, 0), ('profile:%d' % ALICE, 'profile', None, 0), ('profile:990000100', 'own_profile', None, 0),
 ]
 
 
 def message_menu():
-    intent('--es', 'astraOpen', 'chat:%d' % ALICE)
-    time.sleep(4)
+    opened('chat:%d' % ALICE)
     n = wait('адрес', 5)
     tap(n['x'], n['y']) if n else tap(300, 1750)
     time.sleep(2)
-    with open(OUT + '/message_menu.txt', 'w') as f:
-        f.write('\n'.join(texts()))
+    save_texts('message_menu')
 
 
-def run():
+def save_texts(name):
+    found = texts()
+    with open('%s/%s.txt' % (OUT, name), 'w') as f:
+        f.write('\n'.join(found))
+    return found
+
+
+def opened(what, seconds=4):
+    intent('--es', 'astraOpen', "'%s'" % what)
+    time.sleep(seconds)
+
+
+def typed(text):
+    """Types into the open chat's field."""
+    field = [n for n in nodes() if n['cls'].endswith('EditText')]
+    assert field, 'no field: %s' % texts()[:30]
+    tap(field[-1]['x'], field[-1]['y'])
+    write(text)
+    time.sleep(1.5)
+
+
+def ghost_button():
+    n = wait('Режим призрака|Ghost Mode', 10)
+    assert n, 'no ghost in the header: %s' % texts()[:30]
+    shot('ghost_off')
+    tap(n['x'], n['y'])
+    time.sleep(0.5)
+    shot('ghost_on')
+
+
+def deleted_and_edited():
+    """The other side deletes one message and edits another: both must stay."""
+    opened('remove:%d:110' % ALICE, 2)
+    opened('edit:%d:112:Новый адрес: площадь Победы, 1' % ALICE, 3)
+    opened('chat:%d' % ALICE)
+    save_texts('kept')
+
+
+def reveal():
+    """A tap on the name in the header shows what the chat hides."""
+    tap(420, 180)
+    time.sleep(3)
+    save_texts('reveal')
+    shot('reveal')
+    back()
+
+
+def dot_commands():
+    typed('.')
+    save_texts('dot')
+    assert find('plugins|Плагины'), str(texts()[:40])
+
+
+def calculator():
+    opened('set:inlineCalculator=true', 2)
+    opened('chat:990000002')
+    typed('12*3=')
+    assert find('36'), str(texts()[:40])
+
+
+def double_bottom():
+    opened('plus', 2)
+    opened('chat:990000003')
+    typed('Hello')
+    hold(1010, find_field()['y'], 1200)
+    time.sleep(1.5)
+    shot('send_menu')
+    click('Спрятать другой текст|Hide Another Text', 5)
+    time.sleep(1.5)
+
+
+def find_field():
+    return [n for n in nodes() if n['cls'].endswith('EditText')][-1]
+
+
+def attach_menu():
+    opened('chat:990000003')
+    n = find('Прикрепить|Attach')
+    tap(n['x'], n['y']) if n else tap(900, 2250)
+    time.sleep(3)
+    save_texts('attach')
+    assert find('Кружок|Video Note'), str(texts()[:60])
+
+
+def video_note():
+    """A video becomes a round one: the converted file and the message are on the device although nothing is sent."""
+    shell('screenrecord --time-limit 4 /sdcard/Download/t.mp4', 30)
+    as_app('mkdir -p files; cat > files/t.mp4', adb('exec-out', 'cat', '/sdcard/Download/t.mp4'))
+    opened('chat:990000004')
+    opened('note:/data/data/%s/files/t.mp4' % APP, 12)
+    shot('note')
+
+
+def confirm_voice():
+    opened('set:confirmVoiceSend=true', 2)
+    opened('chat:990000005')
+    hold(1010, 2270, 3000)
+    time.sleep(2)
+    save_texts('confirm_voice')
+
+
+def effects():
+    for number in (1, 2, 3, 5):
+        opened('int:screenEffect=%d' % number, 2)
+        opened('chat:%d' % ALICE, 6)
+        shot('effect-%d' % number)
+    opened('int:screenEffect=0', 2)
+
+
+def soundpad():
+    opened('page:7010', 4)
+    save_texts('soundpad_list')
+
+
+def money_flow():
+    opened('page:1022', 6)
+    shot('shop')
+    tap(300, 1100)
+    time.sleep(4)
+    save_texts('shop_gift')
+
+
+FEATURES = [ghost_button, deleted_and_edited, reveal, message_menu, dot_commands, calculator, double_bottom, attach_menu, video_note, confirm_voice, soundpad, money_flow]
+
+LOOKS = [
+    ('frame', '{"frame":"galaxy","background":"night","effect":"snow","name":[16766720,16752640],"badge":"plus"}'),
+    ('only_name', '{"background":"ocean","layout":{"avatar":"none","gifts":"none","entrance":"type"}}'),
+    ('left', '{"background":"sunset","frame":"neon","layout":{"avatar":"left","gifts":"row"}}'),
+    ('right', '{"background":"aurora","frame":"fire","layout":{"avatar":"right","gifts":"row"}}'),
+    ('showcase', '{"background":"rose","layout":{"avatar":"none","gifts":"one","font":"book","entrance":"up"}}'),
+    ('poster', '{"tint":3381759,"layout":{"avatar":"none","gifts":"none","name":"left","font":"poster","entrance":"drop"}}'),
+]
+
+
+def look(name, json):
+    def body():
+        opened('look:%d:%s' % (ALICE, json), 2)
+        opened('profile:%d' % ALICE, 3)
+        shot('look_' + name)
+        time.sleep(2)
+        shell('input swipe 540 1700 540 1200 400')
+        time.sleep(1)
+        shot('look_%s_scrolled' % name)
+        back()
+        opened('chat:%d' % ALICE, 3)
+    body.__name__ = 'look_' + name
+    return body
+
+
+def fresh():
+    shell('am force-stop ' + APP)
+    intent('--ez', 'astraStudio', 'true')
+    time.sleep(6)
+
+
+def run(part):
     step(keys_screen)
     if step(give_keys):
-        if step(studio):
-            for page in PAGES:
-                show(*page)
-            step(message_menu)
-        shell('pm clear ' + APP)
-        shell('pm grant %s android.permission.POST_NOTIFICATIONS' % APP)
-        if step(give_keys):
+        if part == 'login':
+            shell('pm grant %s android.permission.POST_NOTIFICATIONS' % APP)
             step(login)
-    print('\n'.join('%s %s %s' % ('PASS' if ok else 'FAIL', name, note) for ok, name, note in results))
+        elif step(studio):
+            if part == 'screens':
+                for page in PAGES:
+                    show(*page)
+            elif part == 'features':
+                fresh()
+                for feature in FEATURES:
+                    step(feature)
+                    if feature is not deleted_and_edited:
+                        fresh()
+            elif part == 'looks':
+                step(effects)
+                for name, json in LOOKS:
+                    fresh()
+                    step(look(name, json))
+    lines = '\n'.join('%s %s %s' % ('PASS' if ok else 'FAIL', name, note) for ok, name, note in results)
+    print(lines)
     with open(OUT + '/results.txt', 'w') as f:
-        f.write('\n'.join('%s %s %s' % ('PASS' if ok else 'FAIL', name, note) for ok, name, note in results))
+        f.write(lines)
 
 
 if __name__ == '__main__':
-    run()
+    run(os.environ.get('PART', 'screens'))

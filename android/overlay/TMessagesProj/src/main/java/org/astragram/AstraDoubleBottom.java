@@ -169,6 +169,12 @@ public class AstraDoubleBottom {
 
     // The screens.
 
+    /** A plain text on its way to a usual chat can hide another one. */
+    public static boolean canHide(BaseFragment chat, CharSequence text) {
+        return chat instanceof org.telegram.ui.ChatActivity && !TextUtils.isEmpty(text) && !TextUtils.isEmpty(text.toString().trim())
+            && !((org.telegram.ui.ChatActivity) chat).isSecretChat() && secret(text.toString()) == null;
+    }
+
     /** Asks for the text to hide inside `cover` and gives back what to put after it. With Plus only. */
     public static void compose(BaseFragment fragment, String cover, AstraUI.TextCallback send) {
         AstraPlus.require(fragment, AstraStrings.doubleBottom(), AstraStrings.doubleBottomNeedsPlus(), () -> {

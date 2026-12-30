@@ -7,6 +7,31 @@ import java.util.ArrayList;
 
 /** The small pages of the settings: message filters, templates, keyword alerts, AI. */
 class AstraToolPages {
+    /** What Telegram opens only by a gesture that nothing on the screen names. */
+    static class HiddenMenus extends AstraPage {
+        @Override
+        protected CharSequence getTitle() {
+            return AstraStrings.hiddenMenus();
+        }
+
+        @Override
+        protected void rows() {
+            header(AstraStrings.hiddenMenuGestures());
+            gesture(AstraStrings.t("Удерживать кнопку отправки", "Hold the send button"), AstraStrings.t("Отправка без звука, по расписанию и с эффектом.", "Send silently, on schedule or with an effect."));
+            gesture(AstraStrings.t("Удерживать аватарку в списке чатов", "Hold an avatar in the chat list"), AstraStrings.t("Просмотр чата без отметки о прочтении.", "Look into a chat without reading it."));
+            gesture(AstraStrings.t("Удерживать кнопку «Назад»", "Hold the back button"), AstraStrings.t("Список открытых перед этим чатов.", "The chats opened before this one."));
+            gesture(AstraStrings.t("Удерживать вкладку «Профиль»", "Hold the Profile tab"), AstraStrings.t("Быстрая смена аккаунта.", "Switch accounts."));
+            gesture(AstraStrings.t("Два раза нажать на версию внизу настроек", "Tap the version below the settings twice"), AstraStrings.t("Меню разработчиков Telegram.", "Telegram's debug menu."));
+            button(AstraStrings.hiddenMenuDebug(), () -> presentFragment(new org.telegram.ui.DebugSettingsActivity()));
+            footer(AstraStrings.t("Это меню сделано для разработчиков, на английском, и некоторые кнопки удаляют данные.", "This menu is made for developers, and some of its buttons delete data."));
+        }
+
+        private void gesture(String title, String text) {
+            header(title);
+            footer(text);
+        }
+    }
+
     /** Edits a list of texts in the settings. */
     static class StringList extends AstraPage {
         private final String title;
