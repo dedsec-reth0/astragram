@@ -101,6 +101,8 @@ jobs:
           [ -n "$BOT_TOKEN" ] || { echo "::error::STREAK_BOT_TOKEN secret is missing"; exit 1; }
           api="https://api.telegram.org/bot$BOT_TOKEN"
           for d in $DIRS; do
+            # A folder with buttons.json gets its own keyboard instead of the iPhone pair.
+            B="$BUTTONS"; [ -f "$d/buttons.json" ] && B=$(jq -c . "$d/buttons.json")
             if [ -f "$d/poll.json" ]; then
               q=$(jq -er '.question' "$d/poll.json"); opts=$(jq -ec '[.options[] | {text: .}]' "$d/poll.json")
               res=$(curl -sS -X POST "$api/sendPoll" --form-string "chat_id=$CHANNEL" --form-string "question=$q" \
@@ -117,15 +119,15 @@ jobs:
             vid=""; [ -f "$d/video.txt" ] && vid=$(head -1 "$d/video.txt" | tr -d '\r')
             if [ -n "$vid" ] && [ -f "$vid" ] && [ "$len" -le 1024 ]; then
               res=$(curl -sS -X POST "$api/sendVideo" --form-string "chat_id=$CHANNEL" -F "video=@$vid" --form-string "supports_streaming=true" \
-                --form-string "width=1080" --form-string "height=1920" --form-string "caption=$(cat "$d/caption.txt")" --form-string "reply_markup=$BUTTONS")
+                --form-string "width=1080" --form-string "height=1920" --form-string "caption=$(cat "$d/caption.txt")" --form-string "reply_markup=$B")
             elif [ -f "$d/cover.jpg" ] && [ "$len" -le 1024 ]; then
-              res=$(curl -sS -X POST "$api/sendPhoto" --form-string "chat_id=$CHANNEL" -F "photo=@$d/cover.jpg" --form-string "caption=$(cat "$d/caption.txt")" --form-string "reply_markup=$BUTTONS")
+              res=$(curl -sS -X POST "$api/sendPhoto" --form-string "chat_id=$CHANNEL" -F "photo=@$d/cover.jpg" --form-string "caption=$(cat "$d/caption.txt")" --form-string "reply_markup=$B")
             elif [ -f "$d/cover.jpg" ]; then
               res=$(curl -sS -X POST "$api/sendPhoto" --form-string "chat_id=$CHANNEL" -F "photo=@$d/cover.jpg")
               echo "$res" | jq -e '.ok' >/dev/null || { echo "::error::$d photo: $(echo "$res" | jq -r '.description')"; exit 1; }
-              res=$(curl -sS -X POST "$api/sendMessage" --form-string "chat_id=$CHANNEL" --form-string "text=$(cat "$d/caption.txt")" --form-string "reply_markup=$BUTTONS")
+              res=$(curl -sS -X POST "$api/sendMessage" --form-string "chat_id=$CHANNEL" --form-string "text=$(cat "$d/caption.txt")" --form-string "reply_markup=$B")
             else
-              res=$(curl -sS -X POST "$api/sendMessage" --form-string "chat_id=$CHANNEL" --form-string "text=$(cat "$d/caption.txt")" --form-string "reply_markup=$BUTTONS")
+              res=$(curl -sS -X POST "$api/sendMessage" --form-string "chat_id=$CHANNEL" --form-string "text=$(cat "$d/caption.txt")" --form-string "reply_markup=$B")
             fi
             if echo "$res" | jq -e '.ok' >/dev/null; then
               echo "::notice::$d posted: https://t.me/astragram_news/$(echo "$res" | jq -r '.result.message_id')"
