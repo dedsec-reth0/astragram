@@ -30,6 +30,7 @@ public class AstraGram {
         AstraLock.onResume(activity);
         AstraGhostSchedule.check();
         AstraRemoteConfig.refresh(false);
+        AstraGate.check();
         AndroidUtilities.runOnUIThread(AstraGram::connect, 1500);
     }
 

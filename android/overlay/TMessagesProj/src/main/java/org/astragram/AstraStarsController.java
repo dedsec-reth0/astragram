@@ -81,7 +81,7 @@ public class AstraStarsController extends StarsController {
 
     private Operation operation(JSONObject from) {
         String kind = from.optString("kind");
-        boolean plus = kind.equals("topUp") || kind.equals("returned");
+        boolean plus = kind.equals("topUp") || kind.equals("returned") || kind.equals("converted");
         long user = from.optLong("user");
         Operation result = new Operation();
         result.amount = TL_stars.StarsAmount.ofStars(plus ? from.optLong("amount") : -from.optLong("amount"));
@@ -112,6 +112,7 @@ public class AstraStarsController extends StarsController {
             case "reduced": return AstraStrings.t("Баланс уменьшен", "Balance Lowered");
             case "bought": return AstraStrings.t("Покупка подарка", "Gift Purchase");
             case "given": return AstraStrings.t("Подарок человеку", "Gift to a Person");
+            case "converted": return AstraStrings.t("Обмен подарка", "Gift Exchange");
             case "returned": return AstraStrings.t("Возврат за подарок", "Gift Refund");
             default: return AstraStrings.giftNumber();
         }

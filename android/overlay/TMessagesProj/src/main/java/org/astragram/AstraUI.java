@@ -130,19 +130,7 @@ public class AstraUI {
         input(context, title, hint, "", value == 0 ? "" : "" + value, InputType.TYPE_CLASS_NUMBER, 12, callback);
     }
 
-    public static void input(Context context, CharSequence title, CharSequence hint, String placeholder, String value, int inputType, int maxLength, TextCallback callback) {
-        if (context == null) {
-            return;
-        }
-        LinearLayout layout = new LinearLayout(context);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        if (hint != null && hint.length() > 0) {
-            TextView text = new TextView(context);
-            text.setText(hint);
-            text.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-            text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-            layout.addView(text, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 5, 24, 8));
-        }
+    static EditTextBoldCursor field(Context context, String placeholder, String value, int inputType, int maxLength) {
         EditTextBoldCursor field = new EditTextBoldCursor(context);
         field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
         field.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
@@ -165,6 +153,24 @@ public class AstraUI {
         }
         field.setGravity(Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
         field.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8));
+        return field;
+    }
+
+    public static void input(Context context, CharSequence title, CharSequence hint, String placeholder, String value, int inputType, int maxLength, TextCallback callback) {
+        if (context == null) {
+            return;
+        }
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        if (hint != null && hint.length() > 0) {
+            TextView text = new TextView(context);
+            text.setText(hint);
+            text.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+            text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            layout.addView(text, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 5, 24, 8));
+        }
+        EditTextBoldCursor field = field(context, placeholder, value, inputType, maxLength);
+        boolean multiline = (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         layout.addView(field, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 0, 24, 10));
         AlertDialog dialog = new AlertDialog.Builder(context).setTitle(title).setView(layout)
             .setPositiveButton(LocaleController.getString(R.string.OK), (d, which) -> callback.run(field.getText().toString().trim()))

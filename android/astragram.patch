@@ -220,6 +220,64 @@ index c4a3632..8f35176 100644
  
      static {
          if (ApplicationLoader.applicationContext != null) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ChatThemeController.java b/TMessagesProj/src/main/java/org/telegram/messenger/ChatThemeController.java
+index 3dfe47f..fcbe2ed 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ChatThemeController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ChatThemeController.java
+@@ -277,6 +277,12 @@ public class ChatThemeController extends BaseController {
+     }
+ 
+     private void setDialogTheme(final long dialogId, final @Nullable ThemeKey themeKey, final @Nullable TLRPC.ChatTheme theme, final boolean sendRequest) {
++        if (themeKey != null && org.astragram.AstraChatTheme.isOwn(themeKey.giftSlug)) {
++            org.astragram.AstraChatTheme.set(currentAccount, dialogId, themeKey.giftSlug);
++            return;
++        } else if (sendRequest) {
++            org.astragram.AstraChatTheme.set(currentAccount, dialogId, null);
++        }
+         ThemeKey oldKey = dialogEmoticonsMap.get(dialogId);
+         if (ThemeKey.equals(oldKey, themeKey)) {
+             return;
+@@ -323,6 +329,10 @@ public class ChatThemeController extends BaseController {
+     }
+ 
+     public EmojiThemes getDialogTheme(long dialogId) {
++        final EmojiThemes astraTheme = org.astragram.AstraChatTheme.of(currentAccount, dialogId);
++        if (astraTheme != null) {
++            return astraTheme;
++        }
+         ThemeKey themeKey = dialogEmoticonsMap.get(dialogId);
+         if (themeKey == null) {
+             themeKey = ThemeKey.fromSavedString(getEmojiSharedPreferences().getString("chatTheme_" + currentAccount + "_" + dialogId, null));
+@@ -333,6 +343,9 @@ public class ChatThemeController extends BaseController {
+ 
+     public EmojiThemes getTheme(ThemeKey themeKey) {
+         if (themeKey != null) {
++            if (org.astragram.AstraChatTheme.isOwn(themeKey.giftSlug)) {
++                return org.astragram.AstraChatTheme.bySlug(currentAccount, themeKey.giftSlug);
++            }
+             if (!TextUtils.isEmpty(themeKey.giftSlug)) {
+                 return allChatGiftThemes.get(themeKey.giftSlug);
+             }
+@@ -747,6 +760,9 @@ public class ChatThemeController extends BaseController {
+     }
+ 
+     public long getGiftThemeUser(String slug) {
++        if (org.astragram.AstraChatTheme.isOwn(slug)) {
++            return org.astragram.AstraChatTheme.userOf(currentAccount, slug);
++        }
+         Long did = usedGiftThemesBySlug.get(slug);
+         if (did != null) {
+             return did;
+@@ -768,6 +784,9 @@ public class ChatThemeController extends BaseController {
+         final boolean withGifts = TLObject.hasFlag(flags, THEME_LIST_WITH_GIFTS);
+ 
+         final List<EmojiThemes> result = new ArrayList<>();
++        if (withGifts) {
++            result.addAll(org.astragram.AstraChatTheme.all(currentAccount));
++        }
+         if (withGifts && giftsThemeList.themes != null) {
+             result.addAll(giftsThemeList.themes);
+         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java b/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
 index 41ce86e..ced21e1 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
@@ -1959,7 +2017,7 @@ index ceb50c2..2f41489 100644
          ThemeBind.textColor(nameTextView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d..6dcd364 100644
+index 64cc01d..e5b8f67 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -1559,6 +1559,81 @@ public class ChatActivity extends BaseFragment implements
@@ -2398,7 +2456,29 @@ index 64cc01d..6dcd364 100644
                              StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), stake -> {
                                  if (checkSlowModeAlert()) {
                                      SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.getDiceEmoji(), dialog_id, replyingMessageObject, getThreadMessage(), null, false, null, null, null, true, 0, 0, null, false);
-@@ -47859,7 +48028,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -44738,6 +44907,12 @@ public class ChatActivity extends BaseFragment implements
+         ChatThemeController chatThemeController = ChatThemeController.getInstance(currentAccount);
+         chatThemeController.setDialogTheme(dialog_id, theme, false);
+ 
++        final EmojiThemes astraTheme = org.astragram.AstraChatTheme.of(currentAccount, dialog_id);
++        if (astraTheme != null) {
++            themeDelegate.setCurrentTheme(astraTheme, null, openAnimationStartTime != 0, null);
++            return;
++        }
++
+         if (theme instanceof TLRPC.TL_chatThemeUniqueGift) {
+             chatThemeController.putThemeIfNeeded(theme);
+             EmojiThemes theme1 = chatThemeController.getTheme(key);
+@@ -44758,7 +44933,7 @@ public class ChatActivity extends BaseFragment implements
+             });
+         }
+         TLRPC.WallPaper wallPaper = chatThemeController.getDialogWallpaper(dialog_id);
+-        themeDelegate.setCurrentTheme(themeDelegate.chatTheme, wallPaper, openAnimationStartTime != 0, null);
++        themeDelegate.setCurrentTheme(org.astragram.AstraChatTheme.isOwn(themeDelegate.chatTheme) ? null : themeDelegate.chatTheme, wallPaper, openAnimationStartTime != 0, null);
+     }
+ 
+     @Override
+@@ -47859,7 +48034,7 @@ public class ChatActivity extends BaseFragment implements
              }
          }
  
@@ -2407,7 +2487,7 @@ index 64cc01d..6dcd364 100644
                  selectedObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
                  && selectedObject.getDialogId() > 0
                  && getMessagesController().getUser(selectedObject.getDialogId()) != null) {
-@@ -47882,6 +48051,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47882,6 +48057,7 @@ public class ChatActivity extends BaseFragment implements
              options.add(OPTION_WELCOME_REVERT);
              icons.add(R.drawable.outline_revert_24);
          }
@@ -2744,6 +2824,33 @@ index f1e5a20..b0511f7 100644
              }
          }
      }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatThemeBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatThemeBottomSheet.java
+index 684dd99..2c2086d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatThemeBottomSheet.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatThemeBottomSheet.java
+@@ -1143,7 +1143,10 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
+                     () -> applySelectedTheme(true));
+                 return;
+             }
+-            ChatThemeController.getInstance(currentAccount).clearWallpaper(chatActivity.getDialogId(), false);
++            final boolean astraTheme = org.astragram.AstraChatTheme.isOwn(chatTheme);
++            if (!astraTheme) {
++                ChatThemeController.getInstance(currentAccount).clearWallpaper(chatActivity.getDialogId(), false);
++            }
+             ChatThemeController.getInstance(currentAccount).setDialogTheme(chatActivity.getDialogId(), tlChatTheme, true);
+             TLRPC.WallPaper wallpaper = hasChanges() ? null : themeDelegate.getCurrentWallpaper();
+             final ThemeRevealView reveal = forceDark != originalIsDark ? captureChatForReveal() : null;
+@@ -1161,7 +1164,9 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
+                 TLRPC.Document document = chatTheme.getEmojiAnimatedSticker();
+                 StickerSetBulletinLayout layout = new StickerSetBulletinLayout(getContext(), null, StickerSetBulletinLayout.TYPE_EMPTY, document, chatActivity.getResourceProvider());
+                 layout.subtitleTextView.setVisibility(View.GONE);
+-                if (themeDisabled) {
++                if (astraTheme) {
++                    layout.titleTextView.setText(org.astragram.AstraChatTheme.note());
++                } else if (themeDisabled) {
+                     layout.titleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("ThemeAlsoDisabledForHint", R.string.ThemeAlsoDisabledForHint, user.first_name)));
+                 } else {
+                     layout.titleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("ThemeAlsoAppliedForHint", R.string.ThemeAlsoAppliedForHint, user.first_name)));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/MentionsContainerView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/MentionsContainerView.java
 index c47e364..55fa6ac 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/MentionsContainerView.java
@@ -3576,34 +3683,73 @@ index 4d611fb..906b6d9 100644
                  if (userGift.gift instanceof TL_stars.TL_starGiftUnique) {
                      ribbon.setVisibility(View.VISIBLE);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
-index 6d54093..350941e 100644
+index 6d54093..56b2cc0 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
-@@ -748,6 +748,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -595,6 +595,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+         private void setReordering(boolean reordering) {
+             if (this.reordering == reordering) return;
+             this.reordering = reordering;
++            if (list != null) {
++                list.astraReordering = reordering;
++            }
+             if (reordering) {
+                 reorderSnapshot = list != null ? list.getOrderSnapshot() : null;
+             }
+@@ -748,6 +751,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
              if (list == null) return;
              if (item.object instanceof TL_stars.SavedStarGift) {
                  final TL_stars.SavedStarGift userGift = (TL_stars.SavedStarGift) item.object;
 +                if (userGift instanceof org.astragram.AstraGifts.Saved) {
 +                    if (!reordering) {
-+                        org.astragram.AstraGiftSheet.open(parent.fragment, (org.astragram.AstraGifts.Saved) userGift);
++                        org.astragram.AstraGiftSheet.open(parent.fragment, (org.astragram.AstraGifts.Saved) userGift, list);
 +                    }
 +                    return;
 +                }
                  if (reordering) {
                      if (isCollection) return;
                      if (!(userGift.gift instanceof TL_stars.TL_starGiftUnique)) {
-@@ -801,6 +807,10 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -801,7 +810,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
          }
  
          public boolean onItemLongPress(UItem item, View view, int position, float x, float y) {
-+            if (item.object instanceof org.astragram.AstraGifts.Saved) {
-+                org.astragram.AstraGiftSheet.open(parent.fragment, (org.astragram.AstraGifts.Saved) item.object);
-+                return true;
-+            }
-             if (list == null) return false;
+-            if (list == null) return false;
++            if (list == null || reordering) return false;
              if (view instanceof GiftSheet.GiftCell && item.object instanceof TL_stars.SavedStarGift) {
                  final GiftSheet.GiftCell cell = (GiftSheet.GiftCell) view;
-@@ -1828,9 +1838,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                 final TL_stars.SavedStarGift savedStarGift = (TL_stars.SavedStarGift) item.object;
+@@ -910,7 +919,11 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                     });
+                     o.addGap();
+                 }
+-                if (savedStarGift.gift instanceof TL_stars.TL_starGiftUnique) {
++                final org.astragram.AstraGifts.Saved astraGift = savedStarGift instanceof org.astragram.AstraGifts.Saved ? (org.astragram.AstraGifts.Saved) savedStarGift : null;
++                if (astraGift != null) {
++                    o.addIf(parent.canReorder() && (isCollection || savedStarGift.pinned_to_top), R.drawable.tabs_reorder, getString(R.string.Gift2Reorder), () -> setReordering(true));
++                    org.astragram.AstraGiftSheet.addOptions(o, parent.fragment, astraGift, null, () -> {}, changed -> {});
++                } else if (savedStarGift.gift instanceof TL_stars.TL_starGiftUnique) {
+                     if (parent.canReorder() && !isCollection && (!savedStarGift.unsaved || !savedStarGift.pinned_to_top)) {
+                         o.add(savedStarGift.pinned_to_top ? R.drawable.msg_unpin : R.drawable.msg_pin, savedStarGift.pinned_to_top ? getString(R.string.Gift2Unpin) : getString(R.string.Gift2Pin), () -> {
+                             if (savedStarGift.unsaved) {
+@@ -993,7 +1006,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                         setReordering(true);
+                     });
+                 }
+-                if (isMineWithActions(currentAccount, parent.dialogId)) {
++                if (astraGift == null && isMineWithActions(currentAccount, parent.dialogId)) {
+                     o.add(savedStarGift.unsaved ? R.drawable.msg_message : R.drawable.menu_hide_gift, getString(savedStarGift.unsaved ? R.string.Gift2ShowGift : R.string.Gift2HideGift), () -> {
+                         if (!isCollection && savedStarGift.pinned_to_top && !savedStarGift.unsaved) {
+                             cell.setPinned(false, true);
+@@ -1010,7 +1023,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                         ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
+                     });
+                 }
+-                if (savedStarGift.gift instanceof TL_stars.TL_starGiftUnique) {
++                if (astraGift == null && savedStarGift.gift instanceof TL_stars.TL_starGiftUnique) {
+                     final TL_stars.TL_starGiftUnique gift = (TL_stars.TL_starGiftUnique) savedStarGift.gift;
+                     final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
+                     final boolean canTransfer = DialogObject.getPeerDialogId(gift.owner_id) == selfId;
+@@ -1828,9 +1841,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
      public int getGiftsCount() {
          final Page page = getCurrentPage();
          if (page == null || page.list == list) {
@@ -3615,8 +3761,47 @@ index 6d54093..350941e 100644
          }
          if (dialogId >= 0) {
              final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
+@@ -2020,12 +2033,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+             final StarsController.GiftsList giftsList = StarsController.getInstance(currentAccount).getProfileGiftsList(dialogId);
+             final UniversalRecyclerView listView = new UniversalRecyclerView(context, currentAccount, 0, (items, adapter) -> {
+                 for (TL_stars.SavedStarGift g : giftsList.gifts) {
+-                    if (g.pinned_to_top) {
+-                        items.add(PeerColorActivity.GiftCell.Factory.asGiftCell(g).setChecked(selectedGift == g.gift.id).setSpanCount(1));
++                    if (g.pinned_to_top && org.astragram.AstraGifts.isOwn(g) == org.astragram.AstraGifts.isOwn(newPinned)) {
++                        items.add(PeerColorActivity.GiftCell.Factory.asGiftCell(g).setChecked(selectedGift == PeerColorActivity.GiftCell.idOf(g)).setSpanCount(1));
+                     }
+                 }
+             }, (item, view, position, x, y) -> {
+-                final long id = ((TL_stars.SavedStarGift) item.object).gift.id;
++                final long id = PeerColorActivity.GiftCell.idOf((TL_stars.SavedStarGift) item.object);
+                 if (selectedGift == id) {
+                     selectedGift = 0;
+                 } else {
+@@ -2060,7 +2073,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                 int index = -1;
+                 TL_stars.SavedStarGift replacing = null;
+                 for (int i = 0; i < pinned.size(); ++i) {
+-                    if (pinned.get(i).gift.id == selectedGift) {
++                    if (PeerColorActivity.GiftCell.idOf(pinned.get(i)) == selectedGift) {
+                         index = i;
+                         replacing = pinned.get(i);
+                         break;
+@@ -2068,6 +2081,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                 }
+                 if (replacing == null) return;
+ 
++                if (replacing instanceof org.astragram.AstraGifts.Saved && newPinned instanceof org.astragram.AstraGifts.Saved) {
++                    final TL_stars.SavedStarGift old = replacing;
++                    dismiss();
++                    org.astragram.AstraGiftSheet.replacePinned(currentAccount, (org.astragram.AstraGifts.Saved) old, (org.astragram.AstraGifts.Saved) newPinned, () ->
++                        whenDone.run().createSimpleBulletin(R.raw.ic_pin, formatString(R.string.Gift2ReplacedPinTitle, getGiftName(newPinned.gift)), formatString(R.string.Gift2ReplacedPinSubtitle, getGiftName(old.gift))).show());
++                    return;
++                }
+                 replacing.pinned_to_top = false;
+                 pinned.set(index, newPinned);
+                 newPinned.pinned_to_top = true;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
-index bfd192f..163290d 100644
+index bfd192f..14a8265 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
 @@ -2034,6 +2034,15 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
@@ -3648,6 +3833,62 @@ index bfd192f..163290d 100644
              final StarsController c = StarsController.getInstance(currentAccount);
              final StarsController tc = StarsController.getTonInstance(currentAccount);
              final long balance = c.getBalance().amount; // loads it when not yet
+@@ -2663,7 +2678,12 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+                 this.currentAccount = currentAccount;
+                 this.giftId = gift_id;
+                 list = new StarsController.GiftsList(currentAccount, 0, false);
+-                list.forCrafting(gift_id);
++                if (gift_id == 0) {
++                    list.gifts.addAll(org.astragram.AstraGiftSheet.craftable(currentAccount));
++                    list.endReached = true;
++                } else {
++                    list.forCrafting(gift_id);
++                }
+                 resaleList = new ResaleGiftsList(currentAccount, gift_id, this::update).forCraft();
+             }
+             private void update(boolean first) {
+@@ -2677,7 +2697,7 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+             }
+             private boolean attached;
+             public void attach() {
+-                if (attached) return;
++                if (attached || giftId == 0) return;
+                 NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
+                 list.load();
+                 resaleList.load();
+@@ -3095,6 +3115,11 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+             recyclerListView.setOnItemClickListener((view, position, x, y) -> {
+                 final UItem item = adapter.getItem(position - 1);
+                 if (item == null) return;
++                if (item.id == ASTRA_BUY) {
++                    dismiss();
++                    org.astragram.AstraGiftShop.open(org.telegram.ui.LaunchActivity.getSafeLastFragment(), 0);
++                    return;
++                }
+                 if (item.object instanceof TL_stars.StarGift) {
+                     final TL_stars.StarGift gift = (TL_stars.StarGift) item.object;
+                     final boolean resale = item.red;
+@@ -3287,6 +3312,7 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+             };
+         }
+ 
++        private static final int ASTRA_BUY = 990;
+         private boolean hadResaleGifts;
+         private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+             if (state == null || state.list == null || state.resaleList == null) return;
+@@ -3312,7 +3338,11 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+                     items.add(UItem.asFlicker(1 + (i - (count % 3)), FlickerLoadingView.STAR_GIFT_SELECT).setSpanCount(1));
+                 }
+             } else if (giftsEmpty) {
+-                items.add(UItem.asCenterShadow(getString(R.string.GiftCraftSelectYourEmpty)));
++                items.add(UItem.asCenterShadow(state.giftId == 0 ? org.astragram.AstraGiftSheet.noneToCraft() : getString(R.string.GiftCraftSelectYourEmpty)));
++            }
++            if (state.giftId == 0) {
++                items.add(UItem.asButton(ASTRA_BUY, R.drawable.menu_gift_add, org.astragram.AstraGiftSheet.buyMore()).accent());
++                return;
+             }
+             if (state.resaleList.getTotalCount() > 0 || hadResaleGifts) {
+                 hadResaleGifts = true;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java
 index 67d6d6a..5b6eb8e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java
@@ -3868,7 +4109,7 @@ index 9f8f097..c1fd05c 100644
                  return bm;
              }, 22);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
-index 52638cf..cbf720e 100644
+index 52638cf..d83d33e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 @@ -402,6 +402,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
@@ -3903,7 +4144,15 @@ index 52638cf..cbf720e 100644
          flagSecureReason.attach();
  
          super.onCreate(savedInstanceState);
-@@ -2940,6 +2949,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -1225,6 +1234,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+     }
+ 
+     public void switchToAccount(int account, boolean removeAll, GenericProvider<Void, MainTabsActivity> dialogsActivityProvider) {
++        AndroidUtilities.runOnUIThread(org.astragram.AstraGate::check);
+         if (account == UserConfig.selectedAccount || !UserConfig.isValidAccount(account)) {
+             return;
+         }
+@@ -2940,6 +2950,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                      }
                  } else if (intent.getAction().equals("org.telegram.messenger.OPEN_ACCOUNT")) {
                      open_settings = 1;
@@ -3912,7 +4161,7 @@ index 52638cf..cbf720e 100644
                  } else if (intent.getAction().equals("new_dialog")) {
                      open_new_dialog = 1;
                  } else if (intent.getAction().startsWith("com.tmessages.openchat")) {
-@@ -6133,8 +6144,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6133,8 +6145,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
          return foundContacts;
      }
  
@@ -3931,7 +4180,7 @@ index 52638cf..cbf720e 100644
          if (!ApplicationLoader.isStandaloneBuild() && !ApplicationLoader.isBetaBuild()) {
              return;
          }
-@@ -6301,6 +6322,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6301,6 +6323,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
      @Override
      public void onNewIntent(Intent intent) {
          super.onNewIntent(intent);
@@ -3941,7 +4190,7 @@ index 52638cf..cbf720e 100644
          // a fold / unfold in the background may already have switched isTablet() (the application gets the new
          // configuration first) while this activity's layouts are still the old ones: switch them before opening anything
          invalidateTabletMode();
-@@ -6917,6 +6941,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6917,6 +6942,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
      @Override
      protected void onPause() {
          super.onPause();
@@ -3949,7 +4198,7 @@ index 52638cf..cbf720e 100644
          isResumed = false;
          WidgetMedia.onAppPaused(true);
          PipCoordinator.getInstance().onActivityPause(this);
-@@ -6987,9 +7012,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6987,9 +7013,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
          }
      }
  
@@ -3969,7 +4218,7 @@ index 52638cf..cbf720e 100644
          GramWalletStorageAuth.onActivityStopped(this);
          isStarted = false;
          PipCoordinator.getInstance().onActivityStop(this);
-@@ -7119,6 +7154,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -7119,6 +7155,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
  
      @Override
      protected void onDestroy() {
@@ -3980,7 +4229,7 @@ index 52638cf..cbf720e 100644
          GramWalletStorageAuth.onActivityDestroyed(this);
          PipCoordinator.getInstance().onActivityDestroy(this);
          isActive = false;
-@@ -7234,6 +7273,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -7234,6 +7274,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
      @Override
      protected void onResume() {
          super.onResume();
@@ -4051,6 +4300,25 @@ index 76f30a2..53d9a57 100644
                                      SharedConfig.appLocked = false;
                                      SharedConfig.saveConfig();
                                      getMediaDataController().buildShortcuts();
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PeerColorActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/PeerColorActivity.java
+index a31f2dc..7cf3ef2 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/PeerColorActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/PeerColorActivity.java
+@@ -3835,8 +3835,13 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
+             cardBackground.setPattern(pattern);
+         }
+ 
++        /** AstraGram's gifts of one kind have one id, their places on the profile tell them apart. */
++        public static long idOf(TL_stars.SavedStarGift g) {
++            return org.astragram.AstraGifts.isOwn(g) ? g.saved_id : g.gift.id;
++        }
++
+         public void set(int index, TL_stars.SavedStarGift g) {
+-            id = g.gift.id;
++            id = idOf(g);
+             final boolean center = index % 3 == 1;
+             setPadding(center ? dp(4) : 0, 0, center ? dp(4) : 0, 0);
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java b/TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java
 index cf5884d..d77c6b8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java
@@ -4654,6 +4922,41 @@ index 9c844fe..b7e490b 100644
              titleView2.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.StarRatingSelfDescription)));
          } else {
              titleView2.setText(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.StarRatingDescription, DialogObject.getName(getDialogId()))));
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/QrShare/QrShareServer.java b/TMessagesProj/src/main/java/org/telegram/ui/QrShare/QrShareServer.java
+index e0ec47f..e3ee97f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/QrShare/QrShareServer.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/QrShare/QrShareServer.java
+@@ -143,7 +143,7 @@ final class QrShareServer implements NotificationCenter.NotificationCenterDelega
+         view.setTemporaryLink(link.contactToken);
+         final LocalTheme local = localThemes(account).get(link.peerId);
+         final TLRPC.ShareTheme cached = local != null ? local.theme : memoryFullTheme();
+-        if (cached != null) {
++        if (cached != null || link.self && org.astragram.AstraChatTheme.qr(account) != null) {
+             view.setInstantTheme(true);
+             applyTheme(cached);
+             view.setInstantTheme(false);
+@@ -541,7 +541,10 @@ final class QrShareServer implements NotificationCenter.NotificationCenterDelega
+ 
+     private void applyTheme(TLRPC.ShareTheme theme) {
+         loadedTheme = theme;
+-        if (theme instanceof TLRPC.TL_shareThemeGift && ((TLRPC.TL_shareThemeGift) theme).stargift instanceof TL_stars.TL_starGiftUnique) {
++        final TL_stars.TL_starGiftUnique astraGift = link.self ? org.astragram.AstraChatTheme.qr(account) : null;
++        if (astraGift != null) {
++            view.applyThemeGift(astraGift);
++        } else if (theme instanceof TLRPC.TL_shareThemeGift && ((TLRPC.TL_shareThemeGift) theme).stargift instanceof TL_stars.TL_starGiftUnique) {
+             view.applyThemeGift((TL_stars.TL_starGiftUnique) ((TLRPC.TL_shareThemeGift) theme).stargift);
+         } else if (theme instanceof TLRPC.TL_shareThemeEmojiBackdrop) {
+             // emoji and / or a backdrop, together in one theme
+@@ -564,6 +567,9 @@ final class QrShareServer implements NotificationCenter.NotificationCenterDelega
+         // what the server will return, for the cache
+         TLRPC.ShareTheme shown = null;
+         final TL_stars.TL_starGiftUnique gift = view.getThemeGift();
++        if (link.self) {
++            org.astragram.AstraChatTheme.setQr(account, gift);
++        }
+         final ArrayList<TLRPC.Reaction> emoji = view.getPickedEmoji();
+         if (gift != null) {
+             final TL_stars.InputSavedStarGift input = getInputGift(gift);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SecretMediaViewer.java b/TMessagesProj/src/main/java/org/telegram/ui/SecretMediaViewer.java
 index 5e211b7..c51c646 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SecretMediaViewer.java
@@ -4879,10 +5182,27 @@ index adf3397..fc468cb 100644
          }
          Collections.sort(sortedGifts, (a, b) -> Float.compare(a.bubbleDepth, b.bubbleDepth));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
-index d288aba..f47dfef 100644
+index d288aba..b6c784d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
-@@ -956,6 +956,47 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -893,6 +893,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     public boolean eq(TL_stars.SavedStarGift a, TL_stars.SavedStarGift b) {
+         if (a == b) return true;
+         if (a == null || b == null) return false;
++        if (a instanceof org.astragram.AstraGifts.Saved || b instanceof org.astragram.AstraGifts.Saved) return StarsController.eq(a, b);
+         if (a.gift == b.gift) return true;
+         if (a.gift instanceof TL_stars.TL_starGiftUnique && b.gift instanceof TL_stars.TL_starGiftUnique) {
+             return a.gift.id == b.gift.id;
+@@ -918,7 +919,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     public boolean eq(TL_stars.StarGift a, TL_stars.SavedStarGift b) {
+-        if (a == null || b == null) return false;
++        if (a == null || b == null || b instanceof org.astragram.AstraGifts.Saved) return false;
+         if (a == b.gift) return true;
+         if (a instanceof TL_stars.TL_starGiftUnique && b.gift instanceof TL_stars.TL_starGiftUnique) {
+             return a.id == b.gift.id;
+@@ -956,6 +957,50 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          return title;
      }
  
@@ -4907,6 +5227,9 @@ index d288aba..f47dfef 100644
 +            button.setLoading(false);
 +            if (own() == null || isDismissed()) return;
 +            sample_attributes = looks;
++            final boolean hasMessage = savedStarGift.message != null && !TextUtils.isEmpty(savedStarGift.message.text);
++            checkboxTextView.setText(getString(savedStarGift.name_hidden ? R.string.Gift2AddMyNameName : hasMessage ? R.string.Gift2AddSenderNameComment : R.string.Gift2AddSenderName));
++            checkbox.setChecked(false, false);
 +            openUpgradeAfter();
 +        });
 +    }
@@ -4915,7 +5238,7 @@ index d288aba..f47dfef 100644
 +        final BaseFragment from = LaunchActivity.getSafeLastFragment();
 +        if (from == null || button.isLoading()) return;
 +        button.setLoading(true);
-+        org.astragram.AstraGiftSheet.upgrade(from, own(), upgraded -> {
++        org.astragram.AstraGiftSheet.upgrade(from, own(), checkbox.isChecked(), upgraded -> {
 +            button.setLoading(false);
 +            if (upgraded == null || isDismissed()) return;
 +            upgradedOnce = true;
@@ -4930,13 +5253,88 @@ index d288aba..f47dfef 100644
      public static boolean isMine(int currentAccount, long dialogId) {
          if (dialogId >= 0) {
              return UserConfig.getInstance(currentAccount).getClientUserId() == dialogId;
-@@ -1129,6 +1170,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -974,6 +1019,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         }
+     }
+ 
++    public void openOwnCrafting() {
++        if (own() != null && getUniqueGift() != null && !isDismissed()) {
++            openCrafting(true);
++        }
++    }
++
+     private void openCrafting(boolean clear) {
+         int can_craft_at = 0;
+         if (messageObject != null) {
+@@ -1004,7 +1055,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         }
+         if (clear) {
+             topView.craftTopView.setup(currentAccount, giftUnique.gift_id, giftUnique.getDocument(), giftUnique.title);
+-            if (canCraft()) {
++            if (canCraft() || own() != null) {
+                 topView.craftTopView.selectGift(getUniqueGift());
+             }
+         }
+@@ -1013,6 +1064,24 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                 giftsToCraft.detach();
+                 giftsToCraft = null;
+             }
++            if (own() != null) {
++                org.astragram.AstraGiftSheet.craft(LaunchActivity.getSafeLastFragment(), gifts, crafted -> {
++                    if (crafted == null) {
++                        whenDone.run(null, null);
++                        return;
++                    }
++                    whenDone.run(crafted.gift, () -> {
++                        if (isDismissed()) return;
++                        nextButtonCrafting = true;
++                        set(crafted, null);
++                        switchPage(PAGE_INFO, true);
++                        if (fireworksOverlay != null) {
++                            fireworksOverlay.start(true);
++                        }
++                    });
++                }, onError);
++                return;
++            }
+ //            if (true) {
+ //                AndroidUtilities.runOnUIThread(() -> {
+ //                    whenDone.run(null, null);
+@@ -1084,12 +1153,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             });
+         });
+         if (giftsToCraft == null) {
+-            giftsToCraft = new ResaleGiftsFragment.SelectGiftSheet.State(currentAccount, giftUnique.gift_id);
++            giftsToCraft = new ResaleGiftsFragment.SelectGiftSheet.State(currentAccount, own() != null ? 0 : giftUnique.gift_id);
+             giftsToCraft.attach();
+         }
+         topView.craftTopView.setOnAddGift((onGift, first) -> {
+             if (giftsToCraft == null) {
+-                giftsToCraft = new ResaleGiftsFragment.SelectGiftSheet.State(currentAccount, giftUnique.gift_id);
++                giftsToCraft = new ResaleGiftsFragment.SelectGiftSheet.State(currentAccount, own() != null ? 0 : giftUnique.gift_id);
+                 giftsToCraft.attach();
+             }
+             final HashSet<Long> ids = new HashSet<>();
+@@ -1099,10 +1168,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                     ids.add(giftView.getGift().id);
+                 }
+             }
+-            new ResaleGiftsFragment.SelectGiftSheet(getContext(), giftUnique.title, giftsToCraft)
++            new ResaleGiftsFragment.SelectGiftSheet(getContext(), own() != null ? null : giftUnique.title, giftsToCraft)
+                 .without(ids)
+                 .setWillBeFirst(first)
+-                .setActionText(AndroidUtilities.replaceTags(formatPluralString("GiftCraftSelect", 4 - ids.size())))
++                .setActionText(AndroidUtilities.replaceTags(own() != null ? org.astragram.AstraGiftSheet.craftSelect() : formatPluralString("GiftCraftSelect", 4 - ids.size())))
+                 .setOnSelect(gift -> {
+                     onGift.run(gift);
+                 })
+@@ -1129,6 +1198,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          // in landscape the sheet is centered: popup is positioned in window coordinates
          final int[] containerLocation = new int[2];
          container.getLocationInWindow(containerLocation);
 +        if (own() != null) {
 +            final ItemOptions ownOptions = ItemOptions.makeOptions(container, resourcesProvider, btn);
-+            org.astragram.AstraGiftSheet.addOptions(ownOptions, LaunchActivity.getSafeLastFragment(), own(), this::dismiss, x -> reloadOwn());
++            org.astragram.AstraGiftSheet.addOptions(ownOptions, LaunchActivity.getSafeLastFragment(), own(), this, this::dismiss, x -> reloadOwn());
 +            ownOptions.setDrawScrim(false)
 +                .setOnTopOfScrim()
 +                .setDimAlpha(0)
@@ -4947,7 +5345,21 @@ index d288aba..f47dfef 100644
          final ItemOptions options = ItemOptions.makeOptions(container, resourcesProvider, btn)
              .addIf(getUniqueGift() != null && isMineWithActions(currentAccount, DialogObject.getPeerDialogId(getUniqueGift().owner_id)) && giftsList instanceof StarsController.GiftsList && savedStarGift != null && getInputStarGift() != null, (savedStarGift != null && savedStarGift.pinned_to_top) ? R.drawable.msg_unpin : R.drawable.msg_pin, getString((savedStarGift != null && savedStarGift.pinned_to_top) ? R.string.Gift2Unpin : R.string.Gift2Pin), () -> {
                  if (savedStarGift.unsaved) {
-@@ -1274,7 +1325,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -1234,11 +1313,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         );
+     }
+ 
+-    private void openSetAsTheme() {
++    public void openSetAsTheme() {
+         dismiss();
+ 
+         final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+-        final TL_stars.TL_starGiftUnique giftUnique = getUniqueGift();
++        final TL_stars.TL_starGiftUnique giftUnique = own() != null ? org.astragram.AstraGiftSheet.themed(currentAccount, own()) : getUniqueGift();
+         if (lastFragment == null || giftUnique == null) return;
+ 
+         Bundle args = new Bundle();
+@@ -1274,7 +1353,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      private ColoredImageSpan lockSpan;
      private boolean shownWearInfo;
      private void onWearPressed(View v) {
@@ -4956,7 +5368,7 @@ index d288aba..f47dfef 100644
              toggleWear();
              return;
          }
-@@ -1284,7 +1335,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -1284,7 +1363,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          final String product = gift.title + " #" + LocaleController.formatNumber(gift.num, ',');
          wearTitle.setText(LocaleController.formatString(R.string.Gift2WearTitle, product));
          SpannableStringBuilder buttonText = new SpannableStringBuilder(getString(R.string.Gift2WearStart));
@@ -4965,7 +5377,7 @@ index d288aba..f47dfef 100644
              buttonText.append(" l");
              if (lockSpan == null) {
                  lockSpan = new ColoredImageSpan(R.drawable.msg_mini_lock3);
-@@ -1329,6 +1380,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -1329,6 +1408,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
  
      public static boolean isWorn(int currentAccount, TL_stars.TL_starGiftUnique gift) {
          if (gift == null) return false;
@@ -4973,7 +5385,7 @@ index d288aba..f47dfef 100644
          final long dialogId = gift.owner_id != null ? DialogObject.getPeerDialogId(gift.owner_id) : DialogObject.getPeerDialogId(gift.host_id);
          if (dialogId == 0) return false;
          if (dialogId > 0) {
-@@ -1353,6 +1405,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -1353,6 +1433,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      public void toggleWear(boolean checkedLevel) {
          final TL_stars.TL_starGiftUnique gift = getUniqueGift();
          if (gift == null) return;
@@ -4990,19 +5402,29 @@ index d288aba..f47dfef 100644
          MessagesController.getGlobalMainSettings().edit().putInt("statusgiftpage", 3).apply();
          final boolean worn = !isWorn(currentAccount, getUniqueGift());
          if (isWorn(currentAccount, getUniqueGift())) {
-@@ -1449,6 +1511,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
- 
-     private ShareAlert shareAlert;
-     public void onSharePressed(View btn) {
-+        if (own() != null) {
-+            final BaseFragment from = LaunchActivity.getSafeLastFragment();
-+            if (from != null) org.astragram.AstraGiftSheet.share(from, own());
-+            return;
-+        }
+@@ -1452,9 +1542,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          if (shareAlert != null && shareAlert.isShown()) {
              shareAlert.dismiss();
          }
-@@ -1547,6 +1614,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+-        final String link = getLink();
++        final String link = own() != null ? org.astragram.AstraGiftSheet.shareText(currentAccount, own()) : getLink();
+         shareAlert = new ShareAlert(getContext(), null, null, link, null, false, link, null, false, false, true, null, resourcesProvider) {
+-            { includeStoryFromMessage = true; }
++            { includeStoryFromMessage = own() == null; }
+ 
+             @Override
+             protected void onShareStory(View cell) {
+@@ -1490,8 +1580,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         shareAlert.setDelegate(new ShareAlert.ShareAlertDelegate() {
+             @Override
+             public boolean didCopy() {
+-                getBulletinFactory()
+-                    .createCopyLinkBulletin(false)
++                (own() != null ? getBulletinFactory().createCopyBulletin(getString(R.string.TextCopied)) : getBulletinFactory().createCopyLinkBulletin(false))
+                     .ignoreDetach()
+                     .show();
+                 return true;
+@@ -1547,6 +1636,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      }
  
      public void onResellPressed(View btn) {
@@ -5015,7 +5437,19 @@ index d288aba..f47dfef 100644
          final TL_stars.TL_starGiftUnique onchainGift = getUniqueGift();
          if (OnchainGiftSale.usesOnchainMarket(onchainGift)) {
              // onchain_sale (layer 234): listed and unlisted with the on-chain methods only, minted or not, never with
-@@ -4837,7 +4910,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -3633,6 +3728,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                     }
+                     loading[0] = true;
+                     final TL_stars.StarGift gift = getGift();
++                    if (own() != null) {
++                        loading[0] = false;
++                        new StarGiftPreviewSheet(getContext(), resourcesProvider, currentAccount, gift.title, org.astragram.AstraGiftSheet.attributes(currentAccount, own()), false).show();
++                        return;
++                    }
+                     GiftAuctionController.getInstance(currentAccount).requestAuctionUpgrades(gift.gift_id, attrs -> {
+                         if (attrs != null) {
+                             new StarGiftPreviewSheet(getContext(), resourcesProvider, currentAccount, gift.title, attrs, false).show();
+@@ -4837,7 +4937,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          final boolean withActions = walletTransaction == null;
          topView.setInWallet(withActions && walletCollectible == null && sitsInBuiltInWallet(gift));
          topView.setGift(gift, withActions && isMineWithActions(currentAccount, owner_id), withActions && isMineWithActions(currentAccount, host_id), isWorn(currentAccount, getUniqueGift()), getLink() != null, rolling);
@@ -5027,7 +5461,7 @@ index d288aba..f47dfef 100644
          if (walletCollectible != null) {
              if (walletCardDelegate != null) {
                  topView.setWalletButtons(v -> openWalletTransfer(), walletColorDelegate == null ? null : v -> onWalletColorPressed(), v -> onWalletCardPressed(), true);
-@@ -4957,6 +5033,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -4957,6 +5060,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                  });
              }
          }
@@ -5035,7 +5469,7 @@ index d288aba..f47dfef 100644
          final TL_stars.starGiftAttributeOriginalDetails details = findAttribute(gift.attributes, TL_stars.starGiftAttributeOriginalDetails.class);
          if (details != null) {
              SpannableString from = null;
-@@ -5190,6 +5267,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -5190,8 +5294,43 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          }
      }
  
@@ -5048,18 +5482,48 @@ index d288aba..f47dfef 100644
 +
      private void showDeleteDescriptionAlert(CharSequence text) {
          final TL_stars.TL_starGiftUnique gift = getUniqueGift();
++        if (own() != null && gift != null) {
++            final LinearLayout layout = new LinearLayout(getContext());
++            layout.setOrientation(LinearLayout.VERTICAL);
++            layout.setPadding(dp(23), 0, dp(23), 0);
++            final TextView textView = TextHelper.makeTextView(getContext(), 16, Theme.key_dialogTextBlack, false);
++            textView.setText(getString(R.string.Gift2RemoveDescriptionText));
++            layout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 16));
++            final TableView tableView = new TableView(getContext(), resourcesProvider);
++            final TableView.TableRowFullContent tableRow = tableView.addFullRow(text);
++            tableRow.setFilled(true);
++            final SpoilersTextView textView2 = (SpoilersTextView) tableRow.getChildAt(0);
++            textView2.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
++            textView2.setGravity(Gravity.CENTER);
++            layout.addView(tableView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0));
++            new AlertDialog.Builder(getContext(), resourcesProvider)
++                .setTitle(getString(R.string.Gift2RemoveDescriptionTitle))
++                .setView(layout)
++                .setNegativeButton(getString(R.string.Cancel), null)
++                .setPositiveButton(getString(R.string.Remove), (di, w) -> {
++                    org.astragram.AstraGiftSheet.dropOriginal(currentAccount, own());
++                    reloadOwn();
++                    getBulletinFactory()
++                        .createSimpleBulletin(R.raw.ic_delete, AndroidUtilities.replaceTags(formatString(R.string.GiftRemovedDescription, gift.title + " #" + gift.num)))
++                        .show();
++                })
++                .show();
++            return;
++        }
          final TL_stars.InputSavedStarGift inputGift = getInputStarGift();
-@@ -5332,6 +5416,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         if (inputGift == null || gift == null) return;
+ 
+@@ -5332,6 +5471,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          this.savedStarGift = savedStarGift;
          this.giftsList = list;
          this.messageObject = null;
 +        if (own() != null) {
-+            savedStarGift.can_upgrade = org.astragram.AstraGiftSheet.canUpgrade(currentAccount, own());
++            savedStarGift.convert_stars = org.astragram.AstraGiftSheet.worth(currentAccount, own());
 +        }
  
          if (!rolling && roller != null && roller.isRolling() && roller.rollingGift != null) {
              roller.detach();
-@@ -5371,7 +5458,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -5371,7 +5513,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
              hosted = false;
  
                      topView.setGift(savedStarGift.gift, false, false, isWorn(currentAccount, getUniqueGift()), getLink() != null, false);
@@ -5068,7 +5532,7 @@ index d288aba..f47dfef 100644
              tableView.clear();
              if (self) {
                  title = savedStarGift.gift_num != 0 && savedStarGift.gift != null && savedStarGift.gift.title != null ?
-@@ -5433,6 +5520,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -5433,6 +5575,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
  //            if (!refunded && savedStarGift.can_upgrade) {
  //                tableView.addRow(getString(R.string.Gift2Status), getString(R.string.Gift2StatusNonUnique), getString(R.string.Gift2StatusUpgrade), this::openUpgrade);
  //            }
@@ -5076,7 +5540,7 @@ index d288aba..f47dfef 100644
              if (savedStarGift.message != null && !TextUtils.isEmpty(savedStarGift.message.text) && !refunded) {
                  tableView.addFullRow(savedStarGift.message.text, savedStarGift.message.entities);
              }
-@@ -5517,6 +5605,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -5517,6 +5660,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                  Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
              }), true, dp(8f / 3f), dp(.66f)));
              afterTableTextView.setVisibility(View.VISIBLE);
@@ -5086,7 +5550,7 @@ index d288aba..f47dfef 100644
          } else if (myProfile && isMine(currentAccount, dialogId)) {
              if (dialogId >= 0) {
                  final SpannableStringBuilder sb = new SpannableStringBuilder();
-@@ -6077,7 +6168,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6077,7 +6223,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
  
      private String getLink() {
          final TL_stars.StarGift starGift = getGift();
@@ -5095,7 +5559,35 @@ index d288aba..f47dfef 100644
              return MessagesController.getInstance(currentAccount).linkPrefix + "/nft/" + starGift.slug;
          }
          return null;
-@@ -6367,6 +6458,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6133,6 +6279,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     private boolean canConvert() {
++        if (own() != null) return savedStarGift.convert_stars > 0;
+         if (getInputStarGift() == null) return false;
+         if (messageObject != null) {
+             if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift) {
+@@ -6153,6 +6300,19 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     private void convert() {
++        if (own() != null) {
++            final org.astragram.AstraGifts.Saved saved = own();
++            new AlertDialog.Builder(getContext(), resourcesProvider)
++                .setTitle(getString(R.string.Gift2ConvertTitle))
++                .setMessage(AndroidUtilities.replaceTags(org.astragram.AstraGiftSheet.convertText(currentAccount, saved)))
++                .setPositiveButton(getString(R.string.Gift2ConvertButton), (di, w) -> {
++                    dismiss();
++                    org.astragram.AstraGiftSheet.convert(LaunchActivity.getSafeLastFragment(), saved);
++                })
++                .setNegativeButton(getString(R.string.Cancel), null)
++                .show();
++            return;
++        }
+         final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
+         final long fromId;
+         final long dialogId;
+@@ -6367,6 +6527,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
  
      private void toggleShow() {
          if (button.isLoading()) return;
@@ -5107,7 +5599,7 @@ index d288aba..f47dfef 100644
  
          final boolean saved;
          final TLRPC.Document sticker;
-@@ -6455,6 +6551,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6455,6 +6620,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      }
  
      private void openGiftSheet(long dialogId) {
@@ -5119,7 +5611,7 @@ index d288aba..f47dfef 100644
          if (dialogId > 0 && UserObject.areGiftsDisabled(MessagesController.getInstance(currentAccount).getUserFull(dialogId))) {
              getBulletinFactory().createSimpleBulletin(R.raw.error, AndroidUtilities.replaceTags(LocaleController.formatString(R.string.UserDisallowedGifts, DialogObject.getShortName(dialogId)))).show(false);
              return;
-@@ -6611,6 +6712,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6611,6 +6781,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          if (switchingPagesAnimator != null) {
              return;
          }
@@ -5130,7 +5622,7 @@ index d288aba..f47dfef 100644
  
          long paid_stars;
          long gift_id;
-@@ -6731,7 +6836,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6731,7 +6905,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
              return;
          }
  
@@ -5139,7 +5631,7 @@ index d288aba..f47dfef 100644
              return;
          }
  
-@@ -6750,7 +6855,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6750,7 +6924,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
          if (prepaying) {
              topView.setText(1, getString(R.string.Gift2PrepayUpgradeTitle), formatString(R.string.Gift2PrepayUpgradeText, DialogObject.getShortName(currentAccount, dialogId)), null, null);
          } else {
@@ -5148,16 +5640,7 @@ index d288aba..f47dfef 100644
          }
  
          button.setFilled(true);
-@@ -6786,7 +6891,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
-             button.setText(getString(R.string.Confirm), true);
-         }
-         button.setOnClickListener(v -> doUpgrade());
--        if (prepaying) {
-+        if (prepaying || own() != null) {
-             checkboxLayout.setVisibility(View.GONE);
-             checkboxSeparator.setVisibility(View.GONE);
-         } else {
-@@ -6802,6 +6907,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -6802,6 +6976,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
              upgradeFeatureCells[0].set(R.drawable.menu_feature_unique, getString(R.string.Gift2UpgradeFeature1Title), getString(R.string.GiftsFeature1Text));
              upgradeFeatureCells[1].set(R.drawable.menu_feature_tradable, getString(R.string.Gift2UpgradeFeature3Title), getString(R.string.GiftsFeature2Text));
              upgradeFeatureCells[2].set(R.drawable.menu_wear, getString(R.string.GiftsFeature3Title), getString(R.string.GiftsFeature3Text));
@@ -5168,7 +5651,7 @@ index d288aba..f47dfef 100644
          }
  
          AndroidUtilities.runOnUIThread(() -> {
-@@ -7026,6 +7135,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -7026,6 +7204,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
  
      private void doUpgrade() {
          if (button.isLoading()) return;
@@ -5179,7 +5662,7 @@ index d288aba..f47dfef 100644
  
          long stars;
          String prepaid_upgrade_hash;
-@@ -7248,6 +7361,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -7248,6 +7430,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      }
  
      public void onTransferClick(View view) {
@@ -5193,7 +5676,7 @@ index d288aba..f47dfef 100644
          if (showUnlistFirstAlert()) return;
          if (view.getAlpha() < 0.99f) {
              cantWithBlockchainGiftAlert(0);
-@@ -8378,6 +8498,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+@@ -8378,6 +8567,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
      }
  
      private TL_stars.InputSavedStarGift getInputStarGift() {
@@ -5201,8 +5684,92 @@ index d288aba..f47dfef 100644
          if (dialogId < 0) {
              final TL_stars.TL_inputSavedStarGiftChat stargift = new TL_stars.TL_inputSavedStarGiftChat();
              stargift.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
+@@ -10580,6 +10770,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                     AndroidUtilities.shakeViewSpring(button);
+                     return;
+                 }
++                if (org.astragram.AstraGiftSheet.isOwnRef(gifts.get(0)) && org.astragram.AstraGiftSheet.craftChance(gifts.size()) == 0) {
++                    AndroidUtilities.shakeViewSpring(button);
++                    showHint(button, org.astragram.AstraGiftSheet.craftNeeds());
++                    return;
++                }
+                 playAnimation();
+             });
+ 
+@@ -10742,9 +10937,22 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             buttonTitle.setTranslationY(0);
+             buttonSubtitle.setAlpha(1.0f);
+ 
+-            final long giftId = gift_id;
+-            GiftAuctionController.getInstance(currentAccount).requestAuctionUpgrades(gift_id, attrs -> {
+-                if (giftId != gift_id) return;
++            loadPreview();
++        }
++
++        private boolean own;
++
++        private void loadPreview() {
++            final long gift_id = giftId;
++            if (own) {
++                org.astragram.AstraGiftSheet.looks(currentAccount, gift_id, attrs -> showPreview(gift_id, attrs));
++            } else {
++                GiftAuctionController.getInstance(currentAccount).requestAuctionUpgrades(gift_id, attrs -> showPreview(gift_id, attrs));
++            }
++        }
++
++        private void showPreview(long gift_id, ArrayList<TL_stars.StarGiftAttribute> attrs) {
++                if (giftId != gift_id || attrs == null) return;
+                 previewAttributes = attrs;
+                 variantsButton.animate()
+                     .alpha(attributesTwoLines ? 0.0f : previewAttributes != null ? 1.0f : 0.25f)
+@@ -10770,7 +10978,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                 }
+                 ssb.append(replaceArrows(getString(R.string.GiftCraftViewAllVariants), false, dp(1), dp(1)));
+                 variantsButton.setText(ssb);
+-            });
+         }
+ 
+         private void setupGiftButtons() {
+@@ -11106,7 +11313,19 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             bg.setColors(BACKGROUND_COLORS[2 * i + 0], BACKGROUND_COLORS[2 * i + 1]);
+             rays.setColor(COLORS[2 * i + 1], COLORS[2 * i + 0]);
+ 
+-            if (document != null) {
++            final TL_stars.StarGift ownGift = getFirstGift();
++            if (org.astragram.AstraGiftSheet.isOwnRef(ownGift)) {
++                own = true;
++                if (giftId != ownGift.gift_id || previewAttributes == null) {
++                    giftId = ownGift.gift_id;
++                    document = ownGift.getDocument();
++                    collectionTitle = ownGift.title;
++                    loadPreview();
++                }
++            }
++            if (own) {
++                textView.setText(AndroidUtilities.replaceTags(org.astragram.AstraGiftSheet.craftText(ownGift == null ? collectionTitle : ownGift.title + " #" + LocaleController.formatNumber(ownGift.num, ','))));
++            } else if (document != null) {
+                 final TL_stars.StarGift firstGift = getFirstGift();
+                 if (firstGift != null) {
+                     final SpannableString gift = new SpannableString("x");
+@@ -11169,6 +11388,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                 if (gifts[j] != null && gifts[j].getGift() != null) {
+                     giftsCount++;
+                     final TL_stars.StarGift gift = gifts[j].getGift();
++                    // Only a gift of the crafted kind can pass its look on.
++                    if (own && gift.gift_id != getFirstGift().gift_id) continue;
+                     final TL_stars.starGiftAttributePattern pattern = findAttribute(gift.attributes, TL_stars.starGiftAttributePattern.class);
+                     final TL_stars.starGiftAttributeBackdrop backdrop = findAttribute(gift.attributes, TL_stars.starGiftAttributeBackdrop.class);
+                     backdropFreq.put(backdrop.backdrop_id, backdropFreq.getOrDefault(backdrop.backdrop_id, 0) + 1);
+@@ -11286,6 +11507,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                     chance += gifts[i].getGift().craft_chance_permille;
+                 }
+             }
++            if (own) return org.astragram.AstraGiftSheet.craftChance(getGiftsSelectedCount());
+             return chance;
+         }
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
-index f5cb36f..86dec68 100644
+index f5cb36f..5df23c0 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
 @@ -163,7 +163,7 @@ public class StarsController {
@@ -5214,12 +5781,77 @@ index f5cb36f..86dec68 100644
          this.currentAccount = account;
          this.ton = ton;
      }
-@@ -3733,9 +3733,11 @@ public class StarsController {
+@@ -3211,6 +3211,22 @@ public class StarsController {
+         public void load() {
+             if (loading || loaded) return;
+ 
++            if (org.astragram.AstraStudio.isStudio(currentAccount)) {
++                // AstraGram: the offline account has no server to ask
++                loaded = true;
++                AndroidUtilities.runOnUIThread(() -> {
++                    for (TL_stars.TL_starGiftCollection collection : org.astragram.AstraStudio.collections(currentAccount, dialogId)) {
++                        final GiftsList list = new GiftsList(currentAccount, dialogId, false);
++                        list.setCollectionId(collection.collection_id);
++                        collections.add(collection);
++                        gifts.put(collection.collection_id, list);
++                        org.astragram.AstraGifts.mix(list);
++                        updateIcon(collection.collection_id);
++                    }
++                });
++                return;
++            }
++
+             loading = true;
+ 
+             final TL_stars.getStarGiftCollections req = new TL_stars.getStarGiftCollections();
+@@ -3376,9 +3392,13 @@ public class StarsController {
+             addGifts(id, gifts, insert);
+         }
+ 
+-        public void addGifts(int id, ArrayList<TL_stars.SavedStarGift> gifts, boolean insert) {
+-            if (gifts.isEmpty()) return;
++        public void addGifts(int id, ArrayList<TL_stars.SavedStarGift> all, boolean insert) {
++            final ArrayList<TL_stars.SavedStarGift> gifts = org.astragram.AstraGifts.collect(currentAccount, id, all, true);
+             final GiftsList list = getListById(id);
++            if (gifts.size() < all.size()) {
++                collectedOwn(id, list);
++            }
++            if (gifts.isEmpty()) return;
+             if (list != null && insert) {
+                 list.gifts.addAll(0, gifts);
+                 list.totalCount += gifts.size();
+@@ -3421,9 +3441,22 @@ public class StarsController {
+             removeGifts(id, gifts);
+         }
+ 
+-        public void removeGifts(int id, final ArrayList<TL_stars.SavedStarGift> gifts) {
+-            if (gifts.isEmpty()) return;
++        /** AstraGram: its gifts are in the collection on this device only. */
++        private void collectedOwn(int id, GiftsList list) {
++            if (list != null) {
++                org.astragram.AstraGifts.mix(list);
++                list.notifyUpdate();
++            }
++            updateIcon(id);
++        }
++
++        public void removeGifts(int id, final ArrayList<TL_stars.SavedStarGift> all) {
++            final ArrayList<TL_stars.SavedStarGift> gifts = org.astragram.AstraGifts.collect(currentAccount, id, all, false);
+             final GiftsList list = getListById(id);
++            if (gifts.size() < all.size()) {
++                collectedOwn(id, list);
++            }
++            if (gifts.isEmpty()) return;
+             if (list != null && !list.gifts.isEmpty()) {
+                 for (int i = 0; i < list.gifts.size(); ++i) {
+                     final TL_stars.SavedStarGift g = list.gifts.get(i);
+@@ -3733,9 +3766,12 @@ public class StarsController {
          public ArrayList<TL_stars.SavedStarGift> gifts = new ArrayList<>();
          public int currentRequestId = -1;
          public int totalCount;
 +        /** AstraGram's gifts among {@link #gifts}. */
 +        public int astraCount;
++        public boolean astraReordering;
  
          public int getTotalCount() {
 -            return totalCount;
@@ -5227,7 +5859,7 @@ index f5cb36f..86dec68 100644
          }
  
          public int getLoadedCount() {
-@@ -3774,6 +3776,18 @@ public class StarsController {
+@@ -3774,6 +3810,18 @@ public class StarsController {
          public void load() {
              if (loading || endReached) return;
  
@@ -5246,7 +5878,7 @@ index f5cb36f..86dec68 100644
              boolean first = lastOffset == null;
              loading = true;
              final TLObject request;
-@@ -3820,6 +3834,8 @@ public class StarsController {
+@@ -3820,6 +3868,8 @@ public class StarsController {
  
                      if (first) {
                          gifts.clear();
@@ -5255,7 +5887,7 @@ index f5cb36f..86dec68 100644
                      }
                      gifts.addAll(rez.gifts);
                      lastOffset = rez.next_offset;
-@@ -3829,6 +3845,9 @@ public class StarsController {
+@@ -3829,6 +3879,9 @@ public class StarsController {
                  } else {
                      endReached = true;
                  }
@@ -5265,7 +5897,7 @@ index f5cb36f..86dec68 100644
                  NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
              }));
          }
-@@ -3882,14 +3901,14 @@ public class StarsController {
+@@ -3882,14 +3935,14 @@ public class StarsController {
          }
  
          public int getCount() {
@@ -5282,6 +5914,57 @@ index f5cb36f..86dec68 100644
                      pinned.add(gift);
                  }
              }
+@@ -3945,12 +3998,17 @@ public class StarsController {
+                 if (!pin) {
+                     return false;
+                 }
+-                if (pinned.size() + 1 > MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get()) {
++                int astraPinned = 0;
++                for (TL_stars.SavedStarGift each : pinned) {
++                    astraPinned += org.astragram.AstraGifts.isOwn(each) ? 1 : 0;
++                }
++                if (pinned.size() - astraPinned + 1 > MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get()) {
+                     if (fixLimit) {
+                         hitLimit = true;
+-                        while (pinned.size() > 0 && pinned.size() + 1 > MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get()) {
+-                            TL_stars.SavedStarGift pinnedGift = pinned.remove(pinned.size() - 1);
+-                            pinnedGift.pinned_to_top = false;
++                        for (int i = pinned.size() - 1; i >= 0 && pinned.size() - astraPinned + 1 > MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get(); i--) {
++                            if (!org.astragram.AstraGifts.isOwn(pinned.get(i))) {
++                                pinned.remove(i).pinned_to_top = false;
++                            }
+                         }
+                     } else {
+                         return true;
+@@ -4033,6 +4091,7 @@ public class StarsController {
+         public void sendReorder(ArrayList<TL_stars.SavedStarGift> snapshot) {
+             savedPinnedState = null;
+             if (snapshot == null || isOrderChanged(snapshot)) {
++                org.astragram.AstraGifts.saveOrder(this);
+                 sendPinnedOrder();
+             }
+         }
+@@ -4053,8 +4112,11 @@ public class StarsController {
+                 req.collection_id = collectionId;
+                 req.flags |= 8;
+                 for (TL_stars.SavedStarGift g : gifts) {
+-                    req.order.add(getInput(g));
++                    if (!org.astragram.AstraGifts.isOwn(g)) {
++                        req.order.add(getInput(g));
++                    }
+                 }
++                if (req.order.isEmpty() && !gifts.isEmpty()) return;
+                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, null, ConnectionsManager.RequestFlagInvokeAfter);
+             } else {
+                 final TL_stars.toggleStarGiftsPinnedToTop req = new TL_stars.toggleStarGiftsPinnedToTop();
+@@ -4062,6 +4124,7 @@ public class StarsController {
+                 for (TL_stars.SavedStarGift pinnedGift : getPinned()) {
+                     req.stargift.add(getInput(pinnedGift));
+                 }
++                if (org.astragram.AstraStudio.isStudio(currentAccount)) return;
+                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
+ 
+                 }, ConnectionsManager.RequestFlagInvokeAfter);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java
 index 06a6091..c1ad1cf 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java

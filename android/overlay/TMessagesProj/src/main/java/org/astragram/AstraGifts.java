@@ -36,6 +36,7 @@ public class AstraGifts {
     static final int MAX_PINNED = 6;
     static final int MIN_CRAFT = 3;
     static final int MAX_CRAFT = 4;
+    static final int CRAFT_STEP = 250;
     private static final long REFRESH = 30 * 60 * 1000L;
 
     /** One gift on a profile: put there by its owner ("o" + gift) or given by somebody ("r" + id). */
@@ -61,6 +62,7 @@ public class AstraGifts {
 
     /** An upgraded AstraGram gift. */
     static class Unique extends TL_stars.TL_starGiftUnique {
+        String ref;
     }
 
     /** The gift among a profile's Telegram ones. */
@@ -284,6 +286,8 @@ public class AstraGifts {
         }
         TL_stars.TL_starGiftUnique result = new Unique();
         result.num = look.optInt("n");
+        // What each gift after the first one adds to a craft.
+        result.craft_chance_permille = CRAFT_STEP;
         result.id = id * 31 + result.num | Long.MIN_VALUE;
         result.gift_id = id;
         result.title = gift.title;
@@ -308,6 +312,9 @@ public class AstraGifts {
         if (gift == null) {
             return null;
         }
+        if (gift instanceof Unique) {
+            ((Unique) gift).ref = entry.ref();
+        }
         Saved saved = new Saved();
         saved.entry = entry;
         saved.owner = owner;
@@ -327,10 +334,37 @@ public class AstraGifts {
             saved.message.text = entry.text;
             saved.flags |= 4;
         }
+        // Tells the own gifts from one another where Telegram compares gifts by their ids.
+        saved.saved_id = Long.MIN_VALUE | (entry.id == 0 ? entry.gift : entry.id);
+        saved.flags |= 2048;
+        if (owner == self(account)) {
+            saved.can_upgrade = entry.look == null;
+            saved.can_craft_at = gift instanceof Unique ? 1 : 0;
+            JSONObject collections = map(account, "collections");
+            for (Iterator<String> i = collections.keys(); i.hasNext(); ) {
+                String id = i.next();
+                if (String.valueOf(collections.optJSONArray(id)).contains("\"" + entry.ref() + "\"")) {
+                    saved.collection_id.add(Integer.parseInt(id));
+                }
+            }
+            if (gift instanceof Unique && keepsOriginal(account, entry.ref())) {
+                TL_stars.starGiftAttributeOriginalDetails details = new TL_stars.starGiftAttributeOriginalDetails();
+                details.recipient_id = gift.owner_id;
+                details.date = entry.date;
+                details.message = saved.message;
+                if (entry.id == 0) {
+                    details.sender_id = gift.owner_id;
+                } else if (!entry.anonymous && saved.from_id != null) {
+                    details.sender_id = saved.from_id;
+                }
+                details.flags = (details.sender_id == null ? 0 : 1) | (details.message == null ? 0 : 2);
+                gift.attributes.add(details);
+            }
+        }
         return saved;
     }
 
-    /** Puts AstraGram's gifts after the pinned ones of Telegram; whether the list is another now. */
+    /** Puts AstraGram's gifts among Telegram's, in the order the list is sorted by; whether the list is another now. */
     public static boolean mix(StarsController.GiftsList list) {
         boolean known = false;
         for (WeakReference<StarsController.GiftsList> reference : lists) {
@@ -341,7 +375,8 @@ public class AstraGifts {
         }
         int account = list.currentAccount;
         long user = list.dialogId == 0 ? self(account) : list.dialogId;
-        if (user <= 0) {
+        // Colors of a profile are taken from Telegram's gifts only, and gifts being dragged stay where they are.
+        if (user <= 0 || list.peer_color_available || list.astraReordering) {
             return false;
         }
         ArrayList<String> before = new ArrayList<>();
@@ -352,32 +387,111 @@ public class AstraGifts {
                 i.remove();
             }
         }
-        ArrayList<TL_stars.SavedStarGift> added = new ArrayList<>();
-        ArrayList<String> after = new ArrayList<>();
+        ArrayList<Saved> added = new ArrayList<>();
         for (Entry entry : list.isCollection ? collection(account, user, list.collectionId) : entries(account, user)) {
-            if (entry.hidden && (user != self(account) || !list.isInclude_hidden()) || !entry.hidden && !list.isInclude_displayed()) {
-                continue;
-            }
-            if (entry.look != null ? !list.isInclude_unique() : !list.isInclude_unlimited()) {
+            if (entry.hidden && (user != self(account) || !list.isInclude_hidden()) || !entry.hidden && !list.isInclude_displayed() || !isIncluded(account, list, entry)) {
                 continue;
             }
             Saved saved = saved(account, user, entry);
             if (saved != null) {
                 added.add(saved);
-                after.add(describe(saved));
             }
         }
-        int index = 0;
-        while (index < list.gifts.size() && list.gifts.get(index).pinned_to_top) {
-            index++;
+        JSONObject places = user != self(account) ? null : map(account, "places").optJSONObject(placesKey(list));
+        ArrayList<Saved> placed = new ArrayList<>();
+        ArrayList<Saved> sorted = new ArrayList<>();
+        int pinned = 0;
+        while (!list.isCollection && pinned < list.gifts.size() && list.gifts.get(pinned).pinned_to_top) {
+            pinned++;
         }
-        list.gifts.addAll(index, added);
+        int start = 0;
+        for (Saved saved : added) {
+            if (places != null && places.has(saved.entry.ref()) && (list.isCollection || saved.pinned_to_top)) {
+                placed.add(saved);
+            } else if (list.isCollection) {
+                list.gifts.add(start++, saved);
+            } else if (saved.pinned_to_top) {
+                list.gifts.add(pinned++, saved);
+            } else {
+                sorted.add(saved);
+            }
+        }
+        placed.sort((a, b) -> places.optInt(a.entry.ref()) - places.optInt(b.entry.ref()));
+        for (Saved saved : placed) {
+            list.gifts.add(Math.min(places.optInt(saved.entry.ref()), list.isCollection ? list.gifts.size() : pinned++), saved);
+        }
+        sorted.sort((a, b) -> Long.compare(order(list, b), order(list, a)));
+        int index = pinned;
+        for (Saved saved : sorted) {
+            while (index < list.gifts.size() && order(list, list.gifts.get(index)) >= order(list, saved)) {
+                index++;
+            }
+            list.gifts.add(index++, saved);
+        }
         list.astraCount = added.size();
+        ArrayList<String> after = new ArrayList<>();
+        for (TL_stars.SavedStarGift gift : list.gifts) {
+            if (gift instanceof Saved) {
+                after.add(describe((Saved) gift));
+            }
+        }
         return !before.equals(after);
     }
 
+    /** The filters of a profile's gifts, by Telegram's rules. */
+    private static boolean isIncluded(int account, StarsController.GiftsList list, Entry entry) {
+        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
+        if (entry.look != null) {
+            return list.isInclude_unique();
+        } else if (gift == null || !gift.limited) {
+            return list.isInclude_unlimited();
+        }
+        return gift.upgrade_stars > 0 ? list.isInclude_upgradable() : list.isInclude_limited();
+    }
+
+    /** What a list is sorted by, the greatest first: the date or the price. */
+    private static long order(StarsController.GiftsList list, TL_stars.SavedStarGift saved) {
+        if (list.sort_by_date) {
+            return saved.date;
+        }
+        if (saved instanceof Saved) {
+            TL_stars.StarGift gift = AstraGiftCatalog.gift(list.currentAccount, ((Saved) saved).entry.gift);
+            return gift == null ? 0 : gift.stars;
+        }
+        // Telegram puts its collectibles by a value of its own, above what ordinary gifts cost.
+        return saved.gift instanceof TL_stars.TL_starGiftUnique ? Long.MAX_VALUE : saved.gift == null ? 0 : saved.gift.stars;
+    }
+
+    private static String placesKey(StarsController.GiftsList list) {
+        return list.isCollection ? "" + list.collectionId : "pinned";
+    }
+
+    /** The own gifts were dragged to new places among Telegram's, which has only its own ones in its order. */
+    public static void saveOrder(StarsController.GiftsList list) {
+        int account = list.currentAccount;
+        JSONObject places = new JSONObject();
+        JSONArray refs = new JSONArray();
+        for (int i = 0; i < list.gifts.size(); i++) {
+            TL_stars.SavedStarGift gift = list.gifts.get(i);
+            if (gift instanceof Saved && (list.isCollection || gift.pinned_to_top)) {
+                put(places, ((Saved) gift).entry.ref(), i);
+                refs.put(((Saved) gift).entry.ref());
+            }
+        }
+        if (refs.length() == 0) {
+            return;
+        }
+        JSONObject all = map(account, "places");
+        put(all, placesKey(list), places);
+        put(state(account), "places", all);
+        save(account);
+        if (!list.isCollection && refs.length() > 1) {
+            change(account, AstraBot.json("pinOrder", refs), new long[0], (result, answer) -> {});
+        }
+    }
+
     private static String describe(Saved saved) {
-        return saved.entry.ref() + saved.entry.pinned + saved.entry.hidden + saved.entry.look + (saved.gift instanceof TL_stars.TL_starGiftUnique);
+        return saved.entry.ref() + saved.entry.pinned + saved.entry.hidden + saved.entry.look + (saved.gift instanceof TL_stars.TL_starGiftUnique) + saved.gift.attributes.size();
     }
 
     public static boolean isOwn(TL_stars.SavedStarGift gift) {
@@ -398,24 +512,64 @@ public class AstraGifts {
         return result;
     }
 
-    public static boolean isInCollection(int account, Entry entry, int id) {
-        return collection(account, self(account), id).contains(entry);
-    }
-
-    public static void setInCollection(int account, Entry entry, int id, boolean added) {
+    /** Puts the own ones of {@code gifts} into a collection or takes them out; the rest, for Telegram, come back. */
+    public static ArrayList<TL_stars.SavedStarGift> collect(int account, int id, ArrayList<TL_stars.SavedStarGift> gifts, boolean add) {
+        ArrayList<TL_stars.SavedStarGift> rest = new ArrayList<>();
+        ArrayList<String> own = new ArrayList<>();
+        for (TL_stars.SavedStarGift gift : gifts) {
+            if (gift instanceof Saved) {
+                own.add(((Saved) gift).entry.ref());
+            } else {
+                rest.add(gift);
+            }
+        }
+        if (own.isEmpty()) {
+            return rest;
+        }
         JSONObject all = map(account, "collections");
         JSONArray refs = all.optJSONArray("" + id);
-        JSONArray result = new JSONArray();
+        JSONArray result = add ? new JSONArray(own) : new JSONArray();
         for (int i = 0; refs != null && i < refs.length(); i++) {
-            if (!refs.optString(i).equals(entry.ref())) {
+            if (!own.contains(refs.optString(i))) {
                 result.put(refs.optString(i));
             }
         }
-        if (added) {
-            result.put(entry.ref());
+        JSONObject places = map(account, "places");
+        for (String ref : own) {
+            if (places.optJSONObject("" + id) != null) {
+                places.optJSONObject("" + id).remove(ref);
+            }
         }
         put(all, "" + id, result);
         put(state(account), "collections", all);
+        save(account);
+        return rest;
+    }
+
+    // Who gave an upgraded gift: kept on it when the owner asked for that, as on the iPhone, on this device only.
+
+    static boolean keepsOriginal(int account, String ref) {
+        JSONArray refs = state(account).optJSONArray("original");
+        for (int i = 0; refs != null && i < refs.length(); i++) {
+            if (ref.equals(refs.optString(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void setKeepsOriginal(int account, String ref, boolean keeps) {
+        JSONArray refs = state(account).optJSONArray("original");
+        JSONArray result = new JSONArray();
+        for (int i = 0; refs != null && i < refs.length(); i++) {
+            if (!ref.equals(refs.optString(i))) {
+                result.put(refs.optString(i));
+            }
+        }
+        if (keeps) {
+            result.put(ref);
+        }
+        put(state(account), "original", result);
         save(account);
     }
 
@@ -749,6 +903,25 @@ public class AstraGifts {
                     done.run(given ? Result.DONE : Result.FAILED, object);
                 });
             }
+        });
+    }
+
+    /** What an ordinary gift is exchanged for, by Telegram's rule. */
+    static long worth(int account, Entry entry) {
+        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
+        return gift == null ? 0 : gift.convert_stars > 0 ? gift.convert_stars : gift.stars * 85 / 100;
+    }
+
+    /** Exchanges the gift for the own Stars. */
+    static void convert(int account, Entry entry, Done done) {
+        long worth = worth(account, entry);
+        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
+        remove(account, entry, (result, answer) -> {
+            if (result == Result.DONE) {
+                AstraOwn.giveStarsBack(account, worth);
+                AstraOwn.noteStars(account, "converted", worth, entry.anonymous ? 0 : entry.from, gift == null ? "" : gift.title);
+            }
+            done.run(result, answer);
         });
     }
 

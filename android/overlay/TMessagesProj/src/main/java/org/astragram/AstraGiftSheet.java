@@ -3,7 +3,6 @@ package org.astragram;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -17,7 +16,11 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ItemOptions;
+import org.telegram.ui.Gifts.GiftRecipientSheet;
+import org.telegram.ui.Gifts.ProfileGiftsContainer;
 import org.telegram.ui.Stars.StarGiftSheet;
+import org.telegram.ui.Stars.StarsController;
+import org.telegram.ui.Stars.StarsIntroActivity;
 
 import java.util.ArrayList;
 
@@ -33,11 +36,14 @@ public class AstraGiftSheet {
         return entry.look == null ? title : title + " #" + entry.look.optInt("n");
     }
 
-    public static void open(BaseFragment from, AstraGifts.Saved saved) {
-        open(from, saved.owner, saved.entry.ref());
+    /** From a list of gifts, which the card then turns over. */
+    public static void open(BaseFragment from, AstraGifts.Saved saved, StarsController.IGiftsList list) {
+        if (from != null && from.getParentActivity() != null) {
+            new StarGiftSheet(from.getParentActivity(), from.getCurrentAccount(), saved.owner, from.getResourceProvider()).set(saved, list).show();
+        }
     }
 
-    static void open(BaseFragment from, long owner, String ref) {
+    public static void open(BaseFragment from, long owner, String ref) {
         if (from == null || from.getParentActivity() == null) {
             return;
         }
@@ -50,12 +56,9 @@ public class AstraGiftSheet {
     }
 
     private static void show(BaseFragment from, long owner, AstraGifts.Entry entry) {
-        if (from.getParentActivity() == null) {
-            return;
-        }
         AstraGifts.Saved saved = AstraGifts.saved(from.getCurrentAccount(), owner, entry);
         if (saved != null) {
-            new StarGiftSheet(from.getParentActivity(), from.getCurrentAccount(), owner, from.getResourceProvider()).set(saved, null).show();
+            open(from, saved, null);
         }
     }
 
@@ -71,8 +74,154 @@ public class AstraGiftSheet {
         return saved.owner == AstraOwn.user(account);
     }
 
-    public static boolean canUpgrade(int account, AstraGifts.Saved saved) {
-        return isOwner(account, saved) && saved.entry.look == null;
+    /** What the owner of an ordinary gift can exchange it for; 0 when it can't be. */
+    public static long worth(int account, AstraGifts.Saved saved) {
+        return isOwner(account, saved) && saved.entry.look == null ? AstraGifts.worth(account, saved.entry) : 0;
+    }
+
+    public static String convertText(int account, AstraGifts.Saved saved) {
+        long worth = worth(account, saved);
+        String stars = AstraStrings.t(AstraOwn.grouped(worth) + " " + AstraUI.plural(worth, "звезду", "звезды", "звёзд", "Star", "Stars"), AstraOwn.grouped(worth) + " " + (worth == 1 ? "Star" : "Stars"));
+        return AstraStrings.t("Обменять подарок «" + title(account, saved.entry) + "» на **" + stars + "** AstraGram?\n\nОтменить это нельзя: подарок исчезнет из профиля навсегда.",
+            "Do you want to convert \"" + title(account, saved.entry) + "\" to **" + stars + "** of AstraGram?\n\nThis action cannot be undone. This will permanently destroy the gift.");
+    }
+
+    public static void convert(BaseFragment from, AstraGifts.Saved saved) {
+        if (from == null) {
+            return;
+        }
+        int account = from.getCurrentAccount();
+        long worth = worth(account, saved);
+        Runnable action = () -> AstraGifts.convert(account, saved.entry, (result, answer) -> {
+            if (result != AstraGifts.Result.DONE) {
+                said(from, result, null);
+                return;
+            }
+            AstraStars page = new AstraStars();
+            AndroidUtilities.runOnUIThread(() -> org.telegram.ui.Components.BulletinFactory.of(page).createSimpleBulletin(R.raw.stars_topup, LocaleController.getString(R.string.Gift2ConvertedTitle),
+                LocaleController.formatPluralStringComma("Gift2Converted", (int) worth)).show(), 500);
+            from.presentFragment(page);
+        });
+        if (saved.entry.id == 0) {
+            action.run();
+        } else {
+            connected(from, action);
+        }
+    }
+
+    /** Takes who gave the gift off its card. */
+    public static void dropOriginal(int account, AstraGifts.Saved saved) {
+        AstraGifts.setKeepsOriginal(account, saved.entry.ref(), false);
+    }
+
+    /** The variants of the gift's kind, for the list behind its model, symbol and backdrop. */
+    public static ArrayList<TL_stars.StarGiftAttribute> attributes(int account, AstraGifts.Saved saved) {
+        ArrayList<TL_stars.StarGiftAttribute> result = AstraGiftCatalog.known(account, saved.entry.gift);
+        return result == null ? new ArrayList<>() : result;
+    }
+
+    /** The gift's name and its owner's profile: AstraGram's gifts have no pages of their own. */
+    public static String shareText(int account, AstraGifts.Saved saved) {
+        org.telegram.tgnet.TLRPC.User owner = org.telegram.messenger.MessagesController.getInstance(account).getUser(saved.owner);
+        String name = owner == null ? null : UserObject.getPublicUsername(owner);
+        String text = "🎁 " + title(account, saved.entry) + AstraStrings.t(" в AstraGram", " in AstraGram");
+        return name == null ? text : text + "\nhttps://" + org.telegram.messenger.MessagesController.getInstance(account).linkPrefix + "/" + name;
+    }
+
+    /** The gift as the theme of a chat names it. */
+    public static TL_stars.TL_starGiftUnique themed(int account, AstraGifts.Saved saved) {
+        org.telegram.ui.ActionBar.EmojiThemes theme = AstraChatTheme.bySlug(account, AstraChatTheme.slug(saved));
+        return theme == null ? null : theme.getThemeGift();
+    }
+
+    // Crafting on Telegram's screen of it.
+
+    public static boolean isOwnRef(TL_stars.StarGift gift) {
+        return gift instanceof AstraGifts.Unique && ((AstraGifts.Unique) gift).ref != null;
+    }
+
+    /** Three gifts give an even chance, four give three in four; fewer cannot be crafted. */
+    public static int craftChance(int count) {
+        return count < AstraGifts.MIN_CRAFT ? 0 : (count - 1) * AstraGifts.CRAFT_STEP;
+    }
+
+    public static boolean canCraft(BaseFragment from, int count) {
+        if (count >= AstraGifts.MIN_CRAFT) {
+            return true;
+        }
+        AstraUI.toast(from, craftNeeds());
+        return false;
+    }
+
+    public static String craftNeeds() {
+        return AstraStrings.t("Для крафта нужно три или четыре подарка", "Crafting takes three or four gifts");
+    }
+
+    public static String craftSelect() {
+        return AstraStrings.t("Добавьте в крафт **три или четыре** улучшенных\nподарка AstraGram, можно разных видов.", "Add **three or four** upgraded AstraGram\ngifts to the craft, of any kinds.");
+    }
+
+    public static String craftText(String title) {
+        return AstraStrings.t("Добавьте **3 или 4** подарка, чтобы создать новый\n**" + title + "**.\n\nЕсли не повезёт, все выбранные подарки\n**исчезнут**.", "Add **3 or 4** gifts to craft new\n**" + title + "**.\n\nIf crafting fails, all selected gifts\nwill be **lost**.");
+    }
+
+    public static String buyMore() {
+        return AstraStrings.t("Купить подарок", "Buy a Gift");
+    }
+
+    public static String noneToCraft() {
+        return AstraStrings.t("Других улучшенных подарков нет.\nКупите подарок и улучшите его.", "You don't have other upgraded gifts.\nBuy a gift and upgrade it.");
+    }
+
+    public static void looks(int account, long gift, AstraGiftCatalog.Attributes done) {
+        AstraGiftCatalog.attributes(account, gift, done);
+    }
+
+    /** The account's upgraded gifts, to pick from for a craft. */
+    public static ArrayList<TL_stars.SavedStarGift> craftable(int account) {
+        ArrayList<TL_stars.SavedStarGift> result = new ArrayList<>();
+        long self = AstraOwn.user(account);
+        for (AstraGifts.Entry entry : AstraGifts.entries(account, self)) {
+            AstraGifts.Saved saved = entry.look == null ? null : AstraGifts.saved(account, self, entry);
+            if (saved != null && saved.gift instanceof AstraGifts.Unique) {
+                result.add(saved);
+            }
+        }
+        return result;
+    }
+
+    /** {@code done} gets the crafted gift or null without luck, {@code failed} runs when nothing was crafted. */
+    public static void craft(BaseFragment from, ArrayList<TL_stars.StarGift> gifts, Utilities.Callback<AstraGifts.Saved> done, Runnable failed) {
+        if (from == null) {
+            failed.run();
+            return;
+        }
+        int account = from.getCurrentAccount();
+        long self = AstraOwn.user(account);
+        ArrayList<AstraGifts.Entry> entries = new ArrayList<>();
+        for (TL_stars.StarGift gift : gifts) {
+            AstraGifts.Entry entry = isOwnRef(gift) ? AstraGifts.find(account, self, ((AstraGifts.Unique) gift).ref) : null;
+            if (entry != null) {
+                entries.add(entry);
+            }
+        }
+        if (entries.size() < AstraGifts.MIN_CRAFT) {
+            failed.run();
+            return;
+        }
+        AstraGifts.craft(account, entries, (result, answer) -> {
+            if (result == AstraGifts.Result.DONE) {
+                AstraGifts.Entry first = answer.optJSONObject("crafted").optBoolean("success") ? AstraGifts.find(account, self, entries.get(0).ref()) : null;
+                done.run(first == null ? null : AstraGifts.saved(account, self, first));
+                return;
+            }
+            failed.run();
+            if (result == AstraGifts.Result.REFUSED) {
+                AstraUI.toast(from, AstraStrings.t("У этого подарка нет других моделей", "This gift has no other models"));
+            } else {
+                said(from, AstraGifts.Result.FAILED, null);
+            }
+        });
     }
 
     /** The line under the table of somebody else's gift. */
@@ -103,7 +252,7 @@ public class AstraGiftSheet {
     }
 
     /** The menu of the three dots. */
-    public static void addOptions(ItemOptions options, BaseFragment from, AstraGifts.Saved saved, Runnable dismiss, Utilities.Callback<Integer> changed) {
+    public static void addOptions(ItemOptions options, BaseFragment from, AstraGifts.Saved saved, StarGiftSheet sheet, Runnable dismiss, Utilities.Callback<Integer> changed) {
         if (from == null) {
             return;
         }
@@ -114,6 +263,7 @@ public class AstraGiftSheet {
                 dismiss.run();
                 AstraGiftShop.open(from, saved.owner);
             });
+            addShare(options, from, saved, sheet);
             if (entry.canTakeBack) {
                 options.add(R.drawable.msg_delete, AstraStrings.t("Забрать подарок", "Take the Gift Back"), true, () -> {
                     dismiss.run();
@@ -126,8 +276,13 @@ public class AstraGiftSheet {
         if (!entry.hidden) {
             options.add(entry.pinned > 0 ? R.drawable.msg_unpin : R.drawable.msg_pin, LocaleController.getString(entry.pinned > 0 ? R.string.Gift2Unpin : R.string.Gift2Pin), () -> connected(from, () ->
                 AstraGifts.setMeta(account, entry, "pinned", entry.pinned == 0, (result, answer) -> {
-                    if (result == AstraGifts.Result.REFUSED) {
-                        AstraUI.toast(from, AstraStrings.t("Закрепить можно не больше 6 подарков", "You can pin up to 6 gifts"));
+                    if (result == AstraGifts.Result.REFUSED && entry.pinned == 0 && from.getParentActivity() != null) {
+                        // As many as fit are pinned: Telegram's question which of them to replace.
+                        new ProfileGiftsContainer.UnpinSheet(from.getParentActivity(), saved.owner, saved, from.getResourceProvider(), () -> org.telegram.ui.Components.BulletinFactory.of(from)).show();
+                    } else if (result == AstraGifts.Result.DONE) {
+                        org.telegram.ui.Components.BulletinFactory bulletins = org.telegram.ui.Components.BulletinFactory.of(from);
+                        (entry.pinned == 0 ? bulletins.createSimpleBulletin(R.raw.ic_pin, LocaleController.getString(R.string.Gift2PinnedTitle), LocaleController.getString(R.string.Gift2PinnedSubtitle))
+                            : bulletins.createSimpleBulletin(R.raw.ic_unpin, LocaleController.getString(R.string.Gift2Unpinned))).show();
                     } else {
                         said(from, result, null);
                     }
@@ -137,21 +292,31 @@ public class AstraGiftSheet {
         if (entry.look == null) {
             options.add(worn ? R.drawable.menu_takeoff : R.drawable.menu_wear, worn ? AstraStrings.t("Снять", "Take Off") : LocaleController.getString(R.string.Gift2Wear), () -> wear(from, saved, () -> changed.run(0)));
         }
-        options.add(R.drawable.outline_craft, LocaleController.getString(R.string.GiftCraft), () -> {
-            if (entry.look == null) {
-                AstraUI.toast(from, AstraStrings.t("Сначала улучшите подарок: крафтить можно только улучшенные", "Upgrade the gift first: only upgraded gifts can be crafted"));
-                return;
-            }
-            dismiss.run();
-            connected(from, () -> craft(from, entry));
-        });
         if (entry.look != null) {
+            options.add(R.drawable.outline_craft, LocaleController.getString(R.string.GiftCraft), () -> connected(from, () -> {
+                if (sheet != null) {
+                    sheet.openOwnCrafting();
+                } else if (from.getParentActivity() != null) {
+                    StarGiftSheet card = new StarGiftSheet(from.getParentActivity(), account, saved.owner, from.getResourceProvider()).set(saved, null);
+                    card.show();
+                    AndroidUtilities.runOnUIThread(card::openOwnCrafting, 350);
+                }
+            }));
+        }
+        if (entry.look != null) {
+            options.add(R.drawable.msg_colors, LocaleController.getString(R.string.GiftThemesSetIn), () -> {
+                if (sheet != null) {
+                    sheet.openSetAsTheme();
+                } else if (from.getParentActivity() != null) {
+                    new StarGiftSheet(from.getParentActivity(), account, saved.owner, from.getResourceProvider()).set(saved, null).openSetAsTheme();
+                }
+            });
             options.add(R.drawable.msg_edit, AstraStrings.t("Выбрать номер", "Pick a Number"), () -> {
                 dismiss.run();
                 connected(from, () -> number(from, entry));
             });
         }
-        options.add(R.drawable.msg_share, LocaleController.getString(R.string.ShareFile), () -> share(from, saved));
+        addShare(options, from, saved, sheet);
         options.add(entry.hidden ? R.drawable.menu_show_on_profile : R.drawable.menu_hide_from_profile, LocaleController.getString(entry.hidden ? R.string.Gift2ShowOnProfile : R.string.Gift2HideFromProfile), () -> toggleShow(from, saved, () -> changed.run(0)));
         if (entry.look == null) {
             options.add(R.drawable.menu_transfer, LocaleController.getString(R.string.Gift2TransferOption), () -> {
@@ -165,6 +330,39 @@ public class AstraGiftSheet {
                 dismiss.run();
                 AstraGifts.remove(account, entry, (result, answer) -> said(from, result, null));
             }));
+    }
+
+    private static void addShare(ItemOptions options, BaseFragment from, AstraGifts.Saved saved, StarGiftSheet sheet) {
+        options.add(R.drawable.msg_link2, LocaleController.getString(R.string.CopyLink), () -> AstraUI.copy(from, shareText(from.getCurrentAccount(), saved)));
+        options.add(R.drawable.msg_share, LocaleController.getString(R.string.ShareFile), () -> {
+            if (sheet != null) {
+                sheet.onSharePressed(null);
+            } else if (from.getParentActivity() != null) {
+                new StarGiftSheet(from.getParentActivity(), from.getCurrentAccount(), saved.owner, from.getResourceProvider()) {
+                    @Override
+                    public org.telegram.ui.Components.BulletinFactory getBulletinFactory() {
+                        return org.telegram.ui.Components.BulletinFactory.of(from);
+                    }
+                }.set(saved, null).onSharePressed(null);
+            }
+        });
+    }
+
+    /** Pins the gift instead of the pinned {@code old}. */
+    public static void replacePinned(int account, AstraGifts.Saved old, AstraGifts.Saved pinned, Runnable done) {
+        AstraGifts.setMeta(account, old.entry, "pinned", false, (result, answer) -> {
+            if (result != AstraGifts.Result.DONE) {
+                said(AstraUI.fragment(), result, null);
+                return;
+            }
+            AstraGifts.setMeta(account, pinned.entry, "pinned", true, (pinResult, pinAnswer) -> {
+                if (pinResult == AstraGifts.Result.DONE) {
+                    done.run();
+                } else {
+                    said(AstraUI.fragment(), pinResult, null);
+                }
+            });
+        });
     }
 
     public static void wear(BaseFragment from, AstraGifts.Saved saved, Runnable changed) {
@@ -196,15 +394,6 @@ public class AstraGiftSheet {
         AstraMoney.askGiftPrice(from, saved.entry.ref());
     }
 
-    public static void share(BaseFragment from, AstraGifts.Saved saved) {
-        String title = title(from.getCurrentAccount(), saved.entry);
-        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_SEND);
-        intent.setType("text/plain");
-        intent.putExtra(android.content.Intent.EXTRA_TEXT, AstraStrings.t("🎁 Мой подарок в AstraGram: " + title + "\nЭто подарок приложения AstraGram, его видно там в моём профиле",
-            "🎁 My gift in AstraGram: " + title + "\nIt is a gift of the AstraGram app, shown there on my profile"));
-        from.getParentActivity().startActivity(android.content.Intent.createChooser(intent, null));
-    }
-
     public interface Looks {
         void run(ArrayList<TL_stars.StarGiftAttribute> looks);
     }
@@ -221,17 +410,31 @@ public class AstraGiftSheet {
     }
 
     /** The upgraded gift, or null when it could not be upgraded. */
-    public static void upgrade(BaseFragment from, AstraGifts.Saved saved, Utilities.Callback<AstraGifts.Saved> done) {
+    public static void upgrade(BaseFragment from, AstraGifts.Saved saved, boolean keepsOriginal, Utilities.Callback<AstraGifts.Saved> done) {
         int account = from.getCurrentAccount();
         AstraGifts.upgrade(account, saved.entry, (result, answer) -> {
+            if (result == AstraGifts.Result.DONE && keepsOriginal) {
+                AstraGifts.setKeepsOriginal(account, saved.entry.ref(), true);
+            }
             AstraGifts.Saved upgraded = result == AstraGifts.Result.DONE ? reload(account, saved) : null;
-            if (result == AstraGifts.Result.REFUSED) {
-                AstraUI.toast(from, AstraStrings.t("У этого подарка в Telegram нет уникальных версий", "Telegram has no unique versions of this gift"));
-            } else if (upgraded == null) {
-                AstraUI.toast(from, AstraStrings.t("Не получилось улучшить. Проверьте интернет и попробуйте ещё раз", "Couldn't upgrade. Check the connection and try again"));
+            if (upgraded == null) {
+                AstraUI.message(from.getParentActivity(), AstraStrings.t("Не получилось улучшить", "Couldn't Upgrade"), whyNotUpgraded(account, saved, result));
             }
             done.run(upgraded);
         });
+    }
+
+    private static String whyNotUpgraded(int account, AstraGifts.Saved saved, AstraGifts.Result result) {
+        if (result == AstraGifts.Result.REFUSED) {
+            return AstraStrings.t("У этого подарка в Telegram нет уникальных версий, выбрать вид не из чего.", "Telegram has no unique versions of this gift, so there is no look to pick.");
+        } else if (result == AstraGifts.Result.LIMIT) {
+            return AstraStrings.t("Слишком много действий подряд. Попробуйте через минуту.", "Too many actions in a row. Try again in a minute.");
+        } else if (!org.telegram.messenger.ApplicationLoader.isNetworkOnline()) {
+            return AstraStrings.t("Нет интернета. Подарок остался прежним, улучшить его можно, когда связь появится.", "No internet connection. The gift is as it was; upgrade it once you are online.");
+        } else if (AstraGifts.find(account, saved.owner, saved.entry.ref()) == null) {
+            return AstraStrings.t("Этого подарка больше нет в вашем профиле.", "This gift is no longer on your profile.");
+        }
+        return AstraStrings.t("Сервер AstraGram не ответил. Подарок остался прежним, попробуйте чуть позже.", "The AstraGram server did not answer. The gift is as it was, try again later.");
     }
 
     // What the actions do.
@@ -272,88 +475,6 @@ public class AstraGiftSheet {
             }));
     }
 
-    private static void craft(BaseFragment from, AstraGifts.Entry first) {
-        int account = from.getCurrentAccount();
-        ArrayList<AstraGifts.Entry> others = new ArrayList<>();
-        ArrayList<String> names = new ArrayList<>();
-        for (AstraGifts.Entry each : AstraGifts.entries(account, from.getUserConfig().getClientUserId())) {
-            if (each.look != null && !each.ref().equals(first.ref())) {
-                others.add(each);
-                names.add(title(account, each));
-            }
-        }
-        if (others.size() < AstraGifts.MIN_CRAFT - 1) {
-            AstraUI.toast(from, AstraStrings.t("Для крафта нужны хотя бы три улучшенных подарка", "Crafting takes at least three upgraded gifts"));
-            return;
-        }
-        boolean[] checked = new boolean[others.size()];
-        android.app.Dialog[] dialog = new android.app.Dialog[1];
-        org.telegram.ui.ActionBar.AlertDialog.Builder builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(from.getParentActivity());
-        builder.setTitle(AstraStrings.t("Крафт: " + title(account, first), "Craft: " + title(account, first)));
-        LinearLayout list = new LinearLayout(from.getParentActivity());
-        list.setOrientation(LinearLayout.VERTICAL);
-        TextView hint = new TextView(from.getParentActivity());
-        hint.setTextColor(color(Theme.key_dialogTextGray3));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        Runnable update = () -> {
-            int count = 0;
-            for (boolean each : checked) {
-                count += each ? 1 : 0;
-            }
-            hint.setText(AstraStrings.t("Выберите 2 или 3 подарка: они уйдут в крафт. Шанс получить новую модель: " + count * 25 + "%. Если не повезёт, исчезнут все, и первый тоже.",
-                "Pick 2 or 3 gifts: the craft uses them up. The chance of a new model: " + count * 25 + "%. Without luck all of them are gone, the first one too."));
-        };
-        update.run();
-        list.addView(hint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 0, 24, 8));
-        for (int i = 0; i < others.size(); i++) {
-            int index = i;
-            org.telegram.ui.Cells.CheckBoxCell cell = new org.telegram.ui.Cells.CheckBoxCell(from.getParentActivity(), 1, null);
-            cell.setText(names.get(i), "", false, false);
-            cell.setOnClickListener(v -> {
-                int count = 0;
-                for (boolean each : checked) {
-                    count += each ? 1 : 0;
-                }
-                if (!checked[index] && count >= AstraGifts.MAX_CRAFT - 1) {
-                    return;
-                }
-                checked[index] = !checked[index];
-                cell.setChecked(checked[index], true);
-                update.run();
-            });
-            list.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 8, 0, 8, 0));
-        }
-        ScrollView scroll = new ScrollView(from.getParentActivity());
-        scroll.addView(list);
-        builder.setView(scroll);
-        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-        builder.setPositiveButton(AstraStrings.t("Скрафтить", "Craft"), (d, which) -> {
-            ArrayList<AstraGifts.Entry> gifts = new ArrayList<>();
-            gifts.add(first);
-            for (int i = 0; i < checked.length; i++) {
-                if (checked[i]) {
-                    gifts.add(others.get(i));
-                }
-            }
-            if (gifts.size() < AstraGifts.MIN_CRAFT) {
-                AstraUI.toast(from, AstraStrings.t("Добавьте ещё подарков: всего нужно три или четыре", "Add more gifts: it takes three or four"));
-                return;
-            }
-            AstraGifts.craft(account, gifts, (result, answer) -> {
-                if (result == AstraGifts.Result.REFUSED) {
-                    AstraUI.toast(from, AstraStrings.t("У этого подарка нет других моделей", "This gift has no other models"));
-                } else if (result != AstraGifts.Result.DONE) {
-                    said(from, AstraGifts.Result.FAILED, null);
-                } else if (answer.optJSONObject("crafted").optBoolean("success")) {
-                    open(from, from.getUserConfig().getClientUserId(), first.ref());
-                } else {
-                    AstraUI.toast(from, AstraStrings.t("Не повезло: подарки израсходованы", "No luck: the gifts are used up"));
-                }
-            });
-        });
-        builder.show();
-    }
-
     private static void number(BaseFragment from, AstraGifts.Entry entry) {
         int account = from.getCurrentAccount();
         String balance = AstraOwn.grouped(AstraOwn.stars(account));
@@ -384,15 +505,86 @@ public class AstraGiftSheet {
             });
     }
 
+    /** Telegram's list of people, then its card of what goes to whom. */
     private static void transfer(BaseFragment from, AstraGifts.Entry entry) {
         int account = from.getCurrentAccount();
-        AstraGiftShop.pickUser(from, user -> {
-            String name = UserObject.getUserName(user);
-            AstraUI.input(from.getParentActivity(), AstraStrings.t("Передать подарок " + name + "?", "Transfer the gift to " + name + "?"),
-                AstraStrings.t("Подарок уйдёт из вашего профиля в профиль " + name + ". В чат с " + name + " уйдёт сообщение о подарке.", "The gift leaves your profile for " + name + "'s. A message about it goes to your chat with " + name + "."),
-                AstraStrings.t("Подпись (необязательно)", "Caption (optional)"), "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 255,
-                text -> AstraGifts.transfer(account, entry, user.id, text.trim(), false, (result, answer) -> said(from, result, AstraStrings.t("Подарок передан " + name, "The gift went to " + name))));
-        });
+        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
+        android.content.Context context = from.getParentActivity();
+        if (context == null || gift == null) {
+            return;
+        }
+        GiftRecipientSheet[] sheet = new GiftRecipientSheet[1];
+        GiftRecipientSheet.Transfer transfer = new GiftRecipientSheet.Transfer();
+        transfer.title = LocaleController.getString(R.string.Gift2TransferShort);
+        transfer.onSelected = dialog -> {
+            org.telegram.tgnet.TLRPC.User user = dialog > 0 ? from.getMessagesController().getUser(dialog) : null;
+            if (user == null || user.bot || UserObject.isUserSelf(user) || user.id == 777000) {
+                org.telegram.ui.Components.BulletinFactory.of(sheet[0].container, from.getResourceProvider()).createSimpleBulletin(R.raw.error, AstraStrings.t("Подарок AstraGram можно передать только человеку", "An AstraGram gift can only go to a person")).show();
+                return;
+            }
+            askTransfer(from, context, gift, user, text -> {
+                sheet[0].dismiss();
+                AstraGifts.transfer(account, entry, user.id, text, false, (result, answer) -> {
+                    if (result != AstraGifts.Result.DONE) {
+                        said(from, result, null);
+                        return;
+                    }
+                    toChat(from, user.id, () -> AstraStrings.t("Подарок передан " + UserObject.getUserName(user), "The gift went to " + UserObject.getUserName(user)));
+                });
+            });
+        };
+        sheet[0] = GiftRecipientSheet.createTransfer(context, account, org.telegram.messenger.BirthdayController.getInstance(account).getState(), transfer, from.getResourceProvider());
+        sheet[0].show();
+    }
+
+    private static void askTransfer(BaseFragment from, android.content.Context context, TL_stars.StarGift gift, org.telegram.tgnet.TLRPC.User user, Utilities.Callback<String> done) {
+        Theme.ResourcesProvider colors = from.getResourceProvider();
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.addView(new StarGiftSheet.GiftTransferTopView(context, gift, user), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, -4, 0, 0));
+        TextView text = new TextView(context);
+        text.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, colors));
+        text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        text.setText(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.Gift2TransferText, gift.title, UserObject.getForcedFirstName(user))));
+        layout.addView(text, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 4, 24, 4));
+        org.telegram.ui.Components.TableView table = new org.telegram.ui.Components.TableView(context, colors);
+        table.addRow(LocaleController.getString(R.string.Gift2Value), StarsIntroActivity.replaceStarsWithPlain("⭐️ " + LocaleController.formatNumber(gift.stars, ','), .8f));
+        if (gift.limited) {
+            StarsIntroActivity.addAvailabilityRow(table, from.getCurrentAccount(), gift, colors);
+        }
+        layout.addView(table, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 23, 16, 23, 4));
+        android.widget.EditText field = AstraUI.field(context, AstraStrings.t("Подпись (необязательно)", "Caption (optional)"), "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 255);
+        layout.addView(field, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 8, 24, 4));
+        new org.telegram.ui.ActionBar.AlertDialog.Builder(context, colors)
+            .setView(layout)
+            .setPositiveButton(LocaleController.getString(R.string.Gift2TransferDo), (dialog, which) -> {
+                AndroidUtilities.hideKeyboard(field);
+                done.run(field.getText().toString().trim());
+            })
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+            .show();
+    }
+
+    interface Text {
+        String get();
+    }
+
+    /** The chat the gift went to, where its message is, as Telegram does. */
+    static void toChat(BaseFragment from, long user, Text text) {
+        BaseFragment last = org.telegram.ui.LaunchActivity.getSafeLastFragment();
+        BaseFragment on = last == null ? from : last;
+        if (on instanceof org.telegram.ui.ChatActivity && ((org.telegram.ui.ChatActivity) on).getDialogId() == user) {
+            AstraUI.done(on, text.get());
+            return;
+        }
+        org.telegram.ui.ChatActivity chat = org.telegram.ui.ChatActivity.of(user);
+        on.presentFragment(chat);
+        AndroidUtilities.runOnUIThread(() -> {
+            AstraUI.done(chat, text.get());
+            if (org.telegram.ui.LaunchActivity.instance != null) {
+                org.telegram.ui.LaunchActivity.instance.getFireworksOverlay().start(true);
+            }
+        }, 500);
     }
 
     static void takeBack(BaseFragment from, long owner, AstraGifts.Entry entry) {

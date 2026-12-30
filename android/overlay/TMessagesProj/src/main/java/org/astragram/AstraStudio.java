@@ -162,9 +162,11 @@ public class AstraStudio {
         try {
             long alice = 990000001L;
             int now = (int) (System.currentTimeMillis() / 1000);
-            state.put("mine", new JSONArray().put("" + GIFTS[0]).put("" + GIFTS[1]).put("" + GIFTS[2]).put("" + GIFTS[3]));
-            state.put("dates", AstraBot.json("" + GIFTS[0], now - 60, "" + GIFTS[1], now - 86400, "" + GIFTS[2], now - 2 * 86400, "" + GIFTS[3], now - 3 * 86400));
-            state.put("mineMeta", AstraBot.json("" + GIFTS[1], AstraBot.json("u", look(7, "Sapphire", "Deep Cyan"), "pin", 1), "" + GIFTS[3], AstraBot.json("u", look(3112, "Gold", "Grape"))));
+            state.put("mine", new JSONArray().put("" + GIFTS[0]).put("" + GIFTS[1]).put("" + GIFTS[2]).put("" + GIFTS[3]).put("" + GIFTS[5]));
+            state.put("dates", AstraBot.json("" + GIFTS[0], now - 60, "" + GIFTS[1], now - 86400, "" + GIFTS[2], now - 2 * 86400, "" + GIFTS[3], now - 3 * 86400, "" + GIFTS[5], now - 4 * 86400));
+            state.put("mineMeta", AstraBot.json("" + GIFTS[1], AstraBot.json("u", look(7, "Sapphire", "Deep Cyan"), "pin", 1), "" + GIFTS[3], AstraBot.json("u", look(3112, "Gold", "Grape")), "" + GIFTS[5], AstraBot.json("u", look(58, "Ruby", "Amber"))));
+            state.put("collections", AstraBot.json("1", new JSONArray().put("o" + GIFTS[0])));
+            state.put("original", new JSONArray().put("o" + GIFTS[1]));
             state.put("mineReceived", new JSONArray().put(AstraBot.json("id", 11, "gift", "" + GIFTS[4], "from", alice, "date", now - 3600, "text", "Держи мишку")));
             state.put("users", AstraBot.json("" + alice, new JSONArray().put("" + GIFTS[5]).put("" + GIFTS[0])));
             state.put("usersMeta", AstraBot.json("" + alice, AstraBot.json("" + GIFTS[0], AstraBot.json("u", look(21, "Ruby", "Amber")))));
@@ -206,6 +208,19 @@ public class AstraStudio {
         return result;
     }
 
+    /** The studio's collections of gifts, which only Telegram's server makes. */
+    public static ArrayList<TL_stars.TL_starGiftCollection> collections(int account, long dialog) {
+        ArrayList<TL_stars.TL_starGiftCollection> result = new ArrayList<>();
+        if (dialog == SELF) {
+            TL_stars.TL_starGiftCollection collection = new TL_stars.TL_starGiftCollection();
+            collection.collection_id = 1;
+            collection.title = "Любимые";
+            collection.gifts_count = 1;
+            result.add(collection);
+        }
+        return result;
+    }
+
     private static JSONObject row(JSONObject state, String ref) throws Exception {
         if (ref.startsWith("r")) {
             JSONArray list = state.getJSONArray("mineReceived");
@@ -223,6 +238,28 @@ public class AstraStudio {
             metas.put(ref.substring(1), new JSONObject());
         }
         return metas.getJSONObject(ref.substring(1));
+    }
+
+    private static void without(JSONArray list, long id) throws Exception {
+        for (int i = list.length() - 1; i >= 0; i--) {
+            if (list.getJSONObject(i).optLong("id") == id) {
+                list.remove(i);
+            }
+        }
+    }
+
+    private static void drop(JSONObject state, String ref) throws Exception {
+        if (ref.startsWith("r")) {
+            without(state.getJSONArray("mineReceived"), Long.parseLong(ref.substring(1)));
+            return;
+        }
+        JSONArray mine = state.getJSONArray("mine");
+        for (int i = mine.length() - 1; i >= 0; i--) {
+            if (mine.getString(i).equals(ref.substring(1))) {
+                mine.remove(i);
+            }
+        }
+        state.getJSONObject("mineMeta").remove(ref.substring(1));
     }
 
     /** What the server would do with a change of the gifts and the play Gram. */
@@ -260,6 +297,42 @@ public class AstraStudio {
                 JSONObject look = look(101, upgrade.getString("model"), upgrade.getString("backdrop"));
                 row(state, upgrade.getString("ref")).put("u", look);
                 answer.put("upgraded", look);
+            }
+            JSONObject craft = body.optJSONObject("craft");
+            if (craft != null) {
+                // The studio's luck: three gifts always fail, four always work, to see both.
+                JSONArray refs = craft.getJSONArray("refs");
+                boolean lucky = refs.length() == 4;
+                for (int i = lucky ? 1 : 0; i < refs.length(); i++) {
+                    drop(state, refs.getString(i));
+                }
+                if (lucky) {
+                    JSONObject row = row(state, refs.getString(0));
+                    row.put("u", look(row.getJSONObject("u").getInt("n"), craft.getString("model"), craft.getString("backdrop")));
+                }
+                answer.put("crafted", AstraBot.json("success", lucky));
+            }
+            JSONObject number = body.optJSONObject("number");
+            if (number != null) {
+                row(state, number.getString("ref")).getJSONObject("u").put("n", number.getInt("n"));
+            }
+            JSONObject transfer = body.optJSONObject("transfer");
+            if (transfer != null) {
+                drop(state, transfer.getString("ref"));
+            }
+            JSONArray hide = body.optJSONArray("hide");
+            for (int i = 0; hide != null && i < hide.length(); i++) {
+                drop(state, "r" + hide.getLong(i));
+            }
+            if (body.has("takeBack")) {
+                JSONObject received = state.getJSONObject("received");
+                for (java.util.Iterator<String> i = received.keys(); i.hasNext(); ) {
+                    without(received.getJSONArray(i.next()), body.getLong("takeBack"));
+                }
+            }
+            JSONArray order = body.optJSONArray("pinOrder");
+            for (int i = 0; order != null && i < order.length(); i++) {
+                row(state, order.getString(i)).put("pin", i + 1);
             }
             if (body.has("wear")) {
                 JSONObject wear = body.optJSONObject("wear");
@@ -309,6 +382,10 @@ public class AstraStudio {
             } else if (what.equals("values")) {
                 AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo", "usernames", new JSONArray().put("astra_star"), "phone", "+888 0123 4567");
                 seed(account);
+            } else if (what.startsWith("gate:")) {
+                // gate:ADDRESS of a server on the computer that runs the emulator
+                AstraGate.address = what.substring(5);
+                AstraGate.check();
             } else if (what.equals("stars")) {
                 last.presentFragment(new AstraStars());
             } else if (what.equals("ostars")) {

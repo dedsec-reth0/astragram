@@ -102,7 +102,8 @@ public class AstraRemoteConfig {
 
     public static Notice notice() {
         JSONObject object = config().optJSONObject("notice");
-        if (object == null || !applies(object) || object.optString("id").isEmpty()) {
+        if (object == null || !applies(object) || object.optString("id").isEmpty() || object.optString("id").startsWith("closed-")) {
+            // "closed-…" is for the versions without the screen of AstraGate.
             return null;
         }
         String en = object.optString("en", object.optString("ru", ""));

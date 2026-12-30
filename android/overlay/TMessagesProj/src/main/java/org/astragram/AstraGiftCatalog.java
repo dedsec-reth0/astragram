@@ -126,6 +126,7 @@ public class AstraGiftCatalog {
         copy.first_sale_date = gift.first_sale_date;
         copy.last_sale_date = gift.last_sale_date;
         copy.upgrade_stars = gift.upgrade_stars;
+        copy.convert_stars = gift.convert_stars;
         copy.background = gift.background;
         copy.birthday = gift.birthday;
         copy.title = gift.title;
