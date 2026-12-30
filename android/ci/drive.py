@@ -576,6 +576,256 @@ def chat_cards():
     shot('card_receipt')
 
 
+# What the audit of Telegram's screens asked for.
+AUDIT = [
+    screen('qr', 'qr', None, 0, 9), screen('stats', 'stars_statistics', 'Получено|Received', 1, 7), screen('pending', 'gram_pending', None, 0, 6),
+    screen('unpin:', 'unpin_sheet', None), screen('themeof:', 'theme_whose', None), screen('theme:%d' % ALICE, 'chat_theme', None, 0, 8),
+    screen('settings0', 'settings', None), screen('profile:0', 'gift_collections', None, 0, 5, ('^(Подарки|Gifts).*', '^Любимые$')),
+]
+
+
+def craft(count, name, seconds):
+    def body():
+        fresh()
+        opened('craft:%d' % count, 6)
+        save_texts(name)
+        shot(name)
+        tap(540, 2245)
+        time.sleep(2)
+        shot(name + '_going')
+        time.sleep(seconds)
+        save_texts(name + '_end')
+        shot(name + '_end')
+        opened('profile:0', 5)
+        click('^(Подарки|Gifts).*', 6)
+        time.sleep(3)
+    body.__name__ = name
+    return body
+
+
+def craft_picker():
+    """The empty place of the craft opens Telegram's sheet of the gifts that can be added."""
+    fresh()
+    opened('craft:1', 6)
+    n = find('^(Добавить|Выбрать|Add).*')
+    tap(n['x'], n['y']) if n else tap(230, 1000)
+    time.sleep(4)
+    save_texts('craft_picker')
+
+
+def give_away():
+    """An ordinary gift passed on to a friend, as Telegram asks and shows it."""
+    fresh()
+    opened('giveaway:1', 5)
+    save_texts('give_away')
+    shot('give_away_whom')
+    click('Алиса|Марк|Соня', 8)
+    time.sleep(3)
+    save_texts('give_away_ask')
+    shot('give_away_ask')
+    click('^(Передать|Transfer|Да|Yes).*', 8)
+    time.sleep(4)
+    shot('give_away_done')
+
+
+def gift_menu():
+    """The menu of a held gift on the own profile."""
+    fresh()
+    opened('profile:0', 5)
+    click('^(Подарки|Gifts).*', 6)
+    time.sleep(3)
+    hold(200, 1900)
+    time.sleep(2)
+    save_texts('gift_menu')
+
+
+def gram_by_link():
+    """A person found by a link in Telegram's screen of a transfer, and the sending itself."""
+    fresh()
+    opened('find', 5)
+    shot('gram_whom')
+    typed('https://t.me/alisa_demo')
+    time.sleep(3)
+    save_texts('gram_by_link')
+    shot('gram_by_link')
+    n = find('Алиса')
+    assert n, 'the link found nobody: %s' % texts()[:30]
+    tap(n['x'], n['y'])
+    time.sleep(5)
+    fields = [each for each in nodes() if each['cls'].endswith('EditText')]
+    if fields:
+        tap(fields[0]['x'], fields[0]['y'])
+    write('3')
+    time.sleep(1)
+    shot('gram_amount')
+    save_texts('gram_amount')
+    click('^(Отправить|Продолжить|Send|Continue).*', 6)
+    time.sleep(1.5)
+    shot('gram_sending')
+    time.sleep(5)
+    save_texts('gram_sent')
+    shot('gram_sent')
+
+
+def stars_receipt():
+    fresh()
+    opened('stars', 5)
+    shell('input swipe 540 1900 540 900 400')
+    time.sleep(2)
+    save_texts('stars_history')
+    click("New Year's Bear|Подарок|Gift", 6)
+    time.sleep(5)
+    save_texts('stars_receipt')
+
+
+def worn_gift():
+    fresh()
+    opened('wears:%d' % ALICE, 6)
+    save_texts('worn_gift')
+    shot('worn_in_chat')
+    opened('worn:%d' % ALICE, 6)
+
+
+def hidden_number():
+    fresh()
+    opened('nophone', 2)
+    opened('settings0', 5)
+    found = save_texts('hidden_number')
+    assert not any('99966' in t.replace(' ', '') for t in found), 'the hidden number is shown: %s' % found[:20]
+
+
+class Gate:
+    """The server of the closing, on this computer: the emulator reaches it at 10.0.2.2."""
+    def __init__(self):
+        import http.server
+        import threading
+        gate = self
+        gate.code, gate.body, gate.asked = 200, '{"blocked":false}', []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                gate.asked.append((self.path, dict(self.headers)))
+                body = gate.body.encode()
+                self.send_response(gate.code)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+        self.server = http.server.ThreadingHTTPServer(('0.0.0.0', 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self, *allowed):
+        import hashlib
+        hashes = [hashlib.sha256(('astragram-gate:%d' % each).encode()).hexdigest() for each in allowed or (1,)]
+        self.code, self.body = 200, json_text({'blocked': True, 'message': 'Проект закрыт. Спасибо, что были с нами!', 'messageEn': 'The project is closed.', 'url': 'https://t.me/astragram_news', 'allow': hashes})
+
+
+def json_text(value):
+    import json
+    return json.dumps(value)
+
+
+CLOSED = 'AstraGram закрыт|AstraGram Is Closed'
+GATE = []
+
+
+def gate_restart(seconds=8):
+    shell('am force-stop ' + APP)
+    intent('--ez', 'astraStudio', 'true')
+    time.sleep(seconds)
+
+
+def gate_start():
+    GATE.append(Gate())
+    fresh()
+    opened('gate:http://10.0.2.2:%d/api/status' % GATE[0].port, 4)
+    assert GATE[0].asked, 'the app asked nothing'
+    names = ' '.join(k.lower() for k in GATE[0].asked[0][1])
+    assert 'authorization' not in names and 'cookie' not in names, names
+    assert not find(CLOSED), 'closed by an open answer'
+
+
+def gate_closed():
+    GATE[0].close()
+    gate_restart()
+    assert wait(CLOSED, 15), 'not closed: %s' % texts()[:30]
+    save_texts('gate_closed')
+
+
+def gate_back_and_turn():
+    back()
+    time.sleep(1.5)
+    if not find(CLOSED):
+        # Back may leave the app; it must be closed when it is opened again.
+        intent()
+        time.sleep(3)
+    assert find(CLOSED), 'Back closed the screen'
+    shell('settings put system accelerometer_rotation 0; settings put system user_rotation 1')
+    time.sleep(4)
+    found = find(CLOSED)
+    shot('gate_landscape')
+    shell('settings put system user_rotation 0')
+    time.sleep(4)
+    assert found and wait(CLOSED, 6), 'a turn of the screen opened the app'
+
+
+def gate_error_keeps():
+    """An error or no network leaves the app closed, an open answer opens it."""
+    GATE[0].code, GATE[0].body = 500, 'error'
+    gate_restart()
+    assert wait(CLOSED, 10), 'an error opened the app'
+    shell('svc wifi disable; svc data disable')
+    time.sleep(2)
+    gate_restart()
+    closed = wait(CLOSED, 10)
+    shell('svc wifi enable; svc data enable')
+    time.sleep(8)
+    assert closed, 'no network opened the app'
+
+
+def gate_opens():
+    GATE[0].code, GATE[0].body = 200, '{"blocked":false}'
+    gate_restart(10)
+    assert not find(CLOSED), 'still closed'
+    GATE[0].code, GATE[0].body = 500, 'error'
+    gate_restart()
+    assert not find(CLOSED), 'an error closed the app'
+    GATE[0].code, GATE[0].body = 200, '{"blocked":true}'
+    gate_restart()
+    assert not find(CLOSED), 'closed with no list of the allowed'
+
+
+def gate_owner():
+    GATE[0].close(990000100)
+    gate_restart(10)
+    assert not find(CLOSED), 'closed for the allowed account'
+
+
+def gate_nobody():
+    """With no account the way to the login stays open, or the owner could not get in."""
+    GATE[0].close()
+    gate_restart()
+    assert wait(CLOSED, 10), 'not closed'
+    prefs = as_text('ls shared_prefs')
+    for name in prefs.split():
+        if name.startswith('userconfig'):
+            as_app('rm shared_prefs/' + name, b'')
+    shell('am force-stop ' + APP)
+    launch(10)
+    assert not find(CLOSED), 'closed with no account'
+
+
+def as_text(command):
+    return shell('run-as %s sh -c "%s"' % (APP, command))
+
+
+GATES = [gate_start, gate_closed, gate_back_and_turn, gate_error_keeps, gate_opens, gate_owner, gate_nobody]
+
+
 ONLINE = [('page:1022', 'shop_online', None, 1, 15), ('page:1021', 'streaks_online', None, 0), ('page:1023', 'tools_online', None, 0), ('page:7010', 'soundpad_online', None, 0),
           ('page:1025', 'money_online', None, 0), ('profile:0', 'own_profile_online', None, 1)]
 
@@ -631,6 +881,13 @@ def run(part):
             elif part.startswith('money'):
                 for each in MONEY + [gift_buying, profile_wallet, chat_cards]:
                     step(each)
+            elif part == 'audit':
+                for each in AUDIT + [craft(3, 'craft_failed', 14), craft(4, 'craft_made', 14), craft_picker, give_away, gift_menu, gram_by_link, stars_receipt, worn_gift, hidden_number]:
+                    step(each)
+            elif part == 'gate':
+                for each in GATES:
+                    if not step(each) and each is gate_start:
+                        break
             elif part == 'looks':
                 step(effects)
                 for name, json in LOOKS:

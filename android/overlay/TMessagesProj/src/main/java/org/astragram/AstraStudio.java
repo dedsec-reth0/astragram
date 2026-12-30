@@ -87,6 +87,11 @@ public class AstraStudio {
         if (!isDebug(activity) || intent == null || !intent.getBooleanExtra("astraStudio", false)) {
             return;
         }
+        if ((activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            // Never in a build for people: there the address cannot be changed.
+            String gate = AstraConfig.prefs().getString("studioGate", null);
+            AstraGate.address = gate == null ? AstraGate.address : gate;
+        }
         SharedPreferences.Editor proxy = MessagesController.getGlobalMainSettings().edit();
         proxy.putString("proxy_ip", "127.0.0.1").putInt("proxy_port", 1).putString("proxy_user", "").putString("proxy_pass", "").putString("proxy_secret", "").putBoolean("proxy_enabled", true).commit();
         UserConfig config = UserConfig.getInstance(0);
@@ -167,7 +172,7 @@ public class AstraStudio {
             state.put("mineMeta", AstraBot.json("" + GIFTS[1], AstraBot.json("u", look(7, "Sapphire", "Deep Cyan"), "pin", 1), "" + GIFTS[3], AstraBot.json("u", look(3112, "Gold", "Grape")), "" + GIFTS[5], AstraBot.json("u", look(58, "Ruby", "Amber"))));
             state.put("collections", AstraBot.json("1", new JSONArray().put("o" + GIFTS[0])));
             state.put("original", new JSONArray().put("o" + GIFTS[1]));
-            state.put("mineReceived", new JSONArray().put(AstraBot.json("id", 11, "gift", "" + GIFTS[4], "from", alice, "date", now - 3600, "text", "Держи мишку")));
+            state.put("mineReceived", new JSONArray().put(AstraBot.json("id", 11, "gift", "" + GIFTS[4], "from", alice, "date", now - 3600, "text", "Держи мишку")).put(AstraBot.json("id", 13, "gift", "" + GIFTS[0], "from", 990000002L, "date", now - 6 * 86400, "u", look(404, "Gold", "Deep Cyan"))));
             state.put("users", AstraBot.json("" + alice, new JSONArray().put("" + GIFTS[5]).put("" + GIFTS[0])));
             state.put("usersMeta", AstraBot.json("" + alice, AstraBot.json("" + GIFTS[0], AstraBot.json("u", look(21, "Ruby", "Amber")))));
             state.put("usersDate", AstraBot.json("" + alice, now - 5 * 86400));
@@ -383,9 +388,70 @@ public class AstraStudio {
                 AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo", "usernames", new JSONArray().put("astra_star"), "phone", "+888 0123 4567");
                 seed(account);
             } else if (what.startsWith("gate:")) {
-                // gate:ADDRESS of a server on the computer that runs the emulator
-                AstraGate.address = what.substring(5);
-                AstraGate.check();
+                // gate:ADDRESS of a server on the computer that runs the emulator; only a debug build can be told it
+                if ((activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                    AstraConfig.prefs().edit().putString("studioGate", what.substring(5)).commit();
+                    AstraGate.address = what.substring(5);
+                    AstraGate.check();
+                }
+            } else if (what.startsWith("craft:")) {
+                // craft:COUNT, with that many gifts already chosen
+                ArrayList<TL_stars.SavedStarGift> gifts = AstraGiftSheet.craftable(account);
+                org.telegram.ui.Stars.StarGiftSheet sheet = new org.telegram.ui.Stars.StarGiftSheet(last.getParentActivity(), account, SELF, null).set(gifts.get(0), null);
+                sheet.show();
+                AndroidUtilities.runOnUIThread(() -> {
+                    sheet.openOwnCrafting();
+                    for (int i = 1; i < Integer.parseInt(what.substring(6)); i++) {
+                        sheet.addToCraft(gifts.get(i).gift);
+                    }
+                }, 1000);
+            } else if (what.startsWith("giveaway:")) {
+                AstraGiftSheet.giveAway(last, AstraGifts.saved(account, SELF, AstraGifts.entries(account, SELF).get(Integer.parseInt(what.substring(9)))));
+            } else if (what.startsWith("unpin:")) {
+                // As many pinned as fit, and one more
+                for (AstraGifts.Entry entry : AstraGifts.entries(account, SELF)) {
+                    if (entry.pinned == 0) {
+                        new org.telegram.ui.Gifts.ProfileGiftsContainer.UnpinSheet(last.getParentActivity(), SELF, AstraGifts.saved(account, SELF, entry), last.getResourceProvider(), () -> org.telegram.ui.Components.BulletinFactory.of(last)).show();
+                        break;
+                    }
+                }
+            } else if (what.startsWith("theme:")) {
+                // theme:PERSON, the first upgraded gift as the theme of the chat
+                long person = Long.parseLong(what.substring(6));
+                TL_stars.SavedStarGift gift = AstraGiftSheet.craftable(account).get(0);
+                org.telegram.messenger.ChatThemeController.getInstance(account).setDialogTheme(person, org.telegram.ui.ActionBar.theme.ThemeKey.ofGiftSlug(AstraChatTheme.slug((AstraGifts.Saved) gift)));
+                last.presentFragment(ChatActivity.of(person));
+            } else if (what.startsWith("themeof:")) {
+                new org.telegram.ui.Stars.StarGiftSheet(last.getParentActivity(), account, SELF, null).set(AstraGiftSheet.craftable(account).get(0), null).openSetAsTheme();
+            } else if (what.equals("qr")) {
+                android.os.Bundle args = new android.os.Bundle();
+                args.putLong("user_id", SELF);
+                last.presentFragment(new org.telegram.ui.QrShare.QrShareActivity(args));
+            } else if (what.equals("stats")) {
+                last.presentFragment(new AstraStarsStats(account));
+            } else if (what.equals("pending")) {
+                AstraOwn.startGram(account, 700_000_000L, 990000001L, "Ещё в пути");
+                AstraOwn.endGram(account, AstraOwn.startGram(account, 300_000_000L, 990000002L, "Не дошло"), "failed");
+                last.presentFragment(new org.telegram.ui.Wallet.WalletActivity().own());
+            } else if (what.equals("find")) {
+                last.presentFragment(new org.telegram.ui.Wallet.WalletSendSelectSender().own());
+            } else if (what.startsWith("wears:")) {
+                // wears:PERSON, the person's first gift beside the name
+                long person = Long.parseLong(what.substring(6));
+                AstraGifts.Entry entry = AstraGifts.entries(account, person).get(0);
+                try {
+                    AstraOwn.storeOthers(account, "worn", new JSONObject().put("" + person, AstraBot.json("ref", entry.ref(), "gift", "" + entry.gift, "u", entry.look)), new long[]{person});
+                } catch (Exception e) {
+                    org.telegram.messenger.FileLog.e(e);
+                }
+                last.presentFragment(ChatActivity.of(person));
+            } else if (what.startsWith("worn:")) {
+                AstraGiftSheet.openWorn(last, Long.parseLong(what.substring(5)));
+            } else if (what.equals("settings0")) {
+                last.presentFragment(new org.telegram.ui.SettingsActivity());
+            } else if (what.equals("nophone")) {
+                AstraOwn.set(account, "phone", "");
+                AstraConfig.set("hideOwnPhone", true);
             } else if (what.equals("stars")) {
                 last.presentFragment(new AstraStars());
             } else if (what.equals("ostars")) {
