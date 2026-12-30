@@ -331,7 +331,8 @@ def show(what, name, expect=None, scrolls=0, seconds=7, restart=True):
             f.write('\n'.join(found))
         assert not (what.startswith('page:') and 'Режим призрака' in found and 'Конфиденциальность' in found), 'the page did not open'
         if expect:
-            assert find(expect), 'no "%s": %s' % (expect, found[:40])
+            # a moving screen sometimes gives no text at all the first time
+            assert wait(expect, 20), 'no "%s": %s' % (expect, found[:40])
         for i in range(scrolls):
             shot(name)
             shell('input swipe 540 1900 540 500 400')
@@ -526,7 +527,7 @@ MONEY = [
     screen('gift:990000100:1', 'gift_plain'), screen('ogift:990000100:1', 'gift_plain_telegram'),
     screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ((540, 2245), (540, 2245), (540, 2245))),
     screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:2' % ALICE, 'gift_alice_unique'),
-    screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1),
+    screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1), screen('profile:0', 'own_gifts', None, 0, 5, ('^(Подарки|Gifts).*',)),
     screen('profile:0', 'own_username', None, 0, 5, ('@astra_star',)), screen('profile:0', 'own_number', None, 0, 5, ('888 0123',)),
     screen('profile:%d' % ALICE, 'alice_rating', None, 0, 5, ('^(Уровень|Level) 17',)), screen('profile:%d' % ALICE, 'alice_username', None, 0, 5, ('^@alisa[^_]*$',)),
 ]

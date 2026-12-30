@@ -2841,7 +2841,7 @@ index ffa7f55..523d533 100644
              if (glassRadius != radius) {
                  glassRadius = radius;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
-index 08f09ab..0167696 100644
+index 08f09ab..c8f55d6 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
 @@ -1665,7 +1665,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
@@ -2849,7 +2849,7 @@ index 08f09ab..0167696 100644
          } else if (main_tab instanceof TLRPC.TL_profileTabPosts && (userInfo != null && userInfo.stories_pinned_available || chatInfo != null && chatInfo.stories_pinned_available || isStoriesView())) {
              this.initialTab = TAB_STORIES;
 -        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
-+        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (org.astragram.AstraGifts.has(parent.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
++        } else if (main_tab instanceof TLRPC.TL_profileTabGifts && (org.astragram.AstraGifts.has(parent.getCurrentAccount(), did) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
              this.initialTab = TAB_GIFTS;
          } else if (main_tab instanceof TLRPC.TL_profileTabFiles && (hasMedia[1] == -1 || hasMedia[1] > 0)) {
              this.initialTab = TAB_FILES;
@@ -2858,7 +2858,7 @@ index 08f09ab..0167696 100644
          } else if (userInfo != null && userInfo.stories_pinned_available || chatInfo != null && chatInfo.stories_pinned_available || isStoriesView()) {
              this.initialTab = getInitialTab();
 -        } else if (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
-+        } else if (org.astragram.AstraGifts.has(parent.getCurrentAccount(), dialog_id) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
++        } else if (org.astragram.AstraGifts.has(parent.getCurrentAccount(), did) || userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0) {
              this.initialTab = TAB_GIFTS;
          } else if (initialTab != -1 && topicId == 0) {
              this.initialTab = initialTab;
@@ -2871,6 +2871,17 @@ index 08f09ab..0167696 100644
          final TLRPC.ProfileTab main_tab = info != null ? info.main_tab : userInfo != null ? userInfo.main_tab : null;
          int changed = 0;
          if (wasReordering != scrollSlidingTextTabStrip.isReordering()) {
+@@ -7016,6 +7016,10 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
+         int id = getSelectedTab();
+         if (id >= 0) {
+             mediaPages[0].selectedType = id;
++            // AstraGram: own gifts may become known after the profile opened, the page has to follow the tab
++            if (giftsContainer != null && !tabsAnimationInProgress && !startedTracking && (id == TAB_GIFTS) != (giftsContainer.getParent() == mediaPages[0])) {
++                switchToCurrentSelectedMode(false);
++            }
+         }
+         wasReordering = scrollSlidingTextTabStrip.isReordering();
+         scrollSlidingTextTabStrip.finishAddingTabs();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/StatusBadgeComponent.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/StatusBadgeComponent.java
 index c3c7917..aea8dbc 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/StatusBadgeComponent.java
