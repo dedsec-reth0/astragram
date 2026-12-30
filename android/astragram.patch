@@ -5187,7 +5187,7 @@ index d288aba..f47dfef 100644
              final TL_stars.TL_inputSavedStarGiftChat stargift = new TL_stars.TL_inputSavedStarGiftChat();
              stargift.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
-index f5cb36f..0da2b50 100644
+index f5cb36f..86dec68 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
 @@ -163,7 +163,7 @@ public class StarsController {
@@ -5212,7 +5212,26 @@ index f5cb36f..0da2b50 100644
          }
  
          public int getLoadedCount() {
-@@ -3820,6 +3822,8 @@ public class StarsController {
+@@ -3774,6 +3776,18 @@ public class StarsController {
+         public void load() {
+             if (loading || endReached) return;
+ 
++            if (craftingGiftId == 0 && org.astragram.AstraStudio.isStudio(currentAccount)) {
++                // AstraGram: the offline account has no server to ask
++                loading = true;
++                AndroidUtilities.runOnUIThread(() -> {
++                    loading = false;
++                    endReached = true;
++                    org.astragram.AstraGifts.mix(this);
++                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, this);
++                });
++                return;
++            }
++
+             boolean first = lastOffset == null;
+             loading = true;
+             final TLObject request;
+@@ -3820,6 +3834,8 @@ public class StarsController {
  
                      if (first) {
                          gifts.clear();
@@ -5221,7 +5240,7 @@ index f5cb36f..0da2b50 100644
                      }
                      gifts.addAll(rez.gifts);
                      lastOffset = rez.next_offset;
-@@ -3829,6 +3833,9 @@ public class StarsController {
+@@ -3829,6 +3845,9 @@ public class StarsController {
                  } else {
                      endReached = true;
                  }
@@ -5231,7 +5250,7 @@ index f5cb36f..0da2b50 100644
                  NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
              }));
          }
-@@ -3882,14 +3889,14 @@ public class StarsController {
+@@ -3882,14 +3901,14 @@ public class StarsController {
          }
  
          public int getCount() {
