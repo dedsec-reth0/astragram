@@ -4,14 +4,13 @@ import android.view.View;
 
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.ui.Components.UniversalFragment;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 
 /** A settings-like page whose rows carry what a tap does. `rows` adds them, anew at every update. */
-public abstract class AstraPage extends UniversalFragment {
+public abstract class AstraPage extends AstraFragment {
     private final HashMap<Integer, Runnable> taps = new HashMap<>();
     private final HashMap<Integer, Runnable> holds = new HashMap<>();
     private final HashSet<Integer> used = new HashSet<>();

@@ -11,7 +11,6 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -20,11 +19,10 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
-import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.LayoutHelper;
 
 /** The streak with one person: how it goes, restoring, the bot for people without AstraGram. */
@@ -310,7 +308,7 @@ public class AstraStreakActivity extends AstraPage {
     }
 
     /** The buddy itself, big, with its wardrobe. */
-    static class Pet extends BaseFragment {
+    static class Pet extends AstraPage {
         private final long friend;
         private final Runnable reload = this::reload;
         private AstraStreakPet.PetView pet;
@@ -318,6 +316,7 @@ public class AstraStreakActivity extends AstraPage {
         private TextView text;
         private TextView restore;
         private LinearLayout wardrobe;
+        private LinearLayout layout;
 
         Pet(long friend) {
             this.friend = friend;
@@ -346,22 +345,9 @@ public class AstraStreakActivity extends AstraPage {
 
         @Override
         public View createView(Context context) {
-            actionBar.setBackButtonDrawable(new BackDrawable(false));
-            actionBar.setTitle(AstraStrings.t("Серийчик", "Streak Buddy"));
-            actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-                @Override
-                public void onItemClick(int id) {
-                    if (id == -1) {
-                        finishFragment();
-                    }
-                }
-            });
-            ScrollView scroll = new ScrollView(context);
-            scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
-            LinearLayout layout = new LinearLayout(context);
+            layout = bare(new LinearLayout(context));
             layout.setOrientation(LinearLayout.VERTICAL);
-            layout.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(32));
-            scroll.addView(layout, LayoutHelper.createScroll(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
+            layout.setPadding(0, 0, 0, AndroidUtilities.dp(12));
             pet = new AstraStreakPet.PetView(context);
             pet.setOnClickListener(v -> pet.hop());
             layout.addView(pet, LayoutHelper.createLinear(220, 230, Gravity.CENTER_HORIZONTAL));
@@ -377,16 +363,24 @@ public class AstraStreakActivity extends AstraPage {
             restore.setBackground(Theme.AdaptiveRipple.filledRect(Theme.getColor(Theme.key_featuredStickers_addButton), 12));
             restore.setOnClickListener(v -> restore(this, friend));
             layout.addView(restore, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 14, 16, 0));
-            wardrobe = new LinearLayout(context);
+            wardrobe = bare(new LinearLayout(context));
             wardrobe.setOrientation(LinearLayout.VERTICAL);
-            layout.addView(wardrobe, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 16, 0, 0));
-            TextView details = text(context, 16, Theme.key_windowBackgroundWhiteBlueText, false);
-            details.setText(AstraStrings.t("Подробнее об огоньке", "Streak Details"));
-            details.setPadding(0, AndroidUtilities.dp(14), 0, AndroidUtilities.dp(14));
-            details.setOnClickListener(v -> open(this, friend));
-            layout.addView(details, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+            wardrobe.setPadding(0, 0, 0, AndroidUtilities.dp(16));
             reload();
-            return fragmentView = scroll;
+            return super.createView(context);
+        }
+
+        @Override
+        protected CharSequence getTitle() {
+            return AstraStrings.t("Серийчик", "Streak Buddy");
+        }
+
+        @Override
+        protected void rows() {
+            items.add(UItem.asCustom(1, layout));
+            items.add(UItem.asCustom(2, wardrobe));
+            button(AstraStrings.t("Подробнее об огоньке", "Streak Details"), () -> open(this, friend));
+            footer(null);
         }
 
         private void rename() {

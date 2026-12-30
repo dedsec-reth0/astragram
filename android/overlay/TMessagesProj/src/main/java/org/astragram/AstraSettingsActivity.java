@@ -18,7 +18,6 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.ui.Components.UniversalFragment;
 import org.telegram.ui.LanguageSelectActivity;
 import org.telegram.ui.PrivacySettingsActivity;
 import org.telegram.ui.SettingsActivity;
@@ -32,7 +31,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 
 /** The AstraGram settings: a main page that lists the parts, as on the iPhone, and a page per part. Row ids are the iPhone's. */
-public class AstraSettingsActivity extends UniversalFragment {
+public class AstraSettingsActivity extends AstraFragment {
     public enum Page { ROOT, GHOST, HISTORY, PRIVACY, SECURITY, APPEARANCE, CHATS, NOTIFICATIONS, TOOLS, ABOUT }
 
     private static final int REQUEST_IMPORT = 7301;

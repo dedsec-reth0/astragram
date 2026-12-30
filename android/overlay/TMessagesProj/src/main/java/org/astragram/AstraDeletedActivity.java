@@ -21,7 +21,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.ActionBarMenu;
+import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -116,13 +116,29 @@ public class AstraDeletedActivity extends BaseFragment {
     }
 
     @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
+    }
+
+    @Override
+    public boolean isSupportEdgeToEdge() {
+        return true;
+    }
+
+    @Override
     public View createView(Context context) {
-        actionBar.setBackButtonDrawable(new BackDrawable(false));
-        actionBar.setTitle(AstraStrings.deletedMessages());
+        setHasOwnBackground(true);
+        simpleActionBar.setBackButtonDrawable(new BackDrawable(false));
+        simpleActionBar.setTitle(AstraStrings.deletedMessages());
         if (dialogId != 0) {
-            actionBar.setSubtitle(DialogObject.getName(currentAccount, dialogId));
+            simpleActionBar.setSubtitle(DialogObject.getName(currentAccount, dialogId));
         }
-        ActionBarMenu menu = actionBar.createMenu();
+        SimpleActionBarMenu menu = simpleActionBar.createMenu();
         ActionBarMenuItem search = menu.addItem(1, R.drawable.outline_header_search).setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
             @Override
             public void onSearchCollapse() {
@@ -138,7 +154,7 @@ public class AstraDeletedActivity extends BaseFragment {
         });
         search.setSearchFieldHint(LocaleController.getString(R.string.Search));
         menu.addItem(2, R.drawable.msg_delete);
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
@@ -149,11 +165,11 @@ public class AstraDeletedActivity extends BaseFragment {
             }
         });
         FrameLayout layout = new FrameLayout(context);
-        layout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        layout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         listView = new RecyclerListView(context);
         listView.setLayoutManager(new LinearLayoutManager(context));
-        listView.setClipToPadding(false);
-        listView.setPadding(0, 0, 0, AndroidUtilities.navigationBarHeight);
+        listView.setSections();
+        listView.setSectionsDrawBackground(true);
         listView.setAdapter(new RecyclerListView.SelectionAdapter() {
             @Override
             public boolean isEnabled(RecyclerView.ViewHolder holder) {

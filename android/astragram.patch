@@ -3260,6 +3260,109 @@ index 8ac3f0c..8111ae1 100644
              if (peers.size() > maxCount) {
                  showDialog(new LimitReachedBottomSheet(this, getContext(), LimitReachedBottomSheet.TYPE_CHATS_IN_FOLDER, currentAccount, null));
                  return;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/FragmentUsernameBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/FragmentUsernameBottomSheet.java
+index 61ebaeb..f96d836 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/FragmentUsernameBottomSheet.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/FragmentUsernameBottomSheet.java
+@@ -47,6 +47,11 @@ public class FragmentUsernameBottomSheet {
+     public static final int TYPE_USERNAME = 0;
+     public static final int TYPE_PHONE = 1;
+ 
++    /** AstraGram: a username or a number a person set for themselves. */
++    public static void openOwn(Context context, boolean phone, String name, TLObject owner, String about, String action, Runnable onAction, Theme.ResourcesProvider resourcesProvider) {
++        open(context, phone ? TYPE_PHONE : TYPE_USERNAME, name, owner, null, about, action, onAction, resourcesProvider);
++    }
++
+     public static void open(
+         Context context,
+         int type,
+@@ -54,6 +59,20 @@ public class FragmentUsernameBottomSheet {
+         TLObject owner,
+         TL_fragment.TL_collectibleInfo info,
+         Theme.ResourcesProvider resourcesProvider
++    ) {
++        open(context, type, name, owner, info, null, null, null, resourcesProvider);
++    }
++
++    private static void open(
++        Context context,
++        int type,
++        String name,
++        TLObject owner,
++        TL_fragment.TL_collectibleInfo info,
++        String about,
++        String action,
++        Runnable onAction,
++        Theme.ResourcesProvider resourcesProvider
+     ) {
+         BottomSheet sheet = new BottomSheet(context, false, resourcesProvider);
+         sheet.fixNavigationBarKey(Theme.key_dialogBackground);
+@@ -89,27 +108,34 @@ public class FragmentUsernameBottomSheet {
+             ownerName = "";
+         }
+ 
+-        final String money = BillingController.getInstance().formatCurrency(info.amount, info.currency);
+-        final String crypto_money = BillingController.getInstance().formatCurrency(info.crypto_amount, info.crypto_currency);
++        final String money = info == null ? "" : BillingController.getInstance().formatCurrency(info.amount, info.currency);
++        final String crypto_money = info == null ? "" : BillingController.getInstance().formatCurrency(info.crypto_amount, info.crypto_currency);
+ 
+         String title;
+         String message;
+         String link;
+         if (type == TYPE_USERNAME) {
+             title = LocaleController.formatString(R.string.FragmentUsernameTitle, "@" + name);
+-            message = LocaleController.formatString(R.string.FragmentUsernameMessage, LocaleController.formatShortDateTime(info.purchase_date), crypto_money, TextUtils.isEmpty(money) ? "" : "(" + money + ")");
++            message = LocaleController.formatString(R.string.FragmentUsernameMessage, LocaleController.formatShortDateTime(info == null ? 0 : info.purchase_date), crypto_money, TextUtils.isEmpty(money) ? "" : "(" + money + ")");
+             link = MessagesController.getInstance(UserConfig.selectedAccount).linkPrefix + "/" + name;
++            if (info == null) link = "@" + name;
+         } else if (type == TYPE_PHONE) {
+-            title = LocaleController.formatString(R.string.FragmentPhoneTitle, PhoneFormat.getInstance().format("+" + name));
+-            message = LocaleController.formatString(R.string.FragmentPhoneMessage, LocaleController.formatShortDateTime(info.purchase_date), crypto_money, TextUtils.isEmpty(money) ? "" : "(" + money + ")");
+-            link = PhoneFormat.getInstance().format("+" + name);
++            title = LocaleController.formatString(R.string.FragmentPhoneTitle, info == null ? name : PhoneFormat.getInstance().format("+" + name));
++            message = LocaleController.formatString(R.string.FragmentPhoneMessage, LocaleController.formatShortDateTime(info == null ? 0 : info.purchase_date), crypto_money, TextUtils.isEmpty(money) ? "" : "(" + money + ")");
++            link = info == null ? name : PhoneFormat.getInstance().format("+" + name);
+         } else {
+             return;
+         }
++        if (info == null) {
++            message = about;
++        }
++        final String copied = link;
+ 
+-        Runnable copy = link != null ? () -> {
+-            AndroidUtilities.addToClipboard(link);
+-            if (type == TYPE_PHONE) {
++        Runnable copy = copied != null ? () -> {
++            AndroidUtilities.addToClipboard(copied);
++            if (info == null) {
++                BulletinFactory.of(sheet.getContainer(), resourcesProvider).createCopyBulletin(getString(R.string.TextCopied)).show();
++            } else if (type == TYPE_PHONE) {
+                 BulletinFactory.of(sheet.getContainer(), resourcesProvider).createCopyBulletin(getString(R.string.PhoneCopied)).show();
+             } else {
+                 BulletinFactory.of(sheet.getContainer(), resourcesProvider).createCopyLinkBulletin().show();
+@@ -163,13 +189,19 @@ public class FragmentUsernameBottomSheet {
+         ButtonWithCounterView button = new ButtonWithCounterView(context, resourcesProvider).setRound();
+         button.setText(getString(R.string.FragmentUsernameOpen), false);
+         button.setOnClickListener(v -> {
++            if (info == null) {
++                sheet.dismiss();
++                onAction.run();
++                return;
++            }
+             Browser.openUrl(context, info.url);
+         });
+-        layout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 6, 0, 6, 0));
++        if (action != null) button.setText(action, false);
++        if (info != null || action != null) layout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 6, 0, 6, 0));
+ 
+         if (copy != null) {
+             ButtonWithCounterView button2 = new ButtonWithCounterView(context, resourcesProvider).setRound().setNeutral();
+-            button2.setText(getString(type == TYPE_USERNAME ? R.string.FragmentUsernameCopy : R.string.FragmentPhoneCopy), false);
++            button2.setText(getString(info == null ? R.string.Copy : type == TYPE_USERNAME ? R.string.FragmentUsernameCopy : R.string.FragmentPhoneCopy), false);
+             button2.setOnClickListener(v -> {
+                 copy.run();
+                 sheet.dismiss();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
 index 4d611fb..906b6d9 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
@@ -3961,7 +4064,7 @@ index 446c95a..7dc3f67 100644
                          checkCell.setTextAndCheck(getString(R.string.PrivacyGiftsTypeUnique), selectedGiftUniqueValue, true);
                          checkCell.setCheckBoxIcon(!getUserConfig().isPremium() && selectedGiftUniqueValue ? R.drawable.permission_locked : 0);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
-index 9c844fe..d26dca1 100644
+index 9c844fe..b7e490b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 @@ -611,6 +611,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
@@ -4231,7 +4334,18 @@ index 9c844fe..d26dca1 100644
          nameTextView.setScrollNonFitText(true);
          nameTextView.setFocusable(true);
          nameTextView.setEllipsizeByGradient(true);
-@@ -7498,7 +7636,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -6060,9 +6198,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+             onlineTextView.setTranslationY(getOnlineTextViewTranslationYWithOffsets(lastOnlineTextViewY));
+         });
+         ratingView.setOnClickListener(this::showStarRatingBottomSheet);
+-        if (userInfo != null) {
+-            ratingView.set(userInfo.stars_rating);
+-        }
++        ratingView.set(astraRating());
+ 
+         avatarContainer2.addView(ratingView);
+ 
+@@ -7498,7 +7634,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          };
          TLRPC.User user = getMessagesController().getUser(userId);
          if (user != null) {
@@ -4240,13 +4354,16 @@ index 9c844fe..d26dca1 100644
          }
          if (emojiStatusGiftId != null) {
              popupLayout.setSelected(emojiStatusGiftId);
-@@ -7992,7 +8130,56 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -7992,7 +8128,68 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          presentFragment(fragment);
      }
  
 +    private void addAstraRows() {
 +        final TLRPC.User astraUser = userId != 0 ? getMessagesController().getUser(userId) : null;
 +        astraValues = astraUser != null && !astraUser.bot ? org.astragram.AstraMoney.profileRows(currentAccount, userId) : new ArrayList<>();
++        if (ratingView != null) {
++            ratingView.set(astraRating());
++        }
 +        for (int a = 0; a < astraValues.size() && a + 4 < astraRows.length; a++) {
 +            astraRows[a + 4] = rowCount++;
 +        }
@@ -4261,6 +4378,11 @@ index 9c844fe..d26dca1 100644
 +        return userInfo != null && userInfo.wallet_card != null ? userInfo.wallet_card : org.astragram.AstraMoney.walletCard(currentAccount, userId);
 +    }
 +
++    private TL_stars.Tl_starsRating astraRating() {
++        final TL_stars.Tl_starsRating real = userInfo == null ? null : userInfo.stars_rating;
++        return userId != 0 && userId == getUserConfig().getClientUserId() ? org.astragram.AstraMoney.shownRating(currentAccount, userId, userInfo) : real;
++    }
++
 +    private int astraRow(int position) {
 +        for (int a = 0; a < astraRows.length; a++) {
 +            if (position >= 0 && astraRows[a] == position) {
@@ -4272,7 +4394,11 @@ index 9c844fe..d26dca1 100644
 +
      private boolean processOnClickOrPress(final int position, final View view, final float x, final float y) {
 +        if (astraRow(position) >= 4) {
-+            if (org.astragram.AstraMoney.tapPlusRow(this, astraValues.get(astraRow(position) - 4))) {
++            if ("rating".equals(org.astragram.AstraMoney.kind(astraValues.get(astraRow(position) - 4)))) {
++                showStarRatingBottomSheet(null);
++                return true;
++            }
++            if (org.astragram.AstraMoney.tapPlusRow(this, userId, astraValues.get(astraRow(position) - 4))) {
 +                return true;
 +            }
 +            if (userId == getUserConfig().getClientUserId()) {
@@ -4297,7 +4423,25 @@ index 9c844fe..d26dca1 100644
          if (position == usernameRow || position == setUsernameRow) {
              final String username;
              final TLRPC.TL_username usernameObj;
-@@ -11566,6 +11753,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -10106,7 +10303,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+             if (uid == userId) {
+                 userInfo = (TLRPC.UserFull) args[1];
+                 if (ratingView != null) {
+-                    ratingView.set(userInfo.stars_rating);
++                    ratingView.set(astraRating());
+                 }
+                 if (storyView != null) {
+                     storyView.setStories(userInfo.stories);
+@@ -11402,7 +11599,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+     ) {
+         userInfo = value;
+         if (ratingView != null) {
+-            ratingView.set(userInfo.stars_rating);
++            ratingView.set(astraRating());
+         }
+         if (storyView != null) {
+             storyView.setStories(userInfo.stories);
+@@ -11566,6 +11763,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          locationRow = -1;
          channelInfoRow = -1;
          usernameRow = -1;
@@ -4305,7 +4449,7 @@ index 9c844fe..d26dca1 100644
          settingsTimerRow = -1;
          settingsKeyRow = -1;
          notificationsDividerRow = -1;
-@@ -11603,7 +11791,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11603,7 +11801,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          channelBalanceRow = -1;
          balanceDividerRow = -1;
          hasMusic = false;
@@ -4314,7 +4458,7 @@ index 9c844fe..d26dca1 100644
                  && (imageUpdater == null || myProfile);
  
          unblockRow = -1;
-@@ -11634,7 +11822,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11634,7 +11832,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          if (!hasMedia && userInfo != null && userInfo.bot_info != null) {
              hasMedia = userInfo.bot_info.has_preview_medias;
          }
@@ -4323,7 +4467,7 @@ index 9c844fe..d26dca1 100644
              hasMedia = true;
          }
          if (!hasMedia && chatInfo != null) {
-@@ -11762,6 +11950,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11762,6 +11960,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  if (user != null && username != null) {
                      usernameRow = rowCount++;
                  }
@@ -4331,7 +4475,7 @@ index 9c844fe..d26dca1 100644
                  if (userInfo != null) {
                      if (userInfo.birthday != null) {
                          birthdayRow = rowCount++;
-@@ -11925,6 +12114,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11925,6 +12124,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  if (ChatObject.isPublic(currentChat)) {
                      usernameRow = rowCount++;
                  }
@@ -4341,7 +4485,7 @@ index 9c844fe..d26dca1 100644
              }
              if (emptyRow < 0 && emptyRow2 < 0) {
                  if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
-@@ -12108,7 +12300,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12108,7 +12310,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              }
              musicView.setVisibility(hasMusic ? View.VISIBLE : View.GONE);
              if (hasBalance) {
@@ -4350,7 +4494,7 @@ index 9c844fe..d26dca1 100644
              }
              balanceView.setVisibility(hasBalance ? View.VISIBLE : View.GONE);
              musicView.invalidate();
-@@ -12344,10 +12536,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12344,10 +12546,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  photoBig = user.photo.photo_big;
              }
              avatarDrawable.setInfo(currentAccount, user);
@@ -4364,7 +4508,7 @@ index 9c844fe..d26dca1 100644
              if (peerColor == null) {
                  final int colorId = UserObject.getProfileColorId(user);
                  final MessagesController.PeerColors peerColors = MessagesController.getInstance(currentAccount).profilePeerColors;
-@@ -12356,8 +12549,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12356,8 +12559,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              if (wasPeerColor != peerColor) {
                  updatedPeerColor();
              }
@@ -4382,7 +4526,7 @@ index 9c844fe..d26dca1 100644
              }
              if (ratingView != null) {
                  ratingView.updateColors(peerColor);
-@@ -12445,6 +12646,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12445,6 +12656,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              hasCustomPhoto = user.photo != null && user.photo.personal;
              try {
                  newString = Emoji.replaceEmoji(newString, nameTextView.getPaint().getFontMetricsInt(), false);
@@ -4390,7 +4534,7 @@ index 9c844fe..d26dca1 100644
              } catch (Exception ignore) {
              }
              if (copyFromChatActivity) {
-@@ -13245,6 +13447,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -13245,6 +13457,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              }
          }
  
@@ -4406,7 +4550,7 @@ index 9c844fe..d26dca1 100644
          if (imageUpdater != null) {
              otherItem.addSubItem(set_as_main, R.drawable.msg_openprofile, LocaleController.getString(R.string.SetAsMain));
              otherItem.addSubItem(gallery_menu_save, R.drawable.msg_gallery, LocaleController.getString(R.string.SaveToGallery));
-@@ -14348,6 +14559,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -14348,6 +14569,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
  
                              containsGift = !myProfile && today && !getMessagesController().premiumPurchaseBlocked();
                          }
@@ -4420,7 +4564,7 @@ index 9c844fe..d26dca1 100644
                      } else if (position == phoneRow) {
                          String text;
                          TLRPC.User user = getMessagesController().getUser(userId);
-@@ -15212,7 +15430,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -15212,7 +15440,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                      position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                  return VIEW_TYPE_HEADER;
@@ -4429,7 +4573,7 @@ index 9c844fe..d26dca1 100644
                  return VIEW_TYPE_TEXT_DETAIL;
              } else if (position == usernameRow || position == setUsernameRow) {
                  return VIEW_TYPE_TEXT_DETAIL_MULTILINE;
-@@ -16586,6 +16804,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -16586,6 +16814,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              put(++pointer, userInfoRow, sparseIntArray);
              put(++pointer, channelInfoRow, sparseIntArray);
              put(++pointer, usernameRow, sparseIntArray);
@@ -4439,6 +4583,45 @@ index 9c844fe..d26dca1 100644
              put(++pointer, notificationsDividerRow, sparseIntArray);
              put(++pointer, reportDividerRow, sparseIntArray);
              put(++pointer, notificationsRow, sparseIntArray);
+@@ -17536,9 +17767,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+     private void showStarRatingBottomSheet(View ignoreView) {
+         final Context context = getContext();
+         final TLRPC.UserFull userFull = getUserInfo();
+-        if (userFull == null || userFull.stars_rating == null) {
++        final TL_stars.Tl_starsRating rating = org.astragram.AstraMoney.shownRating(currentAccount, userId, userFull);
++        if (rating == null) {
+             return;
+         }
++        final boolean astraRating = userFull == null || rating != userFull.stars_rating;
+ 
+         BottomSheet.Builder b = new BottomSheet.Builder(getContext());
+         Runnable dismiss = b.getDismissRunnable();
+@@ -17552,12 +17785,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         {
+             limitPreviewView = new LimitPreviewView(getContext(), R.drawable.filled_rating_crown, 0, 0, resourcesProvider);
+             limitPreviewView.setHideNegativeValues(getDialogId() != UserConfig.getInstance(currentAccount).getClientUserId());
+-            limitPreviewView.setStarRating(userFull.stars_rating);
++            limitPreviewView.setStarRating(rating);
+             limitPreviewView.setTranslationY(-dp(14));
+             linearLayout.addView(limitPreviewView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 20, 0, 10));
+         }
+ 
+-        if (userFull.stars_my_pending_rating != null) {
++        if (!astraRating && userFull.stars_my_pending_rating != null) {
+             final FrameLayout textLayout = new FrameLayout(context);
+             linearLayout.addView(textLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 40, -12, 40, 20));
+ 
+@@ -17659,7 +17892,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+ 
+         final TextView titleView2 = new TextView(context);
+         titleView2.setGravity(Gravity.CENTER);
+-        if (userFull.id == UserConfig.getInstance(currentAccount).getClientUserId()) {
++        if (astraRating && userId != getUserConfig().getClientUserId()) {
++            titleView2.setText(org.astragram.AstraMoney.ratingNote());
++        } else if (userId == UserConfig.getInstance(currentAccount).getClientUserId()) {
+             titleView2.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.StarRatingSelfDescription)));
+         } else {
+             titleView2.setText(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.StarRatingDescription, DialogObject.getName(getDialogId()))));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SecretMediaViewer.java b/TMessagesProj/src/main/java/org/telegram/ui/SecretMediaViewer.java
 index 5e211b7..c51c646 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SecretMediaViewer.java

@@ -170,7 +170,8 @@ public class AstraStudio {
             state.put("usersMeta", AstraBot.json("" + alice, AstraBot.json("" + GIFTS[0], AstraBot.json("u", look(21, "Ruby", "Amber")))));
             state.put("usersDate", AstraBot.json("" + alice, now - 5 * 86400));
             state.put("received", AstraBot.json("" + alice, new JSONArray().put(AstraBot.json("id", 12, "gift", "" + GIFTS[2], "from", SELF, "date", now - 1800, "text", "С днём рождения!", "back", true))));
-            AstraOwn.storeOthers(account, "profiles", AstraBot.json("" + alice, AstraBot.json("wallet", 12_300_000_000L, "stars", 1200)), new long[]{alice});
+            AstraOwn.storeOthers(account, "profiles", AstraBot.json("" + alice, AstraBot.json("wallet", 12_300_000_000L, "names", new JSONArray().put("alisa"))), new long[]{alice});
+            AstraOwn.storeOthers(account, "ratings", AstraBot.json("" + alice, 17), new long[]{alice});
             AstraOwn.noteGram(account, "sent", 2_000_000_000L, alice, "За билеты в кино");
             AstraOwn.noteGram(account, "received", 5_500_000_000L, 990000002L, null);
             AstraOwn.noteStars(account, "bought", 50, 0, "Football Bear");
@@ -306,7 +307,7 @@ public class AstraStudio {
             } else if (what.equals("settings")) {
                 AstraScreens.openSettings(last);
             } else if (what.equals("values")) {
-                AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo");
+                AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo", "usernames", new JSONArray().put("astra_star"), "phone", "+888 0123 4567");
                 seed(account);
             } else if (what.equals("stars")) {
                 last.presentFragment(new AstraStars());

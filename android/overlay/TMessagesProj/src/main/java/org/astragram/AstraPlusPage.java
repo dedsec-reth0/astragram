@@ -484,9 +484,9 @@ class AstraPlusPage extends AstraPage {
 
     private View top(Context context) {
         if (top == null) {
-            top = new LinearLayout(context);
+            top = bare(new LinearLayout(context));
             top.setOrientation(LinearLayout.VERTICAL);
-            top.setPadding(dp(16), dp(12), dp(16), dp(12));
+            top.setPadding(0, dp(12), 0, dp(12));
             card = new AstraPlusCard(context, currentAccount);
             top.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             year = new ButtonWithCounterView(context, getResourceProvider());

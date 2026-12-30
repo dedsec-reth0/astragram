@@ -4,19 +4,17 @@ import android.content.Context;
 import android.text.method.LinkMovementMethod;
 import android.util.TypedValue;
 import android.view.View;
-import android.widget.FrameLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.UItem;
 import org.telegram.ui.ActionBar.Theme;
 
 /** Shows a text, for reading and copying. */
-public class AstraTextActivity extends BaseFragment {
+public class AstraTextActivity extends AstraPage {
     private final CharSequence title;
     private CharSequence text;
     private TextView textView;
@@ -45,12 +43,23 @@ public class AstraTextActivity extends BaseFragment {
     }
 
     @Override
+    protected CharSequence getTitle() {
+        return title;
+    }
+
+    @Override
     public View createView(Context context) {
-        actionBar.setBackButtonDrawable(new BackDrawable(false));
-        actionBar.setTitle(title);
-        actionBar.setAllowOverlayTitle(true);
-        actionBar.createMenu().addItem(1, R.drawable.msg_copy);
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        textView = new TextView(context);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        textView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
+        textView.setTextIsSelectable(true);
+        textView.setMovementMethod(LinkMovementMethod.getInstance());
+        textView.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(14), AndroidUtilities.dp(20), AndroidUtilities.dp(16));
+        textView.setText(text);
+        super.createView(context);
+        simpleActionBar.createMenu().addItem(1, R.drawable.msg_copy);
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
@@ -60,19 +69,12 @@ public class AstraTextActivity extends BaseFragment {
                 }
             }
         });
-        FrameLayout layout = new FrameLayout(context);
-        layout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        ScrollView scroll = new ScrollView(context);
-        textView = new TextView(context);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        textView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
-        textView.setTextIsSelectable(true);
-        textView.setMovementMethod(LinkMovementMethod.getInstance());
-        textView.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(16), AndroidUtilities.dp(20), AndroidUtilities.dp(32) + AndroidUtilities.navigationBarHeight);
-        textView.setText(text);
-        scroll.addView(textView);
-        layout.addView(scroll, AstraUI.match());
-        return fragmentView = layout;
+        return fragmentView;
+    }
+
+    @Override
+    protected void rows() {
+        items.add(UItem.asCustom(1, textView));
+        footer(null);
     }
 }

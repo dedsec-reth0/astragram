@@ -9,43 +9,50 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.UItem;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Cells.TextCheckCell;
-import org.telegram.ui.Components.LayoutHelper;
 
 /** A bug report or an idea for the developer. The sender's account goes along only when they allow it. */
-class AstraFeedbackPage extends BaseFragment {
+class AstraFeedbackPage extends AstraPage {
     private static final int SEND = 1;
     private boolean idea;
     private boolean sending;
+    private boolean include;
     private EditText field;
-    private TextCheckCell include;
-    private TextView bugTab;
-    private TextView ideaTab;
 
     AstraFeedbackPage(boolean idea) {
         this.idea = idea;
     }
 
     @Override
+    protected CharSequence getTitle() {
+        return AstraStrings.t("Ошибки и идеи", "Bugs and Ideas");
+    }
+
+    @Override
     public View createView(Context context) {
-        actionBar.setBackButtonDrawable(new BackDrawable(false));
-        actionBar.setTitle(AstraStrings.t("Ошибки и идеи", "Bugs and Ideas"));
-        actionBar.createMenu().addItem(SEND, R.drawable.ic_ab_done).setContentDescription(AstraStrings.t("Отправить", "Send"));
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        field = new EditText(context);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        field.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        field.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText));
+        field.setBackground(null);
+        field.setGravity(Gravity.TOP | Gravity.LEFT);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3000)});
+        field.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(14), AndroidUtilities.dp(20), AndroidUtilities.dp(14));
+        field.setMinHeight(AndroidUtilities.dp(180));
+        super.createView(context);
+        simpleActionBar.createDoneButton(SEND, AstraStrings.t("Отправить", "Send"));
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
@@ -55,52 +62,37 @@ class AstraFeedbackPage extends BaseFragment {
                 }
             }
         });
-        LinearLayout layout = new LinearLayout(context);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
-        LinearLayout tabs = new LinearLayout(context);
-        bugTab = tab(context, tabs, AstraStrings.t("Ошибка", "Bug"), false);
-        ideaTab = tab(context, tabs, AstraStrings.t("Идея", "Idea"), true);
-        layout.addView(tabs, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, 16, 12, 16, 12));
-        field = new EditText(context);
-        field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        field.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        field.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText));
-        field.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        field.setGravity(Gravity.TOP | Gravity.LEFT);
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3000)});
-        field.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(14), AndroidUtilities.dp(20), AndroidUtilities.dp(14));
-        layout.addView(field, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 200));
-        include = new TextCheckCell(context);
-        include.setBackground(Theme.createSelectorWithBackgroundDrawable(Theme.getColor(Theme.key_windowBackgroundWhite), Theme.getColor(Theme.key_listSelector)));
-        include.setTextAndCheck(AstraStrings.t("Указать мой аккаунт для ответа", "Include my account for a reply"), false, false);
-        include.setOnClickListener(v -> include.setChecked(!include.isChecked()));
-        layout.addView(include, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
-        select(idea);
-        return fragmentView = layout;
+        return fragmentView;
     }
 
-    private TextView tab(Context context, LinearLayout tabs, String title, boolean value) {
-        TextView view = new TextView(context);
-        view.setText(title);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-        view.setTypeface(AndroidUtilities.bold());
-        view.setGravity(Gravity.CENTER);
-        view.setOnClickListener(v -> select(value));
-        tabs.addView(view, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f));
-        return view;
+    private void kind(int id, String title, boolean value) {
+        items.add(UItem.asRadio(id, title).setChecked(idea == value));
     }
 
-    private void select(boolean value) {
-        idea = value;
-        for (TextView view : new TextView[]{bugTab, ideaTab}) {
-            boolean selected = (view == ideaTab) == idea;
-            view.setTextColor(Theme.getColor(selected ? Theme.key_featuredStickers_buttonText : Theme.key_windowBackgroundWhiteGrayText));
-            view.setBackground(selected ? Theme.createRoundRectDrawable(AndroidUtilities.dp(10), Theme.getColor(Theme.key_featuredStickers_addButton)) : null);
-        }
+    @Override
+    protected void rows() {
+        header(AstraStrings.t("О чём", "About"));
+        kind(1, AstraStrings.t("Ошибка", "Bug"), false);
+        kind(2, AstraStrings.t("Идея", "Idea"), true);
+        footer(null);
         field.setHint(idea ? AstraStrings.t("Что добавить или улучшить в AstraGram?", "What should AstraGram add or improve?")
             : AstraStrings.t("Что случилось? Что вы делали перед этим и что ожидали увидеть?", "What happened? What did you do before, and what did you expect?"));
+        items.add(UItem.asCustom(3, field));
+        footer(null);
+        check(AstraStrings.t("Указать мой аккаунт для ответа", "Include my account for a reply"), include, () -> {
+            include = !include;
+            update();
+        });
+    }
+
+    @Override
+    protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == 1 || item.id == 2) {
+            idea = item.id == 2;
+            update();
+        } else {
+            super.onClick(item, view, position, x, y);
+        }
     }
 
     private void send() {
@@ -117,7 +109,7 @@ class AstraFeedbackPage extends BaseFragment {
             "os", "Android " + Build.VERSION.RELEASE, "device", Build.MANUFACTURER + " " + Build.MODEL);
         String token = "";
         TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
-        if (include.isChecked() && user != null && !AstraBot.isTest(currentAccount)) {
+        if (include && user != null && !AstraBot.isTest(currentAccount)) {
             try {
                 body.put("userId", user.id).put("name", UserObject.getUserName(user));
                 String username = UserObject.getPublicUsername(user);

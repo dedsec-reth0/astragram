@@ -216,6 +216,13 @@ public class AstraEffects {
         protected void rows() {
             if (preview == null) {
                 preview = preview(getContext());
+                preview.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, android.graphics.Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(16));
+                    }
+                });
+                preview.setClipToOutline(true);
             }
             items.add(UItem.asCustom(1, preview));
             footer(AstraStrings.t("Падают в чатах, поверх сообщений, и не мешают нажатиям. Наклоните или встряхните телефон, нажмите на экран: они это чувствуют. В режиме энергосбережения отключаются сами.", "They drift over the messages in chats and never get in the way of taps. Tilt or shake the phone, tap the screen: they feel it. Power saving pauses them."));
