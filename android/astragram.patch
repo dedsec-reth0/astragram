@@ -1444,7 +1444,7 @@ index 18d2273..b21a67b 100644
  
      /** The ADM for media playout (live stories, RTMP streams), whatever the config says. */
 diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
-index 56b762c..50a2fc5 100644
+index 56b762c..4f6c8b7 100644
 --- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 +++ b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 @@ -424,6 +424,10 @@ public class ConnectionsManager extends BaseController {
@@ -1471,6 +1471,14 @@ index 56b762c..50a2fc5 100644
                      Utilities.stageQueue.postRunnable(() -> {
                          if (onComplete != null) {
                              onComplete.run(finalResponse, finalError);
+@@ -647,6 +655,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public int getConnectionState() {
++        if (org.astragram.AstraStudio.isStudio(currentAccount)) return ConnectionStateConnected;
+         if (connectionState == ConnectionStateConnected && isUpdating) {
+             return ConnectionStateUpdating;
+         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
 index 6295e10..7494ff2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
@@ -6523,18 +6531,22 @@ index 8f71a1b..a7ba169 100644
                              .replace('_', ' ')
                              .replace('-', ' ')
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-index 3d18eed..5d5ab6c 100644
+index 3d18eed..3371f18 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-@@ -712,7 +712,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -712,9 +712,9 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
              setCardNumber(formatAddress(profileCard.address.toUpperCase(Locale.ROOT)));
          }
          setCardBalance(account, profileCard.balance);
 -        final CharSequence currency = GramWallet.getInstance(account).formatCurrency(profileCard.balance);
+-        if (!TextUtils.isEmpty(currency)) {
+-            usdBalanceView.setText(currency, false);
 +        final CharSequence currency = profileCard instanceof org.astragram.AstraMoney.Card ? null : GramWallet.getInstance(account).formatCurrency(profileCard.balance);
-         if (!TextUtils.isEmpty(currency)) {
-             usdBalanceView.setText(currency, false);
++        if (!TextUtils.isEmpty(currency) || profileCard instanceof org.astragram.AstraMoney.Card) {
++            usdBalanceView.setText(TextUtils.isEmpty(currency) ? "" : currency, false);
          }
+     }
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java
 index 98ec310..a2ef7a8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java

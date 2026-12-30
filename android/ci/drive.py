@@ -154,10 +154,10 @@ def alive():
 
 def revive():
     """The emulator's own process dies on some drawing: a new one goes on with the same app and data."""
-    if b'device' in adb('get-state', timeout=20):
+    if adb('get-state', timeout=20).strip() == b'device':
         return False
     log = open(OUT + '/emulator-%d.txt' % counter[0], 'w')
-    subprocess.Popen([os.environ.get('ANDROID_HOME', '/usr/local/lib/android/sdk') + '/emulator/emulator', '-port', '5554', '-avd', 'test', '-no-window', '-gpu', os.environ.get('GPU', 'swiftshader_indirect'),
+    subprocess.Popen([os.environ.get('ANDROID_HOME', '/usr/local/lib/android/sdk') + '/emulator/emulator', '-port', '5554', '-avd', 'test', '-no-window', '-gpu', os.environ.get('GPU', 'swangle_indirect'),
                       '-no-snapshot', '-noaudio', '-no-boot-anim'], stdout=log, stderr=log, start_new_session=True)
     for _ in range(60):
         time.sleep(5)
@@ -255,6 +255,12 @@ def login():
     shot('code')
     write(dc * 5)
     time.sleep(8)
+    for _ in range(2):
+        if find('Введите код|Enter code'):
+            for _ in range(5):
+                shell('input keyevent %d' % (7 + int(dc)))
+                time.sleep(0.4)
+            time.sleep(8)
     shot('after-code')
     if find('Имя|First name'):
         write('Test')
@@ -507,7 +513,7 @@ def gift_buying():
     time.sleep(3)
     save_texts('gift_buy')
     shot('gift_buy')
-    click('^(Отправить|Подарить|Send|Купить|Buy).*(50|⭐)', 6)
+    tap(540, 2245)
     time.sleep(5)
     shot('gift_bought')
     opened('chat:%d' % ALICE, 4)
@@ -525,10 +531,18 @@ def chat_cards():
     fresh()
     opened('cards', 3)
     opened('chat:%d' % ALICE, 6)
+    tap(1000, 2110)
+    time.sleep(3)
     save_texts('chat_cards')
     shot('chat_cards')
-    tap(700, 1500)
-    time.sleep(3)
+    shell('input swipe 540 900 540 1700 400')
+    time.sleep(2)
+    shot('chat_cards_up')
+    opened('chat:%d' % ALICE, 6)
+    n = find('За кофе|Перевод')
+    tap(n['x'], n['y']) if n else tap(540, 1300)
+    time.sleep(4)
+    save_texts('card_receipt')
 
 
 ONLINE = [('page:1022', 'shop_online', None, 1, 15), ('page:1021', 'streaks_online', None, 0), ('page:1023', 'tools_online', None, 0), ('page:7010', 'soundpad_online', None, 0),

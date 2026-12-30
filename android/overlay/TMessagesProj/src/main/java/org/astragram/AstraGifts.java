@@ -181,7 +181,7 @@ public class AstraGifts {
             if (row != null) {
                 Entry entry = new Entry();
                 entry.id = row.optLong("id");
-                entry.gift = row.optLong("gift");
+                entry.gift = AstraBot.big(row, "gift");
                 entry.from = row.optLong("from");
                 entry.date = row.optInt("date");
                 entry.text = row.optString("text");
@@ -315,10 +315,11 @@ public class AstraGifts {
         saved.date = entry.date;
         saved.unsaved = entry.hidden;
         saved.pinned_to_top = entry.pinned > 0;
-        saved.name_hidden = entry.anonymous || entry.id == 0;
-        if (entry.from != 0 && entry.from != owner) {
+        saved.name_hidden = entry.anonymous;
+        long from = entry.id == 0 ? owner : entry.from;
+        if (from != 0) {
             saved.from_id = new TLRPC.TL_peerUser();
-            saved.from_id.user_id = entry.from;
+            saved.from_id.user_id = from;
             saved.flags |= 2;
         }
         if (!TextUtils.isEmpty(entry.text)) {

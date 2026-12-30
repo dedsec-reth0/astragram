@@ -37,7 +37,7 @@ public class AstraStudio {
         return (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 || "ranchu".equals(android.os.Build.HARDWARE);
     }
 
-    static boolean isStudio(int account) {
+    public static boolean isStudio(int account) {
         long user = UserConfig.getInstance(account).getClientUserId();
         return user >= 990000000L && user < 990001000L;
     }

@@ -139,6 +139,15 @@ public class AstraBot {
         });
     }
 
+    /** A long that may come as text: optLong reads text as a double, which changes the last digits of a gift's id. */
+    static long big(JSONObject object, String key) {
+        try {
+            return Long.parseLong(object.optString(key, "0"));
+        } catch (NumberFormatException e) {
+            return object.optLong(key);
+        }
+    }
+
     static JSONObject json(Object... pairs) {
         JSONObject object = new JSONObject();
         try {

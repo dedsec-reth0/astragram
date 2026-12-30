@@ -42,7 +42,18 @@ public class AstraGiftSheet {
             return;
         }
         AstraGifts.Entry entry = AstraGifts.find(from.getCurrentAccount(), owner, ref);
-        AstraGifts.Saved saved = entry == null ? null : AstraGifts.saved(from.getCurrentAccount(), owner, entry);
+        if (entry != null && entry.look != null && AstraGiftCatalog.known(from.getCurrentAccount(), entry.gift) == null) {
+            AstraGiftCatalog.attributes(from.getCurrentAccount(), entry.gift, list -> show(from, owner, entry));
+        } else if (entry != null) {
+            show(from, owner, entry);
+        }
+    }
+
+    private static void show(BaseFragment from, long owner, AstraGifts.Entry entry) {
+        if (from.getParentActivity() == null) {
+            return;
+        }
+        AstraGifts.Saved saved = AstraGifts.saved(from.getCurrentAccount(), owner, entry);
         if (saved != null) {
             new StarGiftSheet(from.getParentActivity(), from.getCurrentAccount(), owner, from.getResourceProvider()).set(saved, null).show();
         }

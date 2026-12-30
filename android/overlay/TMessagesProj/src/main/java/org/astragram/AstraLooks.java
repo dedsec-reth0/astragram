@@ -47,7 +47,7 @@ public class AstraLooks {
                 }
                 looks.put(Long.parseLong(id), look);
                 if (look.has("status") && (look.optLong("statusUntil") == 0 || look.optLong("statusUntil") > AstraOwn.now())) {
-                    result.put(Long.parseLong(id), emoji(look.optLong("status")));
+                    result.put(Long.parseLong(id), emoji(AstraBot.big(look, "status")));
                 }
             }
         }
@@ -57,7 +57,7 @@ public class AstraLooks {
                 long id = UserConfig.getInstance(account).getClientUserId();
                 looks.put(id, look);
                 if (look.has("status") && (look.optLong("statusUntil") == 0 || look.optLong("statusUntil") > AstraOwn.now())) {
-                    result.put(id, emoji(look.optLong("status")));
+                    result.put(id, emoji(AstraBot.big(look, "status")));
                 }
             }
         }
@@ -86,7 +86,7 @@ public class AstraLooks {
     }
 
     private static TLRPC.EmojiStatus worn(int account, JSONObject worn) {
-        long id = worn.optLong("gift");
+        long id = AstraBot.big(worn, "gift");
         TL_stars.StarGift gift = AstraGiftCatalog.gift(account, id);
         if (gift == null || gift.sticker == null) {
             return null;
@@ -128,7 +128,7 @@ public class AstraLooks {
     /** nameColor, backgroundEmoji, profileColor or profileBackgroundEmoji of a Local Premium look; `value` without one. */
     public static long premium(TLRPC.User user, String key, long value) {
         JSONObject look = user == null ? null : premium.get(user.id);
-        return look != null && look.has(key) ? look.optLong(key) : value;
+        return look != null && look.has(key) ? AstraBot.big(look, key) : value;
     }
 
     // Names.
