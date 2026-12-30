@@ -63,6 +63,15 @@ public enum AstraGate {
             AstraGate.update()
             AstraGate.refresh()
         })
+        // The app under the screen may still open a field (the passcode), and the keyboard goes over every window.
+        let _ = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main, using: { _ in
+            guard let scene = AstraGate.window?.windowScene else {
+                return
+            }
+            for window in scene.windows where window !== AstraGate.window {
+                window.endEditing(true)
+            }
+        })
         let timer = SwiftSignalKit.Timer(timeout: 15.0 * 60.0, repeat: true, completion: {
             AstraGate.refresh()
         }, queue: Queue.mainQueue())
