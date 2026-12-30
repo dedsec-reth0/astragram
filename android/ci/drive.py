@@ -593,7 +593,9 @@ def craft(count, name, seconds):
         tap(540, 2245)
         time.sleep(2)
         shot(name + '_going')
-        time.sleep(seconds)
+        for i in range(seconds // 20):
+            time.sleep(20)
+            shot('%s_%d' % (name, i))
         save_texts(name + '_end')
     body.__name__ = name
     return body
@@ -641,7 +643,7 @@ def own_gifts_up():
 def gift_menu():
     """The menu of a held gift on the own profile."""
     own_gifts_up()
-    hold(200, 1500)
+    hold(200, 1780)
     time.sleep(3)
     save_texts('gift_menu')
     shot('gift_menu')
@@ -912,7 +914,7 @@ def run(part):
                 for each in MONEY + [gift_buying, profile_wallet, chat_cards]:
                     step(each)
             elif part == 'audit':
-                for each in AUDIT + [gift_menu, gift_collections, give_away, gram_by_link, stars_receipt, worn_gift, craft_picker, craft(3, 'craft_failed', 80), craft(4, 'craft_made', 80), hidden_number]:
+                for each in AUDIT + [gift_menu, gift_collections, give_away, gram_by_link, stars_receipt, worn_gift, craft_picker, craft(3, 'craft_failed', 160), craft(4, 'craft_made', 200), hidden_number]:
                     step(each)
             elif part == 'gate':
                 for each in GATES:

@@ -13,6 +13,7 @@ adb shell cmd locale set-app-locales org.astragram.messenger --locales ru-RU 2>/
 python3 android/ci/drive.py
 CODE=$?
 timeout 90 adb logcat -d > /tmp/logcat.txt
+grep -A25 'FATAL EXCEPTION' /tmp/logcat.txt | head -200 > /tmp/shots/fatal.txt
 grep -E 'FATAL EXCEPTION|AndroidRuntime|AstraGram|tombstoned|F DEBUG' -A3 /tmp/logcat.txt | head -400 > /tmp/shots/crashes.txt
 grep -A30 'FATAL EXCEPTION' /tmp/logcat.txt | head -90
 exit $CODE

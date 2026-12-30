@@ -89,7 +89,9 @@ public class AstraHttp {
     }
 
     private static HttpURLConnection open(String url, Map<String, String> headers, int timeout) throws Exception {
-        if (!url.startsWith("https://")) {
+        // The emulator's way to the computer it runs on, for the checks of a debug build only.
+        boolean local = url.startsWith("http://10.0.2.2:") && (org.telegram.messenger.ApplicationLoader.applicationContext.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (!url.startsWith("https://") && !local) {
             throw new IllegalArgumentException("only https");
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
