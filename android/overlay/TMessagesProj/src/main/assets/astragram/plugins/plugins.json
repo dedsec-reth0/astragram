@@ -1,0 +1,444 @@
+{
+ "format": "astragram-plugins",
+ "version": 1,
+ "revision": 1,
+ "categories": [
+  {
+   "id": "text",
+   "ru": "Текст",
+   "en": "Text"
+  },
+  {
+   "id": "tools",
+   "ru": "Инструменты",
+   "en": "Tools"
+  },
+  {
+   "id": "privacy",
+   "ru": "Приватность",
+   "en": "Privacy"
+  },
+  {
+   "id": "filters",
+   "ru": "Фильтры",
+   "en": "Filters"
+  },
+  {
+   "id": "fun",
+   "ru": "Развлечения",
+   "en": "Fun"
+  }
+ ],
+ "plugins": [
+  {
+   "id": "ad-filter",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "filters",
+   "permissions": [
+    "incoming"
+   ],
+   "name": {
+    "ru": "Антиспам",
+    "en": "Spam Filter"
+   },
+   "description": {
+    "ru": "Скрывает у вас явный спам в чатах: казино и ставки, «лёгкий заработок», раздачи криптовалют. Нужны сразу два признака, поэтому обычный разговор о казино не пропадёт.",
+    "en": "Hides obvious spam in your chats: casinos and betting, \"easy money\", crypto giveaways. It takes two signs at once, so ordinary talk about a casino stays."
+   },
+   "usage": {
+    "ru": [
+     "Включите, и он работает сам"
+    ],
+    "en": [
+     "Turn it on and it works by itself"
+    ]
+   },
+   "sha256": "439e59910e2fb8e00c9475fed5d412d16f356f092f5cab484aa29e1db2578874",
+   "source": "// @id             ad-filter\n// @name           Антиспам\n// @name:en        Spam Filter\n// @version        1.0\n// @author         AstraGram\n// @category       filters\n// @permissions    incoming\n// @description    Скрывает у вас явный спам в чатах: казино и ставки, «лёгкий заработок», раздачи криптовалют. Нужны сразу два признака, поэтому обычный разговор о казино не пропадёт.\n// @description:en Hides obvious spam in your chats: casinos and betting, \"easy money\", crypto giveaways. It takes two signs at once, so ordinary talk about a casino stays.\n// @usage          Включите, и он работает сам\n// @usage:en       Turn it on and it works by itself\n\nvar topics = [\n    /казино|букмекер|фриспин|1xbet|1win|casino|free ?spins/i,\n    /(л[её]гк|быстр|пассивн)[а-яё]{1,5} (заработ|доход|деньг)|доход от [0-9]|easy money|passive income/i,\n    /airdrop|раздач[а-яё]{1,3} (крипт|токен|usdt|btc|ton)|crypto giveaway/i\n]\nvar calls = [\n    /пиши(те)? (мне )?(в )?(лс|личк|личные|директ|\\+)|жми|переходи(те)? по|успей|промокод|регистрир/i,\n    /(dm|write|text|message) me|sign up|promo ?code|click|join now|hurry/i,\n    /https?:|[@][a-z0-9_]{4}|t[.]me/i\n]\n\nplugin.shouldHide = function (message) {\n    var text = message.text.slice(0, 4096)\n    var matches = function (pattern) { return pattern.test(text) }\n    return topics.some(matches) && calls.some(matches)\n}\n"
+  },
+  {
+   "id": "calculator",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "tools",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Калькулятор",
+    "en": "Calculator"
+   },
+   "description": {
+    "ru": "Считает пример и отправляет его вместе с ответом: + - * / ^ %, скобки.",
+    "en": "Works out an expression and sends it with the answer: + - * / ^ %, brackets."
+   },
+   "usage": {
+    "ru": [
+     ".calc (2+3)*4 → (2+3)*4 = 20"
+    ],
+    "en": [
+     ".calc (2+3)*4 → (2+3)*4 = 20"
+    ]
+   },
+   "sha256": "9a014ee05d7e78dbaaf40b46c6b85fafdfc57c8c05fc3bb20f2162f1b9ca2096",
+   "source": "// @id             calculator\n// @name           Калькулятор\n// @name:en        Calculator\n// @version        1.0\n// @author         AstraGram\n// @category       tools\n// @permissions    commands\n// @description    Считает пример и отправляет его вместе с ответом: + - * / ^ %, скобки.\n// @description:en Works out an expression and sends it with the answer: + - * / ^ %, brackets.\n// @usage          .calc (2+3)*4 → (2+3)*4 = 20\n\nfunction calculate(text) {\n    var position = 0\n    var depth = 0\n\n    function peek() {\n        return text.charAt(position)\n    }\n\n    function number() {\n        var match = /^[0-9]+(\\.[0-9]+)?/.exec(text.slice(position, position + 40))\n        if (!match) {\n            throw new Error(\"number\")\n        }\n        position += match[0].length\n        return parseFloat(match[0])\n    }\n\n    function atom() {\n        depth += 1\n        if (depth > 50) {\n            throw new Error(\"depth\")\n        }\n        var value\n        if (peek() === \"(\") {\n            position += 1\n            value = sum()\n            if (peek() !== \")\") {\n                throw new Error(\"bracket\")\n            }\n            position += 1\n        } else if (peek() === \"-\") {\n            position += 1\n            value = -power()\n        } else {\n            value = number()\n        }\n        depth -= 1\n        return value\n    }\n\n    function power() {\n        var base = atom()\n        if (peek() === \"^\") {\n            position += 1\n            depth += 1\n            if (depth > 50) {\n                throw new Error(\"depth\")\n            }\n            var result = Math.pow(base, power())\n            depth -= 1\n            return result\n        }\n        return base\n    }\n\n    function product() {\n        var value = power()\n        while (peek() === \"*\" || peek() === \"/\" || peek() === \"%\") {\n            var sign = peek()\n            position += 1\n            var next = power()\n            value = sign === \"*\" ? value * next : sign === \"/\" ? value / next : value % next\n        }\n        return value\n    }\n\n    function sum() {\n        var value = product()\n        while (peek() === \"+\" || peek() === \"-\") {\n            var sign = peek()\n            position += 1\n            var next = product()\n            value = sign === \"+\" ? value + next : value - next\n        }\n        return value\n    }\n\n    var result = sum()\n    if (position !== text.length || !isFinite(result)) {\n        throw new Error(\"rest\")\n    }\n    return parseFloat(result.toPrecision(12))\n}\n\nplugin.commands.calc = function (args) {\n    var text = args.replace(/\\s/g, \"\").replace(/,/g, \".\").replace(/×/g, \"*\").replace(/[÷:]/g, \"/\").replace(/−/g, \"-\")\n    try {\n        return args.trim() + \" = \" + String(calculate(text.slice(0, 500))).replace(\".\", args.indexOf(\",\") >= 0 ? \",\" : \".\")\n    } catch (error) {\n        astra.notify(\"Не получилось посчитать. Пример: .calc (2+3)*4\\n\\nCould not work it out. Example: .calc (2+3)*4\")\n        return null\n    }\n}\n"
+  },
+  {
+   "id": "clean-links",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "privacy",
+   "permissions": [
+    "outgoing"
+   ],
+   "name": {
+    "ru": "Чистые ссылки",
+    "en": "Clean Links"
+   },
+   "description": {
+    "ru": "Убирает из ссылок, которые вы отправляете, рекламные метки: utm, fbclid, gclid, igsh, метку «поделиться» YouTube и Spotify. Сама ссылка остаётся прежней.",
+    "en": "Removes tracking tags from the links you send: utm, fbclid, gclid, igsh, the YouTube and Spotify share tags. The link itself stays the same."
+   },
+   "usage": {
+    "ru": [
+     "site.com/page?utm_source=ads&id=5 → site.com/page?id=5"
+    ],
+    "en": [
+     "site.com/page?utm_source=ads&id=5 → site.com/page?id=5"
+    ]
+   },
+   "sha256": "959dba1a7e4a7bc21977bd2fd1b6cd1e1414ec1dee68b1ff8df0ba1bba307d82",
+   "source": "// @id             clean-links\n// @name           Чистые ссылки\n// @name:en        Clean Links\n// @version        1.0\n// @author         AstraGram\n// @category       privacy\n// @permissions    outgoing\n// @description    Убирает из ссылок, которые вы отправляете, рекламные метки: utm, fbclid, gclid, igsh, метку «поделиться» YouTube и Spotify. Сама ссылка остаётся прежней.\n// @description:en Removes tracking tags from the links you send: utm, fbclid, gclid, igsh, the YouTube and Spotify share tags. The link itself stays the same.\n// @usage          site.com/page?utm_source=ads&id=5 → site.com/page?id=5\n\nvar trackers = [\"fbclid\", \"gclid\", \"dclid\", \"yclid\", \"ysclid\", \"msclkid\", \"twclid\", \"ttclid\", \"igshid\", \"igsh\", \"mc_cid\", \"mc_eid\", \"_openstat\"]\n// \"si\" is a share tag only on these sites; elsewhere it may mean something.\nvar shareSites = [\"youtu.be\", \"youtube.com\", \"www.youtube.com\", \"m.youtube.com\", \"music.youtube.com\", \"open.spotify.com\"]\n\nfunction isTracker(parameter, site) {\n    var name = parameter.split(\"=\")[0].toLowerCase()\n    return name.indexOf(\"utm_\") === 0 || trackers.indexOf(name) >= 0 || (name === \"si\" && shareSites.indexOf(site) >= 0)\n}\n\nplugin.onOutgoing = function (text) {\n    return text.replace(/(https?:[/][/])([^\\s/?#]+)([^\\s?#]*)[?]([^\\s#]+)/gi, function (whole, scheme, site, path, query) {\n        var parameters = query.split(\"&\")\n        var kept = parameters.filter(function (parameter) { return !isTracker(parameter, site.toLowerCase()) })\n        if (kept.length === parameters.length) {\n            return whole\n        }\n        return scheme + site + path + (kept.length > 0 ? \"?\" + kept.join(\"&\") : \"\")\n    })\n}\n"
+  },
+  {
+   "id": "days",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "tools",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Сколько дней",
+    "en": "Day Counter"
+   },
+   "description": {
+    "ru": "Считает, сколько дней осталось до даты или прошло с неё, и отправляет ответ.",
+    "en": "Counts the days until a date, or since it, and sends the answer."
+   },
+   "usage": {
+    "ru": [
+     ".days 31.12.2030 → До 31.12.2030: 1470 дн."
+    ],
+    "en": [
+     ".until 31.12.2030 → Until 31.12.2030: 1470 days"
+    ]
+   },
+   "sha256": "ba4da69e51a7549e2b78bf44de1832c0389062ffbe810c71a036ea0c1f30575e",
+   "source": "// @id             days\n// @name           Сколько дней\n// @name:en        Day Counter\n// @version        1.0\n// @author         AstraGram\n// @category       tools\n// @permissions    commands\n// @description    Считает, сколько дней осталось до даты или прошло с неё, и отправляет ответ.\n// @description:en Counts the days until a date, or since it, and sends the answer.\n// @usage          .days 31.12.2030 → До 31.12.2030: 1470 дн.\n// @usage:en       .until 31.12.2030 → Until 31.12.2030: 1470 days\n\nfunction daysTo(text) {\n    var match = /^\\s*([0-9]{1,2})[.]([0-9]{1,2})[.]([0-9]{4})\\s*$/.exec(text)\n    if (!match) {\n        return null\n    }\n    var day = Number(match[1])\n    var month = Number(match[2])\n    var year = Number(match[3])\n    var date = new Date(Date.UTC(year, month - 1, day))\n    if (date.getUTCDate() !== day || date.getUTCMonth() !== month - 1) {\n        return null\n    }\n    var now = new Date()\n    return Math.round((date.getTime() - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000)\n}\n\nplugin.commands.days = function (args) {\n    var days = daysTo(args)\n    if (days === null) {\n        astra.notify(\"Напишите дату так: .days 31.12.2030\")\n        return null\n    }\n    return days >= 0 ? \"До \" + args.trim() + \": \" + days + \" дн.\" : \"С \" + args.trim() + \" прошло \" + -days + \" дн.\"\n}\n\nplugin.commands.until = function (args) {\n    var days = daysTo(args)\n    if (days === null) {\n        astra.notify(\"Write the date as .until 31.12.2030\")\n        return null\n    }\n    return days >= 0 ? \"Until \" + args.trim() + \": \" + days + \" days\" : \"Since \" + args.trim() + \": \" + -days + \" days\"\n}\n"
+  },
+  {
+   "id": "dice",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "fun",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Кубики и жребий",
+    "en": "Dice and Lots"
+   },
+   "description": {
+    "ru": "Кубики, монетка, случайный выбор и шар предсказаний. Результат случайный, но собеседник не может это проверить.",
+    "en": "Dice, a coin, a random pick and a magic ball. The result is random, but the other person cannot check that."
+   },
+   "usage": {
+    "ru": [
+     ".roll 2d6 → 🎲 2d6: 3 + 5 = 8",
+     ".coin → 🪙 Орёл",
+     ".pick пицца, суши → 👉 суши",
+     ".ball Сдам экзамен? → 🎱 Сдам экзамен? Скорее да"
+    ],
+    "en": [
+     ".roll 2d6 → 🎲 2d6: 3 + 5 = 8",
+     ".flipcoin → 🪙 Heads",
+     ".pick pizza, sushi → 👉 sushi"
+    ]
+   },
+   "sha256": "0eb009c31d6a48826490259e7f1bdb137658e1d6a3a25ca9cfb11d863bb29269",
+   "source": "// @id             dice\n// @name           Кубики и жребий\n// @name:en        Dice and Lots\n// @version        1.0\n// @author         AstraGram\n// @category       fun\n// @permissions    commands\n// @description    Кубики, монетка, случайный выбор и шар предсказаний. Результат случайный, но собеседник не может это проверить.\n// @description:en Dice, a coin, a random pick and a magic ball. The result is random, but the other person cannot check that.\n// @usage          .roll 2d6 → 🎲 2d6: 3 + 5 = 8\n// @usage          .coin → 🪙 Орёл\n// @usage          .pick пицца, суши → 👉 суши\n// @usage          .ball Сдам экзамен? → 🎱 Сдам экзамен? Скорее да\n// @usage:en       .roll 2d6 → 🎲 2d6: 3 + 5 = 8\n// @usage:en       .flipcoin → 🪙 Heads\n// @usage:en       .pick pizza, sushi → 👉 sushi\n\nfunction random(count) {\n    return Math.floor(Math.random() * count)\n}\n\nplugin.commands.roll = function (args) {\n    var match = /^\\s*([0-9]{0,2})[dд]([0-9]{1,4})\\s*$/i.exec(args) || [\"\", \"1\", \"6\"]\n    var count = Math.min(Math.max(Number(match[1] || \"1\"), 1), 20)\n    var sides = Math.max(Number(match[2]), 2)\n    var rolls = []\n    for (var index = 0; index < count; index += 1) {\n        rolls.push(random(sides) + 1)\n    }\n    var total = rolls.reduce(function (sum, roll) { return sum + roll }, 0)\n    return \"🎲 \" + count + \"d\" + sides + \": \" + (count > 1 ? rolls.join(\" + \") + \" = \" : \"\") + total\n}\n\nplugin.commands.coin = function () {\n    return \"🪙 \" + [\"Орёл\", \"Решка\"][random(2)]\n}\n\nplugin.commands.flipcoin = function () {\n    return \"🪙 \" + [\"Heads\", \"Tails\"][random(2)]\n}\n\nplugin.commands.pick = function (args) {\n    var options = args.split(\",\").map(function (option) { return option.trim() }).filter(function (option) { return option.length > 0 })\n    if (options.length < 2) {\n        astra.notify(\"Напишите варианты через запятую: .pick пицца, суши\\n\\nSeparate the options with commas: .pick pizza, sushi\")\n        return null\n    }\n    return \"👉 \" + options[random(options.length)]\n}\n\nplugin.commands.ball = function (args) {\n    var answers = [\"Да\", \"Нет\", \"Скорее да\", \"Скорее нет\", \"Спроси позже\", \"Без сомнений\", \"Даже не думай\", \"Звёзды говорят «да»\"]\n    return (\"🎱 \" + args.trim()).trim() + \" \" + answers[random(answers.length)]\n}\n"
+  },
+  {
+   "id": "emoji-codes",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "text",
+   "permissions": [
+    "commands",
+    "outgoing"
+   ],
+   "name": {
+    "ru": "Эмодзи по словам",
+    "en": "Emoji Codes"
+   },
+   "description": {
+    "ru": "Меняет слова в двоеточиях на эмодзи, когда вы отправляете сообщение. Остальной текст не трогает.",
+    "en": "Turns words between colons into emoji when you send a message. Leaves other text alone."
+   },
+   "usage": {
+    "ru": [
+     "Это :огонь: → Это 🔥",
+     ".emoji — список слов, его видите только вы"
+    ],
+    "en": [
+     "It's :fire: → It's 🔥",
+     ".emoji shows the list of words, only to you"
+    ]
+   },
+   "sha256": "40a1f2f97458c7f2845654bfbf4c59414026598f7536b9fb941ba5eb826b4d7a",
+   "source": "// @id             emoji-codes\n// @name           Эмодзи по словам\n// @name:en        Emoji Codes\n// @version        1.0\n// @author         AstraGram\n// @category       text\n// @permissions    commands outgoing\n// @description    Меняет слова в двоеточиях на эмодзи, когда вы отправляете сообщение. Остальной текст не трогает.\n// @description:en Turns words between colons into emoji when you send a message. Leaves other text alone.\n// @usage          Это :огонь: → Это 🔥\n// @usage          .emoji — список слов, его видите только вы\n// @usage:en       It's :fire: → It's 🔥\n// @usage:en       .emoji shows the list of words, only to you\n\nvar codes = {\n    \"огонь\": \"🔥\", \"fire\": \"🔥\",\n    \"сердце\": \"❤️\", \"heart\": \"❤️\",\n    \"смех\": \"😂\", \"joy\": \"😂\",\n    \"палец\": \"👍\", \"thumbsup\": \"👍\",\n    \"привет\": \"👋\", \"wave\": \"👋\",\n    \"праздник\": \"🎉\", \"tada\": \"🎉\",\n    \"глаза\": \"👀\", \"eyes\": \"👀\",\n    \"слёзы\": \"😭\", \"sob\": \"😭\",\n    \"думаю\": \"🤔\", \"thinking\": \"🤔\",\n    \"спасибо\": \"🙏\", \"pray\": \"🙏\",\n    \"сто\": \"💯\", \"100\": \"💯\",\n    \"ракета\": \"🚀\", \"rocket\": \"🚀\",\n    \"череп\": \"💀\", \"skull\": \"💀\",\n    \"звезда\": \"⭐️\", \"star\": \"⭐️\",\n    \"да\": \"✅\", \"check\": \"✅\",\n    \"нет\": \"❌\", \"x\": \"❌\",\n    \"кофе\": \"☕️\", \"coffee\": \"☕️\",\n    \"сон\": \"😴\", \"sleeping\": \"😴\"\n}\n\nplugin.onOutgoing = function (text) {\n    return text.replace(/:([a-zа-яё0-9]{1,12}):/gi, function (whole, word, offset) {\n        // \"10:100:20\" is a time or a score, not an emoji.\n        if (/[0-9]/.test(text.charAt(offset - 1)) || /[0-9]/.test(text.charAt(offset + whole.length))) {\n            return whole\n        }\n        var key = word.toLowerCase()\n        return Object.keys(codes).indexOf(key) < 0 ? whole : codes[key]\n    })\n}\n\nplugin.commands.emoji = function () {\n    astra.notify(Object.keys(codes).map(function (word) { return codes[word] + \" :\" + word + \":\" }).join(\"\\n\"))\n    return null\n}\n"
+  },
+  {
+   "id": "faces",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "fun",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Каомодзи",
+    "en": "Text Faces"
+   },
+   "description": {
+    "ru": "Рожицы из символов. Можно дописать текст перед рожицей.",
+    "en": "Faces made of characters. Text after the command goes before the face."
+   },
+   "usage": {
+    "ru": [
+     ".shrug → ¯\\_(ツ)_/¯",
+     ".table → (╯°□°)╯︵ ┻━┻",
+     ".unflip, .lenny, .bear, .cry, .hug, .sparkle"
+    ],
+    "en": [
+     ".shrug → ¯\\_(ツ)_/¯",
+     ".table → (╯°□°)╯︵ ┻━┻",
+     ".unflip, .lenny, .bear, .cry, .hug, .sparkle"
+    ]
+   },
+   "sha256": "1efa813e708e618e1fabe847e2c0b3e89fd10bf66c1d4052e5f4e429475dcb79",
+   "source": "// @id             faces\n// @name           Каомодзи\n// @name:en        Text Faces\n// @version        1.0\n// @author         AstraGram\n// @category       fun\n// @permissions    commands\n// @description    Рожицы из символов. Можно дописать текст перед рожицей.\n// @description:en Faces made of characters. Text after the command goes before the face.\n// @usage          .shrug → ¯\\_(ツ)_/¯\n// @usage          .table → (╯°□°)╯︵ ┻━┻\n// @usage          .unflip, .lenny, .bear, .cry, .hug, .sparkle\n\nvar faces = {\n    shrug: \"¯\\\\_(ツ)_/¯\",\n    table: \"(╯°□°)╯︵ ┻━┻\",\n    unflip: \"┬─┬ ノ( ゜-゜ノ)\",\n    lenny: \"( ͡° ͜ʖ ͡°)\",\n    bear: \"ʕ•ᴥ•ʔ\",\n    cry: \"(╥﹏╥)\",\n    hug: \"(づ｡◕‿‿◕｡)づ\",\n    sparkle: \"(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧\"\n}\n\nObject.keys(faces).forEach(function (name) {\n    plugin.commands[name] = function (args) {\n        return (args.trim() + \" \" + faces[name]).trim()\n    }\n})\n"
+  },
+  {
+   "id": "fancy-text",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "text",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Красивый текст",
+    "en": "Fancy Text"
+   },
+   "description": {
+    "ru": "Буквы в кружках, широкие, вверх ногами. Кружки и перевороты — для латиницы.",
+    "en": "Letters in circles, wide or upside down. Circles and flips are for Latin letters."
+   },
+   "usage": {
+    "ru": [
+     ".bubble hello → ⓗⓔⓛⓛⓞ",
+     ".wide привет → п р и в е т",
+     ".flip hello → ollǝɥ"
+    ],
+    "en": [
+     ".bubble hello → ⓗⓔⓛⓛⓞ",
+     ".wide привет → п р и в е т",
+     ".flip hello → ollǝɥ"
+    ]
+   },
+   "sha256": "14cbbc90e9bc0054e56868dbf7c9193f8d2a04f159ac6299796b703c7cea75f1",
+   "source": "// @id             fancy-text\n// @name           Красивый текст\n// @name:en        Fancy Text\n// @version        1.0\n// @author         AstraGram\n// @category       text\n// @permissions    commands\n// @description    Буквы в кружках, широкие, вверх ногами. Кружки и перевороты — для латиницы.\n// @description:en Letters in circles, wide or upside down. Circles and flips are for Latin letters.\n// @usage          .bubble hello → ⓗⓔⓛⓛⓞ\n// @usage          .wide привет → п р и в е т\n// @usage          .flip hello → ollǝɥ\n\nvar plain = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\"\nvar bubble = \"ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙⓚⓛⓜⓝⓞⓟⓠⓡⓢⓣⓤⓥⓦⓧⓨⓩⒶⒷⒸⒹⒺⒻⒼⒽⒾⒿⓀⓁⓂⓃⓄⓅⓆⓇⓈⓉⓊⓋⓌⓍⓎⓏ\"\nvar flipFrom = \"abcdefghijklmnopqrstuvwxyz.,!?'\"\nvar flipTo = \"ɐqɔpǝɟƃɥᴉɾʞlɯuodbɹsʇnʌʍxʎz˙'¡¿,\"\n\nfunction replaceLetters(text, from, to) {\n    return Array.from(text).map(function (letter) {\n        var index = from.indexOf(letter)\n        return index < 0 ? letter : to[index]\n    })\n}\n\nplugin.commands.bubble = function (args) {\n    return replaceLetters(args, plain, bubble).join(\"\")\n}\n\nplugin.commands.wide = function (args) {\n    return Array.from(args).join(\" \")\n}\n\nplugin.commands.flip = function (args) {\n    return replaceLetters(args.toLowerCase(), flipFrom, flipTo).reverse().join(\"\")\n}\n"
+  },
+  {
+   "id": "layout-fix",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "text",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Другая раскладка",
+    "en": "Layout Fixer"
+   },
+   "description": {
+    "ru": "Исправляет текст, набранный не в той раскладке.",
+    "en": "Fixes text typed in the wrong keyboard layout (English and Russian)."
+   },
+   "usage": {
+    "ru": [
+     ".layout ghbdtn → привет",
+     ".layout руддщ → hello"
+    ],
+    "en": [
+     ".layout ghbdtn → привет",
+     ".layout руддщ → hello"
+    ]
+   },
+   "sha256": "3b59b875bf514bc1d030f7c2fcdeff50c82421afa43ad29a3ffb33bc2f9b776e",
+   "source": "// @id             layout-fix\n// @name           Другая раскладка\n// @name:en        Layout Fixer\n// @version        1.0\n// @author         AstraGram\n// @category       text\n// @permissions    commands\n// @description    Исправляет текст, набранный не в той раскладке.\n// @description:en Fixes text typed in the wrong keyboard layout (English and Russian).\n// @usage          .layout ghbdtn → привет\n// @usage          .layout руддщ → hello\n\nvar english = \"`qwertyuiop[]asdfghjkl;'zxcvbnm,.~QWERTYUIOP{}ASDFGHJKL:\\\"ZXCVBNM<>\"\nvar russian = \"ёйцукенгшщзхъфывапролджэячсмитьбюЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ\"\n\nplugin.commands.layout = function (args) {\n    var isRussian = /[а-яё]/i.test(args)\n    var from = isRussian ? russian : english\n    var to = isRussian ? english : russian\n    return args.split(\"\").map(function (letter) {\n        var index = from.indexOf(letter)\n        return index < 0 ? letter : to[index]\n    }).join(\"\")\n}\n"
+  },
+  {
+   "id": "morse",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "fun",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Азбука Морзе",
+    "en": "Morse Code"
+   },
+   "description": {
+    "ru": "Переводит текст в азбуку Морзе и обратно, русский и английский.",
+    "en": "Turns text into Morse code and back, English and Russian."
+   },
+   "usage": {
+    "ru": [
+     ".morse sos → ... --- ...",
+     ".unmorse ... --- ... — расшифровка, её видите только вы"
+    ],
+    "en": [
+     ".morse sos → ... --- ...",
+     ".unmorse ... --- ... shows the text, only to you"
+    ]
+   },
+   "sha256": "9cf54737e2802aab8631ffb767b7ac9be1e953a4b17e7599efd996109906b1c3",
+   "source": "// @id             morse\n// @name           Азбука Морзе\n// @name:en        Morse Code\n// @version        1.0\n// @author         AstraGram\n// @category       fun\n// @permissions    commands\n// @description    Переводит текст в азбуку Морзе и обратно, русский и английский.\n// @description:en Turns text into Morse code and back, English and Russian.\n// @usage          .morse sos → ... --- ...\n// @usage          .unmorse ... --- ... — расшифровка, её видите только вы\n// @usage:en       .morse sos → ... --- ...\n// @usage:en       .unmorse ... --- ... shows the text, only to you\n\nvar latin = {\n    a: \".-\", b: \"-...\", c: \"-.-.\", d: \"-..\", e: \".\", f: \"..-.\", g: \"--.\", h: \"....\", i: \"..\", j: \".---\", k: \"-.-\", l: \".-..\", m: \"--\",\n    n: \"-.\", o: \"---\", p: \".--.\", q: \"--.-\", r: \".-.\", s: \"...\", t: \"-\", u: \"..-\", v: \"...-\", w: \".--\", x: \"-..-\", y: \"-.--\", z: \"--..\",\n    \"0\": \"-----\", \"1\": \".----\", \"2\": \"..---\", \"3\": \"...--\", \"4\": \"....-\", \"5\": \".....\", \"6\": \"-....\", \"7\": \"--...\", \"8\": \"---..\", \"9\": \"----.\",\n    \"?\": \"..--..\", \"!\": \"-.-.--\", \",\": \"--..--\", \".\": \".-.-.-\"\n}\nvar cyrillic = {\n    \"а\": \".-\", \"б\": \"-...\", \"в\": \".--\", \"г\": \"--.\", \"д\": \"-..\", \"е\": \".\", \"ё\": \".\", \"ж\": \"...-\", \"з\": \"--..\", \"и\": \"..\", \"й\": \".---\",\n    \"к\": \"-.-\", \"л\": \".-..\", \"м\": \"--\", \"н\": \"-.\", \"о\": \"---\", \"п\": \".--.\", \"р\": \".-.\", \"с\": \"...\", \"т\": \"-\", \"у\": \"..-\", \"ф\": \"..-.\",\n    \"х\": \"....\", \"ц\": \"-.-.\", \"ч\": \"---.\", \"ш\": \"----\", \"щ\": \"--.-\", \"ъ\": \"--.--\", \"ы\": \"-.--\", \"ь\": \"-..-\", \"э\": \"..-..\", \"ю\": \"..--\", \"я\": \".-.-\"\n}\n\nfunction encode(letter) {\n    var alphabet = Object.keys(latin).indexOf(letter) >= 0 ? latin : cyrillic\n    return Object.keys(alphabet).indexOf(letter) >= 0 ? alphabet[letter] : \"\"\n}\n\nfunction decode(code, alphabet) {\n    return code.split(\"/\").map(function (word) {\n        return word.trim().split(/\\s+/).map(function (sign) {\n            var letter = Object.keys(alphabet).filter(function (key) { return alphabet[key] === sign })[0]\n            return letter || (alphabet === cyrillic && decodeSign(sign)) || \"?\"\n        }).join(\"\")\n    }).join(\" \")\n}\n\n// Digits and punctuation are the same in both alphabets.\nfunction decodeSign(sign) {\n    return Object.keys(latin).filter(function (key) { return latin[key] === sign && !/[a-z]/.test(key) })[0]\n}\n\nplugin.commands.morse = function (args) {\n    return args.trim().toLowerCase().split(/\\s+/).map(function (word) {\n        return Array.from(word).map(encode).filter(function (sign) { return sign.length > 0 }).join(\" \")\n    }).filter(function (word) { return word.length > 0 }).join(\" / \")\n}\n\nplugin.commands.unmorse = function (args) {\n    var code = args.replace(/[—–]/g, \"--\").replace(/…/g, \"...\").slice(0, 1000)\n    astra.notify(\"EN: \" + decode(code, latin) + \"\\nRU: \" + decode(code, cyrillic))\n    return null\n}\n"
+  },
+  {
+   "id": "todo",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "tools",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Список дел",
+    "en": "Checklist"
+   },
+   "description": {
+    "ru": "Делает из слов через запятую аккуратный список.",
+    "en": "Turns words separated by commas into a neat list."
+   },
+   "usage": {
+    "ru": [
+     ".todo молоко, хлеб, сыр → ☐ молоко ☐ хлеб ☐ сыр (каждый пункт с новой строки)",
+     ".list раз, два → 1. раз 2. два"
+    ],
+    "en": [
+     ".todo milk, bread → ☐ milk ☐ bread (each on its own line)",
+     ".list one, two → 1. one 2. two"
+    ]
+   },
+   "sha256": "0ab00ee24356423b1e114816a22576915490b039ddc07b51639999ce48bb0a06",
+   "source": "// @id             todo\n// @name           Список дел\n// @name:en        Checklist\n// @version        1.0\n// @author         AstraGram\n// @category       tools\n// @permissions    commands\n// @description    Делает из слов через запятую аккуратный список.\n// @description:en Turns words separated by commas into a neat list.\n// @usage          .todo молоко, хлеб, сыр → ☐ молоко ☐ хлеб ☐ сыр (каждый пункт с новой строки)\n// @usage          .list раз, два → 1. раз 2. два\n// @usage:en       .todo milk, bread → ☐ milk ☐ bread (each on its own line)\n// @usage:en       .list one, two → 1. one 2. two\n\nfunction items(args) {\n    return args.split(/[,\\n]/).map(function (item) { return item.trim() }).filter(function (item) { return item.length > 0 })\n}\n\nplugin.commands.todo = function (args) {\n    return items(args).map(function (item) { return \"☐ \" + item }).join(\"\\n\")\n}\n\nplugin.commands.list = function (args) {\n    return items(args).map(function (item, index) { return (index + 1) + \". \" + item }).join(\"\\n\")\n}\n"
+  },
+  {
+   "id": "typograph",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "text",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Типограф",
+    "en": "Typographer"
+   },
+   "description": {
+    "ru": "Ставит кавычки «ёлочки», длинное тире и многоточие, убирает лишние пробелы.",
+    "en": "Sets proper quotes, em dashes and ellipses and removes extra spaces."
+   },
+   "usage": {
+    "ru": [
+     ".typo Он сказал: \"да\" - и ушёл... → Он сказал: «да» — и ушёл…"
+    ],
+    "en": [
+     ".typo Он сказал: \"да\" - и ушёл... → Он сказал: «да» — и ушёл…"
+    ]
+   },
+   "sha256": "bc7392f37de5215995c4d506c0b97147c8ec2954f4cb261120610a0886d49fc1",
+   "source": "// @id             typograph\n// @name           Типограф\n// @name:en        Typographer\n// @version        1.0\n// @author         AstraGram\n// @category       text\n// @permissions    commands\n// @description    Ставит кавычки «ёлочки», длинное тире и многоточие, убирает лишние пробелы.\n// @description:en Sets proper quotes, em dashes and ellipses and removes extra spaces.\n// @usage          .typo Он сказал: \"да\" - и ушёл... → Он сказал: «да» — и ушёл…\n\nplugin.commands.typo = function (args) {\n    var isRussian = /[а-яё]/i.test(args)\n    return args\n        .replace(/[ \\t]+/g, \" \")\n        .replace(/ ([,.!?;:])/g, \"$1\")\n        .replace(/\\.{3}/g, \"…\")\n        .replace(/(^|\\n| )(?:-|--) /g, \"$1— \")\n        .replace(/\"([^\"\\n]*)\"/g, isRussian ? \"«$1»\" : \"“$1”\")\n        .trim()\n}\n"
+  },
+  {
+   "id": "units",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "tools",
+   "permissions": [
+    "commands"
+   ],
+   "name": {
+    "ru": "Конвертер величин",
+    "en": "Unit Converter"
+   },
+   "description": {
+    "ru": "Переводит километры, мили, килограммы, фунты, градусы и другие единицы. Без интернета, поэтому валют нет.",
+    "en": "Converts kilometres, miles, kilograms, pounds, degrees and more. Works offline, so no currencies."
+   },
+   "usage": {
+    "ru": [
+     ".conv 10 km mi → 10 km = 6.21 mi",
+     ".conv 25 c f → 25 °C = 77 °F",
+     ".conv 5 фунт кг → 5 фунт = 2.27 кг"
+    ],
+    "en": [
+     ".conv 10 km mi → 10 km = 6.21 mi",
+     ".conv 25 c f → 25 °C = 77 °F",
+     ".conv 5 фунт кг → 5 фунт = 2.27 кг"
+    ]
+   },
+   "sha256": "a1ccd529c6e3481e0183d18fcf31e7a5d43f4590f9553c75b75912e6f89df394",
+   "source": "// @id             units\n// @name           Конвертер величин\n// @name:en        Unit Converter\n// @version        1.0\n// @author         AstraGram\n// @category       tools\n// @permissions    commands\n// @description    Переводит километры, мили, килограммы, фунты, градусы и другие единицы. Без интернета, поэтому валют нет.\n// @description:en Converts kilometres, miles, kilograms, pounds, degrees and more. Works offline, so no currencies.\n// @usage          .conv 10 km mi → 10 km = 6.21 mi\n// @usage          .conv 25 c f → 25 °C = 77 °F\n// @usage          .conv 5 фунт кг → 5 фунт = 2.27 кг\n\n// The size of each unit in the base unit of its kind.\nvar kinds = [\n    { \"mm\": 0.001, \"мм\": 0.001, \"cm\": 0.01, \"см\": 0.01, \"m\": 1, \"м\": 1, \"km\": 1000, \"км\": 1000, \"in\": 0.0254, \"дюйм\": 0.0254, \"ft\": 0.3048, \"фут\": 0.3048, \"yd\": 0.9144, \"ярд\": 0.9144, \"mi\": 1609.344, \"миля\": 1609.344 },\n    { \"g\": 0.001, \"г\": 0.001, \"kg\": 1, \"кг\": 1, \"t\": 1000, \"т\": 1000, \"oz\": 0.028349523125, \"унция\": 0.028349523125, \"lb\": 0.45359237, \"фунт\": 0.45359237 },\n    { \"ml\": 0.001, \"мл\": 0.001, \"l\": 1, \"л\": 1, \"gal\": 3.785411784, \"галлон\": 3.785411784 },\n    { \"kmh\": 1, \"кмч\": 1, \"ms\": 3.6, \"мс\": 3.6, \"mph\": 1.609344, \"милич\": 1.609344 },\n    { \"mb\": 1, \"мб\": 1, \"gb\": 1000, \"гб\": 1000, \"tb\": 1000000, \"тб\": 1000000 }\n]\nvar degrees = { \"c\": \"C\", \"с\": \"C\", \"f\": \"F\", \"ф\": \"F\", \"k\": \"K\", \"к\": \"K\" }\n\nfunction has(object, key) {\n    return Object.keys(object).indexOf(key) >= 0\n}\n\nfunction convert(value, from, to) {\n    if (has(degrees, from) && has(degrees, to)) {\n        var scale = degrees[from]\n        var celsius = scale === \"C\" ? value : scale === \"F\" ? (value - 32) / 1.8 : value - 273.15\n        var target = degrees[to]\n        return target === \"C\" ? celsius : target === \"F\" ? celsius * 1.8 + 32 : celsius + 273.15\n    }\n    for (var index = 0; index < kinds.length; index += 1) {\n        if (has(kinds[index], from) && has(kinds[index], to)) {\n            return value * kinds[index][from] / kinds[index][to]\n        }\n    }\n    return null\n}\n\nfunction label(unit) {\n    return has(degrees, unit) ? (degrees[unit] === \"K\" ? \"K\" : \"°\" + degrees[unit]) : unit\n}\n\nplugin.commands.conv = function (args) {\n    var parts = args.toLowerCase().replace(/[/]/g, \"\").trim().split(/\\s+/)\n    var value = parts.length === 3 && /^-?[0-9]{1,15}([.,][0-9]{1,10})?$/.test(parts[0]) ? parseFloat(parts[0].replace(\",\", \".\")) : null\n    var result = value === null ? null : convert(value, parts[1], parts[2])\n    if (result === null) {\n        astra.notify(\"Пример: .conv 10 km mi\\n\\nДлина: мм см м км дюйм фут ярд миля\\nВес: г кг т унция фунт\\nОбъём: мл л галлон\\nСкорость: км/ч м/с mph\\nДанные: мб гб тб\\nТемпература: c f k\")\n        return null\n    }\n    var rounded = Math.abs(result) >= 0.01 || result === 0 ? Math.round(result * 100) / 100 : parseFloat(result.toPrecision(3))\n    return parts[0] + \" \" + label(parts[1]) + \" = \" + rounded + \" \" + label(parts[2])\n}\n"
+  },
+  {
+   "id": "word-mute",
+   "version": "1.0",
+   "author": "AstraGram",
+   "category": "filters",
+   "permissions": [
+    "commands",
+    "incoming"
+   ],
+   "name": {
+    "ru": "Стоп-слова",
+    "en": "Word Mute"
+   },
+   "description": {
+    "ru": "Скрывает у вас чужие сообщения с выбранными словами. Команды никому не отправляются. Уже открытый чат обновится, когда вы зайдёте в него снова.",
+    "en": "Hides other people's messages with the words you choose, only for you. The commands are not sent to anyone. A chat that is already open updates when you enter it again."
+   },
+   "usage": {
+    "ru": [
+     ".mute спойлер — скрывать сообщения с этим словом",
+     ".unmute спойлер — снова показывать",
+     ".mutes — ваш список"
+    ],
+    "en": [
+     ".mute spoiler hides messages with this word",
+     ".unmute spoiler shows them again",
+     ".mutes shows your list"
+    ]
+   },
+   "sha256": "4651b7593f63ec9952a4774f64298417066aa2b6a6ea029b2cddf726bbdb9c39",
+   "source": "// @id             word-mute\n// @name           Стоп-слова\n// @name:en        Word Mute\n// @version        1.0\n// @author         AstraGram\n// @category       filters\n// @permissions    commands incoming\n// @description    Скрывает у вас чужие сообщения с выбранными словами. Команды никому не отправляются. Уже открытый чат обновится, когда вы зайдёте в него снова.\n// @description:en Hides other people's messages with the words you choose, only for you. The commands are not sent to anyone. A chat that is already open updates when you enter it again.\n// @usage          .mute спойлер — скрывать сообщения с этим словом\n// @usage          .unmute спойлер — снова показывать\n// @usage          .mutes — ваш список\n// @usage:en       .mute spoiler hides messages with this word\n// @usage:en       .unmute spoiler shows them again\n// @usage:en       .mutes shows your list\n\nfunction words() {\n    return astra.storage.get(\"words\") || []\n}\n\nfunction showList() {\n    var list = words()\n    astra.notify(list.length > 0 ? \"Скрываются сообщения со словами / Hidden words:\\n\" + list.join(\"\\n\") : \"Список пуст / The list is empty\")\n}\n\nplugin.commands.mute = function (args) {\n    var word = args.trim().toLowerCase().slice(0, 100)\n    var list = words()\n    if (word.length > 0 && list.indexOf(word) < 0 && list.length < 200) {\n        list.push(word)\n        astra.storage.set(\"words\", list)\n    }\n    showList()\n    return null\n}\n\nplugin.commands.unmute = function (args) {\n    var word = args.trim().toLowerCase()\n    astra.storage.set(\"words\", words().filter(function (item) { return item !== word }))\n    showList()\n    return null\n}\n\nplugin.commands.mutes = function () {\n    showList()\n    return null\n}\n\nplugin.shouldHide = function (message) {\n    var text = message.text.toLowerCase()\n    return words().some(function (word) { return text.indexOf(word) >= 0 })\n}\n"
+  }
+ ],
+ "revoked": {}
+}

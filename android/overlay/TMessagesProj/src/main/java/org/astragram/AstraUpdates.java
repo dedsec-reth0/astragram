@@ -1,0 +1,177 @@
+package org.astragram;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+
+import androidx.core.content.FileProvider;
+
+import org.json.JSONObject;
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLog;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.LaunchActivity;
+
+import java.io.File;
+
+/**
+ * New versions, from a file on AstraGram's GitHub page. The APK is downloaded and handed to Android's own installer,
+ * which installs it only when it is signed with the same key.
+ */
+public class AstraUpdates {
+    private static final String RELEASES = "https://github.com/dedsec-reth0/astragram/releases/download/";
+    private static final String SOURCE = RELEASES + "android/update.json";
+    private static final long INTERVAL = 12 * 60 * 60 * 1000L;
+
+    private static boolean downloading;
+
+    private static class Update {
+        int build;
+        String version;
+        String url;
+        String notes;
+    }
+
+    private interface Callback {
+        void run(Update update, boolean failed);
+    }
+
+    private static void fetch(Callback callback) {
+        AstraHttp.get(SOURCE, null, (code, body) -> {
+            if (code == 404) { // nothing published yet
+                callback.run(null, false);
+                return;
+            }
+            Update update = null;
+            try {
+                JSONObject json = code == 200 ? new JSONObject(body) : null;
+                if (json != null) {
+                    update = new Update();
+                    update.build = json.getInt("build");
+                    update.version = json.getString("version");
+                    update.url = json.getString("url");
+                    update.notes = json.optString(AstraStrings.ru() ? "notes_ru" : "notes_en", "");
+                    if (!update.url.startsWith(RELEASES) || !update.url.endsWith(".apk")) {
+                        update = null;
+                    }
+                }
+            } catch (Throwable e) {
+                FileLog.e(e);
+                update = null;
+            }
+            callback.run(update, update == null);
+        });
+    }
+
+    /** At launch and on a return to the app, at most twice a day. */
+    public static void check() {
+        long now = System.currentTimeMillis();
+        if (!AstraConfig.checkForUpdates || Math.abs(now - AstraConfig.prefs().getLong("updateCheckTime", 0)) < INTERVAL) {
+            return;
+        }
+        fetch((update, failed) -> {
+            if (failed) {
+                return;
+            }
+            // Only after a check that worked: without a network the next launch checks again.
+            AstraConfig.prefs().edit().putLong("updateCheckTime", now).apply();
+            if (update != null && update.build > AstraVersion.CODE && update.build != AstraConfig.prefs().getInt("updateSkipped", 0)) {
+                show(LaunchActivity.instance, update, true);
+            }
+        });
+    }
+
+    static void checkNow(BaseFragment fragment) {
+        fetch((update, failed) -> {
+            if (update != null && update.build > AstraVersion.CODE) {
+                show(fragment.getParentActivity(), update, false);
+            } else {
+                AstraUI.toast(fragment, failed
+                    ? AstraStrings.t("Не удалось проверить обновления. Проверьте подключение к интернету.", "Could not check for updates. Check your connection.")
+                    : AstraStrings.t("У вас последняя версия AstraGram", "You have the latest AstraGram"));
+            }
+        });
+    }
+
+    private static void show(Activity activity, Update update, boolean allowSkip) {
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        String text = AstraStrings.t("Версия ", "Version ") + update.version + AstraStrings.t(". Данные и вход сохранятся.", ". Your data and login are kept.");
+        if (!update.notes.isEmpty()) {
+            text += "\n\n" + update.notes;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+            .setTitle(AstraStrings.t("Доступно обновление AstraGram", "AstraGram Update Available"))
+            .setMessage(text)
+            .setPositiveButton(AstraStrings.t("Обновить", "Update"), (d, which) -> download(activity, update))
+            .setNegativeButton(AstraStrings.t("Позже", "Later"), null);
+        if (allowSkip) {
+            builder.setNeutralButton(AstraStrings.t("Пропустить", "Skip"), (d, which) -> AstraConfig.prefs().edit().putInt("updateSkipped", update.build).apply());
+        }
+        builder.show();
+    }
+
+    private static void download(Activity activity, Update update) {
+        if (downloading) {
+            return;
+        }
+        downloading = true;
+        File folder = new File(ApplicationLoader.applicationContext.getCacheDir(), "updates");
+        File[] old = folder.listFiles();
+        if (old != null) {
+            for (File file : old) {
+                file.delete();
+            }
+        }
+        folder.mkdirs();
+        AlertDialog progress = new AlertDialog(activity, AlertDialog.ALERT_TYPE_LOADING);
+        progress.setMessage(AstraStrings.t("Загрузка…", "Downloading…"));
+        progress.show();
+        AstraHttp.download(update.url, new File(folder, "AstraGram-" + update.build + ".apk"),
+            (loaded, total) -> progress.setProgress(total > 0 ? (int) (loaded * 100 / total) : 0),
+            file -> {
+                downloading = false;
+                try {
+                    progress.dismiss();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+                if (file == null) {
+                    AstraUI.toast(AstraStrings.t("Обновление не загрузилось. Попробуйте ещё раз.", "The update did not download. Try again."));
+                } else {
+                    install(activity, file);
+                }
+            });
+    }
+
+    private static void install(Activity activity, File file) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+                AstraUI.confirm(activity, AstraStrings.t("Разрешите установку", "Allow Installing"),
+                    AstraStrings.t("Включите для AstraGram «Разрешить установку из этого источника», вернитесь и нажмите «Установить».", "Turn on Allow from This Source for AstraGram, come back and tap Install."),
+                    AstraStrings.t("Открыть", "Open"), false, () -> {
+                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
+                        AstraUI.confirm(activity, "AstraGram", AstraStrings.t("Обновление загружено.", "The update is downloaded."), AstraStrings.t("Установить", "Install"), false, () -> launch(activity, file));
+                    });
+                return;
+            }
+            launch(activity, file);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private static void launch(Activity activity, File file) {
+        try {
+            Uri uri = FileProvider.getUriForFile(activity, ApplicationLoader.getApplicationId() + ".provider", file);
+            activity.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+}
