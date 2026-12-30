@@ -90,7 +90,7 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
         // AstraGram: one's own balance opens its card, as on the usual profile; its button opens Money.
         if peer.id == context.account.peerId, let balance = AstraOwnProfile.values(accountPeerId: peer.id).wallet {
             let showsMark = AstraOwnProfile.showsMark(isOwn: true)
-            let visual = PeerWalletScreen.AstraVisual(balance: balance, name: showsMark ? AstraOwnProfile.mark : "", text: showsMark ? AstraStrings(environment.presentationData.strings).visualWalletNotice : "", gifts: nil)
+            let visual = PeerWalletScreen.AstraVisual(balance: balance, name: showsMark ? AstraOwnProfile.mark : "", text: showsMark ? AstraStrings(environment.presentationData.strings).visualWalletNotice : "", placed: astraCardPlacedGifts(context: context, peerId: peer.id))
             environment.push(PeerWalletScreen(context: context, updatedPresentationData: environment.updatedPresentationData, peer: peer, card: nil, astraVisual: visual, sourceView: sourceView, sendMoney: { peerWalletScreen in
                 peerWalletScreen.openScreen(astraMoneyController(context: context))
             }))

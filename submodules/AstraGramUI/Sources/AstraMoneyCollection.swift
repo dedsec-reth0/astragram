@@ -85,33 +85,15 @@ func astraOwnMoneyGifts(context: AccountContext) -> Signal<[AstraMoneyGift], NoE
 
 // MARK: - The gifts on the card
 
-/// A gift put on the Money screen's card, relative to the card's size. Only on this device.
-struct AstraCardGift: Codable, Equatable {
-    let ref: String
-    var x: Double
-    var y: Double
-    var angle: Double
-    var scale: Double
-    /// The card is in this gift's color; one gift at most.
-    var isColor: Bool
-}
-
 enum AstraCardGifts {
-    /// As many as Telegram's wallet takes.
-    static let limit = 10
-    static let scales: ClosedRange<Double> = WalletContext.CardSticker.minimumScale ... WalletContext.CardSticker.maximumScale
+    static let limit = AstraCardGift.limit
+    static let scales = AstraCardGift.scales
 
     private static let changed = ValuePromise<Int>(0, ignoreRepeated: false)
-
-    private static func key(_ accountPeerId: EnginePeer.Id) -> String {
-        return "astragram.moneyCardGifts.\(accountPeerId.toInt64())"
-    }
+    private static var revision = 0
 
     static func list(accountPeerId: EnginePeer.Id) -> [AstraCardGift] {
-        guard let data = UserDefaults.standard.data(forKey: AstraCardGifts.key(accountPeerId)) else {
-            return []
-        }
-        return (try? JSONDecoder().decode([AstraCardGift].self, from: data)) ?? []
+        return AstraOwnProfile.cardGifts(accountPeerId: accountPeerId)
     }
 
     static func signal(accountPeerId: EnginePeer.Id) -> Signal<[AstraCardGift], NoError> {
@@ -122,11 +104,17 @@ enum AstraCardGifts {
         |> distinctUntilChanged
     }
 
-    static func set(_ gifts: [AstraCardGift], accountPeerId: EnginePeer.Id) {
-        if let data = try? JSONEncoder().encode(gifts) {
-            UserDefaults.standard.set(data, forKey: AstraCardGifts.key(accountPeerId))
-        }
+    /// Keeps the card on this device and, once the user is done moving, sends it for the others who see the balance.
+    static func set(_ gifts: [AstraCardGift], context: AccountContext) {
+        AstraOwnProfile.setCardGifts(gifts, accountPeerId: context.account.peerId)
         AstraCardGifts.changed.set(0)
+        AstraCardGifts.revision += 1
+        let revision = AstraCardGifts.revision
+        Queue.mainQueue().after(2.0, {
+            if revision == AstraCardGifts.revision {
+                AstraVisualGifts.sendProfile(context: context)
+            }
+        })
     }
 
     /// The list with the gift on the card (on a free place), or nil when the card is full.
@@ -143,13 +131,14 @@ enum AstraCardGifts {
             return nil
         }
         // Clear of the balance, the QR code, the name and the link; the later places are for a full card.
-        let places: [(x: Double, y: Double)] = [(0.50, 0.64), (0.80, 0.18), (0.28, 0.64), (0.62, 0.85), (0.12, 0.64), (0.39, 0.64), (0.78, 0.88), (0.64, 0.20), (0.20, 0.64), (0.50, 0.22)]
+        let row = AstraCardGift.rowY
+        let places: [(x: Double, y: Double)] = [(0.50, row), (0.80, 0.18), (0.28, row), (0.62, 0.85), (0.12, row), (0.39, row), (0.78, 0.85), (0.64, 0.20), (0.20, row), (0.50, 0.22)]
         func distance(_ place: (x: Double, y: Double)) -> Double {
             return gifts.map { hypot($0.x - place.x, ($0.y - place.y) * 220.0 / 370.0) }.min() ?? 1.0
         }
-        let best = places.first(where: { distance($0) > 0.18 }) ?? places.max(by: { distance($0) < distance($1) }) ?? (0.5, 0.64)
+        let best = places.first(where: { distance($0) > 0.18 }) ?? places.max(by: { distance($0) < distance($1) }) ?? (0.5, row)
         let angle = gifts.count % 2 == 0 ? 0.14 : -0.12
-        gifts.append(AstraCardGift(ref: ref, x: best.x, y: best.y, angle: angle, scale: 0.9, isColor: isColor))
+        gifts.append(AstraCardGift(ref: ref, x: best.x, y: best.y, angle: angle, scale: AstraCardGift.newScale, isColor: isColor))
         return gifts
     }
 
@@ -160,6 +149,56 @@ enum AstraCardGifts {
             return gift
         }
     }
+}
+
+/// The gifts on `peerId`'s balance card as their owner placed them, for the card a profile opens. Nil: another person's app
+/// does not tell yet.
+public func astraCardPlacedGifts(context: AccountContext, peerId: EnginePeer.Id) -> Signal<[AstraPlacedGift]?, NoError> {
+    let accountPeerId = context.account.peerId
+    if peerId == accountPeerId {
+        return combineLatest(astraOwnMoneyGifts(context: context), AstraCardGifts.signal(accountPeerId: accountPeerId))
+        |> map { gifts, placed -> [AstraPlacedGift]? in
+            return placed.compactMap { place in
+                return gifts.first(where: { $0.ref == place.ref })?.unique.map { AstraPlacedGift(place: place, gift: $0) }
+            }
+        }
+        |> distinctUntilChanged
+    }
+    return combineLatest(
+        AstraVisualGifts.entriesSignal(accountPeerId: accountPeerId, peerId: peerId),
+        Signal<Void, NoError>.single(Void()) |> then(AstraOwnProfile.changes)
+    )
+    |> mapToSignal { entries, _ -> Signal<[AstraPlacedGift]?, NoError> in
+        guard let card = AstraOwnProfile.drawn(peerId: peerId, accountPeerId: accountPeerId).card else {
+            return .single(nil)
+        }
+        let found = card.compactMap { place -> (place: AstraCardGift, gift: Int64, look: AstraUniqueLook)? in
+            guard let entry = entries.first(where: { $0.ref == place.ref }), !entry.meta.isHidden, let look = entry.meta.unique else {
+                return nil
+            }
+            return (place, entry.gift, look)
+        }
+        if found.isEmpty {
+            return .single([])
+        }
+        return combineLatest(
+            AstraGiftCatalog.gifts(context: context),
+            AstraVisualGifts.attributes(context: context, giftIds: Set(found.map { $0.gift }))
+        )
+        |> map { catalog, attributes -> [AstraPlacedGift]? in
+            var gifts: [Int64: StarGift.Gift] = [:]
+            for case let .generic(gift) in catalog ?? [] {
+                gifts[gift.id] = gift
+            }
+            return found.compactMap { item -> AstraPlacedGift? in
+                guard let gift = gifts[item.gift], let unique = AstraVisualGifts.uniqueGift(gift: gift, look: item.look, attributes: attributes[item.gift] ?? [], ownerPeerId: peerId) else {
+                    return nil
+                }
+                return AstraPlacedGift(place: item.place, gift: unique)
+            }
+        }
+    }
+    |> distinctUntilChanged
 }
 
 /// "Apply Color" and "Add to Card" of a gift, as Telegram's wallet has them.
@@ -174,7 +213,7 @@ private func astraCardMenuItems(context: AccountContext, ref: String) -> [Contex
             astraToast(context: context, strings.moneyCardFull(AstraCardGifts.limit))
             return
         }
-        AstraCardGifts.set(gifts, accountPeerId: accountPeerId)
+        AstraCardGifts.set(gifts, context: context)
         AstraHaptics.success()
     }
 
@@ -184,7 +223,7 @@ private func astraCardMenuItems(context: AccountContext, ref: String) -> [Contex
         }, action: { _, f in
             f(.default)
             if isColor {
-                AstraCardGifts.set(AstraCardGifts.withoutColor(AstraCardGifts.list(accountPeerId: accountPeerId)), accountPeerId: accountPeerId)
+                AstraCardGifts.set(AstraCardGifts.withoutColor(AstraCardGifts.list(accountPeerId: accountPeerId)), context: context)
             } else {
                 add(isColor: true)
             }
@@ -194,7 +233,7 @@ private func astraCardMenuItems(context: AccountContext, ref: String) -> [Contex
         }, action: { _, f in
             f(.default)
             if current != nil {
-                AstraCardGifts.set(AstraCardGifts.list(accountPeerId: accountPeerId).filter { $0.ref != ref }, accountPeerId: accountPeerId)
+                AstraCardGifts.set(AstraCardGifts.list(accountPeerId: accountPeerId).filter { $0.ref != ref }, context: context)
             } else {
                 add(isColor: false)
             }
@@ -453,7 +492,7 @@ final class AstraMoneyCardGifts: NSObject, UIGestureRecognizerDelegate {
         let accountPeerId = context.account.peerId
         AstraCardGifts.set(AstraCardGifts.list(accountPeerId: accountPeerId).map { gift in
             return self.placed.first(where: { $0.ref == gift.ref }) ?? gift
-        }, accountPeerId: accountPeerId)
+        }, context: context)
     }
 
     private func begin(_ recognizer: UIGestureRecognizer) {

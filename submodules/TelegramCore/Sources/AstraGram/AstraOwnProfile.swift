@@ -127,6 +127,73 @@ public struct AstraOwnProfileValues: Codable, Equatable {
     }
 }
 
+/// A gift put on the play balance's card, relative to the card's size.
+public struct AstraCardGift: Codable, Equatable {
+    /// How the server names the gift on its owner's profile.
+    public let ref: String
+    public var x: Double
+    public var y: Double
+    public var angle: Double
+    public var scale: Double
+    /// The card is in this gift's color; one gift at most.
+    public var isColor: Bool
+
+    public init(ref: String, x: Double, y: Double, angle: Double, scale: Double, isColor: Bool) {
+        self.ref = ref
+        self.x = x
+        self.y = y
+        self.angle = angle
+        self.scale = scale
+        self.isColor = isColor
+    }
+
+    /// As many as Telegram's wallet takes.
+    public static let limit = 10
+    /// The sizes Telegram's wallet lets a gift have on its card.
+    public static let scales: ClosedRange<Double> = 32.0 / 83.4 ... 1.1
+
+    /// A server's list, down to what the app would have let its owner set.
+    static func valid(_ gifts: [AstraCardGift]) -> [AstraCardGift] {
+        var refs = Set<String>()
+        var hasColor = false
+        return Array(gifts.filter { gift in
+            return (0.0 ... 1.0).contains(gift.x) && (0.0 ... 1.0).contains(gift.y) && gift.angle.isFinite && gift.scale > 0.0 && gift.scale.isFinite && refs.insert(gift.ref).inserted
+        }.prefix(AstraCardGift.limit)).map { gift in
+            var gift = gift
+            gift.scale = min(AstraCardGift.scales.upperBound, max(AstraCardGift.scales.lowerBound, gift.scale))
+            gift.isColor = gift.isColor && !hasColor
+            hasColor = hasColor || gift.isColor
+            return gift
+        }
+    }
+
+    /// 1.0.133 put a gift under the balance too large: a tall one touched the amount. One left there is moved clear of it.
+    static func clearOfBalance(_ gift: AstraCardGift) -> AstraCardGift {
+        guard gift.y == 0.64, gift.scale == 0.9 else {
+            return gift
+        }
+        var gift = gift
+        gift.y = AstraCardGift.rowY
+        gift.scale = AstraCardGift.newScale
+        return gift
+    }
+
+    /// The middle of the room between the balance and the name, and the size that fits there.
+    public static let rowY = 0.67
+    public static let newScale = 0.75
+}
+
+/// A gift on somebody's card with the gift itself.
+public struct AstraPlacedGift: Equatable {
+    public let place: AstraCardGift
+    public let gift: StarGift.UniqueGift
+
+    public init(place: AstraCardGift, gift: StarGift.UniqueGift) {
+        self.place = place
+        self.gift = gift
+    }
+}
+
 /// What a person drew on their own profile, as other AstraGram users get it from the server. Always shown as visual.
 public struct AstraSharedProfile: Codable, Equatable {
     public var wallet: Int64?
@@ -137,14 +204,17 @@ public struct AstraSharedProfile: Codable, Equatable {
     public var tag: String?
     /// The sign in place of the check mark (`AstraCheckStyle.rawValue`); nil without one.
     public var checkStyle: String?
+    /// The gifts on the wallet's card, only beside a wallet; nil from an app that does not tell (before 1.0.135).
+    public var card: [AstraCardGift]?
 
-    public init(wallet: Int64? = nil, isChecked: Bool = false, usernames: [String] = [], awards: [String: Int64] = [:], tag: String? = nil, checkStyle: String? = nil) {
+    public init(wallet: Int64? = nil, isChecked: Bool = false, usernames: [String] = [], awards: [String: Int64] = [:], tag: String? = nil, checkStyle: String? = nil, card: [AstraCardGift]? = nil) {
         self.wallet = wallet
         self.isChecked = isChecked
         self.checkStyle = isChecked ? checkStyle : nil
         self.usernames = usernames
         self.awards = awards.isEmpty ? nil : awards
         self.tag = tag
+        self.card = wallet != nil ? card : nil
     }
 
     public var isEmpty: Bool {
@@ -367,11 +437,32 @@ public enum AstraOwnProfile {
     /// What the server should be told; nil: nothing (this device never drew anything others see); an empty one: it was
     /// taken off.
     public static func profileToSend(accountPeerId: PeerId) -> AstraSharedProfile? {
-        let profile = AstraOwnProfile.values(accountPeerId: accountPeerId).shared
+        var profile = AstraOwnProfile.values(accountPeerId: accountPeerId).shared
+        if profile.wallet != nil {
+            profile.card = AstraOwnProfile.cardGifts(accountPeerId: accountPeerId)
+        }
         if !profile.isEmpty || UserDefaults.standard.bool(forKey: AstraOwnProfile.profileSentKey(accountPeerId)) {
             return profile
         }
         return nil
+    }
+
+    private static func cardGiftsKey(_ accountPeerId: PeerId) -> String {
+        return "astragram.moneyCardGifts.\(accountPeerId.toInt64())"
+    }
+
+    /// The gifts the user put on the own balance's card.
+    public static func cardGifts(accountPeerId: PeerId) -> [AstraCardGift] {
+        guard let data = UserDefaults.standard.data(forKey: AstraOwnProfile.cardGiftsKey(accountPeerId)), let gifts = try? JSONDecoder().decode([AstraCardGift].self, from: data) else {
+            return []
+        }
+        return gifts.map(AstraCardGift.clearOfBalance)
+    }
+
+    public static func setCardGifts(_ gifts: [AstraCardGift], accountPeerId: PeerId) {
+        if let data = try? JSONEncoder().encode(gifts) {
+            UserDefaults.standard.set(data, forKey: AstraOwnProfile.cardGiftsKey(accountPeerId))
+        }
     }
 
     /// The server took `profile`: one taken off is not sent again.
@@ -431,6 +522,7 @@ public enum AstraOwnProfile {
         profile.awards = awards.isEmpty ? nil : awards
         profile.tag = profile.tag.flatMap { AstraOwnProfile.parseTag($0) }
         profile.checkStyle = profile.isChecked ? profile.checkStyle.flatMap { AstraCheckStyle(rawValue: $0)?.rawValue } : nil
+        profile.card = profile.wallet != nil ? profile.card.map(AstraCardGift.valid) : nil
         return profile.isEmpty ? nil : profile
     }
 

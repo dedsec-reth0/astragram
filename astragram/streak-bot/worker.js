@@ -894,10 +894,27 @@ const MAX_CUSTOM_AWARD = 9999;
 const MAX_CUSTOM_TAG = 16;
 // The badges an app offers in place of the check mark (AstraCheckStyle in AstraOwnProfile.swift).
 const CHECK_STYLES = ['star', 'crown', 'heart', 'bolt', 'flame', 'diamond', 'moon', 'music'];
+const MAX_CARD_GIFTS = 10;
+// The gifts on the wallet's card, by their ref on the profile, in parts of the card's size; one may give it its color.
+const cardGifts = (v) => {
+  const out = [];
+  for (const g of v.slice(0, MAX_CARD_GIFTS)) {
+    if (!g || typeof g !== 'object' || typeof g.ref !== 'string' || !/^[or][0-9]{1,20}$/.test(g.ref) || out.some((o) => o.ref === g.ref)) continue;
+    const { x, y, angle, scale } = g;
+    if (![x, y, angle, scale].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1 || Math.abs(angle) > 1000 || scale < 0.3 || scale > 1.2) continue;
+    const round = (n) => Math.round(n * 10000) / 10000;
+    out.push({ ref: g.ref, x: round(x), y: round(y), angle: round(angle), scale: round(scale), color: g.color === true && !out.some((o) => o.color) });
+  }
+  return out;
+};
 const customProfile = (v) => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
-  if (typeof v.wallet === 'string' && /^[1-9][0-9]{0,17}$/.test(v.wallet)) out.wallet = v.wallet;
+  if (typeof v.wallet === 'string' && /^[1-9][0-9]{0,17}$/.test(v.wallet)) {
+    out.wallet = v.wallet;
+    // An empty list says that the owner put nothing there; no list, that their app does not tell.
+    if (Array.isArray(v.card)) out.card = cardGifts(v.card);
+  }
   if (v.check === true) {
     out.check = true;
     if (CHECK_STYLES.includes(v.style)) out.style = v.style;
@@ -1205,7 +1222,7 @@ async function handleGifts(request, env) {
       await env.DB.prepare('INSERT INTO custom_rating (tg_id, level, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at').bind(owner.tg_id, level, t).run();
     }
   }
-  // What else the account drew on its own profile ({wallet, check, names}); null takes it all off.
+  // What else the account drew on its own profile ({wallet, card, check, names}); null takes it all off.
   if (body.profile !== undefined) {
     const profile = customProfile(body.profile);
     if (profile === null) {
