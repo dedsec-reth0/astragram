@@ -214,6 +214,34 @@ final class AstraOwnProfileTests: XCTestCase {
         XCTAssertTrue(AstraOwnProfile.drawn(peerId: self.peer(5), accountPeerId: account).isEmpty)
     }
 
+    func testCardGifts() {
+        let account = self.peer(987654327)
+        func gift(_ ref: String, x: Double = 0.5, y: Double = 0.3, scale: Double = 0.75, isColor: Bool = false) -> AstraCardGift {
+            return AstraCardGift(ref: ref, x: x, y: y, angle: 0.1, scale: scale, isColor: isColor)
+        }
+        defer {
+            AstraOwnProfile.setOthersProfiles([:], accountPeerId: account)
+            AstraOwnProfile.update(accountPeerId: account, { $0 = AstraOwnProfileValues() })
+            AstraOwnProfile.noteProfileSent(AstraSharedProfile(), accountPeerId: account)
+            AstraOwnProfile.setCardGifts([], accountPeerId: account)
+        }
+        // A gift left where 1.0.133 put it moves clear of the amount; one the user placed or resized stays.
+        AstraOwnProfile.setCardGifts([gift("o1", y: 0.64, scale: 0.9), gift("o2", y: 0.64, scale: 1.0), gift("o3", y: 0.18, scale: 0.9)], accountPeerId: account)
+        let own = [gift("o1", y: AstraCardGift.rowY, scale: AstraCardGift.newScale), gift("o2", y: 0.64, scale: 1.0), gift("o3", y: 0.18, scale: 0.9)]
+        XCTAssertEqual(AstraOwnProfile.cardGifts(accountPeerId: account), own)
+        // Others get the card only with the balance on it.
+        AstraOwnProfile.update(accountPeerId: account, { $0.isChecked = true })
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account)?.card)
+        AstraOwnProfile.update(accountPeerId: account, { $0.wallet = 5 })
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account)?.card, own)
+
+        let given = [gift("o1", isColor: true), gift("o1"), gift("r2", x: 3.0), gift("r3", scale: 9.0, isColor: true)]
+        AstraOwnProfile.setOthersProfiles([5: AstraSharedProfile(wallet: 5, card: given), 6: AstraSharedProfile(wallet: 5, card: []), 7: AstraSharedProfile(wallet: 5)], accountPeerId: account)
+        XCTAssertEqual(AstraOwnProfile.drawn(peerId: self.peer(5), accountPeerId: account).card, [gift("o1", isColor: true), gift("r3", scale: 1.1)])
+        XCTAssertEqual(AstraOwnProfile.drawn(peerId: self.peer(6), accountPeerId: account).card, [])
+        XCTAssertNil(AstraOwnProfile.drawn(peerId: self.peer(7), accountPeerId: account).card)
+    }
+
     /// A hidden or replaced real number is never what the own screens copy.
     func testRealPhoneStaysHidden() {
         func copied(_ custom: String?, _ isHidden: Bool, real: String? = "123") -> String? {

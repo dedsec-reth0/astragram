@@ -850,6 +850,11 @@ public enum AstraStreakBot {
                 if let tag = profile.tag {
                     value["tag"] = tag
                 }
+                if let card = profile.card {
+                    value["card"] = card.map { gift -> [String: Any] in
+                        return ["ref": gift.ref, "x": gift.x, "y": gift.y, "angle": gift.angle, "scale": gift.scale, "color": gift.isColor]
+                    }
+                }
                 body["profile"] = value.isEmpty ? NSNull() as Any : value as Any
             }
             AstraStreakBot.request(path: "/api/gifts", token: token, body: body, statusCompletion: { object, status in
@@ -927,7 +932,13 @@ public enum AstraStreakBot {
                             for award in AstraVisualAward.allCases where award.isShared {
                                 awards[award.rawValue] = int64(item[award.rawValue])
                             }
-                            drawn[user] = AstraSharedProfile(wallet: int64(item["wallet"]), isChecked: (item["check"] as? Bool) == true, usernames: item["names"] as? [String] ?? [], awards: awards, tag: item["tag"] as? String, checkStyle: item["style"] as? String)
+                            let card = (item["card"] as? [[String: Any]])?.compactMap { gift -> AstraCardGift? in
+                                guard let ref = gift["ref"] as? String, let x = (gift["x"] as? NSNumber)?.doubleValue, let y = (gift["y"] as? NSNumber)?.doubleValue, let angle = (gift["angle"] as? NSNumber)?.doubleValue, let scale = (gift["scale"] as? NSNumber)?.doubleValue else {
+                                    return nil
+                                }
+                                return AstraCardGift(ref: ref, x: x, y: y, angle: angle, scale: scale, isColor: (gift["color"] as? Bool) == true)
+                            }
+                            drawn[user] = AstraSharedProfile(wallet: int64(item["wallet"]), isChecked: (item["check"] as? Bool) == true, usernames: item["names"] as? [String] ?? [], awards: awards, tag: item["tag"] as? String, checkStyle: item["style"] as? String, card: card)
                         }
                     }
                     profiles = drawn

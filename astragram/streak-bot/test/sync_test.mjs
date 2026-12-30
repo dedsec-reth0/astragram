@@ -539,6 +539,18 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('others see the drawn profile', r.body.profiles, { 100: drawn });
   r = await gifts('A', { profile: { wallet: 5, check: 'yes', names: ['x', '1abc', 'good_name', 'good_name', 'bad name'] }, check: [] });
   check('junk in a drawn profile is dropped', r.body.profiles, { 100: { names: ['good_name'] } });
+  const card = [{ ref: 'o42', x: 0.5, y: 0.67, angle: -0.12, scale: 0.75, color: true }, { ref: 'r7', x: 0.8, y: 0.18, angle: 0.14, scale: 1.1, color: false }];
+  await gifts('A', { profile: { wallet: '5', card }, check: [] });
+  r = await gifts('C', { check: [100] });
+  check('others see the gifts on the card', r.body.profiles, { 100: { wallet: '5', card } });
+  r = await gifts('A', { profile: { wallet: '6', check: true }, check: [] });
+  check('an app that knows no card leaves it', r.body.profiles, { 100: { wallet: '6', card, check: true } });
+  r = await gifts('A', { profile: { wallet: '5', card: [] }, check: [] });
+  check('a card with nothing on it stays known', r.body.profiles, { 100: { wallet: '5', card: [] } });
+  r = await gifts('A', { profile: { wallet: '5', card: [...card, { ...card[0] }, { ...card[1], ref: 'r8', color: true }, { ...card[1], ref: 'x1' }, { ...card[1], ref: 'r9', x: 2 }, null, 5] }, check: [] });
+  check('junk on the card is dropped', r.body.profiles, { 100: { wallet: '5', card: [...card, { ...card[1], ref: 'r8' }] } });
+  r = await gifts('A', { profile: { check: true, card }, check: [] });
+  check('no card without a wallet', r.body.profiles, { 100: { check: true } });
   r = await gifts('A', { profile: { check: true, style: 'major' }, check: [] });
   check('an unknown badge is the check mark', r.body.profiles, { 100: { check: true } });
   r = await gifts('A', { profile: { style: 'star' }, check: [] });

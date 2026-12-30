@@ -64,7 +64,7 @@ private final class PeerWalletOverlayComponent: Component {
 
         init(context: AccountContext, peer: EnginePeer, card: WalletCard?, astraVisual: PeerWalletScreen.AstraVisual?) {
             // AstraGram: a visual card has no address, and the real one never takes its place.
-            let card = astraVisual.map { PeerWalletScreen.astraVisualCard(balance: $0.balance, name: "", gifts: []) } ?? card
+            let card = astraVisual.map { PeerWalletScreen.astraVisualCard(balance: $0.balance, name: "", gifts: [], placed: nil) } ?? card
             self.peer = peer
             self.card = nil
             self.hasOwnWallet = context.walletContext?.stateValue.walletAddress != nil
@@ -85,11 +85,11 @@ private final class PeerWalletOverlayComponent: Component {
                 }
                 self.updated(transition: .immediate)
             }))
-            if let astraVisual, let gifts = astraVisual.gifts {
-                self.disposables.add((gifts
-                |> deliverOnMainQueue).startStrict(next: { [weak self] gifts in
+            if let astraVisual, astraVisual.gifts != nil || astraVisual.placed != nil {
+                self.disposables.add((combineLatest(astraVisual.gifts ?? .single([]), astraVisual.placed ?? .single(nil))
+                |> deliverOnMainQueue).startStrict(next: { [weak self] gifts, placed in
                     guard let self else { return }
-                    self.updateCard(PeerWalletScreen.astraVisualCard(balance: astraVisual.balance, name: astraVisual.namePrefix + peer.debugDisplayTitle, gifts: gifts), context: context)
+                    self.updateCard(PeerWalletScreen.astraVisualCard(balance: astraVisual.balance, name: astraVisual.namePrefix + peer.debugDisplayTitle, gifts: gifts, placed: placed), context: context)
                     self.updated(transition: .immediate)
                 }))
             }
@@ -755,12 +755,15 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
         public let text: String
         /// The upgraded gifts on the card, the one that gives it its color first.
         public let gifts: Signal<[StarGift.UniqueGift], NoError>?
+        /// The gifts where the person put them on the card in Money; `gifts` stand in while this is nil.
+        public let placed: Signal<[AstraPlacedGift]?, NoError>?
 
-        public init(balance: Int64, name: String, text: String, gifts: Signal<[StarGift.UniqueGift], NoError>? = nil) {
+        public init(balance: Int64, name: String, text: String, gifts: Signal<[StarGift.UniqueGift], NoError>? = nil, placed: Signal<[AstraPlacedGift]?, NoError>? = nil) {
             self.balance = balance
             self.name = name
             self.text = text
             self.gifts = gifts
+            self.placed = placed
         }
 
         public static func ==(lhs: AstraVisual, rhs: AstraVisual) -> Bool {
@@ -768,8 +771,22 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
         }
     }
 
-    /// AstraGram: the card of a visual balance, with up to three of the person's upgraded gifts as its stickers.
-    fileprivate static func astraVisualCard(balance: Int64, name: String, gifts: [StarGift.UniqueGift]) -> WalletCard {
+    /// AstraGram: the card of a visual balance, with the gifts the person put on it, or up to three of their upgraded gifts.
+    fileprivate static func astraVisualCard(balance: Int64, name: String, gifts: [StarGift.UniqueGift], placed: [AstraPlacedGift]?) -> WalletCard {
+        func nft(_ id: String, _ gift: StarGift.UniqueGift) -> WalletNftItem {
+            return WalletNftItem(collectionAddress: nil, address: "astra-visual-\(id)", ownerAddress: "", index: id, name: gift.title, description: nil, image: nil, imageSmall: nil, contentUrl: nil, lottie: nil, attributes: nil, extra: nil, gift: gift)
+        }
+        if let placed {
+            // The same places, sizes and turns as on the Money screen's card.
+            let stickers = placed.map { item -> WalletCard.Sticker in
+                let width = WalletContext.CardSticker.widthFraction * item.place.scale * 100.0
+                return WalletCard.Sticker(
+                    coordinates: MediaArea.Coordinates(x: item.place.x * 100.0, y: item.place.y * 100.0, width: width, height: width * 370.0 / 220.0, rotation: item.place.angle * 180.0 / .pi, cornerRadius: nil),
+                    nft: nft(item.place.ref, item.gift)
+                )
+            }
+            return WalletCard(address: "", balance: balance, stickers: stickers, backgroundNft: placed.last(where: { $0.place.isColor }).map { nft($0.place.ref, $0.gift) })
+        }
         // In percent of the card, clear of its amount and QR code, and of a name too long to end before the lower gifts.
         let places: [(x: Double, y: Double, rotation: Double)]
         if name.count > 7 {
@@ -782,7 +799,7 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
             let (place, gift) = item
             return WalletCard.Sticker(
                 coordinates: MediaArea.Coordinates(x: place.x, y: place.y, width: width, height: width * 370.0 / 220.0, rotation: place.rotation, cornerRadius: nil),
-                nft: WalletNftItem(collectionAddress: nil, address: "astra-visual-\(index)", ownerAddress: "", index: "\(index)", name: gift.title, description: nil, image: nil, imageSmall: nil, contentUrl: nil, lottie: nil, attributes: nil, extra: nil, gift: gift)
+                nft: nft("\(index)", gift)
             )
         }
         return WalletCard(address: "", balance: balance, stickers: items, backgroundNft: items.first?.nft)
