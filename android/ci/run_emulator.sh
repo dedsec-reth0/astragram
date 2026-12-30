@@ -1,17 +1,16 @@
 #!/bin/bash
+# Installs the emulator build and drives it (drive.py): screenshots, the screens' texts and the log go to /tmp/shots.
 set -u
 mkdir -p /tmp/shots
 APK=$(find "$APK_DIR" -name '*.apk' | head -1)
-ls -la "$APK"
 adb install -r -g "$APK" || exit 1
+adb logcat -G 16M
 adb logcat -c
-adb shell monkey -p org.astragram.messenger -c android.intent.category.LAUNCHER 1
-sleep 15
-adb exec-out screencap -p > /tmp/shots/start.png
-adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb pull /sdcard/u.xml /tmp/shots/start.xml > /dev/null
-adb logcat -d > /tmp/shots/logcat.txt
-grep -A25 'FATAL EXCEPTION' /tmp/shots/logcat.txt | head -60
-python3 - <<'P'
-import re
-print(re.findall(r'text="([^"]+)"', open('/tmp/shots/start.xml').read()))
-P
+adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell cmd locale set-app-locales org.astragram.messenger --locales ru-RU 2>/dev/null
+python3 android/ci/drive.py
+CODE=$?
+adb logcat -d > /tmp/logcat.txt
+grep -E 'FATAL EXCEPTION|AndroidRuntime|AstraGram|tombstoned|F DEBUG' -A3 /tmp/logcat.txt | head -400 > /tmp/shots/crashes.txt
+grep -A30 'FATAL EXCEPTION' /tmp/logcat.txt | head -90
+exit $CODE

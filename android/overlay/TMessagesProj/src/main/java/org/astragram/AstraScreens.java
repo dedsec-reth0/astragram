@@ -4,6 +4,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
 
 import java.util.ArrayList;
@@ -15,9 +16,22 @@ public class AstraScreens {
     }
 
     static void fillRootExtras(ArrayList<UItem> items, int account) {
+        items.add(AstraSettingsActivity.root(1024, IconBackgroundColors.CYAN, R.drawable.msg_addbot, AstraStrings.plugins(), AstraSettingsActivity.count(AstraPlugins.enabledCount())));
     }
 
     static void fillSecurity(ArrayList<UItem> items) {
+        int account = UserConfig.selectedAccount;
+        items.add(UItem.asButton(139, AstraStrings.securityCheck(), ""));
+        items.add(UItem.asShadow(null));
+        items.add(UItem.asButton(195, AstraStrings.hiddenChats(), AstraSettingsActivity.count(AstraHiddenChats.listed(account).size())));
+        if (!AstraHiddenChats.isSecondActive()) {
+            items.add(UItem.asButton(217, AstraStrings.secondPasscode(), AstraHiddenChats.hasSecondPasscode() ? AstraStrings.secondPasscodeOn() : AstraStrings.secondPasscodeOff()));
+        }
+        int locked = 0;
+        for (long id : AstraConfig.lockedChats) {
+            locked += AstraHiddenChats.isConcealed(account, id) ? 0 : 1;
+        }
+        items.add(UItem.asButton(134, AstraStrings.t("Чаты под замком", "Locked Chats"), AstraSettingsActivity.count(locked)));
     }
 
     static void fillLook(ArrayList<UItem> items) {
@@ -27,15 +41,43 @@ public class AstraScreens {
     }
 
     static void fillFilters(ArrayList<UItem> items) {
+        items.add(UItem.asButton(61, AstraStrings.filters(), AstraConfig.getBool("messageFiltersEnabled") ? AstraSettingsActivity.count(AstraConfig.messageFilters.size()) : ""));
+        items.add(UItem.asButton(62, AstraStrings.unhideMessages(), "").setEnabled(AstraMessageFilter.hasHidden()));
     }
 
     static void fillTools(ArrayList<UItem> items) {
+        items.add(UItem.asHeader(AstraStrings.toolsHeader()));
+        items.add(UItem.asButton(101, AstraStrings.aiSettings(), AstraAI.hasOwnKey() ? AstraConfig.aiModel : AstraStrings.aiFree()));
+        items.add(UItem.asButton(102, AstraStrings.templates(), AstraSettingsActivity.count(AstraConfig.messageTemplates.size())));
+        items.add(UItem.asButton(103, AstraStrings.keywordAlerts(), AstraSettingsActivity.count(AstraConfig.keywordAlerts.size())));
+        items.add(UItem.asButton(7010, AstraStrings.t("Саундпад", "Soundpad"), ""));
+        items.add(UItem.asShadow(null));
     }
 
     static void fillAbout(ArrayList<UItem> items) {
+        items.add(UItem.asButton(81, AstraStrings.t("API ID и Hash", "API ID and Hash"), ""));
+        items.add(UItem.asShadow(null));
     }
 
     static void open(BaseFragment from, int id) {
+        switch (id) {
+            case 81: AstraApiKeysActivity.open(from.getParentActivity()); break;
+            case 85: AstraUpdates.checkNow(from); break;
+            case 61: from.presentFragment(AstraToolPages.filters()); break;
+            case 62:
+                AstraMessageFilter.unhideAll();
+                AstraUI.done(from, AstraStrings.unhideMessagesDone());
+                break;
+            case 101: from.presentFragment(new AstraToolPages.AI()); break;
+            case 102: from.presentFragment(AstraToolPages.templates()); break;
+            case 103: from.presentFragment(AstraToolPages.keywords()); break;
+            case 134: AstraHiddenChatsActivity.editLocked(from); break;
+            case 139: AstraSecurityCheck.show(from); break;
+            case 195: AstraHiddenChatsActivity.open(from); break;
+            case 217: AstraHiddenChatsActivity.openSecondPasscode(from); break;
+            case 1024: from.presentFragment(new AstraPluginPages.Installed()); break;
+            case 7010: AstraSoundpadSheet.open(from.getParentActivity()); break;
+        }
     }
 
     /** A switch was tapped. Some need more than the new value. */
@@ -77,14 +119,21 @@ public class AstraScreens {
     }
 
     static ArrayList<String> pluginSources() {
-        return new ArrayList<>();
+        return AstraPlugins.sources();
     }
 
     static void importPlugins(ArrayList<String> sources) {
+        // Switched off: a backup is a file, and what is in it was not checked.
+        for (String source : sources) {
+            AstraPlugins.Info info = AstraPlugins.info(source);
+            if (info != null && AstraPlugins.installed(info.id) == null) {
+                AstraPlugins.install(source, false, null);
+            }
+        }
     }
 
     /** Whether the chat must not be named outside its lock: hidden, or locked and not opened yet. */
     static boolean isConcealed(int account, long dialogId) {
-        return AstraConfig.lockedChats.contains(dialogId);
+        return AstraLock.isLocked(account, dialogId);
     }
 }

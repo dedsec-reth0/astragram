@@ -12,6 +12,7 @@ public class AstraGram {
         AstraConfig.init();
         AstraDeleted.init();
         AstraRemoteConfig.refresh(false);
+        AstraPlugins.start();
         AndroidUtilities.runOnUIThread(() -> {
             AstraGhostSchedule.start();
             AstraOnlineAlerts.start();
@@ -20,6 +21,7 @@ public class AstraGram {
 
     public static void onResume(Activity activity) {
         AstraActivityStats.onResume();
+        AstraLock.onResume(activity);
         AstraGhostSchedule.check();
         AstraRemoteConfig.refresh(false);
     }

@@ -16,6 +16,17 @@ public class AstraClipboard {
     private static final long LIFETIME = 120000;
     private static Runnable clear;
 
+    static String read() {
+        try {
+            ClipboardManager manager = (ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData clip = manager.getPrimaryClip();
+            return clip == null || clip.getItemCount() == 0 ? null : String.valueOf(clip.getItemAt(0).coerceToText(ApplicationLoader.applicationContext));
+        } catch (Throwable e) {
+            FileLog.e(e);
+            return null;
+        }
+    }
+
     public static boolean copy(CharSequence text) {
         try {
             ClipboardManager manager = (ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);

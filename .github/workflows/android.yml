@@ -70,6 +70,8 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
         env:
           APK_DIR: ${{ env.SRC }}/TMessagesProj_AppStandalone/build/outputs/apk
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         with:
           api-level: 34
           target: google_apis

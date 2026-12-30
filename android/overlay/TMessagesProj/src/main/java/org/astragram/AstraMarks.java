@@ -82,4 +82,16 @@ public class AstraMarks {
         }
         return time;
     }
+
+    public static boolean hidesReactions(MessageObject message) {
+        if (!AstraConfig.hideReactionsPrivate && !AstraConfig.hideReactionsGroups && !AstraConfig.hideReactionsChannels) {
+            return false;
+        }
+        long dialogId = message.getDialogId();
+        if (dialogId > 0) {
+            return AstraConfig.hideReactionsPrivate;
+        }
+        org.telegram.tgnet.TLRPC.Chat chat = org.telegram.messenger.MessagesController.getInstance(message.currentAccount).getChat(-dialogId);
+        return org.telegram.messenger.ChatObject.isChannelAndNotMegaGroup(chat) ? AstraConfig.hideReactionsChannels : AstraConfig.hideReactionsGroups;
+    }
 }

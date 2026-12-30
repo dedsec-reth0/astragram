@@ -123,11 +123,11 @@ public class AstraSettingsActivity extends UniversalFragment {
         items.add(UItem.asButton(id, title, value));
     }
 
-    private static UItem root(int id, IconBackgroundColors color, int icon, String title, String value) {
+    static UItem root(int id, IconBackgroundColors color, int icon, String title, String value) {
         return SettingsActivity.SettingCell.Factory.of(id, color.top, color.bottom, icon, title, null, value);
     }
 
-    private static String count(int count) {
+    static String count(int count) {
         return count == 0 ? "" : "" + count;
     }
 
