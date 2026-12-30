@@ -10,10 +10,30 @@ OUT = '/tmp/shots'
 RELEASE = os.environ.get('RELEASE') == '1'
 results = []
 counter = [0]
+hung = 0
 
 
 def adb(*args, data=None, timeout=60):
-    return subprocess.run(['adb', *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout).stdout
+    global hung
+    try:
+        out = subprocess.run(['adb', *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout).stdout
+        hung = 0
+        return out
+    except subprocess.TimeoutExpired:
+        # The emulator itself hangs at times: no use in the rest of the steps then.
+        hung += 1
+        if hung >= 3:
+            write_results()
+            print('THE EMULATOR HANGS')
+            os._exit(3)
+        raise
+
+
+def write_results():
+    lines = '\n'.join('%s %s %s' % ('PASS' if ok else 'FAIL', name, note) for ok, name, note in results)
+    with open(OUT + '/results.txt', 'w') as f:
+        f.write(lines)
+    return lines
 
 
 def shell(command, timeout=60):
@@ -32,7 +52,7 @@ def as_app(command, data):
 
 def shot(name):
     counter[0] += 1
-    png = subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=subprocess.PIPE, timeout=60).stdout
+    png = adb('exec-out', 'screencap', '-p')
     with open('%s/%02d-%s.png' % (OUT, counter[0], name), 'wb') as f:
         f.write(png)
 
@@ -146,6 +166,7 @@ def step(function):
         ok, note = False, note + ' APP IS NOT RUNNING'
         launch()
     results.append((ok, name, note))
+    write_results()
     print('%s %s %s' % ('PASS' if ok else 'FAIL', name, note), flush=True)
     return ok
 
@@ -460,10 +481,7 @@ def run(part):
                 for name, json in LOOKS:
                     fresh()
                     step(look(name, json))
-    lines = '\n'.join('%s %s %s' % ('PASS' if ok else 'FAIL', name, note) for ok, name, note in results)
-    print(lines)
-    with open(OUT + '/results.txt', 'w') as f:
-        f.write(lines)
+    print(write_results())
 
 
 if __name__ == '__main__':

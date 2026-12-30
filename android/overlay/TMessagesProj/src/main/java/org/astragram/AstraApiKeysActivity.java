@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
@@ -55,6 +56,15 @@ public class AstraApiKeysActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(background);
         scroll.setFillViewport(true);
+        getWindow().setStatusBarColor(background);
+        if (!dark) {
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) {
+                light |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                getWindow().setNavigationBarColor(background);
+            }
+            scroll.setSystemUiVisibility(light);
+        }
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setGravity(Gravity.CENTER_HORIZONTAL);

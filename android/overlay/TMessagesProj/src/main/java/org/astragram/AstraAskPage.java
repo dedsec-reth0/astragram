@@ -75,7 +75,7 @@ class AstraAskPage extends AstraPage {
             field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
             field.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             field.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText));
-            field.setBackground(null);
+            field.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             field.setSingleLine(true);
             field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);

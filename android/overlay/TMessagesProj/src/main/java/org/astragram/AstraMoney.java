@@ -97,7 +97,7 @@ public class AstraMoney extends AstraPage {
     protected void rows() {
         items.add(UItem.asCustom(card()));
         items.add(UItem.asShadow(AstraStrings.moneyFooter()));
-        button(collectibles ? AstraStrings.moneyCollectibles() : AstraStrings.moneyOperations(), collectibles ? AstraStrings.t("Показать операции", "Show transactions") : AstraStrings.t("Показать коллекционное", "Show collectibles"), () -> {
+        button(collectibles ? AstraStrings.moneyCollectibles() : AstraStrings.moneyOperations(), collectibles ? AstraStrings.t("Операции", "Transactions") : AstraStrings.t("Коллекционное", "Collectibles"), () -> {
             collectibles = !collectibles;
             update();
         });
@@ -112,7 +112,7 @@ public class AstraMoney extends AstraPage {
             args.putLong("user_id", getUserConfig().getClientUserId());
             presentFragment(new QrShareActivity(args));
         });
-        button(R.drawable.msg_premium_liststar, AstraStrings.starsHistory(), "⭐️ " + AstraOwn.grouped(AstraOwn.stars(currentAccount)), () -> presentFragment(new StarsHistory()));
+        button(R.drawable.msg_fave, AstraStrings.starsHistory(), "⭐️ " + AstraOwn.grouped(AstraOwn.stars(currentAccount)), () -> presentFragment(new StarsHistory()));
         button(R.drawable.msg_edit, AstraStrings.ownProfileTitle(), "", () -> presentFragment(new Own()));
         items.add(UItem.asShadow(AstraStrings.moneyQrCodeText()));
     }

@@ -271,7 +271,7 @@ public class AstraStrings {
     public static String glassMaterialClear() { return t("Прозрачный", "Clear"); }
     public static String glassMaterialMatte() { return t("Матовый", "Matte"); }
     public static String springPresses() { return t("Пружинящие нажатия", "Springy Presses"); }
-    public static String showOwnVisualMarks() { return t("Пометка ✎ на своих визуальных значениях", "✎ Mark on My Visual Values"); }
+    public static String showOwnVisualMarks() { return t("Пометка ✎ на своих значениях", "✎ Mark on My Own Values"); }
     public static String showOthersVisualMarks() { return t("Пометка AstraGram ✎ у других людей", "AstraGram ✎ Mark on Other People"); }
     public static String visualGiftNote() { return t("Подарок AstraGram ✎", "An AstraGram gift ✎"); }
     public static String showAstraGiftRibbon() { return t("Надпись AstraGram на подарках", "AstraGram Label on Gifts"); }

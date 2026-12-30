@@ -53,6 +53,13 @@ public class AstraSettingsActivity extends UniversalFragment {
     }
 
     @Override
+    public android.view.View createView(android.content.Context context) {
+        android.view.View view = super.createView(context);
+        actionBar.setAllowOverlayTitle(false);
+        return view;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         AstraConfig.addListener(reload);
         loadStatistics();
