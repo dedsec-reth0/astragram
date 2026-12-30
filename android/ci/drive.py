@@ -53,6 +53,8 @@ def as_app(command, data):
 def shot(name):
     counter[0] += 1
     png = adb('exec-out', 'screencap', '-p')
+    if not png.startswith(b'\x89PNG'):
+        raise AssertionError('no screenshot: %s' % png[:80])
     with open('%s/%02d-%s.png' % (OUT, counter[0], name), 'wb') as f:
         f.write(png)
 
@@ -150,6 +152,23 @@ def alive():
     return bool(shell('pidof %s' % APP).strip())
 
 
+def revive():
+    """The emulator's own process dies on some drawing: a new one goes on with the same app and data."""
+    if b'device' in adb('get-state', timeout=20):
+        return False
+    log = open(OUT + '/emulator-%d.txt' % counter[0], 'w')
+    subprocess.Popen([os.environ.get('ANDROID_HOME', '/usr/local/lib/android/sdk') + '/emulator/emulator', '-port', '5554', '-avd', 'test', '-no-window', '-gpu', os.environ.get('GPU', 'swiftshader_indirect'),
+                      '-no-snapshot', '-noaudio', '-no-boot-anim'], stdout=log, stderr=log, start_new_session=True)
+    for _ in range(60):
+        time.sleep(5)
+        if shell('getprop sys.boot_completed', 20).strip() == '1':
+            break
+    time.sleep(15)
+    shell('settings put global hide_error_dialogs 1')
+    launch()
+    return True
+
+
 def step(function):
     name = function.__name__
     try:
@@ -162,9 +181,14 @@ def step(function):
         shot(name + ('' if ok else '-FAILED'))
     except Exception:
         pass
-    if not alive():
-        ok, note = False, note + ' APP IS NOT RUNNING'
-        launch()
+    try:
+        if revive():
+            ok, note = False, note + ' THE EMULATOR DIED'
+        elif not alive():
+            ok, note = False, note + ' APP IS NOT RUNNING'
+            launch()
+    except Exception as e:
+        ok, note = False, note + ' ' + str(e)[:200]
     results.append((ok, name, note))
     write_results()
     print('%s %s %s' % ('PASS' if ok else 'FAIL', name, note), flush=True)
@@ -213,8 +237,9 @@ def login():
         fields = [n for n in nodes() if n['cls'].endswith('EditText')]
         assert fields, 'no fields'
         # The country code's field comes first; "999" is the test servers' code.
-        tap(fields[0]['x'], fields[0]['y'])
-        shell('input keyevent --longpress ' + ' '.join(['67'] * 16))
+        for field in reversed(fields[:2]):
+            tap(field['x'], field['y'])
+            shell('input keyevent 123 ' + ' '.join(['67'] * 24))
         write(number)
         shot('number')
         shell('input keyevent 66')
@@ -558,7 +583,7 @@ def run(part):
                     step(feature)
                     if feature is not deleted_and_edited:
                         fresh()
-            elif part == 'money':
+            elif part.startswith('money'):
                 for each in MONEY + [gift_buying, profile_wallet, chat_cards]:
                     step(each)
             elif part == 'looks':
