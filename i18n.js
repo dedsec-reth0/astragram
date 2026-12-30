@@ -2,9 +2,9 @@
 window.I18N = {
 ru: {
  name: 'Русский', short: 'RU',
- meta: { title: 'AstraGram — Telegram для iPhone', desc: 'AstraGram — неофициальный клиент Telegram для iPhone с открытым кодом: режим призрака, удалённые сообщения, чаты под Face ID, огоньки, AI и плагины. Бесплатно через AltStore и SideStore.' },
+ meta: { title: 'AstraGram — Telegram для iPhone и Android', desc: 'AstraGram — неофициальный клиент Telegram для iPhone и Android с открытым кодом: режим призрака, удалённые сообщения, чаты под Face ID, огоньки, AI и плагины. Бесплатно: на iPhone через AltStore и SideStore, на Android файлом APK.' },
  nav: ['Возможности', 'Ещё', 'Открытый код', 'Установить'],
- hero: { tag: 'Telegram для iPhone, <b>который слушается тебя.</b>', install: 'Установить бесплатно', code: 'Исходный код', free: 'Бесплатно', open: 'Открытый код · GPL-2.0' },
+ hero: { tag: 'Telegram для iPhone и Android, <b>который слушается тебя.</b>', install: 'Установить бесплатно', code: 'Исходный код', free: 'Бесплатно', open: 'Открытый код · GPL-2.0' },
  mf: 'Мы взяли Telegram и *убрали* всё, что *мешает.* Ты решаешь, отправлять ли *«в сети»* и *«прочитано».* Удалённое *остаётся* у тебя. Лишнее *исчезает.* А весь код — *на виду.*',
  f: [
   ['Режим<br><span class="grad">призрака</span>', 'Читай, слушай и смотри истории, не отправляя «в сети», «прочитано» и «печатает». Включается одной кнопкой с призраком над списком чатов.', 'Без отметок о просмотре историй, голосовых и кружков', 'Прочитать — только когда ответишь сам', 'Сервер Telegram о подключении знает: режим не всесилен'],
@@ -26,14 +26,14 @@ ru: {
  trust: { eyebrow: 'Открытый код', h2: 'Не верь на слово.<br><span class="grad">Проверь сам.</span>',
   p: [['Код открыт. Весь.', 'Исходники лежат на <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> под лицензией GPL-2.0. Основа — открытый код Telegram-iOS.'], ['Собираем на своём MacBook', 'Пока так: на нём быстрее. Позже сборки могут вернуться на GitHub Actions. Релиз помечен тегом на коммит, из которого собран.'], ['Ключи API — твои', 'При первом запуске ты вводишь свои API ID и Hash с my.telegram.org.']],
   note: '# релиз собран из этого коммита — проверь сам' },
- cta: { eyebrow: 'Бесплатно · iOS 15+', h2: 'Поставь<br><span class="grad">за минуту.</span>', steps: ['Установи AltStore или SideStore', 'Добавь источник AstraGram', 'Нажми Free — и готово'], alt: 'Открыть в AltStore', ipa: 'Скачать IPA', ver: 'Последняя сборка — {v} ({b}), {d}', verFb: 'Последняя сборка — на GitHub' },
+ cta: { eyebrow: 'Бесплатно · iOS 15+ · Android 6+', h2: 'Поставь<br><span class="grad">за минуту.</span>', steps: ['Установи AltStore или SideStore', 'Добавь источник AstraGram', 'Нажми Free — и готово'], alt: 'Открыть в AltStore', ipa: 'Скачать IPA', apk: 'Скачать APK для Android', ver: 'Последняя сборка — {v} ({b}), {d}', verFb: 'Последняя сборка — на GitHub' },
  foot: { text: 'AstraGram — неофициальный клиент Telegram. С Telegram не связан; название и логотип Telegram принадлежат их владельцу.<br>Push-уведомления в сборках из AltStore не приходят; режим призрака не скрывает подключение от сервера Telegram.', channel: 'Канал в Telegram', install: 'Установка', privacy: 'Конфиденциальность' }
 },
 en: {
  name: 'English', short: 'EN',
- meta: { title: 'AstraGram — Telegram for iPhone', desc: 'AstraGram is an open-source, unofficial Telegram client for iPhone: ghost mode, deleted messages, Face ID chats, streaks, AI and plugins. Free via AltStore and SideStore.' },
+ meta: { title: 'AstraGram — Telegram for iPhone and Android', desc: 'AstraGram is an open-source, unofficial Telegram client for iPhone and Android: ghost mode, deleted messages, Face ID chats, streaks, AI and plugins. Free: via AltStore and SideStore on iPhone, as an APK on Android.' },
  nav: ['Features', 'More', 'Open source', 'Install'],
- hero: { tag: 'Telegram for iPhone <b>that listens to you.</b>', install: 'Install for free', code: 'Source code', free: 'Free', open: 'Open source · GPL-2.0' },
+ hero: { tag: 'Telegram for iPhone and Android <b>that listens to you.</b>', install: 'Install for free', code: 'Source code', free: 'Free', open: 'Open source · GPL-2.0' },
  mf: 'We took Telegram and *removed* everything that *gets in the way.* You decide whether to send *“online”* and *“read”.* Deleted messages *stay* with you. Clutter *disappears.* And all the code is *in plain sight.*',
  f: [
   ['Ghost<br><span class="grad">mode</span>', 'Read, listen and watch stories without sending “online”, “read” or “typing”. Turn it on with the ghost button above the chat list.', 'No view receipts for stories, voice and video messages', 'Messages are marked read only when you reply', 'Telegram’s server still sees your connection: it’s not invisibility'],
@@ -55,14 +55,14 @@ en: {
  trust: { eyebrow: 'Open source', h2: 'Don’t take our word.<br><span class="grad">Check it yourself.</span>',
   p: [['The code is open. All of it.', 'The source is on <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> under GPL-2.0, built on Telegram-iOS’s open code.'], ['Built on our own MacBook', 'For now, because it is faster. Builds may move back to GitHub Actions later. Each release is tagged on the commit it was built from.'], ['The API keys are yours', 'On first launch you enter your own API ID and Hash from my.telegram.org.']],
   note: '# the release was built from this commit — check it yourself' },
- cta: { eyebrow: 'Free · iOS 15+', h2: 'Install it<br><span class="grad">in a minute.</span>', steps: ['Install AltStore or SideStore', 'Add the AstraGram source', 'Tap Free — done'], alt: 'Open in AltStore', ipa: 'Download IPA', ver: 'Latest build: {v} ({b}), {d}', verFb: 'The latest build is on GitHub' },
+ cta: { eyebrow: 'Free · iOS 15+ · Android 6+', h2: 'Install it<br><span class="grad">in a minute.</span>', steps: ['Install AltStore or SideStore', 'Add the AstraGram source', 'Tap Free — done'], alt: 'Open in AltStore', ipa: 'Download IPA', apk: 'Download the Android APK', ver: 'Latest build: {v} ({b}), {d}', verFb: 'The latest build is on GitHub' },
  foot: { text: 'AstraGram is an unofficial Telegram client and is not affiliated with Telegram; the Telegram name and logo belong to their owner.<br>Builds from AltStore don’t get push notifications; ghost mode doesn’t hide your connection from Telegram’s server.', channel: 'Telegram channel', install: 'Install', privacy: 'Privacy' }
 },
 uk: {
  name: 'Українська', short: 'UA',
- meta: { title: 'AstraGram — Telegram для iPhone', desc: 'AstraGram — неофіційний клієнт Telegram для iPhone з відкритим кодом: режим привида, видалені повідомлення, чати під Face ID, вогники, AI і плагіни. Безкоштовно через AltStore і SideStore.' },
+ meta: { title: 'AstraGram — Telegram для iPhone та Android', desc: 'AstraGram — неофіційний клієнт Telegram для iPhone та Android з відкритим кодом: режим привида, видалені повідомлення, чати під Face ID, вогники, AI і плагіни. Безкоштовно: на iPhone через AltStore і SideStore, на Android файлом APK.' },
  nav: ['Можливості', 'Ще', 'Відкритий код', 'Встановити'],
- hero: { tag: 'Telegram для iPhone, <b>який слухається тебе.</b>', install: 'Встановити безкоштовно', code: 'Вихідний код', free: 'Безкоштовно', open: 'Відкритий код · GPL-2.0' },
+ hero: { tag: 'Telegram для iPhone та Android, <b>який слухається тебе.</b>', install: 'Встановити безкоштовно', code: 'Вихідний код', free: 'Безкоштовно', open: 'Відкритий код · GPL-2.0' },
  mf: 'Ми взяли Telegram і *прибрали* все, що *заважає.* Ти вирішуєш, чи надсилати *«у мережі»* і *«прочитано».* Видалене *залишається* в тебе. Зайве *зникає.* А весь код — *на виду.*',
  f: [
   ['Режим<br><span class="grad">привида</span>', 'Читай, слухай і дивись історії, не надсилаючи «у мережі», «прочитано» і «друкує». Вмикається однією кнопкою з привидом над списком чатів.', 'Без позначок про перегляд історій, голосових і кружечків', 'Прочитано — лише коли відповіси сам', 'Сервер Telegram про підключення знає: режим не всесильний'],
@@ -84,14 +84,14 @@ uk: {
  trust: { eyebrow: 'Відкритий код', h2: 'Не вір на слово.<br><span class="grad">Перевір сам.</span>',
   p: [['Код відкритий. Увесь.', 'Вихідний код лежить на <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> під ліцензією GPL-2.0. Основа — відкритий код Telegram-iOS.'], ['Збираємо на своєму MacBook', 'Поки що так: на ньому швидше. Згодом збірки можуть повернутися на GitHub Actions. Реліз позначений тегом на коміт, з якого зібраний.'], ['Ключі API — твої', 'Під час першого запуску ти вводиш свої API ID і Hash з my.telegram.org.']],
   note: '# реліз зібрано з цього коміту — перевір сам' },
- cta: { eyebrow: 'Безкоштовно · iOS 15+', h2: 'Встанови<br><span class="grad">за хвилину.</span>', steps: ['Встанови AltStore або SideStore', 'Додай джерело AstraGram', 'Натисни Free — і готово'], alt: 'Відкрити в AltStore', ipa: 'Завантажити IPA', ver: 'Остання збірка — {v} ({b}), {d}', verFb: 'Остання збірка — на GitHub' },
+ cta: { eyebrow: 'Безкоштовно · iOS 15+ · Android 6+', h2: 'Встанови<br><span class="grad">за хвилину.</span>', steps: ['Встанови AltStore або SideStore', 'Додай джерело AstraGram', 'Натисни Free — і готово'], alt: 'Відкрити в AltStore', ipa: 'Завантажити IPA', apk: 'Завантажити APK для Android', ver: 'Остання збірка — {v} ({b}), {d}', verFb: 'Остання збірка — на GitHub' },
  foot: { text: 'AstraGram — неофіційний клієнт Telegram. Не пов’язаний із Telegram; назва й логотип Telegram належать їхньому власнику.<br>Push-сповіщення у збірках з AltStore не приходять; режим привида не приховує підключення від сервера Telegram.', channel: 'Канал у Telegram', install: 'Встановлення', privacy: 'Конфіденційність' }
 },
 es: {
  name: 'Español', short: 'ES',
- meta: { title: 'AstraGram — Telegram para iPhone', desc: 'AstraGram es un cliente no oficial de Telegram para iPhone, de código abierto: modo fantasma, mensajes eliminados, chats con Face ID, rachas, IA y plugins. Gratis con AltStore y SideStore.' },
+ meta: { title: 'AstraGram — Telegram para iPhone y Android', desc: 'AstraGram es un cliente no oficial de Telegram para iPhone y Android, de código abierto: modo fantasma, mensajes eliminados, chats con Face ID, rachas, IA y plugins. Gratis: con AltStore y SideStore en iPhone, con un APK en Android.' },
  nav: ['Funciones', 'Más', 'Código abierto', 'Instalar'],
- hero: { tag: 'Telegram para iPhone <b>que te hace caso.</b>', install: 'Instalar gratis', code: 'Código fuente', free: 'Gratis', open: 'Código abierto · GPL-2.0' },
+ hero: { tag: 'Telegram para iPhone y Android <b>que te hace caso.</b>', install: 'Instalar gratis', code: 'Código fuente', free: 'Gratis', open: 'Código abierto · GPL-2.0' },
  mf: 'Tomamos Telegram y *quitamos* todo lo que *estorba.* Tú decides si enviar *«en línea»* y *«leído».* Lo eliminado *se queda* contigo. Lo que sobra *desaparece.* Y todo el código está *a la vista.*',
  f: [
   ['Modo<br><span class="grad">fantasma</span>', 'Lee, escucha y mira historias sin enviar «en línea», «leído» ni «escribiendo». Se activa con el botón del fantasma sobre la lista de chats.', 'Sin avisos de vista en historias, notas de voz y videomensajes', 'Se marca como leído solo cuando respondes', 'El servidor de Telegram sigue viendo tu conexión: no es invisibilidad'],
@@ -113,14 +113,14 @@ es: {
  trust: { eyebrow: 'Código abierto', h2: 'No te fíes de palabra.<br><span class="grad">Compruébalo.</span>',
   p: [['El código es abierto. Todo.', 'El código fuente está en <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> bajo GPL-2.0, basado en el código abierto de Telegram-iOS.'], ['Lo compilamos en nuestro MacBook', 'Por ahora, porque es más rápido. Más adelante las compilaciones podrían volver a GitHub Actions. Cada versión tiene una etiqueta en el commit del que se compiló.'], ['Las claves API son tuyas', 'En el primer inicio introduces tu propio API ID y Hash de my.telegram.org.']],
   note: '# la versión se compiló desde este commit — compruébalo' },
- cta: { eyebrow: 'Gratis · iOS 15+', h2: 'Instálalo<br><span class="grad">en un minuto.</span>', steps: ['Instala AltStore o SideStore', 'Añade la fuente de AstraGram', 'Toca Free y listo'], alt: 'Abrir en AltStore', ipa: 'Descargar IPA', ver: 'Última versión: {v} ({b}), {d}', verFb: 'La última versión está en GitHub' },
+ cta: { eyebrow: 'Gratis · iOS 15+ · Android 6+', h2: 'Instálalo<br><span class="grad">en un minuto.</span>', steps: ['Instala AltStore o SideStore', 'Añade la fuente de AstraGram', 'Toca Free y listo'], alt: 'Abrir en AltStore', ipa: 'Descargar IPA', apk: 'Descargar el APK para Android', ver: 'Última versión: {v} ({b}), {d}', verFb: 'La última versión está en GitHub' },
  foot: { text: 'AstraGram es un cliente no oficial de Telegram y no está afiliado a Telegram; el nombre y el logotipo de Telegram pertenecen a su propietario.<br>Las versiones de AltStore no reciben notificaciones push; el modo fantasma no oculta tu conexión al servidor de Telegram.', channel: 'Canal de Telegram', install: 'Instalación', privacy: 'Privacidad' }
 },
 pt: {
  name: 'Português', short: 'PT',
- meta: { title: 'AstraGram — Telegram para iPhone', desc: 'AstraGram é um cliente não oficial do Telegram para iPhone, de código aberto: modo fantasma, mensagens apagadas, chats com Face ID, ofensivas, IA e plugins. Grátis pelo AltStore e SideStore.' },
+ meta: { title: 'AstraGram — Telegram para iPhone e Android', desc: 'AstraGram é um cliente não oficial do Telegram para iPhone e Android, de código aberto: modo fantasma, mensagens apagadas, chats com Face ID, ofensivas, IA e plugins. Grátis: pelo AltStore e SideStore no iPhone, por APK no Android.' },
  nav: ['Recursos', 'Mais', 'Código aberto', 'Instalar'],
- hero: { tag: 'Telegram para iPhone <b>que te obedece.</b>', install: 'Instalar grátis', code: 'Código-fonte', free: 'Grátis', open: 'Código aberto · GPL-2.0' },
+ hero: { tag: 'Telegram para iPhone e Android <b>que te obedece.</b>', install: 'Instalar grátis', code: 'Código-fonte', free: 'Grátis', open: 'Código aberto · GPL-2.0' },
  mf: 'Pegamos o Telegram e *tiramos* tudo o que *atrapalha.* Você decide se envia *“online”* e *“lida”.* O que foi apagado *fica* com você. O excesso *some.* E todo o código fica *à vista.*',
  f: [
   ['Modo<br><span class="grad">fantasma</span>', 'Leia, ouça e veja stories sem enviar “online”, “lida” ou “digitando”. Liga com o botão do fantasma acima da lista de chats.', 'Sem confirmação de visualização de stories, áudios e vídeos redondos', 'A mensagem só fica lida quando você responde', 'O servidor do Telegram ainda vê sua conexão: não é invisibilidade'],
@@ -142,14 +142,14 @@ pt: {
  trust: { eyebrow: 'Código aberto', h2: 'Não acredite na palavra.<br><span class="grad">Confira você.</span>',
   p: [['O código é aberto. Todo.', 'O código-fonte está no <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> sob a GPL-2.0, com base no código aberto do Telegram-iOS.'], ['Compilamos no nosso MacBook', 'Por enquanto, porque é mais rápido. Depois, as compilações podem voltar ao GitHub Actions. Cada versão tem uma tag no commit de onde foi compilada.'], ['As chaves da API são suas', 'Na primeira abertura você informa seu próprio API ID e Hash do my.telegram.org.']],
   note: '# a versão foi compilada deste commit — confira você' },
- cta: { eyebrow: 'Grátis · iOS 15+', h2: 'Instale<br><span class="grad">em um minuto.</span>', steps: ['Instale o AltStore ou o SideStore', 'Adicione a fonte do AstraGram', 'Toque em Free — pronto'], alt: 'Abrir no AltStore', ipa: 'Baixar IPA', ver: 'Última versão: {v} ({b}), {d}', verFb: 'A última versão está no GitHub' },
+ cta: { eyebrow: 'Grátis · iOS 15+ · Android 6+', h2: 'Instale<br><span class="grad">em um minuto.</span>', steps: ['Instale o AltStore ou o SideStore', 'Adicione a fonte do AstraGram', 'Toque em Free — pronto'], alt: 'Abrir no AltStore', ipa: 'Baixar IPA', apk: 'Baixar o APK para Android', ver: 'Última versão: {v} ({b}), {d}', verFb: 'A última versão está no GitHub' },
  foot: { text: 'AstraGram é um cliente não oficial do Telegram e não tem vínculo com o Telegram; o nome e o logotipo do Telegram pertencem ao seu dono.<br>Versões do AltStore não recebem notificações push; o modo fantasma não esconde sua conexão do servidor do Telegram.', channel: 'Canal no Telegram', install: 'Instalação', privacy: 'Privacidade' }
 },
 de: {
  name: 'Deutsch', short: 'DE',
- meta: { title: 'AstraGram — Telegram für das iPhone', desc: 'AstraGram ist ein inoffizieller Open-Source-Telegram-Client für das iPhone: Geistmodus, gelöschte Nachrichten, Chats mit Face ID, Flammen, KI und Plugins. Kostenlos über AltStore und SideStore.' },
+ meta: { title: 'AstraGram — Telegram für iPhone und Android', desc: 'AstraGram ist ein inoffizieller Open-Source-Telegram-Client für iPhone und Android: Geistmodus, gelöschte Nachrichten, Chats mit Face ID, Flammen, KI und Plugins. Kostenlos: auf dem iPhone über AltStore und SideStore, auf Android als APK.' },
  nav: ['Funktionen', 'Mehr', 'Open Source', 'Installieren'],
- hero: { tag: 'Telegram fürs iPhone, <b>das auf dich hört.</b>', install: 'Kostenlos installieren', code: 'Quellcode', free: 'Kostenlos', open: 'Open Source · GPL-2.0' },
+ hero: { tag: 'Telegram für iPhone und Android, <b>das auf dich hört.</b>', install: 'Kostenlos installieren', code: 'Quellcode', free: 'Kostenlos', open: 'Open Source · GPL-2.0' },
  mf: 'Wir haben Telegram genommen und alles *entfernt,* was *stört.* Du entscheidest, ob *„online“* und *„gelesen“* gesendet werden. Gelöschtes *bleibt* bei dir. Überflüssiges *verschwindet.* Und der ganze Code liegt *offen.*',
  f: [
   ['Geist-<br><span class="grad">modus</span>', 'Lies, hör und schau Storys, ohne „online“, „gelesen“ oder „schreibt“ zu senden. Ein Tipp auf den Geist über der Chatliste schaltet ihn ein.', 'Keine Lesebestätigung für Storys, Sprach- und Videonachrichten', 'Gelesen erst, wenn du selbst antwortest', 'Telegrams Server sieht deine Verbindung trotzdem: keine Unsichtbarkeit'],
@@ -171,14 +171,14 @@ de: {
  trust: { eyebrow: 'Open Source', h2: 'Glaub uns nicht einfach.<br><span class="grad">Prüf es selbst.</span>',
   p: [['Der Code ist offen. Komplett.', 'Der Quellcode liegt auf <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> unter der GPL-2.0, auf Basis des offenen Codes von Telegram-iOS.'], ['Gebaut auf unserem MacBook', 'Vorerst, weil es schneller geht. Später können die Builds zu GitHub Actions zurückkehren. Jedes Release ist mit dem Commit getaggt, aus dem es gebaut wurde.'], ['Die API-Schlüssel gehören dir', 'Beim ersten Start gibst du deine eigene API ID und deinen Hash von my.telegram.org ein.']],
   note: '# das Release wurde aus diesem Commit gebaut — prüf es selbst' },
- cta: { eyebrow: 'Kostenlos · iOS 15+', h2: 'In einer Minute<br><span class="grad">installiert.</span>', steps: ['Installiere AltStore oder SideStore', 'Füge die AstraGram-Quelle hinzu', 'Tippe auf Free — fertig'], alt: 'In AltStore öffnen', ipa: 'IPA herunterladen', ver: 'Neuester Build: {v} ({b}), {d}', verFb: 'Der neueste Build liegt auf GitHub' },
+ cta: { eyebrow: 'Kostenlos · iOS 15+ · Android 6+', h2: 'In einer Minute<br><span class="grad">installiert.</span>', steps: ['Installiere AltStore oder SideStore', 'Füge die AstraGram-Quelle hinzu', 'Tippe auf Free — fertig'], alt: 'In AltStore öffnen', ipa: 'IPA herunterladen', apk: 'APK für Android laden', ver: 'Neuester Build: {v} ({b}), {d}', verFb: 'Der neueste Build liegt auf GitHub' },
  foot: { text: 'AstraGram ist ein inoffizieller Telegram-Client und nicht mit Telegram verbunden; Name und Logo von Telegram gehören ihrem Inhaber.<br>Builds aus dem AltStore erhalten keine Push-Benachrichtigungen; der Geistmodus verbirgt deine Verbindung nicht vor Telegrams Server.', channel: 'Telegram-Kanal', install: 'Installation', privacy: 'Datenschutz' }
 },
 fr: {
  name: 'Français', short: 'FR',
- meta: { title: 'AstraGram — Telegram pour iPhone', desc: 'AstraGram est un client Telegram non officiel et open source pour iPhone : mode fantôme, messages supprimés, discussions sous Face ID, séries, IA et plugins. Gratuit via AltStore et SideStore.' },
+ meta: { title: 'AstraGram — Telegram pour iPhone et Android', desc: 'AstraGram est un client Telegram non officiel et open source pour iPhone et Android : mode fantôme, messages supprimés, discussions sous Face ID, séries, IA et plugins. Gratuit : via AltStore et SideStore sur iPhone, par APK sur Android.' },
  nav: ['Fonctions', 'Plus', 'Open source', 'Installer'],
- hero: { tag: 'Telegram pour iPhone, <b>qui t’obéit.</b>', install: 'Installer gratuitement', code: 'Code source', free: 'Gratuit', open: 'Open source · GPL-2.0' },
+ hero: { tag: 'Telegram pour iPhone et Android, <b>qui t’obéit.</b>', install: 'Installer gratuitement', code: 'Code source', free: 'Gratuit', open: 'Open source · GPL-2.0' },
  mf: 'On a pris Telegram et *retiré* tout ce qui *gêne.* Tu décides d’envoyer ou non *« en ligne »* et *« lu ».* Ce qui est supprimé *reste* chez toi. Le superflu *disparaît.* Et tout le code est *à découvert.*',
  f: [
   ['Mode<br><span class="grad">fantôme</span>', 'Lis, écoute et regarde les stories sans envoyer « en ligne », « lu » ni « écrit… ». Il s’active avec le bouton fantôme au-dessus de la liste des discussions.', 'Pas d’accusé de lecture pour les stories, vocaux et messages vidéo', 'Lu seulement quand tu réponds', 'Le serveur de Telegram voit quand même ta connexion : ce n’est pas l’invisibilité'],
@@ -200,14 +200,14 @@ fr: {
  trust: { eyebrow: 'Open source', h2: 'Ne nous crois pas sur parole.<br><span class="grad">Vérifie.</span>',
   p: [['Le code est ouvert. Entièrement.', 'Le code source est sur <a href="https://github.com/dedsec-reth0/astragram">GitHub</a> sous GPL-2.0, basé sur le code ouvert de Telegram-iOS.'], ['Compilé sur notre MacBook', 'Pour l’instant, car c’est plus rapide. Les builds pourront revenir sur GitHub Actions plus tard. Chaque version porte un tag sur le commit dont elle est issue.'], ['Les clés API sont à toi', 'Au premier lancement, tu saisis ton propre API ID et ton Hash depuis my.telegram.org.']],
   note: '# la version a été compilée depuis ce commit — vérifie' },
- cta: { eyebrow: 'Gratuit · iOS 15+', h2: 'Installé<br><span class="grad">en une minute.</span>', steps: ['Installe AltStore ou SideStore', 'Ajoute la source AstraGram', 'Touche Free — c’est fait'], alt: 'Ouvrir dans AltStore', ipa: 'Télécharger l’IPA', ver: 'Dernière version : {v} ({b}), {d}', verFb: 'La dernière version est sur GitHub' },
+ cta: { eyebrow: 'Gratuit · iOS 15+ · Android 6+', h2: 'Installé<br><span class="grad">en une minute.</span>', steps: ['Installe AltStore ou SideStore', 'Ajoute la source AstraGram', 'Touche Free — c’est fait'], alt: 'Ouvrir dans AltStore', ipa: 'Télécharger l’IPA', apk: 'Télécharger l’APK pour Android', ver: 'Dernière version : {v} ({b}), {d}', verFb: 'La dernière version est sur GitHub' },
  foot: { text: 'AstraGram est un client Telegram non officiel, sans lien avec Telegram ; le nom et le logo de Telegram appartiennent à leur propriétaire.<br>Les versions d’AltStore ne reçoivent pas de notifications push ; le mode fantôme ne cache pas ta connexion au serveur de Telegram.', channel: 'Canal Telegram', install: 'Installation', privacy: 'Confidentialité' }
 },
 tr: {
  name: 'Türkçe', short: 'TR',
- meta: { title: 'AstraGram — iPhone için Telegram', desc: 'AstraGram, iPhone için açık kaynaklı, resmî olmayan bir Telegram istemcisi: hayalet modu, silinen mesajlar, Face ID ile sohbetler, seriler, yapay zekâ ve eklentiler. AltStore ve SideStore ile ücretsiz.' },
+ meta: { title: 'AstraGram — iPhone ve Android için Telegram', desc: 'AstraGram, iPhone ve Android için açık kaynaklı, resmî olmayan bir Telegram istemcisi: hayalet modu, silinen mesajlar, Face ID ile sohbetler, seriler, yapay zekâ ve eklentiler. Ücretsiz: iPhone’da AltStore ve SideStore ile, Android’de APK olarak.' },
  nav: ['Özellikler', 'Dahası', 'Açık kaynak', 'Yükle'],
- hero: { tag: 'iPhone için Telegram, <b>seni dinleyen.</b>', install: 'Ücretsiz yükle', code: 'Kaynak kodu', free: 'Ücretsiz', open: 'Açık kaynak · GPL-2.0' },
+ hero: { tag: 'iPhone ve Android için Telegram, <b>seni dinleyen.</b>', install: 'Ücretsiz yükle', code: 'Kaynak kodu', free: 'Ücretsiz', open: 'Açık kaynak · GPL-2.0' },
  mf: 'Telegram’ı aldık ve *engel olan* her şeyi *kaldırdık.* *“Çevrimiçi”* ve *“okundu”* gönderilip gönderilmeyeceğine sen karar verirsin. Silinenler *sende kalır.* Fazlalıklar *kaybolur.* Ve kodun tamamı *ortada.*',
  f: [
   ['Hayalet<br><span class="grad">modu</span>', '“Çevrimiçi”, “okundu” ve “yazıyor” göndermeden oku, dinle, hikâyeleri izle. Sohbet listesinin üstündeki hayalet düğmesiyle açılır.', 'Hikâye, sesli ve görüntülü mesajlarda görüldü bilgisi yok', 'Okundu bilgisi yalnızca sen yanıtlayınca gider', 'Telegram sunucusu bağlantını yine görür: görünmezlik değildir'],
@@ -229,7 +229,7 @@ tr: {
  trust: { eyebrow: 'Açık kaynak', h2: 'Sözümüze güvenme.<br><span class="grad">Kendin kontrol et.</span>',
   p: [['Kod açık. Tamamı.', 'Kaynak kodu GPL-2.0 lisansıyla <a href="https://github.com/dedsec-reth0/astragram">GitHub</a>’da; temeli Telegram-iOS’un açık kodu.'], ['Kendi MacBook’umuzda derliyoruz', 'Şimdilik böyle, çünkü daha hızlı. Derlemeler ileride GitHub Actions’a dönebilir. Her sürüm, derlendiği commit’e etiketlenir.'], ['API anahtarları senin', 'İlk açılışta my.telegram.org’dan aldığın kendi API ID ve Hash’ini girersin.']],
   note: '# sürüm bu commit’ten derlendi — kendin kontrol et' },
- cta: { eyebrow: 'Ücretsiz · iOS 15+', h2: 'Bir dakikada<br><span class="grad">yükle.</span>', steps: ['AltStore veya SideStore’u yükle', 'AstraGram kaynağını ekle', 'Free’ye dokun — bitti'], alt: 'AltStore’da aç', ipa: 'IPA indir', ver: 'Son sürüm: {v} ({b}), {d}', verFb: 'Son sürüm GitHub’da' },
+ cta: { eyebrow: 'Ücretsiz · iOS 15+ · Android 6+', h2: 'Bir dakikada<br><span class="grad">yükle.</span>', steps: ['AltStore veya SideStore’u yükle', 'AstraGram kaynağını ekle', 'Free’ye dokun — bitti'], alt: 'AltStore’da aç', ipa: 'IPA indir', apk: 'Android için APK indir', ver: 'Son sürüm: {v} ({b}), {d}', verFb: 'Son sürüm GitHub’da' },
  foot: { text: 'AstraGram resmî olmayan bir Telegram istemcisidir ve Telegram ile bağlantılı değildir; Telegram adı ve logosu sahibine aittir.<br>AltStore sürümleri push bildirimi almaz; hayalet modu bağlantını Telegram sunucusundan gizlemez.', channel: 'Telegram kanalı', install: 'Kurulum', privacy: 'Gizlilik' }
 }
 };
