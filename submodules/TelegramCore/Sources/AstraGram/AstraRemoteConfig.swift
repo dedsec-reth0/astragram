@@ -155,6 +155,10 @@ public enum AstraRemoteConfig {
         guard let object = AstraRemoteConfig.state.with({ $0.notice }), let id = object["id"] as? String, !id.isEmpty else {
             return nil
         }
+        // The word of a closing for versions without its screen (ci/closed_notice.py); here AstraGate shows it.
+        if id.hasPrefix("closed-") {
+            return nil
+        }
         let text = (russian ? object["ru"] as? String : nil) ?? object["en"] as? String ?? object["ru"] as? String ?? ""
         guard !text.isEmpty else {
             return nil
