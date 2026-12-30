@@ -384,8 +384,13 @@ public class AstraStudio {
                 AstraGifts.state(account).remove("mine");
                 seed(account);
             }
-            if ((what.startsWith("craft:") || what.startsWith("theme")) && AstraGiftSheet.craftable(account).size() < 4 && tries < 40) {
+            if ((what.startsWith("craft:") || what.startsWith("theme") && !what.startsWith("theme:")) && AstraGiftSheet.craftable(account).size() < 4 && tries < 40) {
                 AndroidUtilities.runOnUIThread(() -> run(activity, what, tries + 1), 500);
+                return;
+            }
+            if (what.equals("theme:day") || what.equals("theme:night") || what.equals("theme:blue")) {
+                org.telegram.ui.ActionBar.Theme.ThemeInfo theme = org.telegram.ui.ActionBar.Theme.getTheme(what.equals("theme:day") ? "Blue" : what.equals("theme:night") ? "Night" : "Dark Blue");
+                org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(org.telegram.messenger.NotificationCenter.needSetDayNightTheme, theme, false, null, -1);
                 return;
             }
             if (what.startsWith("chat:")) {

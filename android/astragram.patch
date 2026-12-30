@@ -192,10 +192,36 @@ index b5f91de..df00f55 100644
              android:name=".NotificationRepeat"
              android:exported="false"
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java b/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
-index 918eeb7..ee046f0 100644
+index 918eeb7..c71bbbf 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
-@@ -3717,7 +3717,9 @@ public class AndroidUtilities {
+@@ -262,7 +262,7 @@ public class AndroidUtilities {
+ 
+     public static Typeface bold() {
+         if (mediumTypeface == null) {
+-            if (SharedConfig.useSystemBoldFont && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
++            if (SharedConfig.useSystemBoldFont && !org.astragram.AstraIOS.on() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                 mediumTypeface = Typeface.create(null, 500, false);
+             } else {
+                 mediumTypeface = getTypeface(TYPEFACE_ROBOTO_MEDIUM);
+@@ -2519,6 +2519,7 @@ public class AndroidUtilities {
+     }
+ 
+     public static Typeface getTypeface(String assetPath) {
++        assetPath = org.astragram.AstraIOS.font(assetPath);
+         synchronized (typefaceCache) {
+             if (!typefaceCache.containsKey(assetPath)) {
+                 try {
+@@ -2528,7 +2529,7 @@ public class AndroidUtilities {
+                         if (assetPath.contains("rextrabold")) {
+                             builder.setWeight(800);
+                         }
+-                        if (assetPath.contains("medium") || assetPath.contains("rbold")) {
++                        if (assetPath.contains("medium") || assetPath.contains("rbold") || assetPath.contains("ios/semibold") || assetPath.contains("ios/bold")) {
+                             builder.setWeight(700);
+                         }
+                         if (assetPath.contains("italic")) {
+@@ -3717,7 +3718,9 @@ public class AndroidUtilities {
          try {
              android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
              android.content.ClipData clip = android.content.ClipData.newHtmlText("label", plain, html);
@@ -205,7 +231,7 @@ index 918eeb7..ee046f0 100644
              return true;
          } catch (Exception e) {
              FileLog.e(e);
-@@ -3731,11 +3733,15 @@ public class AndroidUtilities {
+@@ -3731,11 +3734,15 @@ public class AndroidUtilities {
  
              if (str instanceof Spanned) {
                  android.content.ClipData clip = android.content.ClipData.newHtmlText("label", str, CustomHtml.toHtml((Spanned) str));
@@ -1473,6 +1499,19 @@ index d667d9c..54aba0f 100644
          int[] params = new int[AnimatedFileInfo.PARAM_NUM_COUNT];
          AnimatedFileNative.getVideoInfo(videoPath, params, videoOffset);
  
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java b/TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java
+index f0c98d1..f6ad5f8 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java
+@@ -638,7 +638,7 @@ public class SharedConfig {
+             sortFilesByName = preferences.getBoolean("sortFilesByName", false);
+             noSoundHintShowed = preferences.getBoolean("noSoundHintShowed", false);
+             directShareHash = preferences.getString("directShareHash2", null);
+-            useThreeLinesLayout = preferences.getBoolean("useThreeLinesLayout", false);
++            useThreeLinesLayout = org.astragram.AstraIOS.on() || preferences.getBoolean("useThreeLinesLayout", false);
+             archiveHidden = preferences.getBoolean("archiveHidden", false);
+             distanceSystemType = preferences.getInt("distanceSystemType", 0);
+             keepMedia = preferences.getInt("keep_media", CacheByChatsController.KEEP_MEDIA_ONE_MONTH);
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java b/TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java
 index 3abf799..2046f65 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java
@@ -1650,6 +1689,110 @@ index 56b762c..4f6c8b7 100644
          if (connectionState == ConnectionStateConnected && isUpdating) {
              return ConnectionStateUpdating;
          }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java
+index b787c2f..ece0b78 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java
+@@ -168,7 +168,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+     private boolean attachState;
+     private FrameLayout titlesContainer;
+     private boolean useContainerForTitles;
+-    private boolean centerTitleAndGlass;
++    private boolean centerTitleAndGlass, iosTitle = org.astragram.AstraIOS.on();
+     private boolean drawSectionsBackground;
+ 
+     private View.OnTouchListener interceptTouchEventListener;
+@@ -591,7 +591,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+             createBackButtonImage();
+         }
+         backButtonImageView.setVisibility(resource == 0 ? GONE : VISIBLE);
+-        backButtonImageView.setImageResource(resource);
++        if (resource == R.drawable.ic_ab_back && iosTitle) {
++            backButtonImageView.setImageDrawable(new org.astragram.AstraIOS.Back());
++        } else {
++            backButtonImageView.setImageResource(resource);
++        }
+         backButtonImageView.setColorFilter(new PorterDuffColorFilter(itemsColor, PorterDuff.Mode.SRC_IN));
+         checkBackButtonLayerType();
+     }
+@@ -660,7 +664,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+             return;
+         }
+         titleTextView[i] = new SimpleTextView(getContext());
+-        titleTextView[i].setGravity(isCenterTitle || centerTitleAndGlass ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
++        titleTextView[i].setGravity(isCenterTitle || centerTitleAndGlass || iosTitle ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
+         if (titleColorToSet != 0) {
+             titleTextView[i].setTextColor(titleColorToSet);
+         } else {
+@@ -702,11 +706,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+         centerTitleAndGlass = value;
+         for (SimpleTextView title : titleTextView) {
+             if (title != null) {
+-                title.setGravity(isCenterTitle || value ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
++                title.setGravity(isCenterTitle || value || iosTitle ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
+             }
+         }
+         if (subtitleTextView != null) {
+-            subtitleTextView.setGravity(isCenterTitle || value ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
++            subtitleTextView.setGravity(isCenterTitle || value || iosTitle ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
+         }
+         requestLayout();
+         invalidate();
+@@ -1610,7 +1614,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+             if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE || subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
+                 int menuWidth = menu != null ? menu.getMeasuredWidth() : 0;
+                 int availableWidth;
+-                if (centerTitleAndGlass) {
++                if (centerTitleAndGlass || iosTitle) {
+                     int sideInset = Math.max(textLeft, menuWidth + dp(16) + titleRightMargin);
+                     availableWidth = width - sideInset * 2;
+                 } else {
+@@ -1619,22 +1623,22 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+                 availableWidth = Math.max(availableWidth, 0);
+ 
+                 if (((fromBottom && i == 0) || (!fromBottom && i == 1)) && overlayTitleAnimation && titleAnimationRunning) {
+-                    titleTextView[i].setTextSize(glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
++                    titleTextView[i].setTextSize(glassMode || iosTitle ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
+                 } else {
+                     if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE && subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
+                         if (titleTextView[i] != null) {
+-                            titleTextView[i].setTextSize(glassMode ? 17 : AndroidUtilities.isTablet() ? 20 : 18);
++                            titleTextView[i].setTextSize(glassMode || iosTitle ? 17 : AndroidUtilities.isTablet() ? 20 : 18);
+                         }
+-                        subtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 16 : 14);
++                        subtitleTextView.setTextSize(iosTitle ? 13 : AndroidUtilities.isTablet() ? 16 : 14);
+                         if (additionalSubtitleTextView != null) {
+                             additionalSubtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 16 : 14);
+                         }
+                     } else {
+                         if (titleTextView[i] != null && titleTextView[i].getVisibility() != GONE) {
+-                            titleTextView[i].setTextSize(glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
++                            titleTextView[i].setTextSize(glassMode || iosTitle ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
+                         }
+                         if (subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
+-                            subtitleTextView.setTextSize(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 14 : 16);
++                            subtitleTextView.setTextSize(iosTitle ? 13 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 14 : 16);
+                         }
+                         if (additionalSubtitleTextView != null) {
+                             additionalSubtitleTextView.setTextSize(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 14 : 16);
+@@ -1722,7 +1726,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+                         textTop = (getCurrentActionBarHeight() - titleTextView[i].getTextHeight()) / 2;
+                     }
+                 }
+-                int titleLeft = centerTitleAndGlass ? (getMeasuredWidth() - titleTextView[i].getMeasuredWidth()) / 2 : textLeft;
++                int titleLeft = centerTitleAndGlass || iosTitle ? (getMeasuredWidth() - titleTextView[i].getMeasuredWidth()) / 2 : textLeft;
+                 titleTextView[i].layout(titleLeft, additionalTop + textTop - titleTextView[i].getPaddingTop(), titleLeft + titleTextView[i].getMeasuredWidth(), additionalTop + textTop + titleTextView[i].getTextHeight() - titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom());
+             }
+         }
+@@ -1732,7 +1736,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
+         }
+         if (subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
+             int textTop = getCurrentActionBarHeight() / 2 + (getCurrentActionBarHeight() / 2 - subtitleTextView.getTextHeight()) / 2 - dp(2);
+-            int titleLeft = centerTitleAndGlass ? (getMeasuredWidth() - subtitleTextView.getMeasuredWidth()) / 2 : textLeft;
++            int titleLeft = centerTitleAndGlass || iosTitle ? (getMeasuredWidth() - subtitleTextView.getMeasuredWidth()) / 2 : textLeft;
+             subtitleTextView.layout(titleLeft, additionalTop + textTop, titleLeft + subtitleTextView.getMeasuredWidth(), additionalTop + textTop + subtitleTextView.getTextHeight());
+         }
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
 index 6295e10..7494ff2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
@@ -1664,6 +1807,26 @@ index 6295e10..7494ff2 100644
          if (fragment == null || checkTransitionAnimation() || delegate != null && check && !delegate.needPresentFragment(this, params) || !fragment.onFragmentCreate()) {
              return false;
          }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BackDrawable.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BackDrawable.java
+index dc1165e..75382af 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BackDrawable.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BackDrawable.java
+@@ -121,6 +121,15 @@ public class BackDrawable extends Drawable {
+ 
+         paint.setColor(ColorUtils.blendARGB(color, rotatedColor, currentRotation));
+ 
++        if (currentRotation == 0 && !alwaysClose && org.astragram.AstraIOS.on()) {
++            canvas.save();
++            canvas.translate(getIntrinsicWidth() / 2f, getIntrinsicHeight() / 2f);
++            canvas.rotate(arrowRotation);
++            org.astragram.AstraIOS.drawBack(canvas, paint);
++            canvas.restore();
++            return;
++        }
++
+         canvas.save();
+         canvas.translate(getIntrinsicWidth() / 2f, getIntrinsicHeight() / 2f);
+         if (arrowRotation != 0) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java
 index c4580d2..312a71b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java
@@ -1703,10 +1866,63 @@ index c4580d2..312a71b 100644
                      path.lineTo(bounds.left + dp(8), top - topY + currentBackgroundHeight);
                  }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java
-index 9a79225..69fbb02 100644
+index 9a79225..eabf65f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java
-@@ -8783,7 +8783,7 @@ public class Theme {
+@@ -3306,7 +3306,7 @@ public class Theme {
+     private static RoundVideoProgressShadow roundPlayDrawable;
+ 
+     static {
+-        defaultColors = ThemeColors.createDefaultColors();
++        defaultColors = org.astragram.AstraIOS.classic(ThemeColors.createDefaultColors());
+ 
+         fallbackKeys.put(key_iv_background, key_windowBackgroundWhite);
+         fallbackKeys.put(key_iv_backgroundGray, key_windowBackgroundGray);
+@@ -7362,6 +7362,7 @@ public class Theme {
+                 }
+             }
+             stringMap.put(key_wallpaperFileOffset, wallpaperFileOffset);
++            org.astragram.AstraIOS.dark(assetName, stringMap);
+         } catch (Throwable e) {
+             FileLog.e(e);
+         } finally {
+@@ -7528,7 +7529,7 @@ public class Theme {
+     public static void createCommonDialogResources(Context context) {
+         if (dialogs_countTextPaint == null) {
+             dialogs_countTextPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
+-            dialogs_countTextPaint.setTypeface(AndroidUtilities.bold());
++            dialogs_countTextPaint.setTypeface(org.astragram.AstraIOS.on() ? null : AndroidUtilities.bold());
+             dialogs_countTextPaint2 = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
+             dialogs_countTextPaint2.setTypeface(AndroidUtilities.bold());
+             dialogs_countPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+@@ -7536,7 +7537,7 @@ public class Theme {
+             dialogs_tagPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+         }
+ 
+-        dialogs_countTextPaint.setTextSize(dp(12));
++        dialogs_countTextPaint.setTextSize(dp(org.astragram.AstraIOS.on() ? 13.5f : 12));
+         dialogs_countTextPaint2.setTextSize(dp(13));
+     }
+ 
+@@ -7637,11 +7638,13 @@ public class Theme {
+             applyDialogsTheme();
+         }
+ 
+-        dialogs_messageNamePaint.setTextSize(dp(14));
+-        dialogs_timePaint.setTextSize(dp(12));
+-        dialogs_timePaintBold.setTextSize(dp(12));
++        final boolean ios = org.astragram.AstraIOS.on();
++        dialogs_messageNamePaint.setTextSize(dp(ios ? 15 : 14));
++        if (ios) dialogs_messageNamePaint.setTypeface(null);
++        dialogs_timePaint.setTextSize(dp(ios ? 14 : 12));
++        dialogs_timePaintBold.setTextSize(dp(ios ? 14 : 12));
+         dialogs_timePaintBold.setTypeface(AndroidUtilities.bold());
+-        dialogs_timePaintBoldAccent.setTextSize(dp(12));
++        dialogs_timePaintBoldAccent.setTextSize(dp(ios ? 14 : 12));
+         dialogs_timePaintBoldAccent.setTypeface(AndroidUtilities.bold());
+         dialogs_archiveTextPaint.setTextSize(dp(13));
+         dialogs_archiveTextPaintSmall.setTextSize(dp(11));
+@@ -8783,7 +8786,7 @@ public class Theme {
                  return animatingColors.valueAt(index);
              }
          }
@@ -1715,7 +1931,7 @@ index 9a79225..69fbb02 100644
      }
  
      /**
-@@ -9622,9 +9622,9 @@ public class Theme {
+@@ -9622,9 +9625,9 @@ public class Theme {
  
      public static Drawable getCachedWallpaperNonBlocking() {
          if (themedWallpaper != null) {
@@ -2004,10 +2220,23 @@ index 2186c4e..6f0bcf1 100644
          final boolean isAnonymousPoll = !media.poll.public_voters;
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
-index d651923..22e91f4 100644
+index d651923..f461847 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
-@@ -1576,7 +1576,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -170,8 +170,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+     private boolean drawCommunityAvatar;
+     private boolean isShareToStoryCell;
+     public ShareDialogCell.RepostStoryDrawable repostStoryDrawable;
+-    public int avatarStart = 11;
+-    public int messagePaddingStart = 72;
++    public static final boolean IOS = org.astragram.AstraIOS.on();
++    private static final int AVATAR = IOS ? 60 : 56;
++    public int avatarStart = IOS ? 10 : 11;
++    public int messagePaddingStart = IOS ? 74 : 72;
+     public int heightDefault = 70;
+     public int heightThreeLines = 76;
+     public int addHeightForTags = 3;
+@@ -1576,7 +1578,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                              if (emojiStatusId != null) {
                                  nameLayoutEllipsizeByGradient = true;
                                  emojiStatus.set(emojiStatusId, false);
@@ -2016,7 +2245,7 @@ index d651923..22e91f4 100644
                              } else {
                                  nameLayoutEllipsizeByGradient = true;
                                  emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, false);
-@@ -2313,7 +2313,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -2313,7 +2315,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                          topicIconInName[0] = null;
                          nameString = showTopicIconInName ? ForumUtilities.getTopicSpannedName(forumTopic, Theme.dialogs_namePaint[paintIndex], topicIconInName, false) : AndroidUtilities.escape(forumTopic.title);
                      } else {
@@ -2029,7 +2258,34 @@ index d651923..22e91f4 100644
                      }
                  }
                  if (nameString != null && nameString.length() == 0) {
-@@ -2726,6 +2730,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -2492,7 +2498,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+         int avatarTop;
+         int thumbLeft;
+         if (useForceThreeLines || SharedConfig.useThreeLinesLayout) {
+-            avatarTop = dp(11);
++            avatarTop = dp(IOS ? 8 : 11);
+             messageNameTop = dp(32);
+             timeTop = dp(13);
+             errorTop = dp(42.33f);
+@@ -2503,14 +2509,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+ 
+             if (LocaleController.isRTL) {
+                 buttonLeft = typingLeft = messageLeft = messageNameLeft = dp(16);
+-                avatarLeft = getMeasuredWidth() - dp(56 + avatarStart);
++                avatarLeft = getMeasuredWidth() - dp(AVATAR + avatarStart);
+                 thumbLeft = avatarLeft - dp(13 + 18);
+             } else {
+                 buttonLeft = typingLeft = messageLeft = messageNameLeft = dp(messagePaddingStart + 6);
+                 avatarLeft = dp(avatarStart);
+-                thumbLeft = avatarLeft + dp(56 + 13);
++                thumbLeft = avatarLeft + dp(AVATAR + 13 - (IOS ? 3 : 0));
+             }
+-            storyParams.originalAvatarRect.set(avatarLeft, avatarTop, avatarLeft + dp(56), avatarTop + dp(56));
++            storyParams.originalAvatarRect.set(avatarLeft, avatarTop, avatarLeft + dp(AVATAR), avatarTop + dp(AVATAR));
+             for (int i = 0; i < thumbImage.length; ++i) {
+                 thumbImage[i].setImageCoords(thumbLeft + (thumbSize + 2) * i, avatarTop + dp(31) + (twoLinesForName ? dp(20) : 0) - (!(useForceThreeLines || SharedConfig.useThreeLinesLayout) && tags != null && !tags.isEmpty() ? dp(9) : 0), dp(18), dp(18));
+             }
+@@ -2726,6 +2732,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              }
          }
  
@@ -2043,7 +2299,7 @@ index d651923..22e91f4 100644
          if (checkMessage) {
              if (messageString == null) {
                  messageString = "";
-@@ -3434,10 +3445,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -3434,10 +3447,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                      long dialogBotVerificationIcon = 0;
                      if (user != null) {
                          user = MessagesController.getInstance(currentAccount).getUser(user.id);
@@ -2057,7 +2313,7 @@ index d651923..22e91f4 100644
                          } else {
                              nameLayoutEllipsizeByGradient = true;
                              emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
-@@ -3778,7 +3789,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -3778,7 +3791,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              } else if (chat != null && chat.forum && currentDialogFolderId == 0 && !useFromUserAsAvatar || !isSavedDialog && user != null && user.self && MessagesController.getInstance(currentAccount).savedViewAsChats) {
                  avatarRadius = dp(16);
              } else {
@@ -2105,6 +2361,239 @@ index 09db0b9..822f481 100644
          if (mask != 0) {
              boolean continueUpdate = false;
              if ((mask & MessagesController.UPDATE_MASK_AVATAR) != 0 && user != null || (mask & MessagesController.UPDATE_MASK_CHAT_AVATAR) != 0 && chat != null) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCell.java
+index 94b04da..41eca30 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCell.java
+@@ -63,7 +63,8 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+     public int leftPadding;
+     private boolean needDivider;
+     public int offsetFromImage = 71;
+-    public int heightDp = 50;
++    public int heightDp = IOS ? 52 : 50;
++    private static final boolean IOS = org.astragram.AstraIOS.on();
+     public int imageLeft = 21;
+     private boolean inDialogs;
+     private boolean prioritizeTitleOverValue;
+@@ -99,8 +100,9 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+ 
+         textView = new SimpleTextView(context);
+         ThemeBind.textColor(textView, dialog ? Theme.key_dialogTextBlack : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+-        textView.setTextSize(16);
++        textView.setTextSize(IOS ? 17 : 16);
+         textView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
++        defaultTextKey = dialog ? Theme.key_dialogTextBlack : Theme.key_windowBackgroundWhiteBlackText;
+         textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+         addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT));
+ 
+@@ -114,7 +116,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+         valueTextView = new AnimatedTextView(context, false, true, true);
+         ThemeBind.textColor(valueTextView, dialog ? Theme.key_dialogTextBlue2 : Theme.key_windowBackgroundWhiteValueText, resourcesProvider);
+         valueTextView.setPadding(0, dp(18), 0, dp(18));
+-        valueTextView.setTextSize(dp(16));
++        valueTextView.setTextSize(dp(IOS ? 17 : 16));
+         valueTextView.setGravity(LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT);
+         valueTextView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+         valueTextView.setTranslationY(dp(-2));
+@@ -124,7 +126,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+         valueSpoilersTextView.setEllipsizeByGradient(18, false);
+         ThemeBind.textColor(valueSpoilersTextView, dialog ? Theme.key_dialogTextBlue2 : Theme.key_windowBackgroundWhiteValueText, resourcesProvider);
+         valueSpoilersTextView.setGravity(LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT);
+-        valueSpoilersTextView.setTextSize(16);
++        valueSpoilersTextView.setTextSize(IOS ? 17 : 16);
+         valueSpoilersTextView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+         valueSpoilersTextView.setVisibility(GONE);
+         addView(valueSpoilersTextView);
+@@ -147,6 +149,14 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+         setFocusable(true);
+     }
+ 
++    /** iPhone's rows say with an arrow that a tap opens a page; a row in the color of an action does something at once. */
++    private boolean hasArrow() {
++        return IOS && !inDialogs && (checkBox == null || checkBox.getVisibility() != VISIBLE) && valueImageView.getVisibility() != VISIBLE && emojiDrawable == null
++            && Integer.valueOf(Theme.key_windowBackgroundWhiteBlackText).equals(textView.getTag() instanceof Integer ? textView.getTag() : defaultTextKey) && textView.getTextColor() == Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
++    }
++
++    private Integer defaultTextKey;
++
+     public boolean isChecked() {
+         return checkBox != null && checkBox.isChecked();
+     }
+@@ -256,6 +266,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+         int width = right - left;
+ 
+         int viewTop = (height - Math.max(valueSpoilersTextView.getTextHeight(), valueTextView.getTextHeight())) / 2 + 1;
++        final int leftPadding = this.leftPadding + (hasArrow() ? org.astragram.AstraIOS.ARROW_SPACE : 0);
+         int viewLeft = LocaleController.isRTL ? dp(leftPadding - 6) : width - valueTextView.getMeasuredWidth() - dp(leftPadding - 6);
+         if (prioritizeTitleOverValue && !LocaleController.isRTL) {
+             viewLeft = width - valueTextView.getMeasuredWidth() - dp(leftPadding);
+@@ -265,12 +276,12 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+         valueSpoilersTextView.layout(viewLeft, viewTop, viewLeft + valueSpoilersTextView.getMeasuredWidth(), viewTop + valueSpoilersTextView.getMeasuredHeight());
+ 
+         if (LocaleController.isRTL) {
+-            viewLeft = getMeasuredWidth() - textView.getMeasuredWidth() - dp(imageView.getVisibility() == VISIBLE ? offsetFromImage : leftPadding);
++            viewLeft = getMeasuredWidth() - textView.getMeasuredWidth() - dp(imageView.getVisibility() == VISIBLE ? offsetFromImage : this.leftPadding);
+         } else {
+-            viewLeft = dp(imageView.getVisibility() == VISIBLE ? offsetFromImage : leftPadding);
++            viewLeft = dp(imageView.getVisibility() == VISIBLE ? offsetFromImage : this.leftPadding);
+         }
+         if (subtitleView.getVisibility() == View.VISIBLE) {
+-            int margin = heightDp > 50 ? 4 : 2;
++            int margin = heightDp > 52 ? 4 : 2;
+             viewTop = (height - textView.getTextHeight() - subtitleView.getTextHeight() - dp(margin)) / 2 + dp(1);
+             textView.layout(viewLeft, viewTop, viewLeft + textView.getMeasuredWidth(), viewTop + textView.getMeasuredHeight());
+             viewTop = viewTop + textView.getTextHeight() + dp(margin);
+@@ -280,7 +291,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+             textView.layout(viewLeft, viewTop, viewLeft + textView.getMeasuredWidth(), viewTop + textView.getMeasuredHeight());
+         }
+         if (imageView.getVisibility() == VISIBLE) {
+-            viewTop = dp(heightDp > 50 ? 0 : 2) + (height - imageView.getMeasuredHeight()) / 2 - imageView.getPaddingTop() + dp(1);
++            viewTop = dp(heightDp > 52 ? 0 : 2) + (height - imageView.getMeasuredHeight()) / 2 - imageView.getPaddingTop() + dp(1);
+             viewLeft = !LocaleController.isRTL ? dp(imageLeft) : width - imageView.getMeasuredWidth() - dp(imageLeft);
+             imageView.layout(viewLeft, viewTop, viewLeft + imageView.getMeasuredWidth(), viewTop + imageView.getMeasuredHeight());
+         }
+@@ -1030,6 +1041,9 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
+         valueTextView.setAlpha((1f - drawLoadingProgress) * (emojiDrawable == null ? 1f : 1f - emojiDrawable.isNotEmpty()) * (isEnabled() ? 1.0f : 0.5f));
+         valueSpoilersTextView.setAlpha((1f - drawLoadingProgress) * (emojiDrawable == null ? 1f : 1f - emojiDrawable.isNotEmpty()) * (isEnabled() ? 1.0f : 0.5f));
+         super.dispatchDraw(canvas);
++        if (hasArrow()) {
++            org.astragram.AstraIOS.drawArrow(canvas, this, dp(heightDp));
++        }
+         if (emojiDrawable != null) {
+             updateEmojiBounds();
+             emojiDrawable.draw(canvas);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCheckCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCheckCell.java
+index 347185a..8233f0f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCheckCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextCheckCell.java
+@@ -47,6 +47,7 @@ import java.util.Locale;
+ public class TextCheckCell extends FrameLayout {
+     private boolean isAnimatingToThumbInsteadOfTouch;
+ 
++    private static final int SIDE = org.astragram.AstraIOS.on() ? 84 : 70;
+     public int itemId;
+ 
+     private TextView textView;
+@@ -54,7 +55,7 @@ public class TextCheckCell extends FrameLayout {
+     private Switch checkBox;
+     private boolean needDivider;
+     private boolean isMultiline;
+-    private int height = 50;
++    private int height = org.astragram.AstraIOS.on() ? 52 : 50;
+     private int animatedColorBackground;
+     private float animationProgress;
+     private Paint animationPaint;
+@@ -103,13 +104,13 @@ public class TextCheckCell extends FrameLayout {
+ 
+         textView = new TextView(context);
+         ThemeBind.textColor(textView, dialog ? Theme.key_dialogTextBlack : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.astragram.AstraIOS.on() ? 17 : 16);
+         textView.setLines(1);
+         textView.setMaxLines(1);
+         textView.setSingleLine(true);
+         textView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
+         textView.setEllipsize(TextUtils.TruncateAt.END);
+-        addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? 70 : padding, 0, LocaleController.isRTL ? padding : 70, 0));
++        addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? SIDE : padding, 0, LocaleController.isRTL ? padding : SIDE, 0));
+ 
+         valueTextView = new TextView(context);
+         ThemeBind.textColor(valueTextView, dialog ? Theme.key_dialogIcon : Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
+@@ -120,7 +121,7 @@ public class TextCheckCell extends FrameLayout {
+         valueTextView.setSingleLine(true);
+         valueTextView.setPadding(0, 0, 0, 0);
+         valueTextView.setEllipsize(TextUtils.TruncateAt.END);
+-        addView(valueTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? 70 : padding, 35, LocaleController.isRTL ? padding : 70, 0));
++        addView(valueTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? SIDE : padding, 35, LocaleController.isRTL ? padding : SIDE, 0));
+ 
+         checkBox = new Switch(context, resourcesProvider);
+         checkBox.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
+@@ -188,7 +189,7 @@ public class TextCheckCell extends FrameLayout {
+ 
+         textView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
+         removeView(textView);
+-        addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? 70 : padding, 0, LocaleController.isRTL ? padding : 70, 0));
++        addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? SIDE : padding, 0, LocaleController.isRTL ? padding : SIDE, 0));
+ 
+         valueTextView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+         removeView(valueTextView);
+@@ -448,7 +449,7 @@ public class TextCheckCell extends FrameLayout {
+             imageView.setScaleType(ImageView.ScaleType.CENTER);
+             addView(imageView, LayoutHelper.createFrame(29, 29, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, 19, 0, 19, 0));
+             padding = AndroidUtilities.dp(65);
+-            ((MarginLayoutParams)textView.getLayoutParams()).leftMargin = LocaleController.isRTL ? 70 : padding;
++            ((MarginLayoutParams)textView.getLayoutParams()).leftMargin = LocaleController.isRTL ? SIDE : padding;
+             ((MarginLayoutParams)textView.getLayoutParams()).rightMargin = LocaleController.isRTL ? padding: 70;
+         }
+         imageView.setVisibility(VISIBLE);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextSettingsCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextSettingsCell.java
+index 2f40038..6dfe363 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextSettingsCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextSettingsCell.java
+@@ -41,6 +41,7 @@ import java.util.ArrayList;
+ 
+ public class TextSettingsCell extends FrameLayout {
+ 
++    private static final boolean IOS = org.astragram.AstraIOS.on();
+     private Theme.ResourcesProvider resourcesProvider;
+     private TextView textView;
+     private AnimatedTextView valueTextView;
+@@ -80,7 +81,7 @@ public class TextSettingsCell extends FrameLayout {
+         this.padding = padding;
+ 
+         textView = new TextView(context);
+-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, IOS ? 17 : 16);
+         textView.setLines(1);
+         textView.setMaxLines(1);
+         textView.setSingleLine(true);
+@@ -91,7 +92,7 @@ public class TextSettingsCell extends FrameLayout {
+ 
+         valueTextView = new AnimatedTextView(context, true, true, !LocaleController.isRTL);
+         valueTextView.setAnimationProperties(.55f, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
+-        valueTextView.setTextSize(AndroidUtilities.dp(16));
++        valueTextView.setTextSize(AndroidUtilities.dp(IOS ? 17 : 16));
+         valueTextView.setGravity((LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL);
+         ThemeBind.textColor(valueTextView, Theme.key_windowBackgroundWhiteValueText, resourcesProvider);
+         addView(valueTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, padding - 4, 0, padding - 4, 0));
+@@ -121,7 +122,7 @@ public class TextSettingsCell extends FrameLayout {
+ 
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), AndroidUtilities.dp(50) + (needDivider ? 1 : 0));
++        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), AndroidUtilities.dp(IOS ? 52 : 50) + (needDivider ? 1 : 0));
+ 
+         int availableWidth = getMeasuredWidth() - getPaddingLeft() - getPaddingRight() - AndroidUtilities.dp(34);
+         int width = betterLayout ? availableWidth : availableWidth / 2;
+@@ -167,11 +168,18 @@ public class TextSettingsCell extends FrameLayout {
+     @Override
+     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+         super.onLayout(changed, left, top, right, bottom);
++        if (hasArrow()) {
++            valueTextView.offsetLeftAndRight(AndroidUtilities.dp(LocaleController.isRTL ? org.astragram.AstraIOS.ARROW_SPACE : -org.astragram.AstraIOS.ARROW_SPACE));
++        }
+         if (measureDelay && getParent() != null) {
+             changeProgressStartDelay = (int) ((getTop() / (float) ((View) getParent()).getMeasuredHeight()) * 150f);
+         }
+     }
+ 
++    private boolean hasArrow() {
++        return IOS && valueImageView.getVisibility() != VISIBLE && valueBackupImageView == null && textView.getCurrentTextColor() == Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
++    }
++
+     public TextView getTextView() {
+         return textView;
+     }
+@@ -365,6 +373,9 @@ public class TextSettingsCell extends FrameLayout {
+         }
+         valueTextView.setAlpha(1f - drawLoadingProgress);
+         super.dispatchDraw(canvas);
++        if (hasArrow()) {
++            org.astragram.AstraIOS.drawArrow(canvas, this, getMeasuredHeight());
++        }
+ 
+         if (needDivider) {
+             int offset = AndroidUtilities.dp(imageView.getVisibility() == View.VISIBLE ? 58 : 20);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
 index ceb50c2..2f41489 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
@@ -3113,6 +3602,31 @@ index ffa7f55..523d533 100644
              final float radius = rect.height() / 2f;
              if (glassRadius != radius) {
                  glassRadius = radius;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/RecyclerListView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/RecyclerListView.java
+index 4f60353..53a5240 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/RecyclerListView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/RecyclerListView.java
+@@ -3331,6 +3331,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
+     private Utilities.CallbackReturn<Integer, Boolean> isViewTypeSection;
+     private Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawSectionBackground;
+     public ArrayList<Long> forcedSections;
++    private static final boolean IOS = org.astragram.AstraIOS.on();
+     private float sectionRadius;
+     private float[] sectionRadiusTop, sectionRadiusBottom;
+     private int sectionPadding;
+@@ -3526,10 +3527,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
+     }
+ 
+     public void setSections() {
+-        setSections(dp(12), dp(16), false);
++        setSections(dp(IOS ? 16 : 12), dp(IOS ? 26 : 16), false);
+     }
+     public void setSections(boolean topPadding) {
+-        setSections(dp(12), dp(16), topPadding);
++        setSections(dp(IOS ? 16 : 12), dp(IOS ? 26 : 16), topPadding);
+     }
+     public void setSections(int padding, float roundRadius, boolean topPadding) {
+         final Utilities.CallbackReturn<View, Boolean> isSectionView =
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
 index 08f09ab..c8f55d6 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
@@ -3170,6 +3684,38 @@ index c3c7917..aea8dbc 100644
              statusDrawable.setColor(colorFilter);
          } else if (user != null && user.premium) {
              statusDrawable.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/Switch.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/Switch.java
+index da60afd..f1b02ce 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/Switch.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/Switch.java
+@@ -113,6 +113,15 @@ public class Switch extends View implements Theme.Colorable {
+         setHapticFeedbackEnabled(true);
+     }
+ 
++    @Override
++    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        if (org.astragram.AstraIOS.on() && MeasureSpec.getSize(widthMeasureSpec) == AndroidUtilities.dp(37)) {
++            setMeasuredDimension(AndroidUtilities.dp(org.astragram.AstraIOS.SWITCH_WIDTH + 2), AndroidUtilities.dp(org.astragram.AstraIOS.SWITCH_HEIGHT + 4));
++            return;
++        }
++        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
++    }
++
+     @Keep
+     public void setProgress(float value) {
+         if (progress == value) {
+@@ -382,6 +391,11 @@ public class Switch extends View implements Theme.Colorable {
+             return;
+         }
+ 
++        if (org.astragram.AstraIOS.on() && overrideColorProgress == 0 && iconDrawable == null) {
++            org.astragram.AstraIOS.drawSwitch(canvas, this, progress, processColor(Theme.getColor(trackColorKey, resourcesProvider)), processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider)));
++            return;
++        }
++
+         int width = AndroidUtilities.dp(31);
+         int thumb = AndroidUtilities.dp(20);
+         int x = (getMeasuredWidth() - width) / 2;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/TableView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/TableView.java
 index b9fcec4..7d68aaa 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/TableView.java
@@ -3259,11 +3805,95 @@ index aa3938c..ea8b82a 100644
              actionBar.setTitle(getTitle());
              actionBar.setActionBarMenuOnItemClick(onItemClick);
          }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
+index e252496..92f7051 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
+@@ -154,7 +154,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+         if (selectedFactor > 0 && !skipDrawSelector) {
+             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
+ 
+-            paintCounterBackground.setColor(Theme.multAlpha(colorSelected, 0.09f * alpha));
++            paintCounterBackground.setColor(org.astragram.AstraIOS.on() && mainTab ? Theme.multAlpha(org.astragram.AstraIOS.tabSelector(), alpha) : Theme.multAlpha(colorSelected, 0.09f * alpha));
+             tmpRectF.set(0, 0, viewWidth, getHeight());
+             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
+             final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
+@@ -205,7 +205,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+                 premiumStarDrawable.setBounds(x, y, x + dp(14), y + dp(14));
+                 premiumStarDrawable.draw(canvas);
+             } else {
+-                paintCounterBackground.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_telegram_color), Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
++                paintCounterBackground.setColor(ColorUtils.blendARGB(Theme.getColor(mainTab && org.astragram.AstraIOS.on() ? Theme.key_fill_RedNormal : Theme.key_telegram_color), Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
+                 canvas.drawRoundRect(tmpRectF, rInner, rInner, paintCounterBackground);
+                 counter.setBounds(tmpRectF);
+                 counter.draw(canvas);
+@@ -219,6 +219,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+     }
+ 
+     private Drawable premiumStarDrawable;
++    private boolean mainTab;
+ 
+     public void setCounter(String text, boolean isError, boolean animated) {
+         counter.setText(text, animated);
+@@ -234,6 +235,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+         isSelectedAnimator.setValue(selected, animated);
+         checkPlayAnimation(animated);
+ 
++        if (mainTab && org.astragram.AstraIOS.on()) {
++            textView.setTypeface(selected ? AndroidUtilities.bold() : org.astragram.AstraIOS.medium());
++            return;
++        }
+         textView.setTypeface(selected ? AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD) : AndroidUtilities.bold());
+     }
+ 
+@@ -472,9 +477,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+         GlassTabView tab = new GlassTabView(context);
+         tab.resourcesProvider = resourcesProvider;
+         tab.tabAnimation = tabAnimation;
++        tab.mainTab = true;
++        if (org.astragram.AstraIOS.on()) {
++            ((LayoutParams) tab.textView.getLayoutParams()).topMargin = dp(31);
++        }
+         tab.textView.setText(LocaleController.getString(stringRes));
+         tab.checkPlayAnimation(false);
+-        tab.imageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
++        final int icon = tab.mainTab && org.astragram.AstraIOS.on() ? 27 : 24;
++        tab.imageView.setLayoutParams(LayoutHelper.createFrame(icon, icon, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
+         tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
+         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
+@@ -517,7 +527,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+         tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
+         tab.textView.setPadding(dp(8), 0, dp(8), 0);
+         tab.checkPlayAnimation(false);
+-        tab.imageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
++        final int icon = tab.mainTab && org.astragram.AstraIOS.on() ? 27 : 24;
++        tab.imageView.setLayoutParams(LayoutHelper.createFrame(icon, icon, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
+         tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
+         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java
+index c973e29..e2813fb 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java
+@@ -1429,6 +1429,12 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
+     }
+ 
+ 
++    @Override
++    public boolean onParentSearch() {
++        simpleActionBar.openSearchField("", true);
++        return true;
++    }
++
+     @Override
+     public void onParentScrollToTop() {
+         if (layoutManager.findFirstVisibleItemPosition() < 15) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
-index c986ae7..fa6046c 100644
+index c986ae7..875267f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
-@@ -503,6 +503,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -503,11 +503,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      private ValueAnimator contactsAlphaAnimator;
      private ViewPage[] viewPages;
      private ActionBarMenuItem passcodeItem;
@@ -3276,7 +3906,14 @@ index c986ae7..fa6046c 100644
      private ActionBarMenuItem downloadsItem;
      private DownloadProgressIcon downloadProgressIcon;
      private boolean downloadsItemVisible;
-@@ -525,6 +531,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+     public ActionBarMenuItem searchItem;
+-    private ActionBarMenuItem optionsItem;
++    private ActionBarMenuItem optionsItem, iosCompose;
++    private BlurredBackgroundDrawable iosMenuGlass;
+     private ActionBarMenuItem speedItem;
+     public static boolean switchingTheme;
+     private ActionBarMenuItem doneItem;
+@@ -525,6 +532,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      private int undoViewIndex;
      private UndoView[] undoView = new UndoView[2];
      private FilterTabsView filterTabsView;
@@ -3285,7 +3922,27 @@ index c986ae7..fa6046c 100644
      private boolean askingForPermissions;
      private int searchViewPagerIndex;
      @Nullable
-@@ -1052,7 +1060,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -867,7 +876,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 h += storiesHeight * (1f - searchAnimationProgress) * (1f - rightSlidingProgress) * (1f - progressToActionMode);
+             }
+             h += storiesOverscroll;
+-            h += dp(SEARCH_FIELD_HEIGHT) * (1f - progressToActionMode) * (1f - searchAnimationProgress) * (1f - rightSlidingProgress);
++            h += dp(searchFieldDp()) * (1f - progressToActionMode) * (1f - searchAnimationProgress) * (1f - rightSlidingProgress);
+ 
+             return (int) h;
+         }
+@@ -1040,8 +1049,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             tabsYOffset = 0;
+             storiesYOffset = 0;
+             tabsYOffset -= Math.min(
+-                dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + dp(SEARCH_FIELD_HEIGHT) + scrollYOffset,
+-                progressToActionMode * (dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + dp(SEARCH_FIELD_HEIGHT))
++                dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + dp(searchFieldDp()) + scrollYOffset,
++                progressToActionMode * (dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + dp(searchFieldDp()))
+             );
+             storiesYOffset = tabsYOffset;
+             if ((rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment())) {
+@@ -1052,7 +1061,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                  if (dialogStoriesCellVisible) {
                      storiesAlpha = 1f - Utilities.clamp(rightSlidingProgress / 0.5f, 1f, 0f);
                  }
@@ -3294,7 +3951,80 @@ index c986ae7..fa6046c 100644
                      tabsYOffset -= (1f - animatorFilterTabsVisible.getFloatValue()) * filterTabsView.getMeasuredHeight();
                  }
                  if (fragmentSearchField != null) {
-@@ -2062,7 +2070,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -1067,7 +1076,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 if (hasStories) {
+                     addH += dp(DialogStoriesCell.HEIGHT_IN_DP);
+                 }
+-                addH += dp(SEARCH_FIELD_HEIGHT);
++                addH += dp(searchFieldDp());
+                 addH *= rightSlidingDialogContainer.openedProgress;
+ 
+                 viewPages[0].setTranslationY(rightFragmentOffset - addH);
+@@ -1161,7 +1170,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                         if (hasStories) {
+                             h += dp(DialogStoriesCell.HEIGHT_IN_DP);
+                         }
+-                        h += dp(SEARCH_FIELD_HEIGHT);
++                        h += dp(searchFieldDp());
+                     }
+                     h += actionModeAdditionalHeight;
+                     if (actionBarColorAnimator == null) {
+@@ -1275,10 +1284,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 if (child == fragmentSearchField || child == searchTabsAndFiltersLayout || child == dialogStoriesCell) {
+                     childTop = actionBar.getMeasuredHeight();
+                     if (child != fragmentSearchField && child != dialogStoriesCell && child != searchTabsAndFiltersLayout) {
+-                        childTop += dp(SEARCH_FIELD_HEIGHT);
++                        childTop += dp(searchFieldDp());
+                     }
+                     //if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment() && (child == searchTabsView || child == filtersView)) {
+-                    //    childTop -= dp(SEARCH_FIELD_HEIGHT);
++                    //    childTop -= dp(searchFieldDp());
+                     //}
+                     if (hasStories && child == fragmentSearchField) {
+                         childTop += dp(DialogStoriesCell.HEIGHT_IN_DP);
+@@ -1300,7 +1309,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                     childTop = 0;
+                 } else if (child == topPanelLayout || child == topBubblesFadeView || child == filterTabsView) {
+                     childTop += actionBar.getMeasuredHeight();
+-                    childTop += dp(SEARCH_FIELD_HEIGHT);
++                    childTop += dp(searchFieldDp());
+                 } else if (dialogStoriesCell != null && dialogStoriesCell.getPremiumHint() == child) {
+                     continue;
+                 }
+@@ -1604,6 +1613,24 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         }
+     }
+ 
++    /** On iPhone the search is a button beside the tabs: its field takes no room above the chats. */
++    private boolean iosTabs() {
++        return hasMainTabs && org.astragram.AstraIOS.on();
++    }
++
++    private int searchFieldDp() {
++        return iosTabs() ? 0 : SEARCH_FIELD_HEIGHT;
++    }
++
++    @Override
++    public boolean onParentSearch() {
++        if (searching || fragmentSearchField == null || actionBar != null && actionBar.isActionModeShowed()) {
++            return true;
++        }
++        searchItem.performClick();
++        return true;
++    }
++
+     private float getSearchFieldAdditionOffset() {
+         return -lerp(dp(4), dp(SEARCH_FIELD_HEIGHT), animatorSearchVisible.getFloatValue());
+     }
+@@ -2055,14 +2082,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 t += dp(DialogStoriesCell.HEIGHT_IN_DP);
+             }
+             if (!actionModeFullyShowed) {
+-                t += dp(SEARCH_FIELD_HEIGHT);
++                t += dp(searchFieldDp());
+             }
+             additionalPadding = 0;
+ 
              final float filterTabsVisibility = getFilterTabsVisibilityFactor(false);
              final float topPanelsVisibility = topPanelLayout != null ? topPanelLayout.getMetadata().getTotalVisibility() : 0f;
  
@@ -3303,7 +4033,7 @@ index c986ae7..fa6046c 100644
              t += (int) (filterTabsHeight * filterTabsVisibility);
              additionalPadding += (int) (filterTabsHeight * filterTabsVisibility);
  
-@@ -2736,6 +2744,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -2736,6 +2763,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      @Override
      public boolean onFragmentCreate() {
          super.onFragmentCreate();
@@ -3311,7 +4041,7 @@ index c986ae7..fa6046c 100644
  
          if (arguments != null) {
              onlySelect = arguments.getBoolean("onlySelect", false);
-@@ -2885,8 +2894,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -2885,8 +2913,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          }
  
          BirthdayController.getInstance(currentAccount).check();
@@ -3323,7 +4053,7 @@ index c986ae7..fa6046c 100644
  
          return true;
      }
-@@ -2921,11 +2931,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -2921,11 +2950,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
          statusDrawableGiftId = null;
          if (emojiStatusId != null) {
@@ -3337,7 +4067,7 @@ index c986ae7..fa6046c 100644
              }
              actionBar.setRightDrawableOnClick(e -> {
                  if (dialogStoriesCellVisible && dialogStoriesCell != null && !dialogStoriesCell.isExpanded()) {
-@@ -2980,6 +2990,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -2980,6 +3009,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          AndroidUtilities.cancelRunOnUIThread(resortAfterTopicsLoaded);
          endListViews();
          super.onFragmentDestroy();
@@ -3345,7 +4075,7 @@ index c986ae7..fa6046c 100644
          if (observersGroup != null) {
              observersGroup.removeAllObservers();
              observersGroup = null;
-@@ -3195,6 +3206,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -3195,6 +3225,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
              passcodeItem = menu.addItem(1, R.drawable.outline_header_lock_24);
              passcodeItem.setContentDescription(getString(R.string.AccDescrPasscodeLock));
  
@@ -3357,7 +4087,30 @@ index c986ae7..fa6046c 100644
              downloadsItem = menu.addItem(3, new ColorDrawable(Color.TRANSPARENT));
              downloadsItem.addView(downloadProgressIcon = new DownloadProgressIcon(currentAccount, context));
              downloadsItem.setContentDescription(getString(R.string.DownloadsTabs));
-@@ -3438,7 +3454,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -3375,6 +3410,22 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 showItemOptions();
+                 return true;
+             });
++            if (iosTabs()) {
++                // iPhone's header: the menu at the left, the new message button at the right
++                AndroidUtilities.removeFromParent(optionsItem);
++                optionsItem.setIcon(new org.astragram.AstraIOS.Icon(org.astragram.AstraIOS.Icon.MORE));
++                actionBar.addView(optionsItem, LayoutHelper.createFrame(58, 58, Gravity.BOTTOM | Gravity.LEFT, 6, 0, 0, -1));
++                iosCompose = menu.addItem(7206, new org.astragram.AstraIOS.Icon(org.astragram.AstraIOS.Icon.COMPOSE));
++                iosCompose.setContentDescription(getString(R.string.NewMessageTitle));
++                iosCompose.setOnClickListener(v -> {
++                    if (MessagesController.getInstance(currentAccount).isFrozen()) {
++                        AccountFrozenAlert.show(currentAccount);
++                        return;
++                    }
++                    openWriteContacts();
++                });
++                menu.setTranslationX(-dp(12));
++            }
+         }
+ 
+         searchItem.setSearchFieldHint(getString(R.string.Search));
+@@ -3438,14 +3489,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
              } else {
                  statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
                  statusDrawable.center = true;
@@ -3366,7 +4119,15 @@ index c986ae7..fa6046c 100644
                  logoDrawable.setBounds(0, dp(2), logoDrawable.getIntrinsicWidth(), dp(2) + logoDrawable.getIntrinsicHeight());
                  // a new drawable (also when the view is recreated after a theme switch made elsewhere): remember its tint, the
                  // theme hook only recolors when the color differs from the last one applied
-@@ -3597,7 +3613,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 logoDrawable.setColorFilter(lastLogoDrawableColor = getThemedColor(Theme.key_telegram_color_dialogsLogo), PorterDuff.Mode.MULTIPLY);
+                 SpannableStringBuilder ssb = new SpannableStringBuilder(getString(R.string.AppName));
+                 ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+-                actionBar.setTitle(ssb, statusDrawable);
++                actionBar.setTitle(iosTabs() ? getString(R.string.MainTabsChats) : ssb, statusDrawable);
+                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
+             }
+             if (folderId == 0) {
+@@ -3597,7 +3648,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
  
                  @Override
                  public int getTabCounter(int tabId) {
@@ -3375,7 +4136,7 @@ index c986ae7..fa6046c 100644
                          return 0;
                      }
                      if (tabId == filterTabsView.getDefaultTabId()) {
-@@ -3847,6 +3863,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -3847,6 +3898,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                      ((LaunchActivity) getParentActivity()).showPasscodeActivity(false, true, position[0] + passcodeItem.getMeasuredWidth() / 2, position[1] + passcodeItem.getMeasuredHeight() / 2, () -> passcodeItem.setAlpha(1.0f), () -> passcodeItem.setAlpha(0.0f));
                      getNotificationsController().showNotifications();
                      checkUi_itemPasscodeVisibility();
@@ -3385,7 +4146,7 @@ index c986ae7..fa6046c 100644
                  } else if (id == 3) {
                      showSearch(true, true, true);
                      fragmentSearchFieldWatcher.toggleSearch(true);
-@@ -3864,7 +3883,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -3864,7 +3918,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                                  currentCount = 0;
                              }
                              int totalCount = currentCount + alwaysShow.size();
@@ -3394,7 +4155,77 @@ index c986ae7..fa6046c 100644
                                  showDialog(new LimitReachedBottomSheet(DialogsActivity.this, fragmentView.getContext(), LimitReachedBottomSheet.TYPE_CHATS_IN_FOLDER, currentAccount, null));
                                  return;
                              }
-@@ -5880,8 +5899,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -4144,13 +4198,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                                 }
+                                 int canScrollDy = -(view.getTop() - pTop) + viewsH;
+                                 if (!rightSlidingDialogContainer.hasFragment() && !(actionBar != null && actionBar.isActionModeShowed())) {
+-                                    canScrollDy -= dp(SEARCH_FIELD_HEIGHT);
++                                    canScrollDy -= dp(searchFieldDp());
+                                 }
+                                 if (hasStories && (viewPage.scroller.isRunning() || dialogStoriesCell.isExpanded()) && !rightSlidingDialogContainer.hasFragment() && !fixScrollYAfterArchiveOpened) {
+                                     canScrollDy += dp(DialogStoriesCell.HEIGHT_IN_DP);
+                                 }
+                                 if ((viewPage.scroller.isRunning() || dialogStoriesCell.isExpanded()) && !rightSlidingDialogContainer.hasFragment() && !fixScrollYAfterArchiveOpened && !(actionBar != null && actionBar.isActionModeShowed())) {
+-                                    canScrollDy += dp(SEARCH_FIELD_HEIGHT);
++                                    canScrollDy += dp(searchFieldDp());
+                                 }
+                                 int positiveDy = Math.abs(dy);
+                                 if (canScrollDy < positiveDy) {
+@@ -4511,7 +4565,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                         if (applyScrollY) {
+                             int maxScrollYOffset = getMaxScrollYOffset();
+                             if (!(filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE && animatorFilterTabsVisible.getValue())) {
+-                                maxScrollYOffset = dp(SEARCH_FIELD_HEIGHT);
++                                maxScrollYOffset = dp(searchFieldDp());
+                             }
+                             if (newTranslation < -maxScrollYOffset) {
+                                 newTranslation = -maxScrollYOffset;
+@@ -5276,6 +5330,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             animatedStatusView = new AnimatedStatusView(context, 20, 60);
+             contentView.addView(animatedStatusView, LayoutHelper.createFrame(20, 20, Gravity.LEFT | Gravity.TOP));
+         }
++        if (iosTabs() && optionsItem != null) {
++            BlurredBackgroundDrawable glass = iBlur3FactoryLiquidGlass.create(optionsItem, BlurredBackgroundProviderImpl.topPanel(resourceProvider));
++            glass.setRadius(dp(23)).setPadding(dp(6));
++            optionsItem.setBackground(glass);
++            iosMenuGlass = iBlur3FactoryLiquidGlass.create(actionBar.menu, BlurredBackgroundProviderImpl.topPanel(resourceProvider));
++            iosMenuGlass.setRadius(dp(23)).setPadding(dp(5));
++            actionBar.menu.setBackground(iosMenuGlass);
++        }
+         if (fragmentSearchField != null) {
+             contentView.addView(fragmentSearchField, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP, 7, -2, 7, 0));
+         }
+@@ -5286,7 +5348,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         undoView[1] = null;
+ 
+         if (hasMainTabs) {
+-            actionBar.getTitlesContainer().setTranslationX(dp(4));
++            actionBar.getTitlesContainer().setTranslationX(iosTabs() ? 0 : dp(4));
+             ThemeBind.actionBarTitleColor(actionBar, Theme.key_telegram_color_dialogsLogo, getResourceProvider());
+         }
+ 
+@@ -5663,7 +5725,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 }
+ 
+                 if (actionBarHeightNoSearch < scrollY && scrollY < actionBarHeight) {
+-                    int h = dp(SEARCH_FIELD_HEIGHT);
++                    int h = dp(searchFieldDp());
+                     int s = scrollY - actionBarHeightNoSearch;
+                     if (s < h / 2) {
+                         viewPage.scroller.smoothScrollBy(-s);
+@@ -5701,9 +5763,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+ 
+     private int getMaxScrollYOffset() {
+         if (hasStories) {
+-            return dp(DialogStoriesCell.HEIGHT_IN_DP) + dp(SEARCH_FIELD_HEIGHT);
++            return dp(DialogStoriesCell.HEIGHT_IN_DP) + dp(searchFieldDp());
+         } else {
+-            return dp(SEARCH_FIELD_HEIGHT);
++            return dp(searchFieldDp());
+         }
+     }
+ 
+@@ -5880,8 +5942,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                  }
              }
          };
@@ -3405,7 +4236,7 @@ index c986ae7..fa6046c 100644
          }
          if (statusDrawableGiftId != null) {
              popupLayout.setSelected(statusDrawableGiftId);
-@@ -6545,7 +6564,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -6545,7 +6607,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          if (filterTabsView != null) {
              filterTabsView.setTranslationY(totalOffset - searchOffset);
              filtersTabVisibility = filterTabsView.getAlpha();
@@ -3417,7 +4248,7 @@ index c986ae7..fa6046c 100644
              totalOffset += filtersTabHeight;
          }
  
-@@ -6823,7 +6845,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -6823,7 +6888,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                      selectWithStableId = true;
                  }
                  filterTabsView.removeTabs();
@@ -3429,7 +4260,7 @@ index c986ae7..fa6046c 100644
                      if (filters.get(a).isDefault()) {
                          filterTabsView.addTab(a, 0, LocaleController.getString(R.string.FilterAllChats), null, false, true, filters.get(a).locked);
                      } else {
-@@ -6847,6 +6873,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -6847,6 +6916,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                          viewPages[0].selectedType = id;
                      }
                  }
@@ -3446,7 +4277,7 @@ index c986ae7..fa6046c 100644
                  for (int a = 0; a < viewPages.length; a++) {
                      if (viewPages[a].selectedType >= filters.size()) {
                          viewPages[a].selectedType = filters.size() - 1;
-@@ -7184,7 +7220,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -7184,10 +7263,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
              public int getTopOffset(int tag) {
                  return (
                      (actionBar != null ? actionBar.getMeasuredHeight() : 0) +
@@ -3454,17 +4285,66 @@ index c986ae7..fa6046c 100644
 +                    (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE && !astraFoldersAtBottom ? filterTabsView.getMeasuredHeight() : 0) +
                      (topPanelLayout != null ? topPanelLayout.getHeight() : 0) +
                      (dialogStoriesCell != null && dialogStoriesCellVisible ? (int) ((1f - dialogStoriesCell.getCollapsedProgress()) * dp(DialogStoriesCell.HEIGHT_IN_DP)) : 0) +
-                     (dp(SEARCH_FIELD_HEIGHT))
-@@ -8861,7 +8897,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+-                    (dp(SEARCH_FIELD_HEIGHT))
++                    (dp(searchFieldDp()))
+                 );
+             }
+ 
+@@ -7573,7 +7652,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             if (searchViewPager != null) {
+                 animators.add(ObjectAnimator.ofFloat(searchViewPager, View.ALPHA, show ? 1.0f : 0.0f));
+                 if (hasStories) {
+-                    float translationY = dp(DialogStoriesCell.HEIGHT_IN_DP) + scrollYOffset + dp(SEARCH_FIELD_HEIGHT);
++                    float translationY = dp(DialogStoriesCell.HEIGHT_IN_DP) + scrollYOffset + dp(searchFieldDp());
+                     animators.add(ObjectAnimator.ofFloat(searchViewPager, SEARCH_TRANSLATION_Y, show ? translationY : 0, show ? 0 : translationY));
+                 }
+                 if (!budget) {
+@@ -8861,7 +8940,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      }
  
      private void updateFloatingButtonVisibility(boolean animated) {
 -        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
-+        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden || org.astragram.AstraConfig.hideComposeButton && !onlySelect);
++        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden || (org.astragram.AstraConfig.hideComposeButton || iosTabs()) && !onlySelect);
  
          if (floatingButton3 != null) {
              floatingButton3.setButtonVisible(isVisible, animated);
-@@ -12682,8 +12718,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -9054,7 +9133,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 viewPages[i].listView.cancelClickRunnables(true);
+             }
+         }
+-        translateListHeight = Math.max(0, dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + SEARCH_FIELD_HEIGHT) + scrollYOffset);
++        translateListHeight = Math.max(0, dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + searchFieldDp()) + scrollYOffset);
+         float finalTranslateListHeight = translateListHeight;
+         actionBarColorAnimator = ValueAnimator.ofFloat(progressToActionMode, 0);
+         actionBarColorAnimator.addUpdateListener(valueAnimator -> {
+@@ -9080,7 +9159,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 invalidateScrollY = true;
+                 fixScrollYAfterArchiveOpened = true;
+                 fragmentView.invalidate();
+-                scrollAdditionalOffset = -(dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + SEARCH_FIELD_HEIGHT) - finalTranslateListHeight);
++                scrollAdditionalOffset = -(dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + searchFieldDp()) - finalTranslateListHeight);
+                 viewPages[0].setTranslationY(0);
+                 for (int i = 0; i < viewPages.length; i++) {
+                     if (viewPages[i] != null) {
+@@ -10220,7 +10299,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                     viewPages[i].listView.cancelClickRunnables(true);
+                 }
+             }
+-            translateListHeight = Math.max(0, dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + SEARCH_FIELD_HEIGHT) + scrollYOffset);
++            translateListHeight = Math.max(0, dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + searchFieldDp()) + scrollYOffset);
+             if (translateListHeight != 0) {
+                 actionModeAdditionalHeight = (int) translateListHeight;
+                 fragmentView.requestLayout();
+@@ -10247,7 +10326,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                     actionBarColorAnimator = null;
+                     actionModeAdditionalHeight = 0;
+                     actionModeFullyShowed = true;
+-                    scrollAdditionalOffset = dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + SEARCH_FIELD_HEIGHT) - finalTranslateListHeight;
++                    scrollAdditionalOffset = dp((hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0) + searchFieldDp()) - finalTranslateListHeight;
+                     viewPages[0].setTranslationY(0);
+                     for (int i = 0; i < viewPages.length; i++) {
+                         if (viewPages[i] != null) {
+@@ -12682,8 +12761,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          } else if (isArchive()) {
              newVisibility = !getStoriesController().getHiddenList().isEmpty();
          } else {
@@ -3475,7 +4355,38 @@ index c986ae7..fa6046c 100644
          }
  
          hasOnlySlefStories = onlySelfStories;
-@@ -14034,6 +14070,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -13970,7 +14049,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         }
+ 
+         final int maxScrollWithoutSearch = getMaxScrollYOffsetWithoutSearch();
+-        final float alphaByScrollOffset = 1f - MathUtils.clamp((-scrollYOffset - maxScrollWithoutSearch) / dp(SEARCH_FIELD_HEIGHT), 0, 1);
++        final float alphaByScrollOffset = iosTabs() ? 0f : 1f - MathUtils.clamp((-scrollYOffset - maxScrollWithoutSearch) / dp(searchFieldDp()), 0, 1);
+ 
+         final float actionModeVisible = Math.max(progressToActionMode, animatorActionModeVisible.getFloatValue());
+         final float searchFieldVisible = animatorSearchVisible.getFloatValue();
+@@ -13983,7 +14062,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+ 
+         fragmentSearchField.setAlpha(alpha);
+         fragmentSearchField.setVisibility(alpha > 0 ? View.VISIBLE : View.GONE);
+-        animatorSearchButtonVisible.setValue(alpha <= 0.01f, true);
++        animatorSearchButtonVisible.setValue(alpha <= 0.01f && !iosTabs(), true);
+     }
+ 
+     private void checkUi_searchFieldStyle() {
+@@ -14025,6 +14104,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
+         final float factor = factor1 * factor2 * factor3;
+         FragmentFloatingButton.setAnimatedVisibility(optionsItem, factor);
++        if (iosCompose != null) {
++            FragmentFloatingButton.setAnimatedVisibility(iosCompose, factor);
++            if (iosMenuGlass != null) {
++                iosMenuGlass.setAlpha((int) (255 * factor * (1f - progressToActionMode)));
++            }
++        }
+     }
+ 
+     private void checkUi_itemPasscodeVisibility() {
+@@ -14034,6 +14119,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
          final float factor = factor0 * factor1 * factor2 * factor3;
          FragmentFloatingButton.setAnimatedVisibility(passcodeItem, factor);
@@ -3485,9 +4396,12 @@ index c986ae7..fa6046c 100644
      }
  
      private void checkUi_itemDownloadsVisibility() {
-@@ -14109,7 +14148,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14107,9 +14195,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             final int mainTabTop = mainTabBottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
+ 
              final int actionBarHeight = actionBar.getMeasuredHeight()
-                 + dp(DialogsActivity.SEARCH_FIELD_HEIGHT)
+-                + dp(DialogsActivity.SEARCH_FIELD_HEIGHT)
++                + dp(searchFieldDp())
                  + dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0)
 -                + (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE ? filterTabsView.getMeasuredHeight() : 0)
 +                + (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE && !astraFoldersAtBottom ? filterTabsView.getMeasuredHeight() : 0)
@@ -4460,10 +5374,175 @@ index 55e4650..0cd3ece 100644
                              needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("PhoneNumberFlood", R.string.PhoneNumberFlood));
                          } else if (error.text.contains("PHONE_NUMBER_BANNED")) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
-index ff1bbd6..96cfe7a 100644
+index ff1bbd6..6e5f4a5 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
-@@ -985,6 +985,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+@@ -24,6 +24,8 @@ import android.util.TypedValue;
+ import android.view.Gravity;
+ import android.view.MotionEvent;
+ import android.view.View;
++import org.telegram.ui.Components.ScaleStateListAnimator;
++import android.widget.ImageView;
+ import android.view.ViewGroup;
+ import android.view.accessibility.AccessibilityEvent;
+ import android.widget.FrameLayout;
+@@ -100,15 +102,19 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+      * The first two pages follow the news_feed app config: News, Chats when it lets this user have News; Chats, Contacts
+      * when it doesn't. The app starts at Chats either way ({@link #getStartPosition}).
+      */
++    private static final boolean IOS = org.astragram.AstraIOS.on();
++    /** As on iPhone the tabs are News or Contacts, Calls if asked for, Chats, Settings; the profile opens from Settings. */
+     private int positionChats() {
++        if (IOS) return callsTabShown ? 2 : 1;
+         return newsTabShown ? 1 : 0;
+     }
+     private int positionNewsOrContacts() {
++        if (IOS) return 0;
+         return newsTabShown ? 0 : 1;
+     }
+     /** Settings, or Calls when the user asked for that tab; with News there is no Calls tab. */
+     private static final int POSITION_CALLS_OR_SETTINGS = 2;
+-    private static final int POSITION_PROFILE = 3;
++    private static final int POSITION_PROFILE = IOS ? 100 : 3;
+ 
+     private static final int INDEX_CHATS = 0;
+     private static final int INDEX_NEWS = 1;
+@@ -118,7 +124,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+     private static final int INDEX_PROFILE = 5;
+ 
+     /** The tabs left to right: News before Chats, Contacts after it (only one of the two is shown). */
+-    private static final int[] TABS_ORDER = {INDEX_NEWS, INDEX_CHATS, INDEX_CONTACTS, INDEX_SETTINGS, INDEX_CALLS, INDEX_PROFILE};
++    private static final int[] TABS_ORDER = IOS ? new int[]{INDEX_NEWS, INDEX_CONTACTS, INDEX_CALLS, INDEX_CHATS, INDEX_SETTINGS, INDEX_PROFILE} : new int[]{INDEX_NEWS, INDEX_CHATS, INDEX_CONTACTS, INDEX_SETTINGS, INDEX_CALLS, INDEX_PROFILE};
+ 
+     private int indexToPosition(int index) {
+         switch (index) {
+@@ -126,7 +132,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+             case INDEX_NEWS:
+             case INDEX_CONTACTS: return positionNewsOrContacts();
+             case INDEX_SETTINGS:
+-            case INDEX_CALLS: return POSITION_CALLS_OR_SETTINGS;
++            case INDEX_CALLS: return IOS ? index == INDEX_CALLS ? 1 : positionChats() + 1 : POSITION_CALLS_OR_SETTINGS;
+             default: return POSITION_PROFILE;
+         }
+     }
+@@ -385,6 +391,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         tabs[INDEX_CONTACTS].setOnLongClickListener(this::openContactsSelector);
+         tabs[INDEX_CALLS].setOnLongClickListener(this::openCallsSelector);
+         tabs[INDEX_PROFILE].setOnLongClickListener(this::openAccountSelector);
++        if (IOS) {
++            tabs[INDEX_SETTINGS].setOnLongClickListener(this::openAccountSelector);
++            tabsView.addTabToIgnoreClick(tabs[INDEX_SETTINGS]);
++        }
+ 
+         tabsView.addTabToIgnoreClick(tabs[INDEX_CHATS]);
+         tabsView.addTabToIgnoreClick(tabs[INDEX_NEWS]);
+@@ -449,7 +459,34 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+         tabsViewWrapper = new FrameLayout(context);
+         tabsViewWrapper.setOnClickListener(v -> {});
+-        tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
++        if (IOS) {
++            // the tabs and beside them the round search button
++            final FrameLayout row = new FrameLayout(context) {
++                @Override
++                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++                    super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(dp(440), MeasureSpec.getSize(widthMeasureSpec)), MeasureSpec.EXACTLY), heightMeasureSpec);
++                }
++            };
++            row.setClipChildren(false);
++            final int button = DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS;
++            tabsView.setMaxWidth(dp(440));
++            row.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, button, Gravity.BOTTOM | Gravity.LEFT, 8, 0, 8 + button - DialogsActivity.MAIN_TABS_MARGIN, 0));
++            searchButton = new ImageView(context);
++            searchButton.setScaleType(ImageView.ScaleType.CENTER);
++            searchButton.setImageDrawable(new org.astragram.AstraIOS.Icon(org.astragram.AstraIOS.Icon.SEARCH));
++            searchButton.setContentDescription(getString(R.string.Search));
++            searchButton.setOnClickListener(v -> openTabSearch());
++            BlurredBackgroundDrawable searchBackground = iBlur3FactoryGlass.create(searchButton, BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
++            searchBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
++            searchBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f));
++            searchButton.setBackground(searchBackground);
++            ScaleStateListAnimator.apply(searchButton);
++            row.addView(searchButton, LayoutHelper.createFrame(button, button, Gravity.BOTTOM | Gravity.RIGHT, 0, 0, 8, 0));
++            tabsViewWrapper.setClipChildren(false);
++            tabsViewWrapper.addView(row, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, button, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
++        } else {
++            tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
++        }
+         tabsViewWrapper.setClipToPadding(false);
+         contentView.addView(tabsViewWrapper, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
+ 
+@@ -466,6 +503,24 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         return contentView;
+     }
+ 
++    private ImageView searchButton;
++
++    /** Searches in the page on the screen, in Chats when that page has nothing to search in. */
++    private void openTabSearch() {
++        if (viewPager.isManualScrolling() || viewPager.isTouch()) {
++            return;
++        }
++        final BaseFragment fragment = getCurrentVisibleFragment();
++        if (fragment instanceof TabFragmentDelegate && ((TabFragmentDelegate) fragment).onParentSearch()) {
++            return;
++        }
++        searchAfterScroll = true;
++        selectTab(positionChats(), true);
++        viewPager.scrollToPosition(positionChats());
++    }
++
++    private boolean searchAfterScroll;
++
+     private void checkUnreadCount(boolean animated) {
+         if (tabsView == null) {
+             return;
+@@ -818,6 +873,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+                 pendingFolderId = null;
+             }
+         }
++        if (searchAfterScroll) {
++            searchAfterScroll = false;
++            if (viewPager != null && viewPager.getCurrentPosition() == positionChats() && dialogsActivity != null) {
++                AndroidUtilities.runOnUIThread(dialogsActivity::onParentSearch);
++            }
++        }
+         if (optionalTabsPending) {
+             // the pager is still ending its scroll: the pages swap after that
+             optionalTabsPending = false;
+@@ -845,7 +906,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+     @Override
+     protected int getFragmentsCount() {
+-        return TABS_COUNT;
++        return IOS && !callsTabShown ? 3 : TABS_COUNT;
+     }
+ 
+     @Override
+@@ -893,8 +954,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+             args.putBoolean("needFinishFragment", false);
+             args.putBoolean("hasMainTabs", true);
+             return new ContactsActivity(args);
+-        } else if (position == POSITION_CALLS_OR_SETTINGS) {
+-            if (callsTabShown) {
++        } else if (IOS ? position != positionChats() : position == POSITION_CALLS_OR_SETTINGS) {
++            if (callsTabShown && (!IOS || position == 1)) {
+                 Bundle args = new Bundle();
+                 args.putBoolean("needFinishFragment", false);
+                 args.putBoolean("hasMainTabs", true);
+@@ -961,6 +1022,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+         }
+ 
++        /** The tab bar's search button; false if the page has no search. */
++        default boolean onParentSearch() {
++            return false;
++        }
++
+         default void onParentTabAppear() {
+ 
+         }
+@@ -985,6 +1051,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
      }
  
      private boolean canScrollInternal(MotionEvent ev, boolean forward) {
@@ -4473,15 +5552,112 @@ index ff1bbd6..96cfe7a 100644
          final BaseFragment fragment = getCurrentVisibleFragment();
          if (fragment instanceof TabFragmentDelegate) {
              final TabFragmentDelegate delegate = (TabFragmentDelegate) fragment;
-@@ -1172,7 +1175,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+@@ -1106,7 +1175,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         if (destroyed) {
+             return; // a deferred check after the tabs were closed
+         }
+-        if (newsChanged && fragmentView != null && viewPager != null && (viewPager.isTouch() || viewPager.isManualScrolling())) {
++        if ((newsChanged || IOS) && fragmentView != null && viewPager != null && (viewPager.isTouch() || viewPager.isManualScrolling())) {
+             // News moves Chats between the first and the second page: the pages swap only while the pager rests. A second
+             // page left from a drag the pager refused doesn't hold it up: setPosition() removes it.
+             optionalTabsPending = true;
+@@ -1114,7 +1183,18 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         }
+         newsTabShown = news;
+         callsTabShown = calls;
+-        if (newsChanged) {
++        if (IOS) {
++            if (newsChanged) {
++                replaceFragmentAtPosition[0] = true;
++            }
++            if (callsChanged) {
++                // Calls stands between the first page and Chats: the pages after it move by one
++                insertOrRemovePosition(1, calls);
++                for (int i = 1; i < replaceFragmentAtPosition.length; i++) {
++                    replaceFragmentAtPosition[i] = false;
++                }
++            }
++        } else if (newsChanged) {
+             // Chats and the page that was News or Contacts change places, each with its fragment (Chats keeps its state
+             // and stays on screen if it was); then that page, of the wrong kind now, is replaced as Calls or Settings is.
+             swapFragmentPositions(0, 1);
+@@ -1123,11 +1203,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+             replaceFragmentAtPosition[1] = replaceFirst;
+             replaceFragmentAtPosition[positionNewsOrContacts()] = true;
+         }
+-        if (callsChanged) replaceFragmentAtPosition[POSITION_CALLS_OR_SETTINGS] = true;
++        if (callsChanged && !IOS) replaceFragmentAtPosition[POSITION_CALLS_OR_SETTINGS] = true;
+         if (fragmentView != null && tabsView != null) {
+             checkUi_optionalTabsVisible(fragmentView.isAttachedToWindow());
+             checkContactsTabBadge();
+-            if (newsChanged) selectTab(viewPager.getCurrentPosition(), false);
++            if (newsChanged || IOS) selectTab(viewPager.getCurrentPosition(), false);
+         }
+         checkReplacedFragments(false);
+     }
+@@ -1172,8 +1252,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
      private void checkUi_optionalTabsVisible(boolean animated) {
          if (tabsView != null) {
              tabsView.setViewVisible(tabs[INDEX_NEWS], newsTabShown, animated);
 -            tabsView.setViewVisible(tabs[INDEX_CONTACTS], !newsTabShown, animated);
+-            tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callsTabShown, animated);
 +            tabsView.setViewVisible(tabs[INDEX_CONTACTS], !newsTabShown && org.astragram.AstraConfig.contactsTab, animated);
-             tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callsTabShown, animated);
++            tabsView.setViewVisible(tabs[INDEX_SETTINGS], IOS || !callsTabShown, animated);
++            if (IOS) tabsView.setViewVisible(tabs[INDEX_PROFILE], false, false);
              tabsView.setViewVisible(tabs[INDEX_CALLS], callsTabShown, animated);
          }
+     }
+@@ -1261,6 +1342,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         tabsView.setEnabled(factor > 1);
+         tabsView.setAlpha(factor);
+         tabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
++        if (searchButton != null) {
++            searchButton.setAlpha(factor);
++            searchButton.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
++        }
+     }
+ 
+     @Override
+@@ -1332,7 +1417,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+             AndroidUtilities.runOnUIThread(() -> {
+                 if (getContext() == null || tabs == null) return;
+ 
+-                final View v = tabs[INDEX_PROFILE];
++                final View v = tabs[IOS ? INDEX_SETTINGS : INDEX_PROFILE];
+                 final float translate = (contentView.getWidth() - ((tabsView.getX() + v.getX()) + v.getWidth()) + v.getWidth() / 2f) / AndroidUtilities.density;
+ 
+                 accountSwitchHint = new HintView2(getContext(), HintView2.DIRECTION_BOTTOM);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java
+index a08be66..75e9546 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java
+@@ -54,7 +54,7 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
+         this.resourcesProvider = resourcesProvider;
+     }
+ 
+-    private static final float[] PASS_TEXT_SIZES_DP = {12f, 12f, 10f};
++    private static final float[] PASS_TEXT_SIZES_DP = org.astragram.AstraIOS.on() ? new float[]{10f, 10f, 9f} : new float[]{12f, 12f, 10f};
+     private static final int[] PASS_PADDINGS_DP = {16, 8, 4};
+ 
+     private int maxWidthPx;
+@@ -77,7 +77,7 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
+         }
+ 
+         final int maxTotalWidthForTabs = width - getPaddingLeft() - getPaddingRight();
+-        final int minTotalWidthForTabs = Math.min(dp(320), maxTotalWidthForTabs);
++        final int minTotalWidthForTabs = org.astragram.AstraIOS.on() ? maxTotalWidthForTabs : Math.min(dp(320), maxTotalWidthForTabs);
+ 
+         int chosenPass = PASS_TEXT_SIZES_DP.length - 1;
+         float lastMeasuredTextSize = -1;
+@@ -297,7 +297,7 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
+     private void setSkipDrawSelector(boolean skipDrawSelector) {
+         drawCustomSelector = skipDrawSelector;
+         if (drawCustomSelector) {
+-            selectorPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
++            selectorPaint.setColor(org.astragram.AstraIOS.on() ? org.astragram.AstraIOS.tabSelector() : Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
+         }
+         for (int a = 0, N = getChildCount(); a < N; a++) {
+             final View child = getChildAt(a);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PasscodeActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/PasscodeActivity.java
 index 76f30a2..53d9a57 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/PasscodeActivity.java
@@ -5209,7 +6385,7 @@ index 1382ff0..3b25203 100644
              AndroidUtilities.logFlagSecure();
          }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index 6c90195..f042a34 100644
+index 6c90195..fe9b6b4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 @@ -528,12 +528,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
@@ -5230,19 +6406,29 @@ index 6c90195..f042a34 100644
          }
          subtitleView.setText(sb);
  
-@@ -794,6 +795,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -794,6 +795,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              items.add(UItem.asShadow(null));
          }
  
++        if (org.astragram.AstraIOS.on()) {
++            items.add(SettingCell.Factory.of(7301, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.settings_account, getString(R.string.MyProfile)));
++        }
 +        items.add(SettingCell.Factory.of(7300, 0xFF7B5CFF, 0xFF4B2FD6, R.drawable.msg_stories_stealth, "AstraGram", org.astragram.AstraStrings.t("Призрак, удалённые, оформление, плагины", "Ghost mode, deleted messages, looks, plugins")));
 +        items.add(UItem.asShadow(null));
          items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));
          items.add(SettingCell.Factory.of(2, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_chat, getString(R.string.SettingsChat), getString(R.string.SettingsChatInfo)));
          items.add(SettingCell.Factory.of(3, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), getString(R.string.SettingsPrivacySecurityInfo)));
-@@ -868,6 +871,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -868,6 +874,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      }
  
      private void onClick(UItem item, View view, int position, float x, float y) {
++        if (item.id == 7301) {
++            android.os.Bundle args = new android.os.Bundle();
++            args.putLong("user_id", getUserConfig().getClientUserId());
++            args.putBoolean("my_profile", true);
++            presentFragment(new ProfileActivity(args));
++            return;
++        }
 +        if (item.id == 7300) {
 +            org.astragram.AstraScreens.openSettings(this);
 +            return;
@@ -5250,6 +6436,81 @@ index 6c90195..f042a34 100644
          if (item.object instanceof TLRPC.TL_attachMenuBot) {
              TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
              if (attachMenuBot.inactive || attachMenuBot.side_menu_disclaimer_needed) {
+@@ -1257,6 +1274,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+     public static class SettingCell extends LinearLayout implements Theme.Colorable {
+ 
+         private final Theme.ResourcesProvider resourcesProvider;
++        private static final boolean IOS = org.astragram.AstraIOS.on();
+         private final Background iconBackground;
+         private final FrameLayout iconLayout;
+         private final ImageView iconView;
+@@ -1289,7 +1307,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+             textLayout.setOrientation(VERTICAL);
+ 
+             titleView = new TextView(context);
+-            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, IOS ? 17 : 16);
+             textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0));
+ 
+             subtitleView = new TextView(context);
+@@ -1297,7 +1315,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+             textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
+ 
+             valueView = new TextView(context);
+-            valueView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++            valueView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, IOS ? 17 : 16);
+             if (LocaleController.isRTL) {
+                 addView(valueView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
+                 addView(textLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, 20, 0, mini ? 12 : 18, 0));
+@@ -1314,7 +1332,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         public void updateColors() {
+             titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
+             subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
+-            valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
++            valueView.setTextColor(Theme.getColor(IOS ? Theme.key_windowBackgroundWhiteValueText : Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
++            if (IOS && !mini) {
++                setPadding(LocaleController.isRTL ? dp(org.astragram.AstraIOS.ARROW_SPACE) : 0, 0, LocaleController.isRTL ? 0 : dp(org.astragram.AstraIOS.ARROW_SPACE), 0);
++            }
+             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
+         }
+         @Override
+@@ -1324,6 +1345,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+             colors.add(Theme.key_windowBackgroundWhiteBlueText);
+         }
+ 
++        @Override
++        protected void dispatchDraw(Canvas canvas) {
++            super.dispatchDraw(canvas);
++            if (IOS && !mini) {
++                org.astragram.AstraIOS.drawArrow(canvas, this, getMeasuredHeight());
++            }
++        }
++
+         private boolean twoLines;
+ 
+         public void set(
+@@ -1355,7 +1384,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+             super.onMeasure(
+                 MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+-                MeasureSpec.makeMeasureSpec(dp(mini ? 44 : twoLines ? 60 : 50), MeasureSpec.EXACTLY)
++                MeasureSpec.makeMeasureSpec(dp(mini ? 44 : twoLines ? 60 : IOS ? 52 : 50), MeasureSpec.EXACTLY)
+             );
+         }
+ 
+@@ -1757,6 +1786,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         return getBaseSimpleGlass().getFrostedGlassSource();
+     }
+ 
++    @Override
++    public boolean onParentSearch() {
++        simpleActionBar.openSearchField("", true);
++        return true;
++    }
++
+     @Override
+     public void onParentScrollToTop() {
+         listView.smoothScrollToPosition(0);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
 index 12b7547..68676d7 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
@@ -7012,6 +8273,45 @@ index a5a3118..84fa672 100644
              if (selectedCount == 0) {
                  actionBar.setSubtitle(formatString("MembersCountZero", R.string.MembersCountZero, LocaleController.formatPluralString("Chats", limit)));
              } else {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java
+index c81a913..9622ac2 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java
+@@ -159,6 +159,34 @@ public abstract class ViewPagerActivity extends BaseFragment {
+         }
+     }
+ 
++    /** A page appears at a position, or the one there goes: the ones after it move, each with its fragment. The pager must rest. */
++    protected void insertOrRemovePosition(int position, boolean insert) {
++        final int size = getFragmentsCount();
++        if (insert) {
++            for (int i = size - 1; i > position; i--) {
++                final FragmentState state = fragmentsArr.get(i - 1);
++                fragmentsArr.remove(i - 1);
++                if (state != null) fragmentsArr.put(i, state);
++            }
++        } else {
++            dropFragmentAtPosition(position);
++            for (int i = position; i < size; i++) {
++                final FragmentState state = fragmentsArr.get(i + 1);
++                fragmentsArr.remove(i + 1);
++                if (state != null) fragmentsArr.put(i, state);
++            }
++        }
++        if (initialFragmentPosition >= position) {
++            initialFragmentPosition += insert ? 1 : -1;
++        }
++        if (viewPager != null && fragmentView != null) {
++            final int current = viewPager.getCurrentPosition();
++            if (current >= position) {
++                viewPager.setPosition(Math.max(0, insert ? current + 1 : current > position ? current - 1 : current));
++            }
++        }
++    }
++
+     protected boolean canScrollBackward(MotionEvent ev) {
+         return true;
+     }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/VoIPFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/VoIPFragment.java
 index a715f70..6718186 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/VoIPFragment.java

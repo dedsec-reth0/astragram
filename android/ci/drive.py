@@ -892,6 +892,43 @@ def look(name, json):
     return body
 
 
+def ios_tour(theme):
+    """The main screens one after another in one theme."""
+    def go(name, action, seconds=2):
+        def body():
+            action()
+            time.sleep(seconds)
+            save_texts('%s_%s' % (theme, name))
+            shot('%s_%s' % (theme, name))
+        body.__name__ = '%s_%s' % (theme, name)
+        return step(body)
+
+    fresh()
+    opened('theme:' + theme, 4)
+    go('chats', lambda: None)
+    go('chats_menu', lambda: click('Ещё|Дополнительно|More options', 5))
+    back()
+    go('search', lambda: click('^(Поиск|Search)$', 5), 3)
+    fresh()
+    go('contacts', lambda: click('^(Контакты|Contacts)$', 5), 3)
+    go('settings', lambda: click('^(Настройки|Settings)$', 5), 3)
+    go('settings_down', lambda: shell('input swipe 540 1700 540 700 400'))
+    go('chat', lambda: opened('chat:%d' % ALICE))
+    go('chat_typed', lambda: typed('hello'))
+    fresh()
+    go('message_menu', message_menu)
+    fresh()
+    go('attach', attach_menu)
+    fresh()
+    go('group', lambda: opened('chat:-990000500'))
+    go('profile', lambda: opened('profile:%d' % ALICE))
+    fresh()
+    go('own_profile', lambda: opened('profile:0'))
+    go('page', lambda: opened('page:1010'))
+    fresh()
+    go('chat_hold', lambda: hold(540, 700), 2)
+
+
 def fresh():
     shell('am force-stop ' + APP)
     intent('--ez', 'astraStudio', 'true')
@@ -907,7 +944,10 @@ def run(part):
                 for page in ONLINE:
                     show(*page, restart=False)
         elif step(studio):
-            if part == 'screens':
+            if part == 'ios':
+                for theme in ('day', 'night', 'blue'):
+                    ios_tour(theme)
+            elif part == 'screens':
                 for page in PAGES:
                     show(*page)
             elif part == 'features':

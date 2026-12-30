@@ -11,6 +11,7 @@ import org.telegram.messenger.UserConfig;
 public class AstraGram {
     public static void onAppCreated() {
         AstraConfig.init();
+        AstraIOS.installFont();
         AstraDeleted.init();
         AstraRemoteConfig.refresh(false);
         AstraPlugins.start();

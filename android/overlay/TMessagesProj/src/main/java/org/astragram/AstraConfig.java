@@ -63,6 +63,7 @@ public class AstraConfig {
     public static volatile boolean contactsTab = true;
     public static volatile boolean callsTab = true;
     public static volatile boolean newsTabOptIn = false;
+    public static volatile boolean iosLook = true;
     public static volatile boolean monochrome = false;
     public static volatile boolean hideInAppSwitcher = false;
     public static volatile boolean blockThirdPartyKeyboards = false;
