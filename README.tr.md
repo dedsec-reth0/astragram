@@ -1,4 +1,4 @@
-<a href="https://dedsec-reth0.github.io/astragram/?lang=tr"><img src="astragram/assets/readme/tr/header.svg" alt="AstraGram — iPhone için Telegram, seni dinleyen." width="100%"></a>
+<a href="https://dedsec-reth0.github.io/astragram/?lang=tr"><img src="astragram/assets/readme/tr/header.svg" alt="AstraGram — iPhone ve Android için Telegram, seni dinleyen." width="100%"></a>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <b>Türkçe</b></p>
 
@@ -13,12 +13,13 @@
   <a href="https://github.com/dedsec-reth0/astragram/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/dedsec-reth0/astragram/total?label=downloads&style=for-the-badge&labelColor=000000&color=1c1c22"></a>
   <a href="https://github.com/dedsec-reth0/astragram/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/dedsec-reth0/astragram?label=stars&style=for-the-badge&labelColor=000000&color=1c1c22"></a>
   <img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-1c1c22?style=for-the-badge&labelColor=000000">
+  <img alt="Android 6+" src="https://img.shields.io/badge/Android-6%2B-1c1c22?style=for-the-badge&labelColor=000000">
   <a href="LICENSE"><img alt="GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-1c1c22?style=for-the-badge&labelColor=000000"></a>
 </p>
 
 <br>
 
-<p align="center">AstraGram, iPhone için açık kaynaklı, resmî olmayan bir Telegram istemcisi: hayalet modu, silinen mesajlar, Face ID ile sohbetler, seriler, yapay zekâ ve eklentiler. AltStore ve SideStore ile ücretsiz.</p>
+<p align="center">AstraGram, iPhone ve Android için açık kaynaklı, resmî olmayan bir Telegram istemcisi: hayalet modu, silinen mesajlar, Face ID ile sohbetler, seriler, yapay zekâ ve eklentiler. Ücretsiz: iPhone’da AltStore ve SideStore ile, Android’de APK olarak.</p>
 
 <h3 align="center">Telegram’ı aldık ve <b>engel olan</b> her şeyi <b>kaldırdık.</b> <b>“Çevrimiçi”</b> ve <b>“okundu”</b> gönderilip gönderilmeyeceğine sen karar verirsin. Silinenler <b>sende kalır.</b> Fazlalıklar <b>kaybolur.</b> Ve kodun tamamı <b>ortada.</b></h3>
 
@@ -71,6 +72,23 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/pla
 
 > [!NOTE]
 > AstraGram’ın kendi ekranları Rusça ve İngilizcedir; uygulamanın geri kalanı Telegram’ın arayüzüdür ve tüm dillerinde çalışır.
+
+### Android
+
+<p><a href="https://github.com/dedsec-reth0/astragram/releases/tag/android"><img alt="Android için APK indir" src="https://img.shields.io/badge/Android%20i%C3%A7in%20APK%20indir-ffffff?style=for-the-badge&logo=android&logoColor=black"></a></p>
+
+Android 6 veya üstü gerekir. Normal Telegram’ı silmen gerekmez: AstraGram yanına kurulur.
+
+1. **AstraGram-….apk** dosyasını indir.
+2. Dosyayı aç ve Android sorarsa bu kaynaktan yüklemeye izin ver.
+3. İlk açılışta my.telegram.org’dan aldığın kendi API ID ve Hash’ini gir.
+
+Yeni sürümleri AstraGram kendisi önerir; verilerin ve oturumun kalır.
+
+> [!NOTE]
+> Android sürümü yeni: kodla tam girişi kendimiz henüz test etmedik. Giriş yapamıyor musun? [Desteğe](https://t.me/infoastragram_bot) yaz.
+
+Android sürümünün kaynak kodu [android](android) klasöründe. Temeli GPL-2.0 lisanslı [Telegram for Android](https://github.com/DrKLO/Telegram); APK, GitHub Actions’ta derlenir.
 
 ### Hangi IPA’yı seçmeli
 
