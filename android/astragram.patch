@@ -1794,10 +1794,62 @@ index b787c2f..ece0b78 100644
          }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
-index 6295e10..7494ff2 100644
+index 6295e10..ec9cb99 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
-@@ -2067,6 +2067,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+@@ -1840,6 +1840,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+         containerViewBack.setAlpha(1.0f);
+         containerViewBack.setScaleX(1.0f);
+         containerViewBack.setScaleY(1.0f);
++        if (org.astragram.AstraIOS.on()) {
++            containerView.setTranslationX(0);
++            containerViewBack.setTranslationX(0);
++        }
+     }
+ 
+     public BaseFragment getLastFragment() {
+@@ -1922,6 +1926,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+         containerViewBack.setVisibility(View.INVISIBLE);
+     }
+ 
++    private static final CubicBezierInterpolator IOS_PUSH = new CubicBezierInterpolator(0.32, 0.72, 0, 1);
++
+     private void startLayoutAnimation(final boolean open, final boolean first, final boolean preview) {
+         if (first) {
+             animationProgress = 0.0f;
+@@ -1945,7 +1951,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+                     dt = 18;
+                 }
+                 lastFrameTime = newTime;
+-                float duration = preview && open ? 190.0f : 150.0f;
++                final boolean slide = !preview && org.astragram.AstraIOS.on(); // iPhone: the page comes over from the side
++                float duration = slide ? 380.0f : preview && open ? 190.0f : 150.0f;
+                 animationProgress += dt / duration;
+                 if (animationProgress > 1.0f) {
+                     animationProgress = 1.0f;
+@@ -1987,10 +1994,20 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+                     } else {
+                         interpolated = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(animationProgress);
+                     }
++                } else if (slide) {
++                    interpolated = IOS_PUSH.getInterpolation(animationProgress);
+                 } else {
+                     interpolated = decelerateInterpolator.getInterpolation(animationProgress);
+                 }
+-                if (open) {
++                if (slide) {
++                    final int width = getWidth(), side = org.telegram.messenger.LocaleController.isRTL ? -1 : 1;
++                    final View over = open ? containerView : containerViewBack, under = open ? containerViewBack : containerView;
++                    final float away = open ? 1f - interpolated : interpolated;
++                    over.setAlpha(1f);
++                    over.setTranslationX(side * width * away);
++                    under.setAlpha(1f);
++                    under.setTranslationX(-side * width * 0.3f * (1f - away));
++                } else if (open) {
+                     float clampedInterpolated = MathUtils.clamp(interpolated, 0, 1);
+                     containerView.setAlpha(clampedInterpolated);
+                     if (preview) {
+@@ -2067,6 +2084,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
          boolean preview = params.preview;
          ActionBarPopupWindow.ActionBarPopupWindowLayout menu = params.menuView;
  
@@ -1807,6 +1859,295 @@ index 6295e10..7494ff2 100644
          if (fragment == null || checkTransitionAnimation() || delegate != null && check && !delegate.needPresentFragment(this, params) || !fragment.onFragmentCreate()) {
              return false;
          }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java
+index b254770..b40ccd3 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java
+@@ -107,7 +107,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
+         textView.setGravity(Gravity.LEFT);
+         textView.setEllipsize(TextUtils.TruncateAt.END);
+         textView.setTextColor(textColor);
+-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.astragram.AstraIOS.on() ? 17 : 16);
+         addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL));
+ 
+         checkViewLeft = LocaleController.isRTL;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/AlertDialog.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/AlertDialog.java
+index 4094444..887f389 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/AlertDialog.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/AlertDialog.java
+@@ -19,6 +19,7 @@ import android.content.Context;
+ import android.content.DialogInterface;
+ import android.graphics.Bitmap;
+ import android.graphics.Canvas;
++import android.graphics.Color;
+ import android.graphics.ColorFilter;
+ import android.graphics.Matrix;
+ import android.graphics.Paint;
+@@ -375,7 +376,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+ 
+         backgroundPaddings = new Rect();
+         if (progressStyle != ALERT_TYPE_SPINNER || blurredBackground) {
+-            shadowDrawable = context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
++            shadowDrawable = org.astragram.AstraIOS.on() ? Theme.createRoundRectDrawable(dp(IOS_RADIUS), Color.WHITE) : context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
+             blurOpacity = progressStyle == ALERT_TYPE_SPINNER ? 0.55f : (isDark ? 0.80f : 0.985f);
+             shadowDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor, PorterDuff.Mode.MULTIPLY));
+             shadowDrawable.getPadding(backgroundPaddings);
+@@ -383,6 +384,46 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+         withCancelDialog = progressViewStyle == ALERT_TYPE_SPINNER;
+     }
+ 
++    /** iPhone's alert: 300 wide, round, its buttons are capsules that share the width, the main one filled. */
++    private static final int IOS_RADIUS = 35, IOS_WIDTH = 300;
++
++    private int maxPhoneWidth() {
++        return dp(!org.astragram.AstraIOS.on() ? 356 : customView == null && items == null ? IOS_WIDTH : 330);
++    }
++
++    private void styleButton(TextView view, boolean main, int color) {
++        final boolean plain = color == getThemedColor(dialogButtonColorKey);
++        final int background = main ? color : ColorUtils.setAlphaComponent(getThemedColor(Theme.key_dialogTextBlack), 0x1a);
++        view.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(24), background, ColorUtils.blendARGB(background, main ? Color.BLACK : color, 0.12f)));
++        iosTextColor = main ? Color.WHITE : plain ? getThemedColor(Theme.key_dialogTextBlack) : color;
++    }
++
++    private int iosTextColor;
++
++    /** Lays the ready buttons out as the iPhone does. */
++    private void iosButtons() {
++        final int[] order = {Dialog.BUTTON_POSITIVE, BUTTON_NEGATIVE_2, Dialog.BUTTON_NEUTRAL, Dialog.BUTTON_NEGATIVE};
++        final java.util.ArrayList<View> buttons = new java.util.ArrayList<>();
++        for (int tag : order) {
++            final View button = buttonsLayout.findViewWithTag(tag);
++            if (button != null) {
++                buttons.add(button);
++            }
++        }
++        for (View button : buttons) {
++            button.getLayoutParams().height = dp(48);
++            if (button instanceof TextView) {
++                ((TextView) button).setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
++            }
++            if (verticalButtons) {
++                buttonsLayout.removeView(button);
++                buttonsLayout.addView(button);
++            }
++        }
++        buttonsLayout.setPadding(dp(16), dp(12), dp(16), dp(16));
++        buttonsLayout.setTranslationY(0);
++    }
++
+     private long shownAt;
+ 
+     @Override
+@@ -568,7 +609,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                                 maxWidth = dp(496);
+                             }
+                         } else {
+-                            maxWidth = dp(356);
++                            maxWidth = maxPhoneWidth();
+                         }
+ 
+                         final int dialogWidth = Math.min(maxWidth, calculatedWidth) + backgroundPaddings.left + backgroundPaddings.right;
+@@ -679,7 +720,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                             (getHeight() + h) / 2f
+                     );
+                 } else {
+-                    r = dp(20);
++                    r = dp(org.astragram.AstraIOS.on() ? IOS_RADIUS : 20);
+                     AndroidUtilities.rectTmp.set(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
+                 }
+ 
+@@ -733,7 +774,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 maxWidth = dp(496);
+             }
+         } else {
+-            maxWidth = dp(356);
++            maxWidth = maxPhoneWidth();
+         }
+         return Math.min(maxWidth, calculatedWidth) + backgroundPaddings.left + backgroundPaddings.right;
+     }
+@@ -853,7 +894,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 containerView.setPadding(0, 0, 0, 0);
+                 containerView.setBackground(shadowDrawable);
+ 
+-                containerView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), dp(20)));
++                containerView.setOutlineProvider(org.astragram.AstraIOS.on() ? ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(IOS_RADIUS)) : ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), dp(20)));
+                 containerView.setClipToOutline(true);
+ 
+                 drawBackground = false;
+@@ -958,7 +999,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+             titleTextView.cacheType = AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW;
+             titleTextView.setText(title);
+             titleTextView.setTextColor(lastTitleTextColor = getThemedColor(Theme.key_dialogTextBlack)); // re-applied in updateThemeColors unless customTextColor
+-            titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
++            titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.astragram.AstraIOS.on() ? 17 : 20);
+             titleTextView.setTypeface(AndroidUtilities.bold());
+             titleTextView.setGravity((topAnimationIsNew ? Gravity.CENTER_HORIZONTAL : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
+             titleContainer.addView(titleTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (topAnimationIsNew ? Gravity.CENTER_HORIZONTAL : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 0, 19, 0, topAnimationIsNew ? 4 : (subtitle != null ? 2 : (items != null ? 14 : 10))));
+@@ -1017,7 +1058,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+         messageTextView = new EffectsTextView(getContext());
+         NotificationCenter.listenEmojiLoading(messageTextView);
+         messageTextView.setTextColor(lastMessageTextColor = getThemedColor(topAnimationIsNew ? Theme.key_windowBackgroundWhiteGrayText : Theme.key_dialogTextBlack)); // re-applied in updateThemeColors unless customTextColor
+-        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.astragram.AstraIOS.on() ? 15 : 16);
+         messageTextView.setMovementMethod(new AndroidUtilities.LinkMovementMethodMy());
+         ThemeBind.linkTextColor(messageTextView, Theme.key_dialogTextLink, themedColors);
+         if (!messageTextViewClickable) {
+@@ -1119,7 +1160,18 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                     if (buttonsWidth > 0) buttonsWidth += dp(8);
+                     buttonsWidth += paint.measureText(neutralButtonText, 0, neutralButtonText.length()) + dp(12 + 12);
+                 }
+-                if (buttonsWidth > AndroidUtilities.displaySize.x - dp(64)) {
++                if (org.astragram.AstraIOS.on()) { // side by side while there are two and each fits its half
++                    paint.setTextSize(dp(17));
++                    int count = 0;
++                    float widest = 0;
++                    for (CharSequence text : new CharSequence[] {positiveButtonText, negativeButtonText, negative2ButtonText, neutralButtonText}) {
++                        if (text != null) {
++                            count++;
++                            widest = Math.max(widest, paint.measureText(text, 0, text.length()));
++                        }
++                    }
++                    verticalButtons = count > 2 || count == 2 && widest + dp(20) > (Math.min(maxPhoneWidth(), AndroidUtilities.displaySize.x - dp(48)) - dp(16 + 8 + 16)) / 2f;
++                } else if (buttonsWidth > AndroidUtilities.displaySize.x - dp(64)) {
+                     if (twoRowsButtonsWhenNeeded
+                             && positiveButtonText != null && negativeButtonText != null
+                             && negative2ButtonText != null && neutralButtonText != null) {
+@@ -1226,6 +1278,18 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                         int totalWidth = 0;
+                         int availableWidth = getMeasuredWidth() - getPaddingLeft() - getPaddingRight();
+                         int count = getChildCount();
++                        if (org.astragram.AstraIOS.on()) {
++                            int shown = 0;
++                            for (int a = 0; a < count; a++) {
++                                shown += getChildAt(a).getTag() != null && getChildAt(a).getVisibility() != GONE ? 1 : 0;
++                            }
++                            for (int a = 0; a < count; a++) {
++                                if (getChildAt(a).getTag() != null) {
++                                    getChildAt(a).measure(MeasureSpec.makeMeasureSpec(shown < 2 ? availableWidth : (availableWidth - dp(8)) / 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(48), MeasureSpec.EXACTLY));
++                                }
++                            }
++                            return;
++                        }
+                         if (buttonsInTwoRows) {
+                             final int childWidth = Math.max(0, (availableWidth - dp(8)) / 2);
+                             for (int a = 0; a < count; a++) {
+@@ -1287,6 +1351,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+ 
+                     @Override
+                     public void setTextColor(int color) {
++                        if (org.astragram.AstraIOS.on()) {
++                            styleButton(this, true, color);
++                            super.setTextColor(iosTextColor);
++                            return;
++                        }
+                         super.setTextColor(color);
+                         setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                     }
+@@ -1298,7 +1367,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 textView.setGravity(Gravity.CENTER);
+                 textView.setTypeface(AndroidUtilities.bold());
+                 textView.setText(positiveButtonText);
+-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                if (!org.astragram.AstraIOS.on()) {
++                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                }
+                 textView.setPadding(dp(12), 0, dp(12), 0);
+                 if (verticalButtons) {
+                     buttonsLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+@@ -1326,6 +1397,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+ 
+                     @Override
+                     public void setTextColor(int color) {
++                        if (org.astragram.AstraIOS.on()) {
++                            styleButton(this, false, color);
++                            super.setTextColor(iosTextColor);
++                            return;
++                        }
+                         super.setTextColor(color);
+                         setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                     }
+@@ -1339,7 +1415,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 textView.setEllipsize(TextUtils.TruncateAt.END);
+                 textView.setSingleLine(true);
+                 textView.setText(negativeButtonText.toString());
+-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                if (!org.astragram.AstraIOS.on()) {
++                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                }
+                 textView.setPadding(dp(12), 0, dp(12), 0);
+                 if (verticalButtons) {
+                     buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+@@ -1367,6 +1445,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+ 
+                     @Override
+                     public void setTextColor(int color) {
++                        if (org.astragram.AstraIOS.on()) {
++                            styleButton(this, false, color);
++                            super.setTextColor(iosTextColor);
++                            return;
++                        }
+                         super.setTextColor(color);
+                         setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                     }
+@@ -1380,7 +1463,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 textView.setEllipsize(TextUtils.TruncateAt.END);
+                 textView.setSingleLine(true);
+                 textView.setText(neutralButtonText.toString());
+-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                if (!org.astragram.AstraIOS.on()) {
++                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                }
+                 textView.setPadding(dp(12), 0, dp(12), 0);
+                 if (verticalButtons) {
+                     buttonsLayout.addView(textView, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+@@ -1408,6 +1493,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+ 
+                     @Override
+                     public void setTextColor(int color) {
++                        if (org.astragram.AstraIOS.on()) {
++                            styleButton(this, false, color);
++                            super.setTextColor(iosTextColor);
++                            return;
++                        }
+                         super.setTextColor(color);
+                         setBackgroundDrawable(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                     }
+@@ -1421,7 +1511,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 textView.setEllipsize(TextUtils.TruncateAt.END);
+                 textView.setSingleLine(true);
+                 textView.setText(negative2ButtonText.toString());
+-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                if (!org.astragram.AstraIOS.on()) {
++                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
++                }
+                 textView.setPadding(dp(12), 0, dp(12), 0);
+                 if (verticalButtons) {
+                     buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+@@ -1439,9 +1531,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 });
+             }
+ 
++            if (org.astragram.AstraIOS.on()) {
++                iosButtons();
++            }
+             if (verticalButtons) {
+                 for (int i = 1; i < buttonsLayout.getChildCount(); i++) {
+-                    ((ViewGroup.MarginLayoutParams) buttonsLayout.getChildAt(i).getLayoutParams()).topMargin = dp(6);
++                    ((ViewGroup.MarginLayoutParams) buttonsLayout.getChildAt(i).getLayoutParams()).topMargin = dp(org.astragram.AstraIOS.on() ? 8 : 6);
+                 }
+             }
+         }
+@@ -1498,7 +1593,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
+                 if (progressViewStyle == ALERT_TYPE_MESSAGE) {
+                     blurredNativeBackground = true;
+                     window.setBackgroundBlurRadius(50);
+-                    float rad = dp(12);
++                    float rad = dp(org.astragram.AstraIOS.on() ? IOS_RADIUS : 12);
+                     ShapeDrawable shapeDrawable = new ShapeDrawable(new RoundRectShape(new float[]{rad, rad, rad, rad, rad, rad, rad, rad}, null, null));
+                     shapeDrawable.getPaint().setColor(ColorUtils.setAlphaComponent(backgroundColor, (int) (blurAlpha * 255)));
+                     window.setBackgroundDrawable(shapeDrawable);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BackDrawable.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BackDrawable.java
 index dc1165e..75382af 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BackDrawable.java
@@ -1828,10 +2169,49 @@ index dc1165e..75382af 100644
          canvas.translate(getIntrinsicWidth() / 2f, getIntrinsicHeight() / 2f);
          if (arrowRotation != 0) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java
-index c4580d2..312a71b 100644
+index c4580d2..de9e83b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java
-@@ -766,9 +766,16 @@ public class MessageDrawable extends Drawable {
+@@ -704,6 +704,29 @@ public class MessageDrawable extends Drawable {
+         return path;
+     }
+ 
++    /** Whether the bubble has iPhone's tail: a curl that leaves the round corner, not a wedge that takes its place. */
++    private boolean iosTail(int rad) {
++        return org.astragram.AstraIOS.on() && !botButtonsBottom && currentType == TYPE_TEXT && !org.astragram.AstraConfig.removeBubbleTail && rad >= dp(12);
++    }
++
++    /** From the tip to the bottom edge of the body. {@code x} is the body's side the tail stands at, {@code d} is 1 at the right, -1 at the left. */
++    private void iosTailBottom(Path path, float x, float bottom, int rad, int d) {
++        final double a = Math.toRadians(54);
++        final float cx = x - d * rad, cy = bottom - rad;
++        path.moveTo(x + d * AndroidUtilities.dpf2(4.7f), bottom);
++        path.quadTo(x - d * AndroidUtilities.dpf2(3.4f), bottom, cx + d * (float) (Math.cos(a) * rad), cy + (float) (Math.sin(a) * rad));
++        rect.set(cx - rad, cy - rad, cx + rad, cy + rad);
++        path.arcTo(rect, d > 0 ? 54 : 126, d * 36, false);
++    }
++
++    /** From the body's side to the tip. */
++    private void iosTailSide(Path path, float x, float bottom, int d) {
++        final float w = AndroidUtilities.dpf2(23);
++        path.lineTo(x, bottom - AndroidUtilities.dpf2(8.5f));
++        rect.set(d > 0 ? x : x - w, bottom - AndroidUtilities.dpf2(19), d > 0 ? x + w : x, bottom + AndroidUtilities.dpf2(2));
++        path.arcTo(rect, d > 0 ? 180 : 0, -d * 54, false);
++    }
++
+     private void generatePath(Path path, Rect bounds, int padding, int rad, int smallRad, int nearRad, int top, boolean drawFullBottom, boolean drawFullTop, boolean customPaint) {
+         path.rewind();
+         int heightHalf = (bounds.height() - padding) >> 1;
+@@ -716,6 +739,8 @@ public class MessageDrawable extends Drawable {
+                 int radToUse = botButtonsBottom ? nearRad : rad;
+                 if (currentType == TYPE_MEDIA) {
+                     path.moveTo(bounds.right - dp(8) - radToUse, bounds.bottom - padding);
++                } else if (iosTail(rad)) {
++                    iosTailBottom(path, bounds.right - dp(8), bounds.bottom - padding, rad, 1);
+                 } else {
+                     path.moveTo(bounds.right - dp(2.6f), bounds.bottom - padding);
+                 }
+@@ -766,9 +791,18 @@ public class MessageDrawable extends Drawable {
                  }
              } else {
                  if (drawFullBubble || currentType == TYPE_PREVIEW || customPaint || drawFullBottom) {
@@ -1840,6 +2220,8 @@ index c4580d2..312a71b 100644
 +                        path.lineTo(bounds.right - dp(8), bounds.bottom - padding - astraRad);
 +                        rect.set(bounds.right - dp(8) - astraRad * 2, bounds.bottom - padding - astraRad * 2, bounds.right - dp(8), bounds.bottom - padding);
 +                        path.arcTo(rect, 0, 90, false);
++                    } else if (iosTail(rad)) {
++                        iosTailSide(path, bounds.right - dp(8), bounds.bottom - padding, 1);
 +                    } else {
                      path.lineTo(bounds.right - dp(8), bounds.bottom - padding - smallRad - dp(3));
                      rect.set(bounds.right - dp(8), bounds.bottom - padding - smallRad * 2 - dp(9), bounds.right - dp(7) + smallRad * 2, bounds.bottom - padding - dp(1));
@@ -1848,7 +2230,16 @@ index c4580d2..312a71b 100644
                  } else {
                      path.lineTo(bounds.right - dp(8), top - topY + currentBackgroundHeight);
                  }
-@@ -823,9 +830,16 @@ public class MessageDrawable extends Drawable {
+@@ -779,6 +813,8 @@ public class MessageDrawable extends Drawable {
+ 
+                 if (currentType == TYPE_MEDIA) {
+                     path.moveTo(bounds.left + dp(8) + radToUse, bounds.bottom - padding);
++                } else if (iosTail(rad)) {
++                    iosTailBottom(path, bounds.left + dp(8), bounds.bottom - padding, rad, -1);
+                 } else {
+                     path.moveTo(bounds.left + dp(2.6f), bounds.bottom - padding);
+                 }
+@@ -823,9 +859,18 @@ public class MessageDrawable extends Drawable {
                  }
              } else {
                  if (drawFullBubble || currentType == TYPE_PREVIEW || customPaint || drawFullBottom) {
@@ -1857,6 +2248,8 @@ index c4580d2..312a71b 100644
 +                        path.lineTo(bounds.left + dp(8), bounds.bottom - padding - astraRad);
 +                        rect.set(bounds.left + dp(8), bounds.bottom - padding - astraRad * 2, bounds.left + dp(8) + astraRad * 2, bounds.bottom - padding);
 +                        path.arcTo(rect, 180, -90, false);
++                    } else if (iosTail(rad)) {
++                        iosTailSide(path, bounds.left + dp(8), bounds.bottom - padding, -1);
 +                    } else {
                      path.lineTo(bounds.left + dp(8), bounds.bottom - padding - smallRad - dp(3));
                      rect.set(bounds.left + dp(7) - smallRad * 2, bounds.bottom - padding - smallRad * 2 - dp(9), bounds.left + dp(8), bounds.bottom - padding - dp(1));
@@ -2632,7 +3025,7 @@ index 9a471b5..24e4e41 100644
          }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d..3051495 100644
+index 64cc01d..290ab88 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -1559,6 +1559,81 @@ public class ChatActivity extends BaseFragment implements
@@ -2755,7 +3148,35 @@ index 64cc01d..3051495 100644
                  openSearchWithText(isSupportedTags() ? "" : null);
              }
          };
-@@ -6144,6 +6229,16 @@ public class ChatActivity extends BaseFragment implements
+@@ -4663,6 +4748,11 @@ public class ChatActivity extends BaseFragment implements
+             actionBar.setChatAvatarContainer(avatarContainer);
+             actionBar.setForcedMenuMinWidth(dp(46));
+             avatarContainer.setActionBar(actionBar);
++        } else if (org.astragram.AstraIOS.on() && headerItem != null && chatMode == 0 && !inPreviewMode && !inBubbleMode && !isInsideContainer && avatarContainer.hasVisibleAvatar()) {
++            actionBar.setChatAvatarContainer(avatarContainer);
++            actionBar.setForcedMenuMinWidth(dp(46));
++            avatarContainer.setActionBar(actionBar);
++            avatarContainer.moveAvatarTo(headerItem);
+         }
+ 
+         chatInputViewsContainer = new ChatInputViewsContainer(context);
+@@ -4670,6 +4760,15 @@ public class ChatActivity extends BaseFragment implements
+         chatInputViewsContainer.setWindowInsetsProvider(windowInsetsStateHolder);
+         chatInputViewsContainer.setInputIslandBubbleDrawable(
+             glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider));
++        if (org.astragram.AstraIOS.on()) {
++            chatInputViewsContainer.setCircles((drawer, out) -> {
++                out[0] = out[1] = 0;
++                if (chatActivityEnterView != null) {
++                    chatActivityEnterView.iosIsland(drawer, out);
++                }
++            }, glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider),
++                glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider));
++        }
+         chatInputViewsContainer.setUnderKeyboardBackgroundDrawable(
+             glassBackgroundDrawableFactoryFrosted.create(chatInputViewsContainer, blurredBackgroundColorProvider));
+ 
+@@ -6144,6 +6243,16 @@ public class ChatActivity extends BaseFragment implements
  
              @Override
              public boolean drawChild(Canvas canvas, View child, long drawingTime) {
@@ -2772,7 +3193,7 @@ index 64cc01d..3051495 100644
                  if (isSkeletonVisible()) {
                      invalidated = false;
                      invalidate();
-@@ -6987,6 +7082,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -6987,6 +7096,9 @@ public class ChatActivity extends BaseFragment implements
                          wasManualScroll = true;
                          scrollingChatListView = true;
                      } else if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
@@ -2782,7 +3203,7 @@ index 64cc01d..3051495 100644
                          pollHintCell = null;
                          wasManualScroll = true;
                          scrollingFloatingDate = true;
-@@ -7142,6 +7240,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -7142,6 +7254,7 @@ public class ChatActivity extends BaseFragment implements
          glassEngine.addScrolledView(chatListView);
  
          contentView.addView(chatListView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -2790,7 +3211,7 @@ index 64cc01d..3051495 100644
  
          chatActivityFadeView = new ChatActivityFadeView(context);
          chatActivityFadeView.setResourcesProvider(themeDelegate);
-@@ -7520,7 +7619,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -7520,7 +7633,7 @@ public class ChatActivity extends BaseFragment implements
                  } else {
                      String username = ChatObject.getPublicUsername(chat);
                      if (username != null) {
@@ -2799,7 +3220,7 @@ index 64cc01d..3051495 100644
                      }
                  }
              } else if (object instanceof TLRPC.User) {
-@@ -7529,11 +7628,11 @@ public class ChatActivity extends BaseFragment implements
+@@ -7529,11 +7642,11 @@ public class ChatActivity extends BaseFragment implements
                      searchUserMessages(user, null);
                  } else {
                      if (UserObject.getPublicUsername(user) != null) {
@@ -2814,7 +3235,7 @@ index 64cc01d..3051495 100644
                          chatActivityEnterView.replaceWithText(start, len, spannable, false);
                      }
                  }
-@@ -8883,8 +8982,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -8883,8 +8996,8 @@ public class ChatActivity extends BaseFragment implements
          chatScrollHelper.setAnimationCallback(chatScrollHelperCallback);
  
          flagSecure = new FlagSecureReason(getParentActivity().getWindow(), () ->
@@ -2825,7 +3246,7 @@ index 64cc01d..3051495 100644
          );
  
          if (oldMessage != null) {
-@@ -12046,6 +12145,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -12046,6 +12159,9 @@ public class ChatActivity extends BaseFragment implements
                  super.showWithAction(did, action, infoObject, infoObject2, actionRunnable, cancelRunnable);
              }
          };
@@ -2835,7 +3256,7 @@ index 64cc01d..3051495 100644
          contentView.addView(topUndoView, 17, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 8, 8, 8, 0));
      }
  
-@@ -16465,6 +16567,15 @@ public class ChatActivity extends BaseFragment implements
+@@ -16465,6 +16581,15 @@ public class ChatActivity extends BaseFragment implements
          if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.destroyTime != 0 || messageObject.messageOwner.ttl <= 0) {
              return null;
          }
@@ -2851,7 +3272,7 @@ index 64cc01d..3051495 100644
          if (readNow) {
              final boolean delete = messageObject.messageOwner.ttl != 0x7FFFFFFF;
              final int ttl = messageObject.messageOwner.ttl == 0x7FFFFFFF ? 0 : messageObject.messageOwner.ttl;
-@@ -16491,7 +16602,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -16491,7 +16616,7 @@ public class ChatActivity extends BaseFragment implements
      }
  
      private Runnable sendSecretMediaDelete(MessageObject messageObject) {
@@ -2860,7 +3281,7 @@ index 64cc01d..3051495 100644
              return null;
          }
          final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
-@@ -18666,6 +18777,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -18666,6 +18791,9 @@ public class ChatActivity extends BaseFragment implements
                  return false;
              }
  
@@ -2870,7 +3291,7 @@ index 64cc01d..3051495 100644
              lastTouchY = ev.getY();
              TextSelectionHelper.TextSelectionOverlay selectionOverlay = textSelectionHelper.getOverlayView(getContext());
              ev.offsetLocation(-selectionOverlay.getX(), -selectionOverlay.getY());
-@@ -20724,7 +20838,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -20724,7 +20852,7 @@ public class ChatActivity extends BaseFragment implements
                      }
                  } else if (threadMessageId > 0) {
                      final TLRPC.User user = getMessagesController().getUser(threadMessageId);
@@ -2879,7 +3300,7 @@ index 64cc01d..3051495 100644
                  } else {
                      TLRPC.Chat chat = getMessagesController().getChat(-threadMessageId);
                      if (chat == null) chat = currentChat;
-@@ -20804,7 +20918,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -20804,7 +20932,7 @@ public class ChatActivity extends BaseFragment implements
                  // a spam-marked chat shows the SPAM badge instead of the premium star and emoji status
                  final boolean spam = isSpamMarkedDialog();
                  final boolean premium = !spam && getMessagesController().isPremiumUser(currentUser);
@@ -2888,7 +3309,7 @@ index 64cc01d..3051495 100644
                  if (!TextUtils.isEmpty(currentUser.phone)) {
                      avatarContainer.setTitle(PhoneFormat.getInstance().format("+" + currentUser.phone), currentUser.scam, currentUser.fake, spam, currentUser.verified, premium, emojiStatus, animated);
                  } else {
-@@ -20812,7 +20926,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -20812,7 +20940,7 @@ public class ChatActivity extends BaseFragment implements
                  }
              } else {
                  final boolean spam = isSpamMarkedDialog();
@@ -2897,7 +3318,7 @@ index 64cc01d..3051495 100644
              }
          }
          setParentActivityTitle(avatarContainer.getTitleTextView().getText());
-@@ -21624,8 +21738,19 @@ public class ChatActivity extends BaseFragment implements
+@@ -21624,8 +21752,19 @@ public class ChatActivity extends BaseFragment implements
          hideFieldPanel(false);
      }
  
@@ -2917,7 +3338,7 @@ index 64cc01d..3051495 100644
          if (resultCode == Activity.RESULT_OK) {
              if (requestCode == 0 || requestCode == 2) {
                  createChatAttachView();
-@@ -21813,6 +21938,18 @@ public class ChatActivity extends BaseFragment implements
+@@ -21813,6 +21952,18 @@ public class ChatActivity extends BaseFragment implements
  
      @Override
      public void didReceivedNotification(int id, int account, final Object... args) {
@@ -2936,7 +3357,7 @@ index 64cc01d..3051495 100644
          if (id == NotificationCenter.messagesDidLoad) {
              didReceivedNotification_messagesDidLoad(id, account, args);
          } else {
-@@ -23296,6 +23433,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -23296,6 +23447,9 @@ public class ChatActivity extends BaseFragment implements
                  updateVisibleRows();
              }
              if ((updateMask & MessagesController.UPDATE_MASK_USER_PRINT) != 0) {
@@ -2946,7 +3367,7 @@ index 64cc01d..3051495 100644
                  updateSubtitle = true;
              }
              if ((updateMask & MessagesController.UPDATE_MASK_CHAT) != 0 && currentChat != null) {
-@@ -24700,6 +24840,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -24700,6 +24854,8 @@ public class ChatActivity extends BaseFragment implements
                      }
                  }
              }
@@ -2955,7 +3376,7 @@ index 64cc01d..3051495 100644
          } else if (id == NotificationCenter.replaceMessagesObjects) {
              long did = (long) args[0];
              final ArrayList<MessageObject> messageObjects = (ArrayList<MessageObject>) args[1];
-@@ -30631,7 +30773,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -30631,7 +30787,7 @@ public class ChatActivity extends BaseFragment implements
              titleEmojiStatusHidden = suspiciousPeer;
              updateTitle(animated);
          }
@@ -2964,7 +3385,7 @@ index 64cc01d..3051495 100644
          TL_bots.BotVerification showBotVerificationReport = (show && (showReport || showBlock) || shownBotVerification || preferences.getBoolean("dialog_bar_botver" + did, true)) ? (userInfo != null && !UserObject.isUserSelf(currentUser) && userInfo.bot_verification != null ? userInfo.bot_verification : chatInfo != null && chatInfo.bot_verification != null ? chatInfo.bot_verification : null) : null;
          long showCost = 0;
          if (ChatObject.isMonoForum(currentChat) && ChatObject.canManageMonoForum(currentAccount, currentChat)) {
-@@ -31098,8 +31240,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -31098,8 +31254,8 @@ public class ChatActivity extends BaseFragment implements
                  SpannableStringBuilder text = new SpannableStringBuilder(AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.ReportSpamUserEmojiStatusHint2), openStatus));
                  SpannableString emoji = new SpannableString("x");
                  Long docid = null;
@@ -2975,7 +3396,7 @@ index 64cc01d..3051495 100644
                  }
                  if (docid != null) {
                      AnimatedEmojiSpan span = new AnimatedEmojiSpan(docid, emojiStatusSpamHint.getPaint().getFontMetricsInt());
-@@ -34279,6 +34421,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -34279,6 +34435,9 @@ public class ChatActivity extends BaseFragment implements
                  } else if (chatMode != MODE_SUGGESTIONS && (currentUser == null || currentUser.self || currentUser.deleted || userBlocked)) {
                      emptyMessage = LocaleController.getString(R.string.NoMessages);
                  }
@@ -2985,7 +3406,7 @@ index 64cc01d..3051495 100644
                  if (emptyMessage == null) {
                      greetingsViewContainer = new ChatGreetingsView(getContext(), currentUser, currentAccount, preloadedGreetingsSticker, themeDelegate) {
                          @Override
-@@ -34888,7 +35033,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -34888,7 +35047,7 @@ public class ChatActivity extends BaseFragment implements
          if (!TextUtils.isEmpty(restrictionReason)) {
              str.append(restrictionReason);
          } else if (messageObject.caption != null) {
@@ -2994,7 +3415,7 @@ index 64cc01d..3051495 100644
          } else {
              str.append(messageObject.messageText);
          }
-@@ -34991,6 +35136,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -34991,6 +35150,12 @@ public class ChatActivity extends BaseFragment implements
          if (selectedObject == null || getParentActivity() == null) {
              return;
          }
@@ -3007,7 +3428,7 @@ index 64cc01d..3051495 100644
          boolean preserveDim = false;
          switch (option) {
              case OPTION_RETRY: {
-@@ -35484,6 +35635,10 @@ public class ChatActivity extends BaseFragment implements
+@@ -35484,6 +35649,10 @@ public class ChatActivity extends BaseFragment implements
                  break;
              }
              case OPTION_GIFT: {
@@ -3018,7 +3439,7 @@ index 64cc01d..3051495 100644
                  showDialog(new GiftSheet(getContext(), currentAccount, getDialogId(), null, null));
                  break;
              }
-@@ -35498,6 +35653,10 @@ public class ChatActivity extends BaseFragment implements
+@@ -35498,6 +35667,10 @@ public class ChatActivity extends BaseFragment implements
                  }
                  final long dialogId = selectedObject.getDialogId();
                  final TLRPC.User user = getMessagesController().getUser(dialogId);
@@ -3029,7 +3450,7 @@ index 64cc01d..3051495 100644
                  if (user != null) {
                      presentFragment(new WalletSendEnterAmount(user).setAllowOpenChat());
                  }
-@@ -38796,6 +38955,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -38796,6 +38969,9 @@ public class ChatActivity extends BaseFragment implements
          @Override
          public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
              View view = null;
@@ -3039,7 +3460,7 @@ index 64cc01d..3051495 100644
              if (viewType == 0) {
                  view = new ChatMessageCell(mContext, currentAccount, true, sharedResources, themeDelegate);
                  ChatMessageCell chatMessageCell = (ChatMessageCell) view;
-@@ -39270,6 +39432,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -39270,6 +39446,9 @@ public class ChatActivity extends BaseFragment implements
                      final ChatMessageCell messageCell = (ChatMessageCell) view;
                      MessageObject.GroupedMessages groupedMessages = getValidGroupedMessage(message);
                      messageCell.isChat = currentChat != null || UserObject.isUserSelf(currentUser) || UserObject.isReplyUser(currentUser) || (chatMode == MODE_SEARCH);
@@ -3049,7 +3470,7 @@ index 64cc01d..3051495 100644
                      messageCell.setSponsoredMessageVisible(true, false);
                      messageCell.isBotForum = UserObject.isBotForum(currentUser);
                      messageCell.isReportChat = isReport();
-@@ -39815,7 +39980,11 @@ public class ChatActivity extends BaseFragment implements
+@@ -39815,7 +39994,11 @@ public class ChatActivity extends BaseFragment implements
                  } else {
                      messages = ChatActivity.this.messages;
                  }
@@ -3062,7 +3483,7 @@ index 64cc01d..3051495 100644
              } else if (position == botInfoRow) {
                  return 3;
              } else if (position == userInfoRow) {
-@@ -41366,6 +41535,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -41366,6 +41549,9 @@ public class ChatActivity extends BaseFragment implements
              if (cell == null) {
                  return;
              }
@@ -3072,7 +3493,7 @@ index 64cc01d..3051495 100644
              if (!TextUtils.isEmpty(giftSlug)) {
                  Browser.openUrl(getContext(), "https://" + getMessagesController().linkPrefix + "/nft/" + giftSlug);
                  return;
-@@ -43265,7 +43437,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -43265,7 +43451,7 @@ public class ChatActivity extends BaseFragment implements
  
                  if (message.isStakeableDice()) {
                      getMessagesController().loadStakeDiceInfo(available -> {
@@ -3081,7 +3502,7 @@ index 64cc01d..3051495 100644
                              StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), stake -> {
                                  if (checkSlowModeAlert()) {
                                      SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.getDiceEmoji(), dialog_id, replyingMessageObject, getThreadMessage(), null, false, null, null, null, true, 0, 0, null, false);
-@@ -44738,6 +44910,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -44738,6 +44924,12 @@ public class ChatActivity extends BaseFragment implements
          ChatThemeController chatThemeController = ChatThemeController.getInstance(currentAccount);
          chatThemeController.setDialogTheme(dialog_id, theme, false);
  
@@ -3094,7 +3515,7 @@ index 64cc01d..3051495 100644
          if (theme instanceof TLRPC.TL_chatThemeUniqueGift) {
              chatThemeController.putThemeIfNeeded(theme);
              EmojiThemes theme1 = chatThemeController.getTheme(key);
-@@ -44758,7 +44936,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -44758,7 +44950,7 @@ public class ChatActivity extends BaseFragment implements
              });
          }
          TLRPC.WallPaper wallPaper = chatThemeController.getDialogWallpaper(dialog_id);
@@ -3103,7 +3524,7 @@ index 64cc01d..3051495 100644
      }
  
      @Override
-@@ -47859,7 +48037,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47859,7 +48051,7 @@ public class ChatActivity extends BaseFragment implements
              }
          }
  
@@ -3112,7 +3533,7 @@ index 64cc01d..3051495 100644
                  selectedObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
                  && selectedObject.getDialogId() > 0
                  && getMessagesController().getUser(selectedObject.getDialogId()) != null) {
-@@ -47882,6 +48060,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47882,6 +48074,7 @@ public class ChatActivity extends BaseFragment implements
              options.add(OPTION_WELCOME_REVERT);
              icons.add(R.drawable.outline_revert_24);
          }
@@ -3149,10 +3570,75 @@ index 46f6f86..fbfa0fd 100644
  
      @Override
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
-index b0057d6..f6badfc 100644
+index b0057d6..b712a20 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
-@@ -4555,6 +4555,13 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -729,6 +729,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+     private LinearLayout attachLayout;
+     private ViewPropertyAnimator attachButtonAnimator;
+     private ImageView attachButton;
++    /** iPhone's composer: the clip in a circle of its own at the left, the smiley at the right end of the field, the
++     *  microphone in a circle at the right. {@link #attachButton} is then only the place the smiley takes, never drawn. */
++    private ImageView iosAttach;
++    private AnimatedFloat iosAttachShown, iosMicShown;
+     private AiButtonDrawable aiButtonIcon;
+     private ImageView aiButton;
+     private ImageView richButton;
+@@ -4209,7 +4213,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+             attachButton = new ImageView(context) {
+                 @Override
+                 public boolean dispatchTouchEvent(MotionEvent event) {
+-                    if (getAlpha() < 0.5f || dictationButtonsHidden > 0f) return false;
++                    if (iosAttach != null || getAlpha() < 0.5f || dictationButtonsHidden > 0f) return false;
+                     return super.dispatchTouchEvent(event);
+                 }
+ 
+@@ -4217,7 +4221,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 public void draw(@NonNull Canvas canvas) {
+                     // [DICTATION] hidden under the dictation controls whatever the composer's own attach animations
+                     // (a transition resetting its alpha showed it over the ■ / send button while listening)
+-                    if (dictationButtonsHidden >= 1f) return;
++                    if (iosAttach != null || dictationButtonsHidden >= 1f) return;
+                     if (SystemClock.uptimeMillis() < clipHoldUntil) { // [CLIP-WITH-MIC] the bin's delete: not before its return
+                         postInvalidateDelayed(Math.max(1, clipHoldUntil - SystemClock.uptimeMillis()));
+                         return;
+@@ -4236,6 +4240,26 @@ public class ChatActivityEnterView extends FrameLayout implements
+             attachButton.setImageResource(R.drawable.msg_input_attach2);
+             ThemeBind.selectorBackground(attachButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
+             messageEditTextContainer.addView(attachButton, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT));
++            if (org.astragram.AstraIOS.on() && fragment != null) {
++                iosAttach = new ImageView(context);
++                iosAttach.setScaleType(ImageView.ScaleType.CENTER);
++                ThemeBind.colorFilter(iosAttach, Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.SRC_IN);
++                iosAttach.setImageDrawable(new org.astragram.AstraIOS.Icon(org.astragram.AstraIOS.Icon.CLIP));
++                ScaleStateListAnimator.apply(iosAttach);
++                iosAttach.setOnClickListener(v -> {
++                    if (adjustPanLayoutHelper != null && adjustPanLayoutHelper.animationInProgress() || attachLayoutPaddingAlpha == 0f) {
++                        return;
++                    }
++                    delegate.didPressAttachButton();
++                });
++                iosAttach.setContentDescription(getString(R.string.AccDescrAttachButton));
++                attachButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++                messageEditTextContainer.addView(iosAttach, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.LEFT));
++                ((MarginLayoutParams) attachLayout.getLayoutParams()).rightMargin = dp(DEFAULT_HEIGHT + 6);
++                FrameLayout.LayoutParams smiley = (FrameLayout.LayoutParams) emojiButton.getLayoutParams();
++                smiley.gravity = Gravity.BOTTOM | Gravity.RIGHT;
++                smiley.rightMargin = dp(8);
++            }
+             attachButton.setOnClickListener(v -> {
+                 if (adjustPanLayoutHelper != null && adjustPanLayoutHelper.animationInProgress() || attachLayoutPaddingAlpha == 0f) {
+                     return;
+@@ -4251,7 +4275,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+         aiButton.setScaleType(ImageView.ScaleType.CENTER);
+         ThemeBind.colorFilter(aiButton, Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+         ThemeBind.selectorBackground(aiButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_CIRCLE_20DP, dp(16)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
+-        textFieldContainer.addView(aiButton, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.TOP | Gravity.LEFT, 0, 1, 0, 0));
++        textFieldContainer.addView(aiButton, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.TOP | Gravity.LEFT, iosAttach != null ? 50 : 0, 1, 0, 0));
+         aiButton.setContentDescription(getString(R.string.AIEditor));
+         ScaleStateListAnimator.apply(aiButton);
+         aiButton.setOnClickListener(v -> openAiEditor());
+@@ -4555,6 +4579,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                                      });
                                      return true;
                                  }
@@ -3166,7 +3652,7 @@ index b0057d6..f6badfc 100644
                                  delegate.needStartRecordVideo(1, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
                                  sendButton.setEffect(effectId = 0);
                              } else if (dictHoldMode) {
-@@ -4578,6 +4585,17 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4578,6 +4609,17 @@ public class ChatActivityEnterView extends FrameLayout implements
                                      });
                                      return true;
                                  }
@@ -3184,7 +3670,34 @@ index b0057d6..f6badfc 100644
                                  if (recordingAudioVideo && isInScheduleMode()) {
                                      AlertsCreator.createScheduleDatePickerDialog(parentActivity, parentFragment.getDialogId(), (notify, scheduleDate, scheduleRepeatPeriod) -> MediaController.getInstance().stopRecording(1, notify, scheduleDate, false, 0), () -> MediaController.getInstance().stopRecording(0, false, 0, false, 0), resourcesProvider);
                                  }
-@@ -7718,6 +7736,18 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4654,7 +4696,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+             @Override
+             protected void dispatchDraw(@NonNull Canvas canvas) {
+                 // a live comment has no voice button: the container stays for the send button's logic, with nothing drawn
+-                if (!audioVideoButtonContainerForbidden && !isLiveComment) {
++                if (!audioVideoButtonContainerForbidden && !isLiveComment && iosAttach == null) {
+                     float s = 1;
+                     if (expandStickersButton != null) {
+                         if (expandStickersButton.getVisibility() == View.VISIBLE) {
+@@ -7001,7 +7043,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+             }
+         });
+         senderSelectView.setVisibility(GONE);
+-        messageEditTextContainer.addView(senderSelectView, LayoutHelper.createFrame(36, 36, Gravity.BOTTOM | Gravity.LEFT, 4.66f, 4, 4.66f, 4));
++        messageEditTextContainer.addView(senderSelectView, LayoutHelper.createFrame(36, 36, Gravity.BOTTOM | Gravity.LEFT, iosAttach != null ? 54 : 4.66f, 4, 4.66f, 4));
+     }
+ 
+     private void createBotCommandsMenuButton() {
+@@ -7038,7 +7080,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 botCommandsMenuContainer.dismiss();
+             }
+         });
+-        messageEditTextContainer.addView(botCommandsMenuButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 32, Gravity.BOTTOM | Gravity.LEFT, 8, 6, 8, 6));
++        messageEditTextContainer.addView(botCommandsMenuButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 32, Gravity.BOTTOM | Gravity.LEFT, iosAttach != null ? 56 : 8, 6, 8, 6));
+         AndroidUtilities.updateViewVisibilityAnimated(botCommandsMenuButton, false, 1f, false);
+         botCommandsMenuButton.setExpanded(true, false);
+     }
+@@ -7718,6 +7760,18 @@ public class ChatActivityEnterView extends FrameLayout implements
                  }
              });
          }
@@ -3203,7 +3716,7 @@ index b0057d6..f6badfc 100644
          options.setupSelectors();
          if (sendWhenOnlineButton != null) {
              TLRPC.User user = parentFragment == null ? null : parentFragment.getCurrentUser();
-@@ -8527,6 +8557,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -8527,6 +8581,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              private CharSequence prevText;
              private boolean ignorePrevTextChange;
              boolean heightShouldBeChanged;
@@ -3211,7 +3724,7 @@ index b0057d6..f6badfc 100644
  
              @Override
              public void beforeTextChanged(CharSequence charSequence, int i, int i2, int i3) {
-@@ -8612,6 +8643,8 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -8612,6 +8667,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                      ignorePrevTextChange = false;
                      return;
                  }
@@ -3220,7 +3733,7 @@ index b0057d6..f6badfc 100644
                  if (innerTextChange == 0) {
                      if (nextChangeIsSend) {
                          sendMessage();
-@@ -8670,7 +8703,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -8670,7 +8727,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                  }
                  checkBotMenu();
  
@@ -3229,7 +3742,16 @@ index b0057d6..f6badfc 100644
                      captionLimitBulletinShown = true;
                      if (heightShouldBeChanged) {
                          AndroidUtilities.runOnUIThread(() -> showCaptionLimitBulletin(), 300);
-@@ -11767,6 +11800,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -10981,7 +11038,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+ 
+         audioVideoButtonContainer.setAlpha(audioVideoButtonContainerForbidden ? 0.5f : 1.0f);
+         audioVideoButtonContainer.invalidate();
+-        audioVideoSendButton.setColorFilter(new PorterDuffColorFilter(audioVideoButtonContainerForbidden ?
++        audioVideoSendButton.setColorFilter(new PorterDuffColorFilter(audioVideoButtonContainerForbidden || iosAttach != null ?
+             getThemedColor(Theme.key_glass_defaultIcon) : Color.WHITE, PorterDuff.Mode.SRC_IN));
+         audioVideoSendButton.invalidate();
+         updateFieldHint(false);
+@@ -11767,6 +11824,9 @@ public class ChatActivityEnterView extends FrameLayout implements
      }
  
      protected boolean sendMessageInternal(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars, boolean allowConfirm) {
@@ -3239,7 +3761,65 @@ index b0057d6..f6badfc 100644
          final boolean allowConfirmFinal = allowConfirm && !animatorEphemeralMessageVisibility.getValue();
  
          final Runnable send = () -> {
-@@ -15925,6 +15961,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -13310,6 +13370,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+         if (dictHold() && recordingAudioVideo) {
+             layoutParams.rightMargin = dictCircleMargin(); // [DICT-VOICE] the text stops before the send circle (paused too)
+         }
++        if (iosAttach != null && !dictTypingIntoField() && !(dictHold() && recordingAudioVideo)) {
++            layoutParams.rightMargin = Math.max(dp(50), layoutParams.rightMargin) + dp(4); // the smiley stays whatever is typed
++        }
+         layoutParams.rightMargin = Math.max(layoutParams.rightMargin, Math.max(0, sendButton.width() - dp(DEFAULT_HEIGHT)));
+         if (doneButton != null && doneButton.getVisibility() == VISIBLE) {
+             layoutParams.rightMargin = Math.max(layoutParams.rightMargin, Math.max(0, doneButton.width() - dp(DEFAULT_HEIGHT)));
+@@ -14895,7 +14958,37 @@ public class ChatActivityEnterView extends FrameLayout implements
+     }
+ 
+     public ImageView getAttachButton() {
+-        return attachButton;
++        return iosAttach != null ? iosAttach : attachButton;
++    }
++
++    /** How far the field is moved in from the left and from the right for the two circles; the circles are drawn in what is left. */
++    public void iosIsland(View drawer, float[] out) {
++        if (iosAttach == null) {
++            out[0] = out[1] = 0;
++            return;
++        }
++        if (iosAttachShown == null) {
++            iosAttachShown = new AnimatedFloat(drawer, 0, 250, CubicBezierInterpolator.EASE_OUT_QUINT);
++            iosMicShown = new AnimatedFloat(drawer, 0, 250, CubicBezierInterpolator.EASE_OUT_QUINT);
++        }
++        final boolean shown = getVisibility() == VISIBLE && getAlpha() > 0.5f;
++        final boolean recording = isRecordingAudioVideo() || recordedAudioPanel != null && recordedAudioPanel.getVisibility() == VISIBLE || dictationButtonsHidden > 0f;
++        final boolean web = botWebViewButton != null && botWebViewButton.getVisibility() == VISIBLE;
++        out[0] = iosAttachShown.set(shown && !recording && !web && attachButton.getVisibility() == VISIBLE && attachLayoutPaddingAlpha > 0.5f);
++        out[1] = iosMicShown.set(shown && !recording && !web && iosMicStands());
++        if (iosAttach.getAlpha() != out[0]) {
++            iosAttach.setAlpha(out[0]);
++            iosAttach.setVisibility(out[0] > 0.02f ? VISIBLE : INVISIBLE);
++        }
++    }
++
++    private boolean iosMicStands() {
++        return !isLiveComment && audioVideoButtonContainer != null && audioVideoButtonContainer.getVisibility() == VISIBLE
++            && (sendButton == null || sendButton.getVisibility() != VISIBLE)
++            && (slowModeButton == null || slowModeButton.getVisibility() != VISIBLE)
++            && (doneButton == null || doneButton.getVisibility() != VISIBLE)
++            && (cancelBotButton == null || cancelBotButton.getVisibility() != VISIBLE)
++            && (expandStickersButton == null || expandStickersButton.getVisibility() != VISIBLE);
+     }
+ 
+     public ImageView getSuggestButton() {
+@@ -15069,7 +15162,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+             botKeyboardView.updateColors();
+         }
+         // emojiButton / deleteRichDraftButton / sendOutlineView icon colors are ThemeBind bindings
+-        final int audioVideoColor = audioVideoButtonContainerForbidden ? getThemedColor(Theme.key_glass_defaultIcon) : Color.WHITE;
++        final int audioVideoColor = audioVideoButtonContainerForbidden || iosAttach != null ? getThemedColor(Theme.key_glass_defaultIcon) : Color.WHITE;
+         if (audioVideoSendButton != null && (!audioVideoColorApplied || audioVideoColor != lastAudioVideoColor)) {
+             audioVideoColorApplied = true;
+             lastAudioVideoColor = audioVideoColor;
+@@ -15925,6 +16018,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              defPeer = delegate.getSendAsPeers().peers.get(0).peer;
          }
          final boolean isVisible = !forceHide && defPeer != null
@@ -3247,7 +3827,7 @@ index b0057d6..f6badfc 100644
              && (delegate.getSendAsPeers() == null || delegate.getSendAsPeers().peers.size() > 1)
              && !isEditingMessage() && !isRecordingAudioVideo()
              && (runningAnimationAudio == null || !runningAnimationAudio.isRunning() || vtSendAsBack) // the trash animation plays where the avatar is
-@@ -17009,6 +17046,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -17009,6 +17103,9 @@ public class ChatActivityEnterView extends FrameLayout implements
              }
  
              public void onGifSelected(View view, Object gif, String query, Object parent, boolean notify, int scheduleDate, int scheduleRepeatPeriod, MediaController.PhotoEntry entry, boolean invertMedia) {
@@ -3257,7 +3837,7 @@ index b0057d6..f6badfc 100644
                  if (replyingQuote != null && parentFragment != null && replyingQuote.outdated) {
                      parentFragment.showQuoteMessageUpdate();
                      return;
-@@ -17357,6 +17397,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -17357,6 +17454,9 @@ public class ChatActivityEnterView extends FrameLayout implements
      @Override
      public void onStickerSelected(TLRPC.Document sticker, String query, Object parent, MessageObject.SendAnimationData sendAnimationData, boolean clearsInputField, boolean notify, int scheduleDate, int scheduleRepeatPeriod) {
          if (isLiveComment) return;
@@ -3267,6 +3847,60 @@ index b0057d6..f6badfc 100644
          if (replyingQuote != null && parentFragment != null && replyingQuote.outdated) {
              parentFragment.showQuoteMessageUpdate();
              return;
+@@ -19368,10 +19468,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(10) + (botCommandsMenuButton == null ? 0 : botCommandsMenuButton.getMeasuredWidth());
+             }
+             if (messageEditText != null) {
+-                ((MarginLayoutParams) messageEditText.getLayoutParams()).leftMargin = dp(57) + (botCommandsMenuButton == null ? 0 : botCommandsMenuButton.getMeasuredWidth());
++                ((MarginLayoutParams) messageEditText.getLayoutParams()).leftMargin = dp(iosAttach != null ? 64 : 57) + (botCommandsMenuButton == null ? 0 : botCommandsMenuButton.getMeasuredWidth());
+             }
+             if (richDraftPreview != null) {
+-                ((MarginLayoutParams) richDraftPreview.getLayoutParams()).leftMargin = dp(57) + (botCommandsMenuButton == null ? 0 : botCommandsMenuButton.getMeasuredWidth());
++                ((MarginLayoutParams) richDraftPreview.getLayoutParams()).leftMargin = dp(iosAttach != null ? 64 : 57) + (botCommandsMenuButton == null ? 0 : botCommandsMenuButton.getMeasuredWidth());
+             }
+         } else if (senderSelectView != null && senderSelectView.getVisibility() == View.VISIBLE) {
+             int width = senderSelectView.getLayoutParams().width, height = senderSelectView.getLayoutParams().height;
+@@ -19381,10 +19481,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(7) + width;
+             }
+             if (messageEditText != null) {
+-                ((MarginLayoutParams) messageEditText.getLayoutParams()).leftMargin = dp(54) + width;
++                ((MarginLayoutParams) messageEditText.getLayoutParams()).leftMargin = dp(iosAttach != null ? 60 : 54) + width;
+             }
+             if (richDraftPreview != null) {
+-                ((MarginLayoutParams) richDraftPreview.getLayoutParams()).leftMargin = dp(54) + width;
++                ((MarginLayoutParams) richDraftPreview.getLayoutParams()).leftMargin = dp(iosAttach != null ? 60 : 54) + width;
+             }
+         } else {
+             ((MarginLayoutParams) emojiButton.getLayoutParams()).leftMargin = dp(3);
+@@ -19392,10 +19492,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(3);
+             }
+             if (messageEditText != null) {
+-                ((MarginLayoutParams) messageEditText.getLayoutParams()).leftMargin = dp(50);
++                ((MarginLayoutParams) messageEditText.getLayoutParams()).leftMargin = dp(iosAttach != null ? 62 : 50);
+             }
+             if (richDraftPreview != null) {
+-                ((MarginLayoutParams) richDraftPreview.getLayoutParams()).leftMargin = dp(50);
++                ((MarginLayoutParams) richDraftPreview.getLayoutParams()).leftMargin = dp(iosAttach != null ? 62 : 50);
+             }
+         }
+         updateBotCommandsMenuContainerTopPadding();
+@@ -19749,6 +19849,14 @@ public class ChatActivityEnterView extends FrameLayout implements
+         ) : 0));
+     }
+ 
++    @Override
++    public void setAlpha(float alpha) {
++        super.setAlpha(alpha);
++        if (iosAttach != null && getParent() != null && getParent().getParent() instanceof View) {
++            ((View) getParent().getParent()).invalidate();
++        }
++    }
++
+     private void updateEmojiButtonParams() {
+         final float emojiHidden = dictationButtonsHidden * (1f - dictationEmojiShown); // [DICTATION]
+         final float dictScale = emojiHidden > 0f ? lerp(1f, .6f, emojiHidden) : 1f; // ✕ ↔ smiley cross-morph: from 60 %
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
 index 464ba91..780722c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
@@ -3363,7 +3997,7 @@ index 358e4c4..1429aa9 100644
          GalleryStore.getInstance().addListener(galleryListener);
          NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.cameraInitied);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
-index f1e5a20..b0511f7 100644
+index f1e5a20..74328b4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
 @@ -264,7 +264,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
@@ -3385,7 +4019,68 @@ index f1e5a20..b0511f7 100644
          openProfile(byAvatar, true, false);
      }
  
-@@ -954,6 +957,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -677,8 +680,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         final int width = MeasureSpec.getSize(widthMeasureSpec);
+-        final int availableWidth = width - dp((avatarImageView.getVisibility() == VISIBLE ? 54 : 0) + 16);
+-        avatarImageView.measure(MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY));
++        final int availableWidth = width - dp((hasVisibleAvatar() ? 54 : 0) + (avatarOut ? 34 : 16));
++        if (!avatarOut) {
++            avatarImageView.measure(MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY));
++        }
+         titleTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(24 + 8), MeasureSpec.AT_MOST));
+         if (subtitleTextView != null) {
+             subtitleTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.AT_MOST));
+@@ -698,7 +703,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+             starFgItem.measure(MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+         }
+         setMeasuredDimension(width, MeasureSpec.getSize(heightMeasureSpec));
+-        if (lastWidth != -1 && lastWidth != width && lastWidth > width) {
++        if (lastWidth != -1 && lastWidth != width && lastWidth > width && !avatarOut) {
+             fadeOutToLessWidth(lastWidth);
+         }
+         SimpleTextView titleTextLargerCopyView = this.titleTextLargerCopyView.get();
+@@ -780,11 +785,12 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+     @Override
+     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+         final int actionBarHeight = ActionBar.getCurrentActionBarHeight();
+-        final int viewTop = (actionBarHeight - avatarImageView.getMeasuredHeight() - 2) / 2 + (occupyStatusBar ? AndroidUtilities.statusBarHeight : 0);
++        final int viewTop = (actionBarHeight - (avatarOut ? dp(avatarSizeInDp) - 2 : avatarImageView.getMeasuredHeight()) - 2) / 2 + (occupyStatusBar ? AndroidUtilities.statusBarHeight : 0);
+         final int subtitleTop = viewTop + dp(glassMode ? 23.66f : 24);
+ 
+-        avatarImageView.layout(1 + leftPadding, 1 + viewTop, 1 + leftPadding + avatarImageView.getMeasuredWidth(), 1 + viewTop + avatarImageView.getMeasuredHeight());
+-        int l = leftPadding + (avatarImageView.getVisibility() == VISIBLE ? dp(glassMode ? 49.66f : 55) : dp(glassMode ? 13 : 1)) + rightAvatarPadding;
++        if (!avatarOut) avatarImageView.layout(1 + leftPadding, 1 + viewTop, 1 + leftPadding + avatarImageView.getMeasuredWidth(), 1 + viewTop + avatarImageView.getMeasuredHeight());
++        final int left0 = leftPadding + (hasVisibleAvatar() ? dp(glassMode ? 49.66f : 55) : dp(glassMode ? 13 : 1)) + rightAvatarPadding;
++        int l = centered(left0, titleTextView);
+         SimpleTextView titleTextLargerCopyView = this.titleTextLargerCopyView.get();
+         if (getSubtitleTextView().getVisibility() != GONE) {
+             titleTextView.layout(l, viewTop + dp(1.66f) - titleTextView.getPaddingTop(), l + titleTextView.getMeasuredWidth(), viewTop + titleTextView.getTextHeight() + dp(1.66f) - titleTextView.getPaddingTop() + titleTextView.getPaddingBottom());
+@@ -797,6 +803,14 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+                 titleTextLargerCopyView.layout(l, viewTop + dp(10), l + titleTextLargerCopyView.getMeasuredWidth(), viewTop + titleTextLargerCopyView.getTextHeight() + dp(10));
+             }
+         }
++        l = centered(left0, getSubtitleTextView());
++        if (avatarOut) { // what stands on the avatar has no place in the text
++            for (View item : new View[] {communityItem, timeItem, starBgItem, starFgItem}) {
++                if (item != null) {
++                    item.layout(0, 0, 0, 0);
++                }
++            }
++        } else {
+         if (communityItem != null) {
+             communityItem.layout(
+                 leftPadding + dp(29f),
+@@ -818,6 +832,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+         if (starFgItem != null) {
+             starFgItem.layout(leftPadding + dp(28), viewTop + dp(24), leftPadding + dp(28) + starFgItem.getMeasuredWidth(), viewTop + dp(24) + starFgItem.getMeasuredHeight());
+         }
++        }
+         if (subtitleTextView != null) {
+             subtitleTextView.layout(l, subtitleTop, l + subtitleTextView.getMeasuredWidth(), subtitleTop + subtitleTextView.getTextHeight());
+         } else if (animatedSubtitleTextView != null) {
+@@ -954,6 +969,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
      }
  
      public void setTitle(CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
@@ -3399,7 +4094,7 @@ index f1e5a20..b0511f7 100644
          if (value != null) {
              value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);
          }
-@@ -1106,6 +1116,11 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1106,6 +1128,11 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
          if (parentFragment == null) {
              return;
          }
@@ -3411,7 +4106,7 @@ index f1e5a20..b0511f7 100644
          if (parentFragment.getChatMode() == ChatActivity.MODE_EDIT_BUSINESS_LINK) {
              setSubtitle(BusinessLinksController.stripHttps(parentFragment.businessLink.link));
              return;
-@@ -1259,6 +1274,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1259,6 +1286,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                      isOnline[0] = false;
                      newStatus = LocaleController.formatUserStatus(currentAccount, user, isOnline, allowShorterStatus ? statusMadeShorter : null);
                      useOnlineColor = isOnline[0];
@@ -3422,7 +4117,7 @@ index f1e5a20..b0511f7 100644
                  }
                  newSubtitle = newStatus;
              } else {
-@@ -1394,7 +1413,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1394,7 +1425,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
          avatarDrawable.setInfo(currentAccount, chat);
          if (avatarImageView != null) {
              avatarImageView.setForUserOrChat(chat, avatarDrawable);
@@ -3431,7 +4126,7 @@ index f1e5a20..b0511f7 100644
          }
      }
  
-@@ -1502,7 +1521,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1502,7 +1533,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                  avatarImageView.setAnimatedEmojiDrawable(null);
                  ForumUtilities.setMonoForumAvatar(currentAccount, chat, avatarDrawable, avatarImageView);
              }
@@ -3440,7 +4135,7 @@ index f1e5a20..b0511f7 100644
          } else if (chat != null) {
              avatarDrawable.setScaleSize(1f);
              avatarDrawable.setInfo(currentAccount, chat);
-@@ -1510,7 +1529,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1510,7 +1541,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
              if (avatarImageView != null) {
                  avatarImageView.setAnimatedEmojiDrawable(null);
                  avatarImageView.setForUserOrChat(chat, avatarDrawable);
@@ -3449,6 +4144,54 @@ index f1e5a20..b0511f7 100644
              }
          }
      }
+@@ -1750,13 +1781,46 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+     }
+ 
+     private void checkActionBar(boolean animated) {
++        if (avatarOut) {
++            requestLayout();
++        }
+         if (actionBar != null) {
+             actionBar.checkAvatarContainerWidth(animated);
+         }
+     }
+ 
++    /** iPhone's header: the avatar is the button at the right, the name and the status stand centered between it and the back button. */
++    private boolean avatarOut;
++
++    public void moveAvatarTo(org.telegram.ui.ActionBar.ActionBarMenuItem host) {
++        avatarOut = true;
++        AndroidUtilities.removeFromParent(avatarImageView);
++        avatarImageView.setOnClickListener(null);
++        avatarImageView.setClickable(false);
++        avatarImageView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
++        avatarImageView.setRoundRadius(org.astragram.AstraLook.avatarRadius(dp(20)));
++        if (host.getIconView() != null) {
++            host.getIconView().setVisibility(GONE);
++        }
++        host.addView(avatarImageView, org.telegram.ui.Components.LayoutHelper.createFrame(40, 40, Gravity.CENTER));
++        titleTextView.setTextSizePx(dp(17));
++        if (subtitleTextView != null) {
++            subtitleTextView.setTextSizePx(dp(13));
++        }
++        requestLayout();
++    }
++
++    private int centered(int l, View view) {
++        if (!avatarOut || !(view instanceof SimpleTextView)) {
++            return l;
++        }
++        final int max = getMeasuredWidth() - dp(34);
++        final int all = Math.min(max, getVisualWidth() - dp(34)), own = Math.min(max, (int) ((SimpleTextView) view).getExactWidthIncludeDrawables());
++        return l + Math.max(0, (all - own) / 2);
++    }
++
+     public boolean hasVisibleAvatar() {
+-        return avatarImageView != null && avatarImageView.getVisibility() == VISIBLE;
++        return !avatarOut && avatarImageView != null && avatarImageView.getVisibility() == VISIBLE;
+     }
+ 
+     public int getVisualWidth() {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatThemeBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatThemeBottomSheet.java
 index 684dd99..2c2086d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatThemeBottomSheet.java
@@ -3805,6 +4548,73 @@ index aa3938c..ea8b82a 100644
              actionBar.setTitle(getTitle());
              actionBar.setActionBarMenuOnItemClick(onItemClick);
          }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/ChatInputViewsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/ChatInputViewsContainer.java
+index 195416b..9712053 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/ChatInputViewsContainer.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/ChatInputViewsContainer.java
+@@ -76,6 +76,35 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
+ 
+     public boolean drawInputBackground = true;
+ 
++    /** iPhone's composer: gives, from 0 to 1, how much of the clip's circle (left) and of the microphone's (right) is shown. */
++    public interface Circles {
++        void get(View drawer, float[] out);
++    }
++
++    public Circles circles;
++    private final float[] circlesShown = new float[2];
++    private BlurredBackgroundDrawable leftCircle, rightCircle;
++
++    public void setCircles(Circles circles, BlurredBackgroundDrawable left, BlurredBackgroundDrawable right) {
++        this.circles = circles;
++        leftCircle = left;
++        rightCircle = right;
++        for (BlurredBackgroundDrawable circle : new BlurredBackgroundDrawable[] {left, right}) {
++            circle.setPadding(dp(7));
++            circle.setRadius(dp(INPUT_BUBBLE_RADIUS));
++        }
++    }
++
++    private void drawCircle(Canvas canvas, BlurredBackgroundDrawable circle, float shown, boolean left) {
++        if (shown <= 0.02f) {
++            return;
++        }
++        final int size = dp(44 + 14), x = left ? 0 : getMeasuredWidth() - size;
++        circle.setBounds(x, tmpRect.bottom - size, x + size, tmpRect.bottom);
++        circle.setAlpha((int) (blurredBackgroundDrawable.getAlpha() * Math.min(1, shown)));
++        circle.draw(canvas);
++    }
++
+     /** [DICTATION] draws the listening / enhancing glow right above the input island's glass. */
+     public interface IslandDrawer {
+         void draw(Canvas canvas, Rect island);
+@@ -106,6 +135,10 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
+         if (blurredBackgroundDrawable != null) {
+             blurredBackgroundDrawable.updateColors();
+         }
++        if (leftCircle != null) {
++            leftCircle.updateColors();
++            rightCircle.updateColors();
++        }
+         if (underKeyboardBackgroundDrawable != null) {
+             underKeyboardBackgroundDrawable.updateColors();
+         }
+@@ -283,6 +316,15 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
+         );
+         tmpRect.inset(0, -dp(7));
+         tmpRect.offset(0, blurTop + (int) bubbleInputTranlationY);
++        if (circles != null) {
++            circles.get(this, circlesShown);
++            if (drawInputBackground) {
++                drawCircle(canvas, leftCircle, circlesShown[0], true);
++                drawCircle(canvas, rightCircle, circlesShown[1], false);
++            }
++            tmpRect.left += (int) (dp(50) * circlesShown[0]);
++            tmpRect.right -= (int) (dp(50) * circlesShown[1]);
++        }
+ 
+         blurredBackgroundDrawable.setBounds(tmpRect);
+         if (drawInputBackground)
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
 index e252496..92f7051 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java

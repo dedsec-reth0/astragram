@@ -263,7 +263,7 @@ public class AstraIOS {
 
     /** The icons of the bars, drawn with iPhone's line. */
     public static class Icon extends Back {
-        public static final int SEARCH = 0, MORE = 1, COMPOSE = 2;
+        public static final int SEARCH = 0, MORE = 1, COMPOSE = 2, CLIP = 3;
         private final int type;
         private final Path shape = new Path();
 
@@ -293,6 +293,21 @@ public class AstraIOS {
                 shape.quadTo(10f * d, -7.8f * d, 9f * d, -6.6f * d);
                 shape.lineTo(1.2f * d, 1.2f * d);
                 shape.close();
+            }
+            if (type == CLIP) { // the paper clip, turned as on the iPhone
+                float d = dpf2(1);
+                paint.setStrokeWidth(dpf2(1.8f));
+                shape.moveTo(8.6f * d, -1.2f * d);
+                shape.lineTo(1.2f * d, 6.2f * d);
+                shape.cubicTo(-1.6f * d, 9f * d, -5.4f * d, 8.9f * d, -7.6f * d, 6.7f * d);
+                shape.cubicTo(-9.8f * d, 4.5f * d, -9.9f * d, 0.7f * d, -7.1f * d, -2.1f * d);
+                shape.lineTo(-0.3f * d, -8.9f * d);
+                shape.cubicTo(1.5f * d, -10.7f * d, 4f * d, -10.6f * d, 5.5f * d, -9.1f * d);
+                shape.cubicTo(7f * d, -7.6f * d, 7.1f * d, -5.1f * d, 5.3f * d, -3.3f * d);
+                shape.lineTo(-1.4f * d, 3.4f * d);
+                shape.cubicTo(-2.4f * d, 4.4f * d, -3.6f * d, 4.3f * d, -4.3f * d, 3.6f * d);
+                shape.cubicTo(-5f * d, 2.9f * d, -5.1f * d, 1.7f * d, -4.1f * d, 0.7f * d);
+                shape.lineTo(2f * d, -5.4f * d);
             }
         }
 
