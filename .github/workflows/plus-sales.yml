@@ -1,6 +1,6 @@
 name: Plus Sales
 
-# Turns the sales of AstraGram Plus on or off, the same as the admin's /plus on and /plus off in the bot. What is
+# Turns the sales of AstraGram Plus on or off, the same as the switch on the admin's site. What is
 # bought keeps working and renewing either way.
 
 on:
@@ -43,7 +43,7 @@ jobs:
           sql() { $WRANGLER d1 execute astragram-streaks --remote --yes --command "$1"; }
           set_key() { echo "INSERT INTO kv (key, value, updated_at) VALUES ('$1', '$2', unixepoch()) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;"; }
           if [ "$SALES" = on ]; then
-            # The first time only, as handlePlusAdmin in worker.js does it: who was here before the launch, when it was,
+            # The first time only, as 'plus_sales' in worker.js does it: who was here before the launch, when it was,
             # and the payments' history read from its start.
             LAUNCHED=$($WRANGLER d1 execute astragram-streaks --remote --yes --json --command "SELECT COUNT(*) AS n FROM kv WHERE key = 'plus_launch' AND value != ''" | jq -r '.[0].results[0].n')
             if [ "$LAUNCHED" = 0 ]; then

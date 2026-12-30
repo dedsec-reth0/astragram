@@ -906,19 +906,6 @@ func astraConfirm(context: AccountContext, title: String, text: String, action: 
     context.sharedContext.mainWindow?.present(alert, on: .root, blockInteraction: false, completion: {})
 }
 
-private func astraPresent(_ controller: UIViewController) {
-    guard let top = astraTopViewController() else {
-        return
-    }
-    // iOS 26 draws an action sheet with a source as a narrow popover even on an iPhone: a source only on an iPad.
-    if UIDevice.current.userInterfaceIdiom == .pad, let popover = controller.popoverPresentationController {
-        popover.sourceView = top.view
-        popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 60.0, width: 1.0, height: 1.0)
-        popover.permittedArrowDirections = []
-    }
-    top.present(controller, animated: true)
-}
-
 /// A failed change of a gift, said in a toast.
 private func astraChangeFailed(context: AccountContext, _ result: AstraVisualGifts.ChangeResult, isRussian: Bool) {
     switch result {

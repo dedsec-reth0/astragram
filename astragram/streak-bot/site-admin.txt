@@ -10,6 +10,15 @@ function outside() {
   return false;
 }
 
+// The bot's buttons (worker.js, openAdmin).
+function deep(part, at) {
+  var id = Number(at.get('id'));
+  if (part === 'dialogs' || part === 'people') tab = part;
+  else if (part === 'dialog' && id) { tab = 'dialogs'; stack = [dialogView(id)]; }
+  else if (part === 'user' && id) { tab = 'people'; stack = [function (put) { person(put, id); }]; }
+  else if (TOOLS[part]) { tab = 'tools'; stack = [show(part, TOOLS[part][1], true)]; }
+}
+
 // Each part of the panel under its title; `inner` ones open from "Ещё" and have a way back.
 var PART = {};
 function show(name, title, inner) {
@@ -23,11 +32,14 @@ VIEWS.overview = show('overview', 'Обзор');
 VIEWS.people = show('people', 'Люди');
 VIEWS.dialogs = show('dialogs', 'Диалоги');
 VIEWS.feedback = show('feedback', 'Отзывы');
+var TOOLS = {
+  post: ['plane', 'Рассылка', 'Пост всем, кто пользуется ботом'],
+  plus: ['star', 'AstraGram Plus', 'Продажи, цены и подарки'],
+  ai: ['spark', 'ИИ-помощник', 'Включить, перезапустить, проверить ответ'],
+  bans: ['lock', 'Ограничения', 'Кто заблокирован или не может писать в поддержку']
+};
 VIEWS.tools = function (put) {
-  put(h('h1', { style: 'margin-bottom:16px' }, 'Ещё'), h('div', { class: 'list' },
-    row('plane', 'Рассылка', 'Пост всем, кто пользуется ботом', function () { push(show('post', 'Рассылка', true)); }),
-    row('spark', 'ИИ-помощник', 'Включить, перезапустить, проверить ответ', function () { push(show('ai', 'ИИ-помощник', true)); }),
-    row('lock', 'Ограничения', 'Кто заблокирован или не может писать в поддержку', function () { push(show('bans', 'Ограничения', true)); })));
+  put(h('h1', { style: 'margin-bottom:16px' }, 'Ещё'), h('div', { class: 'list' }, Object.keys(TOOLS).map(function (k) { var x = TOOLS[k]; return row(x[0], x[1], x[2], function () { push(show(k, x[1], true)); }); })));
 };
 // One request however many parts wait for it.
 var asking = null;
@@ -87,15 +99,24 @@ async function person(put, id) {
   var p = await call('user', { id: id });
   if (!p.ok) return failed(put, p, bar('Карточка'));
   var fact = function (k, v) { return [h('dt', null, k), h('dd', null, v)]; };
-  var x = p.restriction;
+  var x = p.restriction, q = p.plus;
+  var plus = async function (button, action, title, text, yes, more, toastText) {
+    if (!(await ask(title, text, yes, action !== 'plus_give'))) return;
+    var r = await act(button, action, Object.assign({ id: id }, more));
+    if (r.ok) { toast(toastText); draw(); }
+  };
   put(bar(p.name || (p.username ? '@' + p.username : 'ID ' + id)),
     x && h('div', { class: 'card' }, h('p', { class: 'state bad' }, (x.kind === 'ban' ? 'Заблокирован' : 'Не может писать в поддержку') + (x.until ? ' до ' + stamp(x.until) : ', бессрочно') + (x.reason ? '. Причина: ' + x.reason : '')),
       h('div', { class: 'btns' }, h('button', { class: 'btn slim', onclick: async function (e) { var r = await act(e.currentTarget, 'lift', { id: id, kind: x.kind }); if (r.ok) { toast('Ограничение снято'); draw(); } } }, 'Снять'))),
     h('div', { class: 'card' }, h('dl', { class: 'facts', style: 'margin:0' }, p.username && fact('Username', h('a', { href: 'https://t.me/' + p.username, onclick: function (e) { e.preventDefault(); openTelegram('https://t.me/' + p.username); } }, '@' + p.username)), fact('Telegram ID', id),
       fact('AstraGram', p.joined ? 'с ' + date(p.joined) + ', устройств: ' + p.devices : 'не подключён'), !!p.joined && fact('Приложение на связи', p.seen ? ago(p.seen, p.at) : 'ни разу'),
-      fact('Бот', !p.bot ? 'не запускал(а)' : p.bot.stopped ? 'остановлен' : 'с ' + date(p.bot.started)), fact('Ведёт огоньков', p.streaks), fact('Обращений за 30 дней', p.asked), fact('Отзывов', p.feedback))),
+      fact('Бот', !p.bot ? 'не запускал(а)' : p.bot.stopped ? 'остановлен' : 'с ' + date(p.bot.started)), fact('Ведёт огоньков', p.streaks), fact('Обращений за 30 дней', p.asked), fact('Отзывов', p.feedback), fact('Plus', q.forever ? 'навсегда' : q.active ? 'до ' + date(q.until) : 'нет'))),
     !p.me && h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: function () { openDialog(id, p.name); } }, 'Написать и посмотреть переписку'),
-      (!x || x.kind !== 'mute') && h('button', { class: 'btn quiet', onclick: function () { limitPerson(id, 'mute'); } }, 'Ограничить'), (!x || x.kind !== 'ban') && h('button', { class: 'btn warn', onclick: function () { limitPerson(id, 'ban'); } }, 'Заблокировать')));
+      (!x || x.kind !== 'mute') && h('button', { class: 'btn quiet', onclick: function () { limitPerson(id, 'mute'); } }, 'Ограничить'), (!x || x.kind !== 'ban') && h('button', { class: 'btn warn', onclick: function () { limitPerson(id, 'ban'); } }, 'Заблокировать')),
+    h('h2', null, 'AstraGram Plus'), h('div', { class: 'btns', style: 'margin-top:0' },
+      !q.given && h('button', { class: 'btn quiet slim', onclick: function (e) { plus(e.currentTarget, 'plus_give', 'Выдать Plus навсегда?', 'Бесплатно и без срока. Забрать можно здесь же.', 'Выдать', null, 'Plus выдан'); } }, 'Выдать навсегда'),
+      q.given && h('button', { class: 'btn quiet slim', onclick: function (e) { plus(e.currentTarget, 'plus_take', 'Забрать выданный Plus?', 'Оплаченное время останется.', 'Забрать', null, 'Plus забран'); } }, 'Забрать выданный'),
+      !!q.refund && h('button', { class: 'btn warn slim', onclick: function (e) { plus(e.currentTarget, 'plus_refund', 'Вернуть ' + num(q.refund) + ' ⭐?', 'Последняя оплата этого человека. Звёзды уйдут обратно, оплаченное время снимется.', 'Вернуть', { refundId: q.refundId }, 'Звёзды возвращены'); } }, 'Вернуть ' + num(q.refund) + ' ⭐')));
 }
 async function limitPerson(id, kind) {
   var time = h('select', null, [[3600, '1 час'], [86400, '1 день'], [604800, '1 неделя'], [2592000, '30 дней'], [0, 'Бессрочно']].map(function (o) { return h('option', { value: o[0], selected: o[0] === (kind === 'ban' ? 0 : 86400) }, o[1]); }));
@@ -111,19 +132,21 @@ PART.dialogs = async function (put, fail) {
     return h('button', { class: 'row', onclick: function () { openDialog(x.id, x.name); } }, avatar(x.name), h('span', { class: 't' }, h('b', null, x.name), h('span', { class: x.live ? 'state on' : null }, x.live ? 'Чат у вас, ИИ молчит' : 'ИИ ответил: ' + x.answered + ', передано вам: ' + x.handed)), h('span', { class: 'end' }, ago(x.last, r.at)));
   }) : empty('Пока никто не писал', 'Здесь будут диалоги за последние 30 дней.')));
 };
-function openDialog(id, name) {
-  push(async function (put) {
-    var head = bar(name || 'ID ' + id);
+function openDialog(id, name) { push(dialogView(id, name)); }
+function dialogView(id, name) {
+  return async function (put) {
+    var head = bar(name || 'Диалог');
     put(head, skeleton());
     var r = await call('dialog', { id: id });
+    if (r.ok && !name) head = bar(r.person.first_name || 'ID ' + id);
     if (!r.ok) return failed(put, r, head);
     conversation(put, { key: 'd' + id, head: head, first: r, max: 4000, right: 'dev', names: { me: r.person.first_name || 'Клиент', ai: 'ИИ' }, notes: {},
       empty: empty('Переписки ещё нет', 'Сообщение придёт человеку в чат с ботом.'),
-      load: function () { return call('dialog', { id: id }); }, send: function (text) { return call('msg', { id: id, text: text }); },
+      load: function () { return call('dialog', { id: id }); }, send: function (text) { return call('msg', { id: id, text: text }); }, file: function (f, text, progress) { return upload(f, text, { 'x-to': String(id) }, progress); },
       after: function (s, apply) {
         return h('div', { class: 'btns', style: 'justify-content:center' }, h('button', { class: 'btn quiet slim', onclick: async function (e) { var x = await act(e.currentTarget, s.live ? 'give' : 'take', { id: id }); if (x.ok) apply(x); } }, s.live ? 'Вернуть чат ИИ' : 'Взять чат на себя'), h('button', { class: 'btn quiet slim', onclick: function () { openPerson(id); } }, 'Карточка'));
       } });
-  });
+  };
 }
 PART.feedback = async function (put, fail) {
   var r = await call('feedback');
@@ -134,18 +157,26 @@ PART.feedback = async function (put, fail) {
   }) : h('div', { class: 'card' }, empty('Отзывов нет', 'Сюда приходят ошибки и идеи из приложения.')));
 };
 PART.post = function (put) {
+  var file = null, name = h('span'), picked = h('div', { class: 'pick', style: 'margin:10px 0 0', hidden: true }, icon('clip'), name, h('button', { 'aria-label': 'Убрать файл', onclick: function () { choose(null); } }, icon('close')));
+  var choose = function (f) { file = f; picked.hidden = !f; name.textContent = f ? f.name : ''; }, input = chooser('image/*,video/*', choose);
   var field = h('textarea', { maxlength: 4000, value: post, placeholder: 'Что нового в AstraGram', oninput: function () { post = field.value; } });
   var wrap = function (a, b) { return function () { var s = field.selectionStart, e = field.selectionEnd; field.setRangeText(a + field.value.slice(s, e) + b, s, e, 'end'); if (s === e) field.selectionStart = field.selectionEnd = s + a.length; post = field.value; field.focus(); }; };
   put(h('label', { class: 'f', style: 'margin-top:0' }, 'Текст поста', field),
-    h('div', { class: 'btns', style: 'margin-top:8px' }, h('button', { class: 'btn quiet slim', onclick: wrap('<b>', '</b>') }, 'Жирный'), h('button', { class: 'btn quiet slim', onclick: wrap('<i>', '</i>') }, 'Курсив'), h('button', { class: 'btn quiet slim', onclick: wrap('<a href="https://">', '</a>') }, 'Ссылка')),
+    h('div', { class: 'btns', style: 'margin-top:8px' }, h('button', { class: 'btn quiet slim', onclick: wrap('<b>', '</b>') }, 'Жирный'), h('button', { class: 'btn quiet slim', onclick: wrap('<i>', '</i>') }, 'Курсив'), h('button', { class: 'btn quiet slim', onclick: wrap('<a href="https://">', '</a>') }, 'Ссылка'), h('button', { class: 'btn quiet slim', onclick: function () { input.click(); } }, 'Фото или видео')), picked, input,
     h('button', { class: 'btn wide', style: 'margin-top:16px', onclick: async function (e) {
-      var button = e.currentTarget, r = await act(button, 'post_preview', { text: field.value });
+      var button = e.currentTarget, r;
+      if (file) {
+        button.disabled = true;
+        r = await upload(file, field.value, null, function (n) { name.textContent = (n < 1 ? Math.floor(n * 100) + '% · ' : '') + file.name; });
+        button.disabled = false;
+        if (!r.ok) toast(r.text);
+      } else r = await act(button, 'post_preview', { text: field.value });
       if (!r.ok) return;
       if (!(await ask('Разослать пост?', ['Получат: ' + num(r.count) + '. Предпросмотр уже в вашем чате с ботом, люди увидят его точно так же. Не удаляйте его, пока рассылка идёт.', 'Отменить отправку потом нельзя.'], 'Разослать'))) { await call('post_cancel'); toast('Не отправлено, текст остался здесь'); return; }
       var s = await act(button, 'post_send', { post: r.post });
-      if (s.ok) { post = ''; haptic('success'); toast('Рассылка началась, получателей: ' + num(s.count)); go('overview'); }
+      if (s.ok) { post = ''; choose(null); haptic('success'); toast('Рассылка началась, получателей: ' + num(s.count)); go('overview'); }
     } }, 'Посмотреть и отправить'),
-    h('div', { class: 'list', style: 'margin-top:22px' }, row('plane', 'Пост с фото или видео', 'Бот попросит прислать его в чат', async function (e) { var r = await act(e.currentTarget, 'post_media'); if (r.ok) openTelegram(BOT); })));
+    h('div', { class: 'list', style: 'margin-top:22px' }, row('plane', 'Файл больше 50 МБ', 'Такой пост бот попросит прислать ему в чат', async function (e) { var r = await act(e.currentTarget, 'post_media'); if (r.ok) openTelegram(BOT); })));
 };
 PART.ai = async function (put, fail) {
   var show = function (r) {
@@ -175,4 +206,22 @@ PART.bans = async function (put, fail) {
     return h('button', { class: 'row', onclick: function () { openPerson(x.id); } }, avatar(x.name || x.username, 'off'), h('span', { class: 't' }, h('b', null, x.name || (x.username ? '@' + x.username : 'ID ' + x.id)), h('span', null, (x.kind === 'ban' ? 'Заблокирован' : 'Не пишет в поддержку') + (x.reason ? ': ' + x.reason : ''))), h('span', { class: 'end' }, x.until ? 'до ' + stamp(x.until) : 'бессрочно'));
   }) : empty('Ограничений нет', 'Заблокировать или ограничить можно в карточке человека.')));
 };
-
+PART.plus = async function (put, fail) {
+  var paint = function (r) {
+    var set = async function (button, action, more) { var x = await act(button, action, more); if (x.ok) paint(x); };
+    var gifts = !r.giftsPaidFrom ? 'Все видят все подарки' : r.giftsPaidFrom > r.at ? 'Без Plus другие будут видеть один подарок с ' + date(r.giftsPaidFrom) : 'Без Plus другие видят один подарок';
+    put(h('div', { class: 'list' }, h('button', { class: 'row', role: 'switch', 'aria-checked': String(r.sales), onclick: async function (e) {
+      var button = e.currentTarget;
+      if (await ask(r.sales ? 'Остановить продажи?' : 'Включить продажи?', r.sales ? 'Купить Plus будет нельзя. Купленное работает, подписки продлеваются.' : 'Plus смогут купить все.', r.sales ? 'Остановить' : 'Включить', r.sales)) set(button, 'plus_sales', { on: !r.sales });
+    } }, h('span', { class: 't' }, h('b', null, 'Продажи'), h('span', null, r.sales ? 'Идут, цена ' + num(r.prices.month) + ' ⭐ в месяц, ' + num(r.prices.year) + ' ⭐ за 12 месяцев' : 'Остановлены')), h('span', { class: 'switch' }))),
+    h('div', { class: 'nums', style: 'margin-top:10px' }, [[r.term, 'с Plus на срок'], [r.forever, 'с Plus навсегда'], [r.stars, 'звёзд получено'], [r.prices.yearEarly, 'мест по ранней цене']].map(function (x) { return h('div', null, h('b', null, num(x[0])), h('span', null, x[1])); })),
+    h('h2', null, 'Подарки в профиле'), h('div', { class: 'card' }, h('p', null, gifts + '.'), h('div', { class: 'btns' },
+      !r.giftsPaidFrom && h('button', { class: 'btn quiet slim', onclick: function (e) { set(e.currentTarget, 'plus_gifts', { when: 'month' }); } }, 'Ограничить через 30 дней'),
+      !(r.giftsPaidFrom && r.giftsPaidFrom <= r.at) && h('button', { class: 'btn quiet slim', onclick: async function (e) { var b = e.currentTarget; if (await ask('Ограничить сейчас?', 'Без Plus другие сразу увидят только один подарок.', 'Ограничить')) set(b, 'plus_gifts', { when: 'now' }); } }, 'Ограничить сейчас'),
+      !!r.giftsPaidFrom && h('button', { class: 'btn quiet slim', onclick: function (e) { set(e.currentTarget, 'plus_gifts', { when: 'off' }); } }, 'Показывать всем всё'))),
+    h('p', { class: 'faint small', style: 'margin:14px 4px' }, 'Выдать Plus человеку, забрать или вернуть звёзды можно в его карточке, раздел «Люди».'));
+  };
+  var r = await call('plus');
+  if (!r.ok) return fail(r);
+  paint(r);
+};
