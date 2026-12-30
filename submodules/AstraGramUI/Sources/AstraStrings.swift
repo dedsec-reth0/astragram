@@ -1147,7 +1147,7 @@ public struct AstraStrings {
     public var pageDonate: String { t("Поддержать AstraGram", "Support AstraGram") }
     public var pageShareApp: String { t("Рассказать друзьям", "Tell Friends") }
     public var pageNewsChannel: String { t("Канал новостей", "News Channel") }
-    public var shareAppText: String { t("AstraGram — открытый клиент Telegram для iPhone: удалённые сообщения остаются, режим призрака, чаты под Face ID. Бесплатно через AltStore:", "AstraGram is an open-source Telegram client for iPhone: deleted messages stay, ghost mode, Face ID chats. Free via AltStore:") }
+    public var shareAppText: String { t("AstraGram — открытый клиент Telegram для iPhone и Android: удалённые сообщения остаются, режим призрака, чаты под замком. Бесплатно:", "AstraGram is an open-source Telegram client for iPhone and Android: deleted messages stay, ghost mode, locked chats. Free:") }
     public var pageTools: String { t("AI и инструменты", "AI and Tools") }
     public var pageAbout: String { t("Об AstraGram", "About AstraGram") }
     public var valueOn: String { t("Вкл.", "On") }

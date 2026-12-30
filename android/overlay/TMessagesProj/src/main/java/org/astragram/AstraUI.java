@@ -1,0 +1,220 @@
+package org.astragram;
+
+import android.app.Activity;
+import android.content.Context;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.RadioColorCell;
+import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.EditTextBoldCursor;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.LaunchActivity;
+
+import java.util.Locale;
+
+/** Dialogs and notes the AstraGram screens share. */
+public class AstraUI {
+    public interface TextCallback {
+        void run(String text);
+    }
+
+    public interface IndexCallback {
+        void run(int index);
+    }
+
+    public static BaseFragment fragment() {
+        return LaunchActivity.getSafeLastFragment();
+    }
+
+    public static Context context() {
+        BaseFragment fragment = fragment();
+        return fragment != null && fragment.getParentActivity() != null ? fragment.getParentActivity() : LaunchActivity.instance;
+    }
+
+    public static void toast(CharSequence text) {
+        toast(fragment(), text, R.raw.info);
+    }
+
+    public static void toast(BaseFragment fragment, CharSequence text) {
+        toast(fragment, text, R.raw.info);
+    }
+
+    public static void toast(BaseFragment fragment, CharSequence text, int icon) {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (fragment != null && fragment.getParentActivity() != null) {
+                BulletinFactory.of(fragment).createSimpleBulletin(icon, text, 4).show();
+            }
+        });
+    }
+
+    public static void done(BaseFragment fragment, CharSequence text) {
+        toast(fragment, text, R.raw.contact_check);
+    }
+
+    public static void copy(BaseFragment fragment, CharSequence text) {
+        AstraClipboard.copy(text);
+        toast(fragment, AstraStrings.copied(), R.raw.copy);
+    }
+
+    public static void message(Context context, CharSequence title, CharSequence text) {
+        if (context == null) {
+            return;
+        }
+        new AlertDialog.Builder(context).setTitle(title).setMessage(text)
+            .setPositiveButton(LocaleController.getString(R.string.OK), null).show();
+    }
+
+    public static void confirm(Context context, CharSequence title, CharSequence text, CharSequence action, boolean destructive, Runnable callback) {
+        if (context == null) {
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(context).setTitle(title).setMessage(text)
+            .setPositiveButton(action, (d, which) -> callback.run())
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null).create();
+        dialog.show();
+        if (destructive) {
+            View button = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (button instanceof TextView) {
+                ((TextView) button).setTextColor(Theme.getColor(Theme.key_text_RedBold));
+            }
+        }
+    }
+
+    public static void choose(Context context, CharSequence title, String[] options, int selected, IndexCallback callback) {
+        if (!(context instanceof Activity)) {
+            return;
+        }
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(layout);
+        AlertDialog.Builder builder = new AlertDialog.Builder(context).setTitle(title).setView(scroll)
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        final AlertDialog[] dialog = new AlertDialog[1];
+        for (int i = 0; i < options.length; i++) {
+            final int index = i;
+            RadioColorCell cell = new RadioColorCell(context);
+            cell.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
+            cell.setCheckColor(Theme.getColor(Theme.key_radioBackground), Theme.getColor(Theme.key_dialogRadioBackgroundChecked));
+            cell.setTextAndValue(options[i], i == selected);
+            cell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+            cell.setOnClickListener(v -> {
+                dialog[0].dismiss();
+                callback.run(index);
+            });
+            layout.addView(cell);
+        }
+        dialog[0] = builder.create();
+        dialog[0].show();
+    }
+
+    public static void input(Context context, CharSequence title, CharSequence hint, String placeholder, String value, TextCallback callback) {
+        input(context, title, hint, placeholder, value, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 0, callback);
+    }
+
+    public static void inputNumber(Context context, CharSequence title, CharSequence hint, long value, TextCallback callback) {
+        input(context, title, hint, "", value == 0 ? "" : "" + value, InputType.TYPE_CLASS_NUMBER, 12, callback);
+    }
+
+    static EditTextBoldCursor field(Context context, String placeholder, String value, int inputType, int maxLength) {
+        EditTextBoldCursor field = new EditTextBoldCursor(context);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        field.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        field.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
+        field.setHint(placeholder);
+        field.setText(value);
+        field.setCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteInputFieldActivated));
+        field.setBackground(null);
+        field.setLineColors(Theme.getColor(Theme.key_windowBackgroundWhiteInputField), Theme.getColor(Theme.key_windowBackgroundWhiteInputFieldActivated), Theme.getColor(Theme.key_text_RedRegular));
+        field.setInputType(inputType);
+        boolean multiline = (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        field.setSingleLine(!multiline);
+        if (multiline) {
+            field.setMaxLines(8);
+        } else {
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        }
+        if (maxLength > 0) {
+            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(maxLength)});
+        }
+        field.setGravity(Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
+        field.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8));
+        return field;
+    }
+
+    public static void input(Context context, CharSequence title, CharSequence hint, String placeholder, String value, int inputType, int maxLength, TextCallback callback) {
+        if (context == null) {
+            return;
+        }
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        if (hint != null && hint.length() > 0) {
+            TextView text = new TextView(context);
+            text.setText(hint);
+            text.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+            text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            layout.addView(text, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 5, 24, 8));
+        }
+        EditTextBoldCursor field = field(context, placeholder, value, inputType, maxLength);
+        boolean multiline = (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        layout.addView(field, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 0, 24, 10));
+        AlertDialog dialog = new AlertDialog.Builder(context).setTitle(title).setView(layout)
+            .setPositiveButton(LocaleController.getString(R.string.OK), (d, which) -> callback.run(field.getText().toString().trim()))
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null).create();
+        dialog.setOnShowListener(d -> {
+            field.requestFocus();
+            field.setSelection(field.length());
+            AndroidUtilities.showKeyboard(field);
+        });
+        dialog.setOnDismissListener(d -> AndroidUtilities.hideKeyboard(field));
+        if (!multiline) {
+            field.setOnEditorActionListener((v, action, event) -> {
+                dialog.dismiss();
+                callback.run(field.getText().toString().trim());
+                return true;
+            });
+        }
+        dialog.show();
+    }
+
+    public static String minutes(int minutes) {
+        return String.format(Locale.US, "%02d:%02d", minutes / 60 % 24, minutes % 60);
+    }
+
+    public static String plural(long count, String ruOne, String ruFew, String ruMany, String enOne, String enMany) {
+        if (!AstraStrings.ru()) {
+            return count == 1 ? enOne : enMany;
+        }
+        long tens = Math.abs(count) % 100;
+        long ones = tens % 10;
+        if (ones == 1 && tens != 11) {
+            return ruOne;
+        }
+        return ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? ruFew : ruMany;
+    }
+
+    /** A long text on a screen of its own, which can be selected and copied. */
+    public static void showText(BaseFragment from, CharSequence title, CharSequence text) {
+        if (from != null) {
+            from.presentFragment(new AstraTextActivity(title, text));
+        }
+    }
+
+    static FrameLayout.LayoutParams match() {
+        return new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+    }
+}

@@ -50,7 +50,7 @@ const BOT_RULES = {
       ] },
       { title: 'Что важно знать', items: [
         'Бот не заменяет приложение. Режим призрака, удалённые сообщения и остальное работают только в самом AstraGram.',
-        'AstraGram сделан для iPhone. Версии для Android и Windows нет.',
+        'AstraGram есть для iPhone и Android. Версии для Windows нет.',
         'Если человек скрыл время захода, точное время не узнает никто: Telegram его не передаёт.',
         'Сообщение, удалённое до того, как AstraGram успел его получить, вернуть нельзя.',
         'Сначала отвечает ИИ, и он может ошибиться. Разработчика можно позвать кнопкой под ответом.',
@@ -58,7 +58,7 @@ const BOT_RULES = {
       ] },
       { title: 'Как писать в поддержку', items: [
         'Одним сообщением: что делали и что случилось.',
-        'Если что-то сломалось, добавьте версию AstraGram, модель iPhone, версию iOS и скриншот.',
+        'Если что-то сломалось, добавьте версию AstraGram, модель телефона, версию iOS или Android и скриншот.',
       ] },
       { title: 'Что будет за нарушение', items: [
         'Обычно сначала предупреждение, потом запрет писать в поддержку на время. Огоньки при этом работают.',
@@ -82,7 +82,7 @@ const BOT_RULES = {
       ] },
       { title: 'Good to know', items: [
         'The bot does not replace the app. Ghost mode, deleted messages and the rest work only in AstraGram itself.',
-        'AstraGram is made for iPhone. There is no Android or Windows version.',
+        'AstraGram is made for iPhone and Android. There is no Windows version.',
         'If someone hid their last seen time, nobody can learn the exact time: Telegram does not pass it on.',
         'A message deleted before AstraGram received it cannot be brought back.',
         'An AI answers first, and it can be wrong. The button under its answer calls the developer.',
@@ -90,7 +90,7 @@ const BOT_RULES = {
       ] },
       { title: 'How to write to support', items: [
         'In one message: what you did and what happened.',
-        'If something broke, add the AstraGram version, iPhone model, iOS version and a screenshot.',
+        'If something broke, add the AstraGram version, phone model, iOS or Android version and a screenshot.',
       ] },
       { title: 'If the rules are broken', items: [
         'Usually a warning first, then no writing to support for a while. Streaks keep working.',
@@ -2607,9 +2607,9 @@ const AI_EXAMPLES = [
   'Включается здесь: Настройки → AstraGram → Чаты и медиа → «Последняя активность в шапке чата».',
   '',
   'Клиент: да блин опять всё вылетает, надоело',
-  'Хорошо: Понимаю, это раздражает, давайте починим. Чаще всего так бывает, когда закончилась подпись: с бесплатным Apple ID она действует 7 дней. Откройте AltStore или SideStore и нажмите Refresh All. Только не удаляйте AstraGram, тогда вход и данные сохранятся.',
+  'Хорошо: Понимаю, это раздражает, давайте починим. На iPhone чаще всего так бывает, когда закончилась подпись: с бесплатным Apple ID она действует 7 дней. Откройте AltStore или SideStore и нажмите Refresh All. Только не удаляйте AstraGram, тогда вход и данные сохранятся.',
   '',
-  'Если подпись свежая, напишите версию AstraGram, модель iPhone и версию iOS.',
+  'Если подпись свежая или у вас Android, напишите версию AstraGram, модель телефона и версию системы.',
   '',
   'Клиент: добавьте цветные темы',
   'Плохо: Да, темы можно добавить: Настройки → AstraGram → Оформление → «Клавиатуры».',
@@ -2706,7 +2706,7 @@ const AI_STORE = 'ru\\s?store|ру\\s?стор[а-яё]*|google\\s?play|гугл
 const AI_APPLE_STORE = /^(?:app\s?store|апп?\s?стор|эпп?\s?стор)/i;
 const AI_GET_APP = /скача|устан|обнов|загруз|поставить|найд|download|install|updat|\bget\b|\bfind\b/i;
 const AI_STORE_DENIED = new RegExp(`(?:нет|нельзя|не|недоступ[а-яё]*|not|no|cannot|n['’]t|unavailable)(?![а-яёa-z])[^.!?,;]{0,60}(?:${AI_STORE})|(?:${AI_STORE})[^.!?;]{0,40}(?:(?:^|[^а-яё])(?:нет|нельзя|недоступ|не (?:получ|выйд|работ|публик|распростр|поддерж))|\\bnot\\b|n['’]t|unavailable)`, 'i');
-const AI_NO_STORE_EN = 'No, AstraGram is not in the App Store, RuStore, Google Play, TestFlight or any other app store, so it cannot be downloaded or updated there.\n\nIt is installed on an iPhone through AltStore, SideStore, or as an IPA file with ESign: https://dedsec-reth0.github.io/astragram/install/\n\nSince 25 December 2026 Apple refuses sign-in to AltStore and SideStore (error -20970), so installing through them may not work for now.';
+const AI_NO_STORE_EN = 'No, AstraGram is not in the App Store, RuStore, Google Play, TestFlight or any other app store, so it cannot be downloaded or updated there.\n\nIt is installed on an iPhone through AltStore, SideStore, or as an IPA file with ESign, and on Android as an APK file: https://dedsec-reth0.github.io/astragram/install/\n\nIf AltStore shows error -20970 when you sign in, update AltServer to 1.8.8 and reinstall AltStore with it.';
 
 function aiFalseStore(text) {
   return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => {
@@ -2810,7 +2810,7 @@ function aiKnowledge(question, ru) {
 
 function aiSystemPrompt(ru, question) {
   return [
-    'Ты — помощник поддержки AstraGram, неофициального клиента Telegram для iPhone. Ты переписываешься с клиентом в Telegram-боте. Разработчик видит переписку и может подключиться.',
+    'Ты — помощник поддержки AstraGram, неофициального клиента Telegram для iPhone и Android. Ты переписываешься с клиентом в Telegram-боте. Разработчик видит переписку и может подключиться.',
     '',
     'СНАЧАЛА РЕШИ, О ЧЁМ СООБЩЕНИЕ',
     'Ты говоришь только об AstraGram: функции, настройки, установка, ошибки, вход, оплата, безопасность, а также о работе Telegram в нём. В трёх случаях ответь ОДНОЙ меткой и больше ничего не пиши, текст клиенту подставит бот:',
@@ -2837,13 +2837,13 @@ function aiSystemPrompt(ru, question) {
     '- В базе ниже сначала идёт РЕГЛАМЕНТ: вопросы и готовые ответы. Найди вопрос, самый близкий по смыслу, и ответь по нему: сохрани факты, ограничения, пути и ссылки, а слова подстрой под то, что спросил человек. Отвечай только на то, что он спросил.',
     '- Если в регламенте нет, ищи в разделах о настройках и «ЧТО НОВОГО». Не выдумывай функции, пункты настроек, ссылки и сроки. Цену называй, только если она написана в базе; иначе скажи, где её посмотреть.',
     '- Общих советов от себя («проверьте интернет», «закройте другие приложения») не давай. Если по вопросу неясно, что именно не так, а в базе нет точного ответа, задай один уточняющий вопрос.',
-    '- Способов установить и обновить AstraGram ровно четыре: AltStore, SideStore, файл IPA через ESign и PlayCover на Mac. В App Store, RuStore, Google Play, TestFlight и других магазинах его нет. Если клиент называет другой магазин или способ, не соглашайся с ним: первая фраза — «Нет, там AstraGram нет», потом как ставить на самом деле.',
+    '- Способов установить и обновить AstraGram ровно пять: на iPhone AltStore, SideStore и файл IPA через ESign, на Android файл APK со страницы установки, на Mac PlayCover. Не советуй владельцу Android AltStore и подпись, а владельцу iPhone APK. В App Store, RuStore, Google Play, TestFlight и других магазинах его нет. Если клиент называет другой магазин или способ, не соглашайся с ним: первая фраза — «Нет, там AstraGram нет», потом как ставить на самом деле.',
     '- Действия в чужих программах и на чужих сайтах (AltStore, SideStore, ESign, Apple) называй только те, что написаны в базе. Чего там нет, того ты не знаешь: так и скажи, шаги не придумывай.',
     '- Не подставляй ответ про другую, лишь похожую функцию. Строки «Боту:» — указания тебе, клиенту их не пиши.',
     '- Если ответа нет нигде, скажи об этом по-доброму и передай вопрос разработчику с меткой [HUMAN].',
     '',
     'КОГДА НУЖЕН РАЗРАБОТЧИК',
-    '- Что-то сломалось и совет из базы уже не помог или его нет, вопрос о платеже, жалоба, просьба о новой функции, нет ответа в базе, человек прямо просит живого человека. Тогда дай всё, что можно, попроси только недостающее (версия AstraGram, модель iPhone, версия iOS, скриншот) и последней строкой поставь метку [HUMAN].',
+    '- Что-то сломалось и совет из базы уже не помог или его нет, вопрос о платеже, жалоба, просьба о новой функции, нет ответа в базе, человек прямо просит живого человека. Тогда дай всё, что можно, попроси только недостающее (версия AstraGram, модель телефона, версия iOS или Android, скриншот) и последней строкой поставь метку [HUMAN].',
     '- В остальных случаях метку не ставь. Если поможет готовый ответ, сначала дай его.',
     '',
     'ВСЕГДА',

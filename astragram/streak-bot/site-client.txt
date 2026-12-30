@@ -32,7 +32,7 @@ function outside() { return true; }
 VIEWS.home = function (put) {
   var hero = h('header', { class: 'hero' + (me ? '' : ' tall') }, h('div', { class: 'brand' }, h('img', { src: ICON, alt: '', width: 34, height: 34 }), '@infoastragram_bot'), h('h1', null, 'AstraGram'),
     me ? h('p', null, T('Огоньки, ответы, поддержка ', 'Streaks, answers, support '), h('b', null, T('и всё об AstraGram.', 'and all about AstraGram.')))
-      : h('p', null, T('Telegram для iPhone с режимом призрака, удалёнными сообщениями ', 'Telegram for iPhone with ghost mode, deleted messages '), h('b', null, T('и плагинами.', 'and plugins.'))),
+      : h('p', null, T('Telegram для iPhone и Android с режимом призрака, удалёнными сообщениями ', 'Telegram for iPhone and Android with ghost mode, deleted messages '), h('b', null, T('и плагинами.', 'and plugins.'))),
     !me && h('div', { class: 'btns' }, h('a', { class: 'btn', href: BOT, target: '_blank', rel: 'noopener' }, icon('plane'), T('Открыть в Telegram', 'Open in Telegram')), h('a', { class: 'btn quiet', href: SITE + 'install/', target: '_blank', rel: 'noopener' }, icon('load'), T('Установить', 'Install'))));
   if (!me) {
     put(hero, h('p', { class: 'muted', style: 'margin:16px 4px 0' }, T('Ваши огоньки и переписка с поддержкой видны, когда страница открыта из бота: так Telegram подтверждает, что это вы.', 'Your streaks and support chat show when the page is opened from the bot: that is how Telegram confirms it is you.')), howStreaks(), shortcuts());
@@ -73,7 +73,7 @@ function howStreaks() {
 }
 function shortcuts() {
   return [h('h2', null, T('Приложение', 'The app')), h('div', { class: 'list' },
-    rowLink('load', T('Установить или обновить', 'Install or update'), T('Инструкция для iPhone', 'Guide for iPhone'), SITE + 'install/'),
+    rowLink('load', T('Установить или обновить', 'Install or update'), T('Для iPhone и Android', 'For iPhone and Android'), SITE + 'install/'),
     row('star', T('Что нового', 'What is new'), ru && INFO.news[0] ? INFO.news[0].slice(0, 90) + (INFO.news[0].length > 90 ? '…' : '') : '', function () { helpPart = 'news'; go('help'); }))];
 }
 
@@ -110,7 +110,7 @@ VIEWS.support = async function (put) {
   conversation(put, { key: 'support', head: head, first: r, max: 2000, right: 'me', thinks: true,
     names: { ai: T('ИИ-помощник', 'AI helper'), dev: T('Разработчик', 'Developer') },
     notes: { human: T('Вы позвали разработчика, он ответит здесь', 'You asked for the developer, who will answer here'), joined: T('К чату подключился разработчик', 'The developer joined'), left: T('Разработчик вышел, снова отвечает ИИ', 'The developer left, the AI answers again'), passed: T('Передано разработчику, он ответит здесь', 'Passed to the developer, who will answer here') },
-    empty: empty(T('Спросите об AstraGram', 'Ask about AstraGram'), T('Не работает функция, вопрос по оплате или есть идея: напишите одним сообщением. Если что-то сломалось, добавьте модель iPhone, версию iOS и AstraGram.', 'Something broken, a payment question or an idea: write it in one message. If something broke, add the iPhone model and the iOS and AstraGram versions.')),
+    empty: empty(T('Спросите об AstraGram', 'Ask about AstraGram'), T('Не работает функция, вопрос по оплате или есть идея: напишите одним сообщением. Если что-то сломалось, добавьте модель телефона, версию iOS или Android и версию AstraGram.', 'Something broken, a payment question or an idea: write it in one message. If something broke, add the phone model and the iOS or Android and AstraGram versions.')),
     load: function () { return call('chat'); }, send: function (text) { return call('send', { text: text }); }, file: function (f, text, progress) { return upload(f, text, null, progress); },
     after: function (s, apply) {
       var m = s.messages[s.messages.length - 1];
@@ -128,7 +128,7 @@ VIEWS.more = function (put) {
     } }, icon('bell'), h('span', { class: 't' }, h('b', null, T('Напоминания и новости', 'Reminders and news')), h('span', null, T('Бот напишет вечером, если огонёк может погаснуть, и пришлёт новости AstraGram', 'The bot writes in the evening when a streak may go out, and sends AstraGram news'))), h('span', { class: 'switch' }))),
     h('h2', null, 'AstraGram'),
     h('div', { class: 'list' }, me && me.plus.shown && plusRow(), me && row('star', T('Поддержать звёздами', 'Support with Stars'), T('AstraGram бесплатный, звёзды помогают его выпускать', 'AstraGram is free, Stars help to release it'), function () { push(donate); }),
-      rowLink('load', T('Установить или обновить', 'Install or update'), T('Инструкция для iPhone', 'Guide for iPhone'), SITE + 'install/'),
+      rowLink('load', T('Установить или обновить', 'Install or update'), T('Для iPhone и Android', 'For iPhone and Android'), SITE + 'install/'),
       rowLink('code', T('Исходный код', 'Source code'), 'GitHub', 'https://github.com/dedsec-reth0/astragram')),
     INFO.rules && [h('h2', null, T('Правила', 'Rules')), h('div', { class: 'list' }, row('help', T('Правила бота', 'Bot rules'), T('Что нельзя, что важно знать и что будет за нарушение', 'What is not allowed, what to know and what follows'), function () { push(rules); }))],
     h('h2', null, T('Ваши данные', 'Your data')),
@@ -200,7 +200,7 @@ function plusPage(put, r) {
         done(await act(button, 'plus_cancel'), T('Продление отключено', 'The renewal is off'));
       } }, T('Отключить продление', 'Cancel renewal')))),
     !r.linked && (r.active || r.sales) && h('div', { class: 'card', style: 'margin-top:12px' }, h('h3', null, r.active ? T('Осталось подключить AstraGram', 'Connect AstraGram to use it') : T('Сначала установите AstraGram', 'Install AstraGram first')),
-      h('p', { class: 'muted', style: 'margin-top:6px' }, T('Plus работает только в приложении AstraGram для iPhone, в обычном Telegram его не видно. Установите AstraGram, войдите в свой аккаунт и откройте настройки AstraGram → «AstraGram Plus».', 'Plus works only in the AstraGram app for iPhone; the regular Telegram app does not show it. Install AstraGram, log in to your account and open AstraGram settings → “AstraGram Plus”.')),
+      h('p', { class: 'muted', style: 'margin-top:6px' }, T('Plus работает только в приложении AstraGram, в обычном Telegram его не видно. Установите AstraGram, войдите в свой аккаунт и откройте настройки AstraGram → «AstraGram Plus».', 'Plus works only in the AstraGram app; the regular Telegram app does not show it. Install AstraGram, log in to your account and open AstraGram settings → “AstraGram Plus”.')),
       h('div', { class: 'btns' }, h('a', { class: 'btn', href: SITE + 'install/', target: '_blank', rel: 'noopener' }, icon('load'), T('Установить', 'Install')))),
     r.sales && !r.forever && !r.paidAhead && [h('h2', null, r.active ? T('Продлить', 'Extend') : T('Подключить', 'Get Plus')), h('div', { class: 'list' },
       !r.renews && buy('month', T('Месяц', 'Month'), T('Продлевается каждые 30 дней, отключить можно здесь', 'Renews every 30 days, cancel it here')),

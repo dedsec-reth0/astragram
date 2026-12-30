@@ -1,0 +1,19 @@
+#!/bin/bash
+# Installs the emulator build and drives it (drive.py): screenshots, the screens' texts and the log go to /tmp/shots.
+set -u
+mkdir -p /tmp/shots
+APK=$(find "$APK_DIR" -name '*.apk' | head -1)
+[ "${RELEASE:-}" = 1 ] && { adb root; sleep 5; adb wait-for-device; }
+adb install -r -g "$APK" || exit 1
+adb shell settings put global hide_error_dialogs 1
+adb logcat -G 16M
+adb logcat -c
+adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell cmd locale set-app-locales org.astragram.messenger --locales ru-RU 2>/dev/null
+python3 android/ci/drive.py
+CODE=$?
+timeout 90 adb logcat -d > /tmp/logcat.txt
+grep -A25 'FATAL EXCEPTION' /tmp/logcat.txt | head -200 > /tmp/shots/fatal.txt
+grep -E 'FATAL EXCEPTION|AndroidRuntime|AstraGram|tombstoned|F DEBUG' -A3 /tmp/logcat.txt | head -400 > /tmp/shots/crashes.txt
+grep -A30 'FATAL EXCEPTION' /tmp/logcat.txt | head -90
+exit $CODE
