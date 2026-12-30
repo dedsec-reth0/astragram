@@ -132,7 +132,7 @@ enum AstraCardGifts {
         }
         // Clear of the balance, the QR code, the name and the link; the later places are for a full card.
         let row = AstraCardGift.rowY
-        let places: [(x: Double, y: Double)] = [(0.50, row), (0.80, 0.18), (0.28, row), (0.62, 0.85), (0.12, row), (0.39, row), (0.78, 0.85), (0.64, 0.20), (0.20, row), (0.50, 0.22)]
+        let places: [(x: Double, y: Double)] = [(0.50, row), (0.80, 0.18), (0.28, row), (0.62, 0.85), (0.12, row), (0.39, row), (0.78, 0.85), (0.64, 0.17), (0.20, row), (0.50, 0.17)]
         func distance(_ place: (x: Double, y: Double)) -> Double {
             return gifts.map { hypot($0.x - place.x, ($0.y - place.y) * 220.0 / 370.0) }.min() ?? 1.0
         }

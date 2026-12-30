@@ -544,7 +544,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('C', { check: [100] });
   check('others see the gifts on the card', r.body.profiles, { 100: { wallet: '5', card } });
   r = await gifts('A', { profile: { wallet: '6', check: true }, check: [] });
-  check('an app that knows no card leaves it', r.body.profiles, { 100: { wallet: '6', check: true, card } });
+  check('an app that knows no card leaves it', r.body.profiles, { 100: { wallet: '6', card, check: true } });
   r = await gifts('A', { profile: { wallet: '5', card: [] }, check: [] });
   check('a card with nothing on it stays known', r.body.profiles, { 100: { wallet: '5', card: [] } });
   r = await gifts('A', { profile: { wallet: '5', card: [...card, { ...card[0] }, { ...card[1], ref: 'r8', color: true }, { ...card[1], ref: 'x1' }, { ...card[1], ref: 'r9', x: 2 }, null, 5] }, check: [] });
