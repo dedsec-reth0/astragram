@@ -143,11 +143,11 @@ enum AstraCardGifts {
             return nil
         }
         // Clear of the balance, the QR code, the name and the link; the later places are for a full card.
-        let places: [(x: Double, y: Double)] = [(0.50, 0.58), (0.80, 0.18), (0.28, 0.58), (0.62, 0.85), (0.12, 0.58), (0.39, 0.60), (0.78, 0.88), (0.64, 0.20), (0.20, 0.60), (0.50, 0.22)]
+        let places: [(x: Double, y: Double)] = [(0.50, 0.64), (0.80, 0.18), (0.28, 0.64), (0.62, 0.85), (0.12, 0.64), (0.39, 0.64), (0.78, 0.88), (0.64, 0.20), (0.20, 0.64), (0.50, 0.22)]
         func distance(_ place: (x: Double, y: Double)) -> Double {
             return gifts.map { hypot($0.x - place.x, ($0.y - place.y) * 220.0 / 370.0) }.min() ?? 1.0
         }
-        let best = places.first(where: { distance($0) > 0.18 }) ?? places.max(by: { distance($0) < distance($1) }) ?? (0.5, 0.58)
+        let best = places.first(where: { distance($0) > 0.18 }) ?? places.max(by: { distance($0) < distance($1) }) ?? (0.5, 0.64)
         let angle = gifts.count % 2 == 0 ? 0.14 : -0.12
         gifts.append(AstraCardGift(ref: ref, x: best.x, y: best.y, angle: angle, scale: 0.9, isColor: isColor))
         return gifts
