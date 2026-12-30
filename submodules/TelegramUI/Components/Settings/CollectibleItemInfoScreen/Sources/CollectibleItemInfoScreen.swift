@@ -430,10 +430,10 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
             contentHeight += textSize.height
             contentHeight += 21.0
             
-            // AstraGram: there is no sale to learn more about, so the button copies the number and the second one is left out.
+            // AstraGram: with no details to open, the button copies the number and the second one is left out.
             var astraNumber: String?
             var buttonTitle = environment.strings.CollectibleItemInfo_ButtonOpenInfo
-            if case let .astraNumber(number) = component.initialData.subject {
+            if case let .astraNumber(number) = component.initialData.subject, number.openDetails == nil {
                 astraNumber = number.phoneNumber
                 buttonTitle = number.isUsername ? environment.strings.MyProfile_UsernameActionCopy : environment.strings.CollectibleItemInfo_ButtonCopyPhone
             }
@@ -463,6 +463,11 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                         case let .phoneNumber(phoneNumber):
                             component.context.sharedContext.applicationBindings.openUrl(phoneNumber.info.url)
                         case let .astraNumber(number):
+                            if let openDetails = number.openDetails {
+                                component.dismiss()
+                                Queue.mainQueue().after(0.4, openDetails)
+                                return
+                            }
                             UIPasteboard.general.string = number.phoneNumber
                             if let environment = self.environment {
                                 let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
@@ -494,8 +499,10 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
             switch component.initialData.subject {
             case .username:
                 copyButtonTitle = environment.strings.CollectibleItemInfo_ButtonCopyUsername
-            case .phoneNumber, .astraNumber:
+            case .phoneNumber:
                 copyButtonTitle = environment.strings.CollectibleItemInfo_ButtonCopyPhone
+            case let .astraNumber(number):
+                copyButtonTitle = number.isUsername ? environment.strings.MyProfile_UsernameActionCopy : environment.strings.CollectibleItemInfo_ButtonCopyPhone
             }
                 
             let copyButtonSize = self.copyButton.update(
@@ -524,7 +531,7 @@ private final class CollectibleItemInfoScreenContentComponent: Component {
                             toastText = environment.strings.Chat_ToastPhoneNumberCopied
                         case let .astraNumber(number):
                             UIPasteboard.general.string = number.phoneNumber
-                            toastText = environment.strings.Chat_ToastPhoneNumberCopied
+                            toastText = number.isUsername ? environment.strings.Conversation_UsernameCopied : environment.strings.Chat_ToastPhoneNumberCopied
                         }
                         
                         let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
@@ -710,6 +717,8 @@ public class CollectibleItemInfoScreen: ViewControllerComponentContainer {
             var isUsername: Bool
             var title: String
             var text: String
+            /// Opens what is known of the number or username (nil: somebody else's, whose button copies it).
+            var openDetails: (() -> Void)?
         }
         
         case username(Username)
@@ -727,15 +736,15 @@ public class CollectibleItemInfoScreen: ViewControllerComponentContainer {
         }
         
         /// AstraGram: the card of a made-up number (AstraOwnProfile), with its own wording in place of the sale's.
-        public init(peer: EnginePeer, astraPhoneNumber: String, title: String, text: String) {
+        public init(peer: EnginePeer, astraPhoneNumber: String, title: String, text: String, openDetails: (() -> Void)? = nil) {
             self.peer = peer
-            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: astraPhoneNumber, isUsername: false, title: title, text: text))
+            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: astraPhoneNumber, isUsername: false, title: title, text: text, openDetails: openDetails))
         }
         
         /// AstraGram: the same for a username added in AstraGram, without the "@".
-        public init(peer: EnginePeer, astraUsername: String, title: String, text: String) {
+        public init(peer: EnginePeer, astraUsername: String, title: String, text: String, openDetails: (() -> Void)? = nil) {
             self.peer = peer
-            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: "@\(astraUsername)", isUsername: true, title: title, text: text))
+            self.subject = .astraNumber(ResolvedSubject.AstraNumber(phoneNumber: "@\(astraUsername)", isUsername: true, title: title, text: text, openDetails: openDetails))
         }
         
         public var collectibleItemInfo: TelegramCollectibleItemInfo {

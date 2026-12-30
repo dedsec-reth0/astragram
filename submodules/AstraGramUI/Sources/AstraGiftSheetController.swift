@@ -27,7 +27,7 @@ public func astraStarsText(_ string: String, font: UIFont, color: UIColor) -> NS
     return result
 }
 
-/// The visual stars at the top right of the gift shop and of the gift's sheet, only shown: they are set in AstraGram's settings.
+/// The stars at the top right of the gift shop and of the gift's sheet: a tap offers to add some and shows their history.
 func astraVisualStarsBarItem(context: AccountContext, theme: PresentationTheme) -> UIBarButtonItem {
     let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
     let number = AstraVisualStars.number(AstraVisualStars.balance(accountPeerId: context.account.peerId))
@@ -41,8 +41,20 @@ func astraVisualStarsBarItem(context: AccountContext, theme: PresentationTheme) 
     configuration.attributedTitle = title
     configuration.titleLineBreakMode = .byTruncatingTail
     let button = UIButton(configuration: configuration)
-    button.isUserInteractionEnabled = false
-    button.accessibilityTraits = .staticText
+    let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+    button.menu = UIMenu(children: [
+        UIAction(title: strings.moneyTopUp, image: UIImage(systemName: "plus"), handler: { _ in
+            astraLeaveGiftShop(then: {
+                astraTopUpStars(context: context)
+            })
+        }),
+        UIAction(title: strings.starsHistory, image: UIImage(systemName: "clock"), handler: { _ in
+            astraLeaveGiftShop(then: {
+                (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(astraStarsHistoryController(context: context))
+            })
+        })
+    ])
+    button.showsMenuAsPrimaryAction = true
     button.accessibilityLabel = isRussian ? "Звёзды: \(number)" : "Stars: \(number)"
     return UIBarButtonItem(customView: button)
 }

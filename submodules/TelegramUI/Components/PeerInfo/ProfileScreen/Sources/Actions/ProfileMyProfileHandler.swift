@@ -9,6 +9,7 @@ import PeerNameColorScreen
 import PeerSelectionScreen
 import UndoUI
 import ProfileModel
+import AstraGramUI
 
 /// My Profile's rows (slice 7b, O §4): the phone's change-number flow, the username's setup, the business hours' and
 /// location's setup screens and their removal (today's `PeerInfoScreenSettingsActions.swift:205-221`,
@@ -23,7 +24,13 @@ final class ProfileMyProfileHandler: ProfileActionHandler {
     func perform(_ action: ProfileAction, source: ProfileActionSource) -> Bool {
         switch action {
         case .editPhoneNumber:
-            self.openChangePhoneNumber()
+            // AstraGram: the profile's row, whose menu this is, shows the number set in AstraGram, so that one is changed.
+            // The row of the edit mode shows Telegram's, and changes it.
+            if case .menu = source, AstraOwnProfile.values(accountPeerId: self.environment.context.account.peerId).phone != nil {
+                astraEditOwnPhone(context: self.environment.context)
+            } else {
+                self.openChangePhoneNumber()
+            }
         case .editUsername:
             // Today's `openSettings(.username)`: the frozen check, then the setup.
             guard !self.environment.presentAccountFrozenInfoIfNeeded() else {

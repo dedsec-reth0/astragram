@@ -8,7 +8,7 @@ import UndoUI
 
 /// AstraGram: Telegram's menu of the number and the username rows (Edit, Copy) for a value the user added to their own
 /// profile. Nothing here looks the value up on Telegram.
-func astraOpenOwnValueMenu(context: AccountContext, interaction: PeerInfoInteraction, node: ASDisplayNode, gesture: ContextGesture?, value: String, editTitle: String, copyTitle: String, copiedText: String, edit: @escaping () -> Void) {
+func astraOpenOwnValueMenu(context: AccountContext, interaction: PeerInfoInteraction, node: ASDisplayNode, gesture: ContextGesture?, value: String, editTitle: String, copyTitle: String, copiedText: String, tip: (text: String, action: () -> Void)? = nil, edit: @escaping () -> Void) {
     guard let sourceNode = node as? ContextExtractedContentContainingNode, let controller = interaction.getController() else {
         return
     }
@@ -26,6 +26,10 @@ func astraOpenOwnValueMenu(context: AccountContext, interaction: PeerInfoInterac
             }
         }))
     ]
-    let contextController = makeContextController(presentationData: presentationData, source: .extracted(PeerInfoContextExtractedContentSource(sourceNode: sourceNode)), items: .single(ContextController.Items(content: .list(items))), gesture: gesture)
+    var actions = ContextController.Items(content: .list(items))
+    if let tip {
+        actions.tip = .animatedEmoji(text: tip.text, arguments: nil, file: nil, action: tip.action)
+    }
+    let contextController = makeContextController(presentationData: presentationData, source: .extracted(PeerInfoContextExtractedContentSource(sourceNode: sourceNode)), items: .single(actions), gesture: gesture)
     controller.present(contextController, in: .window(.root))
 }

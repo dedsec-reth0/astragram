@@ -37,6 +37,8 @@ public func _internal_searchPeers(accountPeerId: PeerId, postbox: Postbox, netwo
     default:
         break
     }
+    // AstraGram: a pasted link to a person finds them.
+    let query = astraUsernameInLink(query) ?? query
     let searchResult = network.request(Api.functions.contacts.search(flags: flags, q: query, limit: 20), automaticFloodWait: false)
     |> map(Optional.init)
     |> `catch` { _ in

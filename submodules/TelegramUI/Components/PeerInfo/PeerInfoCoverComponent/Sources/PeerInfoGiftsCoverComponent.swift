@@ -268,8 +268,16 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 let dateTimeFormat = component.context.sharedContext.currentPresentationData.with { $0 }.dateTimeFormat
                 var elements: [(frame: CGRect, element: GiftAccessibilityElement)] = []
                 var validIds = Set<AnyHashable>()
-                for (id, iconLayer) in self.iconLayers {
-                    guard case let .unique(gift) = iconLayer.gift.gift, iconLayer.opacity > 0.01, self.bounds.intersects(iconLayer.frame) else {
+                var items: [(id: AnyHashable, gift: ProfileGiftsContext.State.StarGift, frame: CGRect)] = []
+                for (id, iconLayer) in self.iconLayers where iconLayer.opacity > 0.01 {
+                    items.append((id, iconLayer.gift, iconLayer.frame))
+                }
+                // AstraGram: the pinned gifts going round the avatar.
+                for item in self.astraBubbles?.accessibleItems ?? [] {
+                    items.append((AnyHashable("astra-\(item.id)"), item.gift, item.frame))
+                }
+                for (id, starGift, frame) in items {
+                    guard case let .unique(gift) = starGift.gift, self.bounds.intersects(frame) else {
                         continue
                     }
                     validIds.insert(id)
@@ -282,8 +290,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                     }
                     element.accessibilityLabel = "\(gift.title) #\(formatCollectibleNumber(gift.number, dateTimeFormat: dateTimeFormat))"
                     element.accessibilityTraits = .button
-                    element.accessibilityFrameInContainerSpace = iconLayer.frame
-                    let starGift = iconLayer.gift
+                    element.accessibilityFrameInContainerSpace = frame
                     element.activate = { [weak self] in
                         guard let self, let component = self.component else {
                             return false
@@ -291,7 +298,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                         component.action(starGift)
                         return true
                     }
-                    elements.append((iconLayer.frame, element))
+                    elements.append((frame, element))
                 }
                 for id in self.accessibilityGiftElements.keys where !validIds.contains(id) {
                     self.accessibilityGiftElements.removeValue(forKey: id)

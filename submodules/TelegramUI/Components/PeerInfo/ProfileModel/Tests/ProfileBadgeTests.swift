@@ -78,4 +78,19 @@ final class ProfileBadgeTests: XCTestCase {
         XCTAssertEqual(profileBadgeTap(shownEmojiStatusFileId: 7, uniqueGiftSlug: nil), .premiumIntro(emojiStatusFileId: 7))
     }
 
+    // AstraGram: a check mark the person put beside their name never stands over Telegram's own marks, nor on Saved
+    // Messages' peer.
+    func test_astraCheck_onlyWhereTelegramHasNoMark() {
+        func check(isChecked: Bool = true, isOwn: Bool = false, isMyProfile: Bool = false, isVerified: Bool = false, isFake: Bool = false, isScam: Bool = false, icon: Int64? = nil) -> ProfileAstraCheck? {
+            return profileAstraCheck(isChecked: isChecked, style: "star", isOwn: isOwn, isMyProfile: isMyProfile, isVerified: isVerified, isFake: isFake, isScam: isScam, verificationIconFileId: icon)
+        }
+        XCTAssertEqual(check(), ProfileAstraCheck(style: "star", isOwn: false))
+        XCTAssertEqual(check(isOwn: true, isMyProfile: true), ProfileAstraCheck(style: "star", isOwn: true))
+        XCTAssertNil(check(isOwn: true))
+        XCTAssertNil(check(isChecked: false))
+        XCTAssertNil(check(isVerified: true))
+        XCTAssertNil(check(isFake: true))
+        XCTAssertNil(check(isScam: true))
+        XCTAssertNil(check(icon: 7))
+    }
 }

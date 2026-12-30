@@ -16,6 +16,7 @@ import AppBundle
 import TelegramStringFormatting
 import ImageBlur
 import PeerInfoPaneNode
+import AstraGramUI
 
 final class ProfileHeaderView: UIView {
     struct Colors: Equatable {
@@ -190,6 +191,9 @@ final class ProfileHeaderView: UIView {
     private var statusColorTransition: ComponentTransition = .immediate
     /// The name's badge was tapped (a Premium star or an emoji status), with the badge's view.
     var onBadgeTap: ((UIView) -> Void)?
+    /// AstraGram: the check mark the person put beside their name was tapped.
+    var onAstraCheckTap: ((ProfileAstraCheck) -> Void)?
+    private var astraLevelMark: UILabel?
     var onLevelTap: (() -> Void)?
     var onStatusBadgeTap: (() -> Void)?
     /// A forum topic's subtitle pill (slice 5d): the group's chat.
@@ -252,7 +256,7 @@ final class ProfileHeaderView: UIView {
     /// on the right the emoji status (6 pt after the name) and the credibility mark (4 pt after the status, or 6 after
     /// the name).
     static func markRooms(_ snapshot: ProfileSnapshot) -> (left: CGFloat, right: CGFloat) {
-        let left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0
+        let left: CGFloat = snapshot.verificationIconFileId != nil || snapshot.astraCheck != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0
         var right: CGFloat = 0.0
         if snapshot.emojiStatusFileId != nil {
             right += ProfileHeaderView.badgeGap + ProfileHeaderView.emojiStatusBadgeSize
@@ -630,6 +634,11 @@ final class ProfileHeaderView: UIView {
         case .none, .emojiStatus:
             break
         }
+        if let astraCheck = snapshot.astraCheck {
+            let astraStrings = AstraStrings(strings)
+            let style = astraCheck.style.flatMap(AstraCheckStyle.init(rawValue:))
+            nameAccessibilityLabel += ", \(astraCheck.isOwn ? astraStrings.checkStyleName(style) : astraStrings.visualCheckExplanation(style: style))"
+        }
         self.nameContainer.isAccessibilityElement = true
         self.nameContainer.accessibilityLabel = nameAccessibilityLabel
         self.nameContainer.accessibilityTraits = [.staticText, .header]
@@ -656,7 +665,18 @@ final class ProfileHeaderView: UIView {
         let markSize = CGSize(width: ProfileHeaderView.emojiStatusBadgeSize, height: ProfileHeaderView.emojiStatusBadgeSize)
         var credibilityMinX = lastLineMaxX + ProfileHeaderView.badgeGap
         for (mark, fileId, isStatus) in [(self.verificationMark, snapshot.verificationIconFileId, false), (self.statusMark, snapshot.emojiStatusFileId, true)] {
-            guard let fileId else {
+            let content: EmojiStatusComponent.Content
+            let astraCheck = isStatus ? nil : snapshot.astraCheck
+            if let fileId {
+                content = .animation(content: self.markEmoji(fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever)
+            } else if let astraCheck {
+                let fillColor = astraCheck.isOwn ? theme.list.itemCheckColors.fillColor : astraOthersCheckColor
+                if let style = astraCheck.style.flatMap(AstraCheckStyle.init(rawValue:)) {
+                    content = .image(image: astraCheckBadgeImage(style: style, fillColor: fillColor, symbolColor: .white), tintColor: nil)
+                } else {
+                    content = .verified(fillColor: fillColor, foregroundColor: astraCheck.isOwn ? theme.list.itemCheckColors.foregroundColor : .white, sizeType: .large)
+                }
+            } else {
                 mark.view?.isHidden = true
                 continue
             }
@@ -666,7 +686,7 @@ final class ProfileHeaderView: UIView {
                     context: context,
                     animationCache: context.animationCache,
                     animationRenderer: context.animationRenderer,
-                    content: .animation(content: self.markEmoji(fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever),
+                    content: content,
                     size: markSize,
                     isVisibleForAnimations: true,
                     useSharedAnimation: true,
@@ -676,7 +696,11 @@ final class ProfileHeaderView: UIView {
                             return
                         }
                         self.onBadgeTap?(view)
-                    } : nil
+                    } : (fileId == nil ? astraCheck : nil).map { check in
+                        return { [weak self] in
+                            self?.onAstraCheckTap?(check)
+                        }
+                    }
                 )),
                 environment: {},
                 containerSize: markSize
@@ -866,6 +890,30 @@ final class ProfileHeaderView: UIView {
                 transition.setPosition(view: levelView, position: CGPoint(x: levelFrame.midX, y: levelFrame.midY))
                 self.rest.levelCenter = CGPoint(x: levelFrame.midX, y: levelFrame.midY)
                 self.rest.levelBaseScale = scale
+                if snapshot.astraMarksLevel {
+                    let mark: UILabel
+                    if let current = self.astraLevelMark {
+                        mark = current
+                    } else {
+                        mark = UILabel()
+                        mark.text = AstraOwnProfile.mark
+                        mark.font = Font.bold(11.0)
+                        mark.textColor = .white
+                        mark.layer.shadowColor = UIColor.black.cgColor
+                        mark.layer.shadowOpacity = 0.6
+                        mark.layer.shadowRadius = 1.0
+                        mark.layer.shadowOffset = CGSize()
+                        mark.sizeToFit()
+                        self.astraLevelMark = mark
+                    }
+                    if mark.superview !== levelView {
+                        levelView.addSubview(mark)
+                    }
+                    mark.center = CGPoint(x: size.width - 3.0, y: 5.0)
+                } else {
+                    self.astraLevelMark?.removeFromSuperview()
+                    self.astraLevelMark = nil
+                }
             }
         } else {
             self.level.view?.isHidden = true

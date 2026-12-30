@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Display
 import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
@@ -80,12 +81,7 @@ enum AstraVisualStars {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
         alert.addAction(UIAlertAction(title: strings.moneyTopUp, style: .default, handler: { [weak top] _ in
-            // AstraGram: the gift's sheet lies over the shop; both go, or the question for the number stays under the shop.
-            var lowest: UIViewController? = top
-            while let below = lowest?.presentingViewController as? UINavigationController, below.viewControllers.first is AstraGiftShopController {
-                lowest = below
-            }
-            lowest?.presentingViewController?.dismiss(animated: true, completion: {
+            astraLeaveGiftSheets(top, then: {
                 astraTopUpStars(context: context, requiredStars: price)
             })
         }))
@@ -93,6 +89,56 @@ enum AstraVisualStars {
         top.present(alert, animated: true)
         return false
     }
+}
+
+/// The gift's sheet lies over the shop: both go, or what opens next (`then`) stays under the shop.
+private func astraLeaveGiftSheets(_ top: UINavigationController?, then: @escaping () -> Void) {
+    var lowest: UIViewController? = top
+    while let below = lowest?.presentingViewController as? UINavigationController, below.viewControllers.first is AstraGiftShopController {
+        lowest = below
+    }
+    guard let presenting = lowest?.presentingViewController else {
+        then()
+        return
+    }
+    presenting.dismiss(animated: true, completion: then)
+}
+
+/// Leaves the gift shop for one of the app's own screens, unless a gift is on its way.
+func astraLeaveGiftShop(then: @escaping () -> Void) {
+    let top = astraGiftSheet()
+    guard top?.isModalInPresentation != true else {
+        return
+    }
+    astraLeaveGiftSheets(top, then: then)
+}
+
+/// One's own gift on its screen, over what is open.
+func astraOpenOwnGiftScreen(context: AccountContext, ref: String) {
+    AstraGiftScreen.openOwn?(context, ref, { controller in
+        (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(controller)
+    })
+}
+
+/// The gift just bought for oneself, on its screen: called once the screens it was bought on are on their way out.
+func astraShowBoughtGift(context: AccountContext, giftId: Int64) {
+    Queue.mainQueue().after(0.6, {
+        let accountPeerId = context.account.peerId
+        let entries = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter { $0.gift == giftId }
+        if let entry = entries.max(by: { $0.date < $1.date }) {
+            astraOpenOwnGiftScreen(context: context, ref: entry.ref)
+        }
+    })
+}
+
+/// The chat with whoever got a gift, as Telegram opens it after one.
+func astraOpenGiftChat(context: AccountContext, peer: EnginePeer) {
+    Queue.mainQueue().after(0.6, {
+        guard let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController else {
+            return
+        }
+        context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .never))
+    })
 }
 
 /// The gift shop or the gift's sheet, when one of them is on top.
@@ -132,15 +178,16 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         // The list holds each gift once; more of a kind are kept on the server.
         let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId)
         if !ids.contains(gift.id) {
+            AstraVisualGifts.forgetGone(accountPeerId: accountPeerId, gift: gift.id)
             AstraVisualGifts.setMine(context: context, ids: ids + [gift.id], completion: { _ in })
-            astraNoteStars(.bought, gift.price, gift: gift.title, accountPeerId: accountPeerId)
+            astraNoteStars(.bought, gift.price, gift: gift.title, giftId: gift.id, accountPeerId: accountPeerId)
             AstraHaptics.success()
             completion(true)
             return
         }
         AstraVisualGifts.addAnother(context: context, gift: gift.id, completion: { result in
             if case .done = result {
-                astraNoteStars(.bought, gift.price, gift: gift.title, accountPeerId: accountPeerId)
+                astraNoteStars(.bought, gift.price, gift: gift.title, giftId: gift.id, accountPeerId: accountPeerId)
                 AstraHaptics.success()
                 completion(true)
                 return

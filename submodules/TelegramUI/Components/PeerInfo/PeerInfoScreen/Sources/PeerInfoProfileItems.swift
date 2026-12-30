@@ -188,11 +188,16 @@ func infoItems(
         // AstraGram: "hide my number in settings" leaves the number out of the own profile.
         if user.id == context.account.peerId, let customPhone = AstraOwnProfile.values(accountPeerId: user.id).phone {
             // AstraGram: the number the user made up (the triple tap menu) stands in for the real one, on this device only.
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: (customPhone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile) + AstraOwnProfile.markSuffix(isOwn: true), text: customPhone, textColor: .accent, action: { _, _ in
+            let openCard: () -> Void = {
                 let strings = AstraStrings(presentationData.strings)
-                interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText(price: astraPhonePriceText(context: context)))))
+                interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText(price: astraPhonePriceText(context: context)), openDetails: {
+                    astraShowPhoneCard(context: context)
+                })))
+            }
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: (customPhone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile) + AstraOwnProfile.markSuffix(isOwn: true), text: customPhone, textColor: .accent, action: { _, _ in
+                openCard()
             }, longTapAction: nil, contextAction: { node, gesture, _ in
-                astraOpenOwnValueMenu(context: context, interaction: interaction, node: node, gesture: gesture, value: customPhone, editTitle: presentationData.strings.MyProfile_PhoneActionEdit, copyTitle: presentationData.strings.MyProfile_PhoneActionCopy, copiedText: presentationData.strings.Conversation_PhoneCopied, edit: {
+                astraOpenOwnValueMenu(context: context, interaction: interaction, node: node, gesture: gesture, value: customPhone, editTitle: presentationData.strings.MyProfile_PhoneActionEdit, copyTitle: presentationData.strings.MyProfile_PhoneActionCopy, copiedText: presentationData.strings.Conversation_PhoneCopied, tip: customPhone.hasPrefix("+888") ? (AstraStrings(presentationData.strings).ownPhoneTip, openCard) : nil, edit: {
                     astraEditOwnPhone(context: context)
                 })
             }, requestLayout: { animated in
@@ -223,7 +228,9 @@ func infoItems(
         // Never by the name itself: whoever has it on Telegram must not open here.
         let astraOpenName: (String) -> Void = { name in
             let strings = AstraStrings(presentationData.strings)
-            interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraUsername: name, title: strings.cardOwnUsernameTitle(name), text: astraIsOwn ? strings.cardOwnUsername : strings.visualUsernameExplanation)))
+            interaction.getController()?.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: .user(user), astraUsername: name, title: strings.cardOwnUsernameTitle(name), text: astraIsOwn ? strings.cardOwnUsername : strings.visualUsernameExplanation, openDetails: astraIsOwn ? {
+                astraShowUsernameCard(context: context, name: name)
+            } : nil)))
         }
         if let mainUsername = user.addressName {
             var additionalUsernames: String?

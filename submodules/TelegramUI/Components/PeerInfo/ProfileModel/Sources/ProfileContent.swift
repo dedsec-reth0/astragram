@@ -147,6 +147,26 @@ public struct ProfileBirthday: Equatable {
     }
 }
 
+/// AstraGram: a check mark the person put beside their own name; `style` is the sign on it (nil: the check mark).
+public struct ProfileAstraCheck: Equatable {
+    public var style: String?
+    public var isOwn: Bool
+
+    public init(style: String?, isOwn: Bool) {
+        self.style = style
+        self.isOwn = isOwn
+    }
+}
+
+/// AstraGram: such a check mark never stands over Telegram's own marks, nor on the account's own peer outside its
+/// profile and Settings.
+public func profileAstraCheck(isChecked: Bool, style: String?, isOwn: Bool, isMyProfile: Bool, isVerified: Bool, isFake: Bool, isScam: Bool, verificationIconFileId: Int64?) -> ProfileAstraCheck? {
+    guard isChecked, !isVerified, !isFake, !isScam, verificationIconFileId == nil, !isOwn || isMyProfile else {
+        return nil
+    }
+    return ProfileAstraCheck(style: style, isOwn: isOwn)
+}
+
 /// Everything the user profile shows, as plain values: built by the screen's adapter from `PeerInfoScreenData`, with
 /// every string already resolved, so the model needs neither the account nor the strings.
 public struct ProfileSnapshot: Equatable {
@@ -217,6 +237,10 @@ public struct ProfileSnapshot: Equatable {
     public var emojiStatusFileId: Int64?
     /// A verifier's icon, left of the name.
     public var verificationIconFileId: Int64?
+    /// AstraGram: the check mark in the verifier's slot, and whether the level is one the person set for themselves and
+    /// carries the mark that says so.
+    public var astraCheck: ProfileAstraCheck?
+    public var astraMarksLevel: Bool = false
     /// A bot's facts (slice 4a); nil for a user.
     public var bot: ProfileBotSnapshot?
     /// An own bot's edit rows' facts and its editable info (slice 4b); nil otherwise, the info nil until loaded.

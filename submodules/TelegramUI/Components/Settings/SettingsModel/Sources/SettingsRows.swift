@@ -163,6 +163,8 @@ public struct SettingsFacts: Equatable {
     public var starsIsPositive: Bool = false
     /// The TON balance's value (nil without a TON state).
     public var tonValue: Int64?
+    /// AstraGram: the TON row stays even at zero, for a balance the user set themselves.
+    public var tonShowsZero: Bool = false
     public var hasPassport: Bool = false
     public var hasWatchApp: Bool = false
 
@@ -221,7 +223,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     if let starsValue = f.starsValue, !f.premiumDisabled || starsValue != 0 {
         payment.append(.stars(showsBalance: starsValue != 0))
     }
-    if let tonValue = f.tonValue, tonValue != 0 {
+    if let tonValue = f.tonValue, tonValue != 0 || f.tonShowsZero {
         payment.append(.ton)
     }
     if showsPremium {
@@ -261,21 +263,12 @@ public struct SettingsAccountKind: Equatable {
     }
 }
 
-/// Today's Add Account limit (`PeerInfoScreenSettingsActions.swift`, `.addAccount`): 3 accounts, or 4 when this account
-/// (outside the test environment) or any other non-test account is Premium; test accounts are not counted. `count` is
-/// what the limit screen shows.
+/// Today's Add Account limit (`PeerInfoScreenSettingsActions.swift`, `.addAccount`). AstraGram: no limit, as there
+/// (`maximumNumberOfAccounts`): Telegram allows 3, or 4 with Premium. Test accounts are not counted. `count` is what the
+/// limit screen shows.
 public func settingsAddAccountLimit(current: SettingsAccountKind, others: [SettingsAccountKind]) -> (count: Int, limit: Int, reached: Bool) {
-    var limit = 3
-    if current.isPremium && !current.isTest {
-        limit = 4
-    }
-    var count = 1
-    for other in others where !other.isTest {
-        if other.isPremium {
-            limit = 4
-        }
-        count += 1
-    }
+    let limit = 1000
+    let count = 1 + others.filter { !$0.isTest }.count
     return (count, limit, count >= limit)
 }
 

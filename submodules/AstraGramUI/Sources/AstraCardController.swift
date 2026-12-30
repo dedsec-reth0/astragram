@@ -17,6 +17,7 @@ import TableComponent
 import PremiumDiamondComponent
 import AvatarComponent
 import TelegramStringFormatting
+import UndoUI
 
 /// What a card says: Telegram's transaction card (a header, an amount, a table, a button) for AstraGram's own values.
 struct AstraCard {
@@ -29,6 +30,10 @@ struct AstraCard {
 
     enum Value {
         case text(String)
+        /// A number of an operation, copied on a tap; `copied` says so.
+        case copy(String, copied: String)
+        /// Opens something once the card has gone.
+        case link(String, open: () -> Void)
         /// A person, who opens on a tap; `send` adds Telegram's "send" beside the name.
         case peer(EnginePeer, open: () -> Void, send: (() -> Void)?)
     }
@@ -114,6 +119,31 @@ private final class AstraCardContentComponent: Component {
                 return AnyComponent(MultilineTextComponent(
                     text: .plain(NSAttributedString(string: text, font: font, textColor: theme.list.itemPrimaryTextColor)),
                     maximumNumberOfLines: 0
+                ))
+            case let .copy(text, copied):
+                let context = component.context
+                return AnyComponent(Button(
+                    content: AnyComponent(MultilineTextComponent(
+                        text: .plain(NSAttributedString(string: text, font: Font.monospace(15.0), textColor: theme.list.itemPrimaryTextColor)),
+                        maximumNumberOfLines: 0,
+                        lineSpacing: 0.2
+                    )),
+                    action: {
+                        UIPasteboard.general.string = text
+                        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                        context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: copied), elevatedLayout: false, action: { _ in return true }), on: .root, blockInteraction: false, completion: {})
+                    }
+                ))
+            case let .link(text, open):
+                let dismiss = component.dismiss
+                return AnyComponent(Button(
+                    content: AnyComponent(MultilineTextComponent(
+                        text: .plain(NSAttributedString(string: text, font: font, textColor: theme.list.itemAccentColor)),
+                        maximumNumberOfLines: 0
+                    )),
+                    action: {
+                        dismiss(open)
+                    }
                 ))
             case let .peer(peer, open, send):
                 let dismiss = component.dismiss
@@ -468,7 +498,7 @@ private func astraCardDate(_ timestamp: Int32, presentationData: PresentationDat
 
 /// An operation of the Money screen as Telegram shows a wallet's transaction. An incoming one always says that it is play
 /// Gram: whoever got it did not set it up themselves. No address, hash or price: it was not on any network.
-func astraShowGramOperation(context: AccountContext, operation: AstraGramOperation, peer: EnginePeer?, fromChat: Bool) {
+func astraShowGramOperation(context: AccountContext, operation: AstraGramOperation, peer: EnginePeer?, fromChat: Bool, sendState: AstraTransferSendState = .sent) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = AstraStrings(presentationData.strings)
     var rows: [AstraCard.Row] = []
@@ -498,6 +528,14 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
         rows.append(AstraCard.Row(id: "service", title: strings.cardService, value: .text("AstraGram")))
     }
     rows.append(AstraCard.Row(id: "date", title: presentationData.strings.Wallet_Transaction_Date, value: .text(astraCardDate(operation.date, presentationData: presentationData))))
+    switch sendState {
+    case .sent:
+        break
+    case .sending:
+        rows.append(AstraCard.Row(id: "state", title: strings.cardState, value: .text(strings.cardStateSending)))
+    case .failed:
+        rows.append(AstraCard.Row(id: "state", title: strings.cardState, value: .text(strings.cardStateFailed)))
+    }
     let button: AstraCard.Action
     if fromChat {
         button = AstraCard.Action(title: strings.cardOpenMoney, run: {
@@ -511,19 +549,41 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
         amount: operation.kind == .sent ? -operation.amount : operation.amount,
         subtitle: operation.kind == .received ? strings.cardPlayGram : nil,
         rows: rows,
-        button: button
+        button: button,
+        secondaryButton: operation.user == nil ? nil : AstraCard.Action(title: strings.moneyHelpLink, run: {
+            astraShowGramHelp(context: context)
+        })
     ))
 }
 
+/// What a transfer of play Gram is, who gets it and when it comes back: only where it was asked for.
+func astraShowGramHelp(context: AccountContext) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    astraShowCard(context: context, AstraCard(
+        header: .gram,
+        title: strings.moneyHelp,
+        text: strings.moneyHelpText,
+        button: AstraCard.Action(title: presentationData.strings.Common_OK, run: {})
+    ))
+}
+
+/// Where the message with a play Gram transfer is: the recipient gets the Gram only once it has come.
+public enum AstraTransferSendState {
+    case sent
+    case sending
+    case failed
+}
+
 /// The card of a play Gram transfer in a chat (`AstraGramTransfer.address`) was tapped.
-public func astraOpenGramTransfer(context: AccountContext, amount: Int64, isIncoming: Bool, date: Int32, comment: String?, chatPeer: EnginePeer?) {
+public func astraOpenGramTransfer(context: AccountContext, amount: Int64, isIncoming: Bool, date: Int32, comment: String?, chatPeer: EnginePeer?, sendState: AstraTransferSendState = .sent) {
     astraShowGramOperation(context: context, operation: AstraGramOperation(
         kind: isIncoming ? .received : .sent,
         amount: amount,
         date: date,
         user: chatPeer?.id.id._internalGetInt64Value(),
         comment: comment
-    ), peer: chatPeer, fromChat: true)
+    ), peer: chatPeer, fromChat: true, sendState: sendState)
 }
 
 /// The balance has less than a stake needs.
@@ -612,8 +672,8 @@ public func astraTakeBackOwnStars(context: AccountContext, messageId: EngineMess
 
 // MARK: - The profile's values
 
-/// The own number was tapped among the collectibles of the Money screen.
-func astraShowPhoneCard(context: AccountContext) {
+/// The own number was tapped among the collectibles of the Money screen, or its card's button on the profile.
+public func astraShowPhoneCard(context: AccountContext) {
     let values = AstraOwnProfile.values(accountPeerId: context.account.peerId)
     guard let phone = values.phone else {
         return
@@ -624,12 +684,36 @@ func astraShowPhoneCard(context: AccountContext) {
         header: .icon(name: "Chat/Context Menu/Call", color: UIColor(rgb: 0x34c759)),
         title: phone,
         text: strings.ownProfilePhoneText(price: nil),
-        rows: values.phonePrice.map { [AstraCard.Row(id: "price", title: presentationData.strings.Gift_OnchainOffer_Sale_Price, value: .text(astraPriceText(context: context, $0)))] } ?? [],
+        rows: [
+            AstraCard.Row(id: "kind", title: phone.hasPrefix("+888") ? presentationData.strings.UserInfo_AnonymousNumberLabel : presentationData.strings.ContactInfo_PhoneLabelMobile, value: .copy(phone, copied: presentationData.strings.Conversation_PhoneCopied)),
+            AstraCard.Row(id: "seen", title: strings.cardWhereSeen, value: .text(strings.cardSeenByMe))
+        ] + (values.phonePrice.map { [AstraCard.Row(id: "price", title: presentationData.strings.Gift_OnchainOffer_Sale_Price, value: .text(astraPriceText(context: context, $0)))] } ?? []),
         button: AstraCard.Action(title: strings.ownProfilePhonePrice, run: {
             astraAskPhonePrice(context: context)
         }),
         secondaryButton: AstraCard.Action(title: strings.cardChange, run: {
             astraEditOwnPhone(context: context)
+        })
+    ))
+}
+
+/// The details of a username added to the own profile: only what is known of it. It never opens by the name, as
+/// somebody else may have it on Telegram, and it has no price or date: nobody sold it.
+public func astraShowUsernameCard(context: AccountContext, name: String) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    let shared = AstraOwnProfile.values(accountPeerId: context.account.peerId).shared.usernames
+    astraShowCard(context: context, AstraCard(
+        header: .icon(name: "Chat/Context Menu/User", color: presentationData.theme.list.itemAccentColor),
+        title: "@\(name)",
+        text: strings.cardOwnUsername,
+        rows: [
+            AstraCard.Row(id: "name", title: presentationData.strings.Profile_Username, value: .copy("@\(name)", copied: presentationData.strings.Conversation_UsernameCopied)),
+            AstraCard.Row(id: "seen", title: strings.cardWhereSeen, value: .text(shared.contains(where: { $0.lowercased() == name.lowercased() }) ? strings.cardSeenInAstraGram : strings.cardSeenByMe))
+        ],
+        button: AstraCard.Action(title: presentationData.strings.Common_OK, run: {}),
+        secondaryButton: AstraCard.Action(title: strings.cardChange, run: {
+            astraEditOwnUsernames(context: context)
         })
     ))
 }

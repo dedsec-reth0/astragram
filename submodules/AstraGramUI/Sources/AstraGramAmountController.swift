@@ -17,7 +17,9 @@ import WalletSendKeyboardComponent
 final class AstraGramAmountController: ViewController {
     private let context: AccountContext
     private let peer: EnginePeer
-    private let balance: Int64
+    private var balance: Int64
+    /// Adds to the balance, then calls back.
+    private let topUp: (@escaping () -> Void) -> Void
     private let presentationData: PresentationData
     private let amountText: (Int64) -> String
     private let send: (Int64, String?) -> Void
@@ -38,10 +40,11 @@ final class AstraGramAmountController: ViewController {
     private let keyboard = ComponentView<Empty>()
 
     /// `amountText`: a sum as the Money screen writes it. `send` is called once the screen is on its way out.
-    init(context: AccountContext, peer: EnginePeer, balance: Int64, amountText: @escaping (Int64) -> String, send: @escaping (Int64, String?) -> Void) {
+    init(context: AccountContext, peer: EnginePeer, balance: Int64, amountText: @escaping (Int64) -> String, topUp: @escaping (@escaping () -> Void) -> Void, send: @escaping (Int64, String?) -> Void) {
         self.context = context
         self.peer = peer
         self.balance = balance
+        self.topUp = topUp
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         self.amountText = amountText
         self.send = send
@@ -156,6 +159,19 @@ final class AstraGramAmountController: ViewController {
 
     private func sendPressed() {
         let amount = self.amount
+        // As Telegram's wallet: more than there is leads to adding the rest, and the amount typed stays.
+        if amount > self.balance, !self.isDone {
+            self.topUp({ [weak self] in
+                guard let self else {
+                    return
+                }
+                self.balance = AstraOwnProfile.values(accountPeerId: self.context.account.peerId).wallet ?? 0
+                if let layout = self.currentlyAppliedLayout {
+                    self.updateLayout(layout)
+                }
+            })
+            return
+        }
         guard !self.isDone, amount > 0, amount <= self.balance else {
             return
         }
@@ -182,7 +198,7 @@ final class AstraGramAmountController: ViewController {
         let bottomSides = layout.bottomEdgeSideInsets()
         let amount = self.amount
         let isTooMuch = amount > self.balance
-        let canSend = amount > 0 && !isTooMuch && !self.isDone
+        let isEnabled = amount > 0 && !self.isDone
 
         var keyboardInsets = layout.safeInsets
         if !isLandscape {
@@ -221,7 +237,7 @@ final class AstraGramAmountController: ViewController {
         let color = theme.list.itemCheckColors.fillColor
         let foreground = theme.list.itemCheckColors.foregroundColor
         // To the last digit typed: `amountText` cuts the fraction to three.
-        let title = amount > 0 ? "\(strings.moneySend) \(AstraOwnProfile.groupedGramsText(amount, groupingSeparator: format.groupingSeparator, decimalSeparator: format.decimalSeparator)) GRAM" : strings.moneySend
+        let title = isTooMuch ? strings.moneyTopUp : amount > 0 ? "\(strings.moneySend) \(AstraOwnProfile.groupedGramsText(amount, groupingSeparator: format.groupingSeparator, decimalSeparator: format.decimalSeparator)) GRAM" : strings.moneySend
         let buttonSize = self.button.update(
             transition: .immediate,
             component: AnyComponent(ButtonComponent(
@@ -235,7 +251,7 @@ final class AstraGramAmountController: ViewController {
                     id: AnyHashable(0),
                     component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: title, font: Font.semibold(17.0), textColor: foreground))))
                 ),
-                isEnabled: canSend,
+                isEnabled: isEnabled,
                 action: { [weak self] in
                     self?.sendPressed()
                 }

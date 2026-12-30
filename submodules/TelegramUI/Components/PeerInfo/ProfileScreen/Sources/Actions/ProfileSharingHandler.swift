@@ -135,7 +135,9 @@ final class ProfileSharingHandler: ProfileActionHandler {
         let context = environment.context
         if let customPhone = self.astraOwnValues?.phone, let peer = environment.userPeer {
             let strings = AstraStrings(environment.presentationData.strings)
-            environment.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: peer, astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText(price: astraPhonePriceText(context: context)))))
+            environment.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: peer, astraPhoneNumber: customPhone, title: strings.ownProfilePhoneTitle(customPhone), text: strings.ownProfilePhoneText(price: astraPhonePriceText(context: context)), openDetails: {
+                astraShowPhoneCard(context: context)
+            })))
             return
         }
         guard case let .user(user) = environment.userPeer, let phone = user.phone else {
@@ -233,7 +235,9 @@ final class ProfileSharingHandler: ProfileActionHandler {
         // AstraGram: a made-up username never opens by the name itself: somebody else may have it on Telegram.
         if let peer = environment.userPeer, value != peer.addressName, self.astraOwnValues?.usernames?.contains(value) == true {
             let strings = AstraStrings(environment.presentationData.strings)
-            environment.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: peer, astraUsername: value, title: strings.cardOwnUsernameTitle(value), text: strings.cardOwnUsername)))
+            environment.push(CollectibleItemInfoScreen(context: context, initialData: CollectibleItemInfoScreen.InitialData(peer: peer, astraUsername: value, title: strings.cardOwnUsernameTitle(value), text: strings.cardOwnUsername, openDetails: {
+                astraShowUsernameCard(context: context, name: value)
+            })))
             return
         }
         let url = value.hasPrefix("https://") ? value : "https://t.me/\(value)"

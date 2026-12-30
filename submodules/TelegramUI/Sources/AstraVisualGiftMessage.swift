@@ -9,6 +9,11 @@ import AstraGramUI
 /// no purchase, conversion or display buttons (a visual gift has none of these). Its giver can take the gift back from
 /// the "…" menu.
 func astraOpenVisualGiftMessage(context: AccountContext, gift: StarGift.Gift, giver: EnginePeer?, ownerId: EnginePeer.Id, date: Int32, push: @escaping (ViewController) -> Void) {
+    // One's own gift that is still on the profile opens as there, with all it can do.
+    if ownerId == context.account.peerId, let openOwn = AstraGiftScreen.openOwn, let ref = AstraVisualGifts.receivedGiftRef(accountPeerId: ownerId, from: giver?.id, gift: gift.id, date: date) {
+        openOwn(context, ref, push)
+        return
+    }
     let item = ProfileGiftsContext.State.StarGift(
         gift: .generic(gift),
         reference: nil,

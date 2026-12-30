@@ -880,12 +880,18 @@ public struct AstraStrings {
     public var plusFirstText: String { t("Этот аккаунт пользовался AstraGram ещё до запуска Plus. Купить эту надпись нельзя", "This account used AstraGram before Plus was launched. This can't be bought") }
 
     // The Money screen.
-    public var money: String { "Money" }
+    public var money: String { t("Деньги", "Money") }
     public var moneyTopUp: String { t("Пополнить", "Add Funds") }
     public var moneyToppedUp: String { t("Пополнение", "Top-up") }
     public var moneySend: String { t("Отправить", "Send") }
     public var moneyOperations: String { t("Операции", "Transactions") }
     public var moneyCollectibles: String { t("Коллекционное", "Collectibles") }
+    var moneyCollectionHint: String { t("Удерживайте подарок, чтобы добавить его на карту или окрасить её. На карте подарок можно передвинуть, а двумя пальцами повернуть и изменить размер.", "Hold a gift to add it to the card or to color the card. On the card a gift can be moved; two fingers turn and resize it.") }
+    var moneyCardApplyColor: String { t("Окрасить карту", "Apply Color") }
+    var moneyCardRemoveColor: String { t("Убрать цвет", "Remove Color") }
+    var moneyCardAdd: String { t("Добавить на карту", "Add to Card") }
+    var moneyCardRemove: String { t("Убрать с карты", "Remove from Card") }
+    func moneyCardFull(_ limit: Int) -> String { t("На карте помещается до \(limit) подарков. Уберите один, чтобы добавить другой.", "Up to \(limit) gifts fit on the card. Remove one to add another.") }
     public var moneyNoOperations: String { t("Операций пока нет.", "No transactions yet.") }
     public var moneyNoCollectibles: String { t("Здесь появятся ваш номер и улучшенные подарки.", "Your number and upgraded gifts will be here.") }
     public var moneyFooter: String { t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram.") }
@@ -914,6 +920,9 @@ public struct AstraStrings {
         if operation.isReaction == true {
             return t("Платная реакция", "Paid Reaction")
         }
+        if operation.isExchange == true {
+            return t("Обмен подарка", "Gift Exchange")
+        }
         switch operation.kind {
         case .topUp:
             return self.moneyToppedUp
@@ -941,6 +950,23 @@ public struct AstraStrings {
     var moneyCommentHint: String { t("Получатель увидит его под переводом.", "The recipient will see it under the transfer.") }
     func moneyDice(isWin: Bool) -> String { isWin ? t("Выигрыш в кубик", "Dice Winnings") : t("Ставка на кубик", "Dice Stake") }
     func gramNeeded(_ amount: String) -> String { t("Не хватает \(amount) Gram", "\(amount) Gram Needed") }
+    // How the transfers work: from the Money screen's settings and from a transfer's card.
+    var moneyHelp: String { t("Как работают переводы", "How Transfers Work") }
+    var moneyHelpLink: String { t("Как это работает?", "How does it work?") }
+    var moneyHelpText: String {
+        return t(
+            "Это игровые Gram: обменять их на деньги или вывести на биржу нельзя.\n\nПеревод увидит и получит на баланс тот, у кого есть AstraGram. В обычном Telegram придёт только сообщение.\n\nGram списываются сразу. Если сервер не принял перевод, они вернутся сами. Принятый перевод отменить нельзя.",
+            "This is play Gram: it can't be changed for money or moved to an exchange.\n\nWhoever has AstraGram sees the transfer and gets it on their balance. The regular Telegram app shows only a message.\n\nGram is taken at once. If the server doesn't accept the transfer, it comes back by itself. An accepted transfer can't be undone."
+        )
+    }
+    // The Stars' operations.
+    var starsLastMonth: String { t("За 30 дней", "Last 30 Days") }
+    var starsIncome: String { t("Получено", "Received") }
+    var starsSpent: String { t("Потрачено", "Spent") }
+    // What a gift needs before something can be done with it.
+    var craftNeedsGiftsTitle: String { t("Нужны три улучшенных подарка", "Three Upgraded Gifts Needed") }
+    func craftNeedsGiftsText(count: Int) -> String { t("Крафт собирает новый подарок из трёх и более улучшенных. У вас сейчас: \(count). Купите подарки в магазине и улучшите их бесплатно.", "Crafting makes a new gift out of three or more upgraded ones. You have \(count) now. Get gifts in the shop and upgrade them for free.") }
+    var openGiftShop: String { t("Открыть магазин", "Open the Shop") }
     var cardOpenMoney: String { t("Открыть Money", "Open Money") }
     /// On what somebody sent: always there.
     var cardPlayGram: String { t("Это игровые Gram", "This is play Gram") }
@@ -948,6 +974,14 @@ public struct AstraStrings {
     var cardOwnCheck: String { t("Показывается рядом с именем в вашем профиле.", "Shown beside the name on your profile.") }
     var cardOwnAward: String { t("Показывается в вашем профиле.", "Shown on your profile.") }
     public func cardOwnUsernameTitle(_ name: String) -> String { t("@\(name) — юзернейм в профиле", "@\(name) is a username in the profile of") }
+    /// The tip under one's own +888 number's menu. It names no purchase: there was none.
+    public var ownPhoneTip: String { t("Номер без SIM-карты, показан в вашем профиле в AstraGram. [Подробнее >]()", "A number with no SIM card, shown on your profile in AstraGram. [Learn more >]()") }
+    var cardState: String { t("Состояние", "Status") }
+    var cardStateSending: String { t("Отправляется", "Sending") }
+    var cardStateFailed: String { t("Сообщение не ушло", "Message not sent") }
+    var cardWhereSeen: String { t("Кто видит", "Seen by") }
+    var cardSeenByMe: String { t("Только вы", "Only you") }
+    var cardSeenInAstraGram: String { t("Вы и люди в AstraGram", "You and people in AstraGram") }
     public var cardOwnUsername: String { t("Показан в вашем профиле.", "Shown on your profile.") }
     func cardStarsNeeded(_ stars: String) -> String { t("Не хватает звёзд: \(stars)", "\(stars) Stars Needed") }
     func cardStarsNeededText(price: String, balance: String) -> String { t("Подарок стоит \(price) звёзд, на балансе \(balance).", "The gift costs \(price) Stars, the balance has \(balance).") }

@@ -5,6 +5,7 @@ import SwiftSignalKit
 import ComponentFlow
 import ViewControllerComponent
 import TelegramCore
+import AstraGramUI
 import TelegramPresentationData
 import AccountContext
 import PhoneNumberFormat
@@ -110,6 +111,12 @@ final class SettingsScreenComponent: Component {
             }
             self.core.headerView.onBadgeTap = { [weak self] badgeView in
                 self?.controller?.openEmojiStatusPicker(sourceView: badgeView)
+            }
+            self.core.headerView.onAstraCheckTap = { [weak self] check in
+                guard let component = self?.component else {
+                    return
+                }
+                astraShowCheckCard(context: component.context, style: check.style.flatMap(AstraCheckStyle.init(rawValue:)), isOwn: check.isOwn)
             }
             // The rating's level (today's `starRating` → `ProfileLevelInfoScreen`).
             self.core.headerView.onLevelTap = { [weak self] in

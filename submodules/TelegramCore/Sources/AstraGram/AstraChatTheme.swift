@@ -92,6 +92,16 @@ public enum AstraChatTheme {
         return true
     }
 
+    /// The other chats that show the gift's theme: on Telegram a gift is the theme of one chat at a time.
+    public static func chats(ref: String, except peerId: PeerId, accountPeerId: PeerId) -> [PeerId] {
+        return AstraChatTheme.entries(accountPeerId).compactMap { id, entry -> PeerId? in
+            guard entry.theme.id.hasPrefix("\(AstraChatTheme.slugPrefix)\(ref)-"), let value = Int64(id), value != peerId.toInt64() else {
+                return nil
+            }
+            return PeerId(value)
+        }.sorted()
+    }
+
     /// The gift left the profile: its theme goes too, as Telegram's does.
     public static func removeGift(ref: String, accountPeerId: PeerId) {
         let entries = AstraChatTheme.entries(accountPeerId)

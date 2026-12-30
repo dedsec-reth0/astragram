@@ -69,6 +69,8 @@ public enum AstraVisualGifts {
         public var date: Int32
         public var received: AstraReceivedGift?
         public var meta: AstraGiftMeta = AstraGiftMeta()
+        /// The own upgraded gift still shows who gave it, when and with what words; here so that a change redraws the lists.
+        public var keepsOriginalInfo = false
 
         /// How the server names this gift on its owner's profile.
         public var ref: String {
@@ -326,7 +328,14 @@ public enum AstraVisualGifts {
     public static func entriesSignal(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id) -> Signal<[Entry], NoError> {
         return AstraVisualGifts.changedPromise.get()
         |> map { _ -> [Entry] in
-            return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId)
+            var entries = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId)
+            if peerId == accountPeerId {
+                let refs = Set(UserDefaults.standard.stringArray(forKey: AstraVisualGifts.originalInfoKey(accountPeerId)) ?? [])
+                for index in entries.indices {
+                    entries[index].keepsOriginalInfo = refs.contains(entries[index].ref)
+                }
+            }
+            return entries
         }
         |> distinctUntilChanged
     }
@@ -361,6 +370,17 @@ public enum AstraVisualGifts {
                 })
             }
         })
+    }
+
+    /// A gift bought anew is not the one of the same kind that was given away: neither its date nor its words.
+    static func forgetGone(accountPeerId: EnginePeer.Id, gift: Int64) {
+        guard !AstraVisualGifts.mine(accountPeerId: accountPeerId).contains(gift) else {
+            return
+        }
+        var dates = AstraVisualGifts.mineDates(accountPeerId: accountPeerId)
+        dates["\(gift)"] = nil
+        UserDefaults.standard.set(dates.mapValues { NSNumber(value: $0) }, forKey: AstraVisualGifts.mineDatesKey(accountPeerId))
+        AstraVisualGifts.setKeepsOriginalInfo(accountPeerId: accountPeerId, ref: "o\(gift)", keeps: false)
     }
 
     /// Takes one of the account's own gifts off its profile.
@@ -523,6 +543,20 @@ public enum AstraVisualGifts {
         return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId).compactMap { $0.received }.filter { $0.canTakeBack == true && $0.gift == gift && distance($0) <= 600 }.min(by: { distance($0) < distance($1) })
     }
 
+    /// The own gift that a gift message from `from` (nil: an anonymous giver) is about: of that kind, given at the
+    /// message's time.
+    public static func receivedGiftRef(accountPeerId: EnginePeer.Id, from: EnginePeer.Id?, gift: Int64, date: Int32) -> String? {
+        func distance(_ entry: Entry) -> Int64 {
+            return abs(Int64(entry.date) - Int64(date))
+        }
+        return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter { entry in
+            guard let received = entry.received, entry.gift == gift, distance(entry) <= 600 else {
+                return false
+            }
+            return from == nil || received.from == 0 || received.from == from?.id._internalGetInt64Value()
+        }.min(by: { distance($0) < distance($1) })?.ref
+    }
+
     /// Takes a gift someone gave this account off its profile.
     static func hideReceived(context: AccountContext, id: Int64, completion: @escaping (Bool) -> Void) {
         let accountPeerId = context.account.peerId
@@ -614,6 +648,8 @@ public enum AstraVisualGifts {
         case limit
         /// `maxPinned` gifts are pinned already.
         case pinLimit
+        /// The server answered that it cannot be done: the gift is no longer there.
+        case rejected
         case failed
     }
 
@@ -648,6 +684,8 @@ public enum AstraVisualGifts {
                     completion(.limit, nil)
                 case 409:
                     completion(.pinLimit, nil)
+                case 400:
+                    completion(.rejected, nil)
                 default:
                     completion(.failed, nil)
                 }
@@ -907,7 +945,16 @@ public enum AstraVisualGifts {
         case upgraded(AstraUniqueLook)
         /// Telegram has no unique versions of this gift.
         case notUpgradable
+        /// The account no longer has the gift.
+        case gone
+        /// Too many changes in a row.
+        case busy
         case failed
+    }
+
+    /// The newest gift not upgraded yet, among those of `known`, but for `ref`.
+    static func nextToUpgrade(_ entries: [Entry], after ref: String, known: Set<Int64>) -> Entry? {
+        return entries.filter { $0.ref != ref && $0.meta.unique == nil && known.contains($0.gift) }.max(by: { $0.date < $1.date })
     }
 
     /// Upgrades a gift to a unique one: a model, a pattern and a backdrop picked from Telegram's list for the gift, each
@@ -999,6 +1046,10 @@ public enum AstraVisualGifts {
                         meta.unique = look
                     })
                     completion(.upgraded(look))
+                } else if case .rejected = result {
+                    completion(.gone)
+                } else if case .limit = result {
+                    completion(.busy)
                 } else {
                     completion(.failed)
                 }
@@ -2026,7 +2077,37 @@ extension AstraVisualGifts {
     /// Kept in a synthetic item's collections, which no real gift has (Telegram's collection IDs are positive).
     static let marker: Int32 = Int32.min + 0x4153
 
+    private static func originalInfoKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astragram.visualGifts.originalInfo.\(accountPeerId.toInt64())"
+    }
+
+    /// The own gifts whose upgrade kept the giver's name and words ("Add sender's name" in the upgrade); this device's only.
+    static func keepsOriginalInfo(accountPeerId: EnginePeer.Id, ref: String) -> Bool {
+        return (UserDefaults.standard.stringArray(forKey: AstraVisualGifts.originalInfoKey(accountPeerId)) ?? []).contains(ref)
+    }
+
+    static func setKeepsOriginalInfo(accountPeerId: EnginePeer.Id, ref: String, keeps: Bool) {
+        let key = AstraVisualGifts.originalInfoKey(accountPeerId)
+        var refs = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != ref }
+        if keeps {
+            refs.append(ref)
+        }
+        UserDefaults.standard.set(refs, forKey: key)
+        AstraVisualGifts.changed()
+    }
+
+    /// The upgraded gift with the line Telegram shows under a gift that kept its sender.
+    private static func withOriginalInfo(_ unique: StarGift.UniqueGift, entry: Entry, fromPeer: EnginePeer?) -> StarGift.UniqueGift {
+        guard case let .peerId(ownerPeerId) = unique.owner, (UserDefaults.standard.stringArray(forKey: AstraVisualGifts.originalInfoKey(ownerPeerId)) ?? []).contains(entry.ref) else {
+            return unique
+        }
+        // A gift bought for oneself came from oneself; an unknown or anonymous giver is not named.
+        let sender = entry.received == nil ? ownerPeerId : (entry.received?.anonymous == true ? nil : fromPeer?.id)
+        return unique.withAttributes(unique.attributes + [.originalInfo(senderPeerId: sender, recipientPeerId: ownerPeerId, date: entry.date, text: entry.received?.text, entities: nil)])
+    }
+
     static func item(gift: StarGift.Gift, entry: Entry, fromPeer: EnginePeer?, unique: StarGift.UniqueGift? = nil, reference: StarGiftReference? = nil) -> ProfileGiftsContext.State.StarGift {
+        let unique = unique.map { AstraVisualGifts.withOriginalInfo($0, entry: entry, fromPeer: fromPeer) }
         return ProfileGiftsContext.State.StarGift(
             gift: unique.map { .unique($0) } ?? .generic(gift),
             reference: reference,
@@ -2037,7 +2118,8 @@ extension AstraVisualGifts {
             nameHidden: entry.received == nil || entry.received?.anonymous == true,
             savedToProfile: !entry.meta.isHidden,
             pinnedToTop: entry.meta.isPinned,
-            convertStars: nil,
+            // What Telegram gives for the gift; only for one that someone gave, and not once it is upgraded.
+            convertStars: entry.received != nil && unique == nil && gift.convertStars > 0 ? gift.convertStars : nil,
             canUpgrade: false,
             canExportDate: nil,
             upgradeStars: nil,
@@ -2188,14 +2270,45 @@ public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id
             state.count = (state.count ?? 0) + Int32(shownItems.count)
             return state
         }
-        // Pinned AstraGram gifts first (in the order they were pinned), then the owner's pinned Telegram gifts, then the
-        // other AstraGram gifts, then the rest.
+        // Pinned AstraGram gifts first (in the order they were pinned), then the owner's pinned Telegram gifts, then all
+        // the others together, by the date or the price as Telegram's are ordered.
         let pinnedEntries = entries.enumerated().filter { $0.element.meta.isPinned }.sorted(by: { ($0.element.meta.pinnedAt ?? 0) < ($1.element.meta.pinnedAt ?? 0) })
         let pinnedItems = pinnedEntries.compactMap { pair in items.first(where: { $0.date == pair.element.date && $0.pinnedToTop && AstraVisualGifts.giftId(of: $0) == pair.element.gift }) }
         let otherItems = items.filter { !$0.pinnedToTop }
+        // Only the owner's prices are known here, in TON, so gifts with one stand over those with a price in Stars.
+        let prices = peerId == context.account.peerId ? AstraOwnProfile.values(accountPeerId: peerId).giftPrices ?? [:] : [:]
+        var ownPrices: [Int64: Int64] = [:]
+        for entry in entries where entry.meta.unique != nil {
+            if let price = prices[entry.ref] {
+                // Two of a kind with one date are the same to this list: the dearer price stands for both.
+                let key = entry.gift &* 31 &+ Int64(entry.date)
+                ownPrices[key] = max(ownPrices[key] ?? 0, (Int64(1) << 40) + min(price, Int64(1) << 60))
+            }
+        }
+        let sorting = state.sorting
+        func ownKey(_ item: ProfileGiftsContext.State.StarGift) -> Int64 {
+            guard case .value = sorting else {
+                return Int64(item.date)
+            }
+            let giftId = AstraVisualGifts.giftId(of: item)
+            if case .unique = item.gift, let price = ownPrices[giftId &* 31 &+ Int64(item.date)] {
+                return price
+            }
+            return catalog[giftId]?.price ?? 0
+        }
+        func telegramKey(_ item: ProfileGiftsContext.State.StarGift) -> Int64? {
+            guard case .value = sorting else {
+                return Int64(item.date)
+            }
+            // Telegram does not say what it takes a collectible gift to be worth.
+            guard case let .generic(gift) = item.gift else {
+                return nil
+            }
+            return gift.price
+        }
         func inserted(_ list: [ProfileGiftsContext.State.StarGift], filter: ProfileGiftsContext.Filters) -> [ProfileGiftsContext.State.StarGift] {
             let pinned = list.prefix(while: { $0.pinnedToTop })
-            return pinnedItems.filter { filter.astraIncludes($0) } + Array(pinned) + otherItems.filter { filter.astraIncludes($0) } + list.dropFirst(pinned.count)
+            return pinnedItems.filter { filter.astraIncludes($0) } + Array(pinned) + astraMergedByKey(otherItems.filter { filter.astraIncludes($0) }, into: Array(list.dropFirst(pinned.count)), ownKey: ownKey, otherKey: telegramKey)
         }
         var state = state
         state.gifts = inserted(state.gifts, filter: .All)

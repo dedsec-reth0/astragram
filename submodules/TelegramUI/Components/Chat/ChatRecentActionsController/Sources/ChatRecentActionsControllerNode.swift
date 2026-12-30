@@ -789,7 +789,17 @@ final class ChatRecentActionsControllerNode: ViewControllerTracingNode {
         }, playMessageEffect: { _ in
         }, editMessageFactCheck: { _ in
         }, sendGift: { _ in
-        }, openUniqueGift: { _ in
+        }, openUniqueGift: { [weak self] slug in
+            // AstraGram: a worn AstraGram gift: the profile shows it.
+            guard let self, let peerId = AstraWornGiftSlug.peerId(slug) else {
+                return
+            }
+            let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
+                if let peer {
+                    self?.openPeer(peer: peer)
+                }
+            })
         }, openMessageFeeException: {
         }, requestMessageUpdate: { _, _, _ in   
         }, cancelInteractiveKeyboardGestures: {

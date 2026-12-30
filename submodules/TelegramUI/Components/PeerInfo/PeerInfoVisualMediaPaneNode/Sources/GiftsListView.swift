@@ -1439,7 +1439,7 @@ private func astraCustomAction(context: AccountContext, peerId: EnginePeer.Id, i
     let action = astraVisualGiftAction(context: context, peerId: peerId, item: item, push: push, open: { item in
         astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
     })
-    return action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note, price: $0.price, openPrice: $0.openPrice) }
+    return action.map { GiftViewScreen.CustomAction(title: $0.title, action: $0.action, wear: $0.wear, isWorn: $0.isWorn, setHidden: $0.setHidden, menu: $0.menu.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, menuAfterUpgrade: $0.menuAfterUpgrade.map { GiftViewScreen.CustomAction.MenuItem(title: $0.title, icon: $0.icon, isDestructive: $0.isDestructive, action: $0.action) }, upgrade: $0.upgrade, note: $0.note, price: $0.price, openPrice: $0.openPrice, variants: $0.variants, upgradeNext: $0.upgradeNext, convert: $0.convert) }
 }
 
 private func astraOpenVisualGiftScreen(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void) {
@@ -1468,12 +1468,34 @@ public func astraOpenOwnGift(context: AccountContext, ref: String, push: @escapi
 }
 
 /// AstraGram: a tap on an AstraGram gift worn beside a name opens the gift's screen. Such a gift has no page on t.me: its
-/// slug is empty. Nothing opens when this account does not know the gift.
-public func astraOpenWornGift(context: AccountContext, peerId: EnginePeer.Id, push: @escaping (ViewController) -> Void) {
+/// slug is empty. `notFound` when this account does not know the gift.
+public func astraOpenWornGift(context: AccountContext, peerId: EnginePeer.Id, push: @escaping (ViewController) -> Void, notFound: @escaping () -> Void = {}) {
     let _ = (astraWornGiftItem(context: context, peerId: peerId)
     |> deliverOnMainQueue).start(next: { item in
         if let item {
             astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
+        } else {
+            notFound()
         }
     })
+}
+
+/// AstraGram: the Money screen's collection opens as pages, as the wallet's and the profile's gifts do.
+public func astraOpenOwnGifts(context: AccountContext, items: [ProfileGiftsContext.State.StarGift], index: Int, push: @escaping (ViewController) -> Void) {
+    guard items.indices.contains(index) else {
+        return
+    }
+    let peerId = context.account.peerId
+    push(GiftViewScreen(
+        context: context,
+        subject: .profileGift(peerId, items[index]),
+        allSubjects: items.map { .profileGift(peerId, $0) },
+        index: index,
+        customActionForSubject: { subject in
+            guard case let .profileGift(_, item) = subject else {
+                return nil
+            }
+            return astraCustomAction(context: context, peerId: peerId, item: item, push: push)
+        }
+    ))
 }

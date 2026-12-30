@@ -71,12 +71,16 @@ extension ProfileSnapshot {
         if let starRating = cachedUserData?.starRating {
             level = Int(starRating.level)
         }
-        // AstraGram: the values a person made up on their own profile. Other people's need a mark, which this screen has
-        // no place for, so they are not drawn.
+        // AstraGram: the values a person made up on their own profile. Of other people's this screen draws those it can
+        // mark: the check mark (its own colour) and the level.
         let astraOwnValues = isMyProfile ? AstraOwnProfile.values(accountPeerId: context.account.peerId) : nil
-        if let rating = astraOwnValues?.rating {
+        var astraMarksLevel = false
+        let isOwnAccount = user.id == context.account.peerId
+        if let rating = isOwnAccount ? astraOwnValues?.rating : AstraOwnProfile.rating(peerId: user.id, accountPeerId: context.account.peerId) {
             level = Int(rating)
+            astraMarksLevel = AstraOwnProfile.showsMark(isOwn: isOwnAccount)
         }
+        let astraDrawn = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId)
 
         var emojiStatusFileId: Int64?
         var look: ProfileLook = .standard
@@ -261,6 +265,17 @@ extension ProfileSnapshot {
         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
         self.emojiStatusFileId = badges.emojiStatusFileId
         self.verificationIconFileId = badges.verificationIconFileId
+        self.astraMarksLevel = astraMarksLevel
+        self.astraCheck = profileAstraCheck(
+            isChecked: astraDrawn.isChecked,
+            style: astraDrawn.checkStyle,
+            isOwn: isOwnAccount,
+            isMyProfile: isMyProfile,
+            isVerified: peer.isVerified,
+            isFake: peer.isFake,
+            isScam: peer.isScam,
+            verificationIconFileId: peer.verificationIconFileId
+        )
         if let botInfo = user.botInfo {
             self.bot = ProfileBotSnapshot(data: data, botInfo: botInfo, cachedUserData: cachedUserData, context: context)
             self.moreMenu.bot = ProfileBotMenuFacts(

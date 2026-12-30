@@ -98,6 +98,9 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(self.rows(f, in: .payment), [.premium, .stars(showsBalance: true), .ton, .business, .sendGift])
         f.tonValue = 0
         XCTAssertFalse(self.rows(f, in: .payment).contains(.ton))
+        // AstraGram: a balance of its own keeps the row at zero too.
+        f.tonShowsZero = true
+        XCTAssertTrue(self.rows(f, in: .payment).contains(.ton))
     }
 
     func testPassportOnlyWithValues() {
@@ -107,18 +110,12 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(self.rows(f, in: .extra), [.passport])
     }
 
-    func testAccountLimitThreeOrFourWithPremiumTestsNotCounted() {
+    func testNoAccountLimitTestsNotCounted() {
         let free = SettingsAccountKind(isPremium: false, isTest: false)
-        let premium = SettingsAccountKind(isPremium: true, isTest: false)
         let test = SettingsAccountKind(isPremium: true, isTest: true)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free]).reached, false)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free, free]).reached, true)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free, free]).count, 3)
-        XCTAssertEqual(settingsAddAccountLimit(current: premium, others: [free, free]).reached, false)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [premium, free]).reached, false)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free, test, test]).reached, false)
-        // A test current account does not raise the limit.
-        XCTAssertEqual(settingsAddAccountLimit(current: SettingsAccountKind(isPremium: true, isTest: true), others: [free, free]).reached, true)
+        XCTAssertFalse(settingsAddAccountLimit(current: free, others: Array(repeating: free, count: 20)).reached)
+        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free, free, test]).count, 3)
+        XCTAssertTrue(settingsAddAccountLimit(current: free, others: Array(repeating: free, count: 999)).reached)
     }
 
     func testTabBadgeAttentionOnlyForWarningsPhoneAndPassword() {

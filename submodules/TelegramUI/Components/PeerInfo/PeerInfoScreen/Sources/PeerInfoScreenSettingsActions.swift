@@ -311,9 +311,9 @@ extension PeerInfoScreenNode {
             }
         case .wallet:
             guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {
-                // AstraGram: the visual wallet's row opens its card.
-                if let balance = AstraOwnProfile.values(accountPeerId: self.context.account.peerId).wallet, let peer = self.data?.peer {
-                    self.astraOpenOwnVisualWallet(balance: balance, peer: peer, sourceView: nil)
+                // AstraGram: the row opens Money at once, as Telegram's opens the wallet.
+                if AstraOwnProfile.values(accountPeerId: self.context.account.peerId).wallet != nil {
+                    push(astraMoneyController(context: self.context))
                     return
                 }
                 // `wallet_available` can be stale (the `updateConfig` that turns it on is not replayed to an app that

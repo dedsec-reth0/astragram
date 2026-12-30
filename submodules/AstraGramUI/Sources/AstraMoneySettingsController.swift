@@ -9,11 +9,13 @@ import ItemListUI
 
 private final class AstraMoneySettingsArguments {
     let openQrCode: () -> Void
+    let openHelp: () -> Void
     let openStarsHistory: () -> Void
     let openOwnValues: () -> Void
 
-    init(openQrCode: @escaping () -> Void, openStarsHistory: @escaping () -> Void, openOwnValues: @escaping () -> Void) {
+    init(openQrCode: @escaping () -> Void, openHelp: @escaping () -> Void, openStarsHistory: @escaping () -> Void, openOwnValues: @escaping () -> Void) {
         self.openQrCode = openQrCode
+        self.openHelp = openHelp
         self.openStarsHistory = openStarsHistory
         self.openOwnValues = openOwnValues
     }
@@ -24,12 +26,13 @@ private enum AstraMoneySettingsEntry: ItemListNodeEntry {
     case qrCodeInfo(text: String)
     case starsHistory(title: String)
     case ownValues(title: String)
+    case help(title: String)
 
     var section: ItemListSectionId {
         switch self {
         case .qrCode, .qrCodeInfo:
             return 0
-        case .starsHistory, .ownValues:
+        case .starsHistory, .ownValues, .help:
             return 1
         }
     }
@@ -44,6 +47,8 @@ private enum AstraMoneySettingsEntry: ItemListNodeEntry {
             return 2
         case .ownValues:
             return 3
+        case .help:
+            return 4
         }
     }
 
@@ -65,6 +70,8 @@ private enum AstraMoneySettingsEntry: ItemListNodeEntry {
             return row(title, icon: PresentationResourcesSettings.stars, action: arguments.openStarsHistory)
         case let .ownValues(title):
             return row(title, icon: PresentationResourcesSettings.premiumGift, action: arguments.openOwnValues)
+        case let .help(title):
+            return row(title, icon: PresentationResourcesSettings.support, action: arguments.openHelp)
         }
     }
 }
@@ -86,6 +93,8 @@ func astraMoneySettingsController(context: AccountContext) -> ViewController {
     var pushImpl: ((ViewController) -> Void)?
     let arguments = AstraMoneySettingsArguments(openQrCode: {
         astraOpenOwnQrCode(context: context)
+    }, openHelp: {
+        astraShowGramHelp(context: context)
     }, openStarsHistory: {
         pushImpl?(astraStarsHistoryController(context: context))
     }, openOwnValues: {
@@ -99,7 +108,8 @@ func astraMoneySettingsController(context: AccountContext) -> ViewController {
             .qrCode(title: strings.moneyQrCode),
             .qrCodeInfo(text: strings.moneyQrCodeText),
             .starsHistory(title: strings.starsHistory),
-            .ownValues(title: strings.ownProfileTitle)
+            .ownValues(title: strings.ownProfileTitle),
+            .help(title: strings.moneyHelp)
         ]
         let listPresentationData = ItemListPresentationData(presentationData)
         let controllerState = ItemListControllerState(presentationData: listPresentationData, title: .text(presentationData.strings.Settings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))

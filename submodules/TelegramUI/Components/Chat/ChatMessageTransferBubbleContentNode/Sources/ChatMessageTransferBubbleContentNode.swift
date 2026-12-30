@@ -2405,9 +2405,22 @@ private func astraTransferServiceMessageString(
         maxDecimalPositions: 3,
         formatString: strings.Currency_Grams
     )
-    let peerName = (message.enginePeers[message.id.peerId] ?? message.author)?.compactDisplayTitle ?? ""
-    let text = AstraGramTransfer.serviceText(amount: amountText, isIncoming: isIncoming, peerName: peerName, isRussian: strings.baseLanguageCode.astraUsesRussianTexts)
-    return NSAttributedString(string: text, font: Font.regular(13.0), textColor: serviceMessageColorComponents(theme: presentationData.0, wallpaper: presentationData.1).primaryText)
+    let conversationPeer = message.enginePeers[message.id.peerId] ?? message.author
+    let peerName = conversationPeer?.compactDisplayTitle ?? ""
+    // The name is put in afterwards, as only then its place is known: it opens the profile, like in Telegram's line.
+    let placeholder = "\u{FFFC}"
+    let text = AstraGramTransfer.serviceText(amount: amountText, isIncoming: isIncoming, peerName: placeholder, isRussian: strings.baseLanguageCode.astraUsesRussianTexts)
+    let textColor = serviceMessageColorComponents(theme: presentationData.0, wallpaper: presentationData.1).primaryText
+    let result = NSMutableAttributedString(string: text, font: Font.regular(13.0), textColor: textColor)
+    let nameRange = (text as NSString).range(of: placeholder)
+    if nameRange.location != NSNotFound {
+        let name = NSMutableAttributedString(string: peerName, font: Font.semibold(13.0), textColor: textColor)
+        if let peerId = conversationPeer?.id {
+            name.addAttribute(NSAttributedString.Key(rawValue: TelegramTextAttributes.PeerMention), value: TelegramPeerMention(peerId: peerId, mention: ""), range: NSRange(location: 0, length: name.length))
+        }
+        result.replaceCharacters(in: nameRange, with: name)
+    }
+    return result
 }
 
 private func walletTransferServiceMessageString(
