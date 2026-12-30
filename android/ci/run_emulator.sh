@@ -12,7 +12,7 @@ adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell cmd locale set-app-locales org.astragram.messenger --locales ru-RU 2>/dev/null
 python3 android/ci/drive.py
 CODE=$?
-adb logcat -d > /tmp/logcat.txt
+timeout 90 adb logcat -d > /tmp/logcat.txt
 grep -E 'FATAL EXCEPTION|AndroidRuntime|AstraGram|tombstoned|F DEBUG' -A3 /tmp/logcat.txt | head -400 > /tmp/shots/crashes.txt
 grep -A30 'FATAL EXCEPTION' /tmp/logcat.txt | head -90
 exit $CODE
