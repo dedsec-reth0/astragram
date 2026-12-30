@@ -673,8 +673,8 @@ async function handleBadge(request, env) {
 // Apps older than the gate never ask: for them the server's own part stops (closedTo) and closed_notice.py tells the people.
 const APP_CLOSE_WORD = 'ЗАКРЫТЬ';
 const APP_CLOSED_TEXT = {
-  ru: 'AstraGram закрыт. Ваш аккаунт и переписка на месте: войдите в обычный Telegram.',
-  en: 'AstraGram is closed. Your account and chats are safe: sign in to the regular Telegram app.',
+  ru: 'Ваш аккаунт и переписка на месте: войдите в обычный Telegram.',
+  en: 'Your account and chats are safe: sign in to the regular Telegram app.',
 };
 const APP_CLOSED_URL = 'https://t.me/astragram_news';
 const APP_CLOSED_RENEWALS = 86400;   // renewals of Plus go on this long, so a closing taken back at once stops none
