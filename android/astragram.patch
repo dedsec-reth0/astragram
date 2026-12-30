@@ -1859,6 +1859,37 @@ index 6295e10..ec9cb99 100644
          if (fragment == null || checkTransitionAnimation() || delegate != null && check && !delegate.needPresentFragment(this, params) || !fragment.onFragmentCreate()) {
              return false;
          }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java
+index 173d8c0..f9789b3 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java
+@@ -499,7 +499,7 @@ public class ActionBarMenuItem extends FrameLayout {
+         if (subMenuFactory != null) {
+             popupLayout.setBackground(subMenuFactory.create(popupLayout, true)
+                     .setColorProvider(subMenuProvider)
+-                    .setRadius(dp(12))
++                    .setRadius(org.astragram.AstraIOS.menuRadius())
+                     .setPadding(dp(8)));
+         }
+ 
+@@ -839,7 +839,7 @@ public class ActionBarMenuItem extends FrameLayout {
+         if (popupLayout != null && subMenuFactory != null) {
+             popupLayout.setBackground(subMenuFactory.create(popupLayout, true)
+                     .setColorProvider(subMenuProvider)
+-                    .setRadius(dp(12))
++                    .setRadius(org.astragram.AstraIOS.menuRadius())
+                     .setPadding(dp(8)));
+         }
+     }
+@@ -988,7 +988,7 @@ public class ActionBarMenuItem extends FrameLayout {
+                 if (subMenuFactory != null) {
+                     frameLayout.setBackground(subMenuFactory.create(popupLayout, true)
+                         .setColorProvider(subMenuProvider)
+-                        .setRadius(dp(12))
++                        .setRadius(org.astragram.AstraIOS.menuRadius())
+                         .setPadding(dp(8))
+                         .setHasPadding(true));
+                 } else {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java
 index b254770..b40ccd3 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java
@@ -2919,6 +2950,68 @@ index 347185a..8233f0f 100644
              ((MarginLayoutParams)textView.getLayoutParams()).rightMargin = LocaleController.isRTL ? padding: 70;
          }
          imageView.setVisibility(VISIBLE);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java
+index 2fe8fb3..28b299a 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java
+@@ -161,6 +161,21 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
+             addView(rightValueTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT, horizPadding, 33 - 1, horizPadding, 10 - 6));
+         }
+ 
++        if (org.astragram.AstraIOS.on()) { // iPhone: the name of the field above its value
++            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
++            valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++            rightValueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++            for (View label : new View[] {valueTextView, rightValueTextView}) {
++                final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) label.getLayoutParams();
++                lp.gravity = Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
++                lp.topMargin = dp(8);
++                lp.bottomMargin = 0;
++            }
++            final MarginLayoutParams lp = (MarginLayoutParams) textView.getLayoutParams();
++            lp.topMargin = dp(27);
++            lp.bottomMargin = textMultiline ? dp(4) : 0;
++        }
++
+         updateColors();
+ 
+         imageView = new ImageView(context);
+@@ -193,8 +208,19 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
+         );
+     }
+ 
++    /** Phone numbers and usernames are links on the iPhone. */
++    private void iosColors() {
++        if (org.astragram.AstraIOS.on()) {
++            final CharSequence text = textView.getText();
++            final char first = TextUtils.isEmpty(text) ? 0 : text.charAt(0);
++            textView.setTextColor(first == '@' || first == '+' ? processColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider)) : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
++            valueTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
++        }
++    }
++
+     public void setTextAndValue(CharSequence text, CharSequence value, boolean divider) {
+         textView.setText(text);
++        iosColors();
+         valueTextView.setText(value);
+         rightValueTextView.setVisibility(View.GONE);
+         needDivider = divider;
+@@ -203,6 +229,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
+ 
+     public void setTextAndValue(CharSequence text, CharSequence value, CharSequence value2, boolean divider) {
+         textView.setText(text);
++        iosColors();
+         valueTextView.setText(value);
+         rightValueTextView.setVisibility(View.VISIBLE);
+         rightValueTextView.setText(value2);
+@@ -300,6 +327,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
+         valueTextView.setLinkTextColor(processColor(Theme.getColor(Theme.key_chat_messageLinkIn, resourcesProvider)));
+         valueTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider));
+         rightValueTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider));
++        iosColors();
+         valueTextView.invalidate();
+     }
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextSettingsCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextSettingsCell.java
 index 2f40038..6dfe363 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextSettingsCell.java
@@ -3025,7 +3118,7 @@ index 9a471b5..24e4e41 100644
          }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d..290ab88 100644
+index 64cc01d..7c860ba 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -1559,6 +1559,81 @@ public class ChatActivity extends BaseFragment implements
@@ -3396,7 +3489,61 @@ index 64cc01d..290ab88 100644
                  }
                  if (docid != null) {
                      AnimatedEmojiSpan span = new AnimatedEmojiSpan(docid, emojiStatusSpamHint.getPaint().getFontMetricsInt());
-@@ -34279,6 +34435,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -32735,7 +32891,7 @@ public class ChatActivity extends BaseFragment implements
+ 
+             popupLayout.setBackground(scrimBlur3Factory.create(popupLayout, true)
+                 .setColorProvider(BlurredBackgroundProviderImpl.messageMenuBackground(resourceProvider))
+-                .setRadius(dp(12))
++                .setRadius(org.astragram.AstraIOS.menuRadius())
+                 .setPadding(dp(8)));
+ 
+             boolean addGap = false;
+@@ -34087,9 +34243,22 @@ public class ChatActivity extends BaseFragment implements
+             } else {
+                 popupY = inBubbleMode ? 0 : AndroidUtilities.statusBarHeight;
+             }
++            if (org.astragram.AstraIOS.on() && !isInsideContainer && !AndroidUtilities.isTablet() && height < totalHeight && v instanceof ChatMessageCell && ((ChatMessageCell) v).getCurrentMessagesGroup() == null) {
++                // iPhone: the menu stands at the message, on its side, and doesn't cover it
++                final ChatMessageCell cell = (ChatMessageCell) v;
++                final int menuWidth = scrimPopupContainerLayout.getMeasuredWidth(), menuHeight = scrimPopupContainerLayout.getMeasuredHeight();
++                final int menuX = message.isOutOwner() ? cell.getBackgroundDrawableRight() - menuWidth + dp(2) : cell.getBackgroundDrawableLeft();
++                popupX = Utilities.clamp(menuX, chatListView.getMeasuredWidth() - dp(2) - menuWidth, dp(2));
++                final int cellTop = (int) (chatListView.getY() + v.getTop() + cell.getPaddingTop()), cellBottom = (int) (chatListView.getY() + v.getBottom());
++                if (cellBottom + menuHeight <= totalHeight - dp(20)) {
++                    popupY = cellBottom;
++                } else if (cellTop - menuHeight >= AndroidUtilities.statusBarHeight) {
++                    popupY = cellTop - menuHeight;
++                }
++            }
+             final int finalPopupX = scrimPopupX = popupX;
+             final int finalPopupY = scrimPopupY = popupY;
+-            scrimPopupContainerLayout.setMaxHeight(maxY + height - popupY);
++            scrimPopupContainerLayout.setMaxHeight(Math.max(maxY + height - popupY, scrimPopupContainerLayout.getMeasuredHeight()));
+             ReactionsContainerLayout finalReactionsLayout = reactionsLayout;
+             Runnable showMenu = () -> {
+                 if (scrimPopupWindow == null || fragmentView == null || scrimPopupWindow.isShowing() || !AndroidUtilities.isActivityRunning(getParentActivity())) {
+@@ -34108,6 +34277,9 @@ public class ChatActivity extends BaseFragment implements
+                     }
+                 }, 420);
+             };
++            if (org.astragram.AstraIOS.on()) { // the chat blurs behind the message; taken before the menu is over it
++                dimBehindView(v, true, true);
++            }
+             if (waitForLangDetection.get()) {
+                 onLangDetectionDone.set(showMenu);
+             } else {
+@@ -34115,7 +34287,9 @@ public class ChatActivity extends BaseFragment implements
+             }
+             chatListView.stopScroll();
+             chatLayoutManager.setCanScrollVertically(false);
+-            dimBehindView(v, true);
++            if (!org.astragram.AstraIOS.on()) {
++                dimBehindView(v, true);
++            }
+             hideHints(false);
+             if (topUndoView != null) {
+                 topUndoView.hide(true, 1);
+@@ -34279,6 +34453,9 @@ public class ChatActivity extends BaseFragment implements
                  } else if (chatMode != MODE_SUGGESTIONS && (currentUser == null || currentUser.self || currentUser.deleted || userBlocked)) {
                      emptyMessage = LocaleController.getString(R.string.NoMessages);
                  }
@@ -3406,7 +3553,7 @@ index 64cc01d..290ab88 100644
                  if (emptyMessage == null) {
                      greetingsViewContainer = new ChatGreetingsView(getContext(), currentUser, currentAccount, preloadedGreetingsSticker, themeDelegate) {
                          @Override
-@@ -34888,7 +35047,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -34888,7 +35065,7 @@ public class ChatActivity extends BaseFragment implements
          if (!TextUtils.isEmpty(restrictionReason)) {
              str.append(restrictionReason);
          } else if (messageObject.caption != null) {
@@ -3415,7 +3562,7 @@ index 64cc01d..290ab88 100644
          } else {
              str.append(messageObject.messageText);
          }
-@@ -34991,6 +35150,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -34991,6 +35168,12 @@ public class ChatActivity extends BaseFragment implements
          if (selectedObject == null || getParentActivity() == null) {
              return;
          }
@@ -3428,7 +3575,7 @@ index 64cc01d..290ab88 100644
          boolean preserveDim = false;
          switch (option) {
              case OPTION_RETRY: {
-@@ -35484,6 +35649,10 @@ public class ChatActivity extends BaseFragment implements
+@@ -35484,6 +35667,10 @@ public class ChatActivity extends BaseFragment implements
                  break;
              }
              case OPTION_GIFT: {
@@ -3439,7 +3586,7 @@ index 64cc01d..290ab88 100644
                  showDialog(new GiftSheet(getContext(), currentAccount, getDialogId(), null, null));
                  break;
              }
-@@ -35498,6 +35667,10 @@ public class ChatActivity extends BaseFragment implements
+@@ -35498,6 +35685,10 @@ public class ChatActivity extends BaseFragment implements
                  }
                  final long dialogId = selectedObject.getDialogId();
                  final TLRPC.User user = getMessagesController().getUser(dialogId);
@@ -3450,7 +3597,7 @@ index 64cc01d..290ab88 100644
                  if (user != null) {
                      presentFragment(new WalletSendEnterAmount(user).setAllowOpenChat());
                  }
-@@ -38796,6 +38969,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -38796,6 +38987,9 @@ public class ChatActivity extends BaseFragment implements
          @Override
          public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
              View view = null;
@@ -3460,7 +3607,7 @@ index 64cc01d..290ab88 100644
              if (viewType == 0) {
                  view = new ChatMessageCell(mContext, currentAccount, true, sharedResources, themeDelegate);
                  ChatMessageCell chatMessageCell = (ChatMessageCell) view;
-@@ -39270,6 +39446,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -39270,6 +39464,9 @@ public class ChatActivity extends BaseFragment implements
                      final ChatMessageCell messageCell = (ChatMessageCell) view;
                      MessageObject.GroupedMessages groupedMessages = getValidGroupedMessage(message);
                      messageCell.isChat = currentChat != null || UserObject.isUserSelf(currentUser) || UserObject.isReplyUser(currentUser) || (chatMode == MODE_SEARCH);
@@ -3470,7 +3617,7 @@ index 64cc01d..290ab88 100644
                      messageCell.setSponsoredMessageVisible(true, false);
                      messageCell.isBotForum = UserObject.isBotForum(currentUser);
                      messageCell.isReportChat = isReport();
-@@ -39815,7 +39994,11 @@ public class ChatActivity extends BaseFragment implements
+@@ -39815,7 +40012,11 @@ public class ChatActivity extends BaseFragment implements
                  } else {
                      messages = ChatActivity.this.messages;
                  }
@@ -3483,7 +3630,7 @@ index 64cc01d..290ab88 100644
              } else if (position == botInfoRow) {
                  return 3;
              } else if (position == userInfoRow) {
-@@ -41366,6 +41549,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -41366,6 +41567,9 @@ public class ChatActivity extends BaseFragment implements
              if (cell == null) {
                  return;
              }
@@ -3493,7 +3640,7 @@ index 64cc01d..290ab88 100644
              if (!TextUtils.isEmpty(giftSlug)) {
                  Browser.openUrl(getContext(), "https://" + getMessagesController().linkPrefix + "/nft/" + giftSlug);
                  return;
-@@ -43265,7 +43451,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -43265,7 +43469,7 @@ public class ChatActivity extends BaseFragment implements
  
                  if (message.isStakeableDice()) {
                      getMessagesController().loadStakeDiceInfo(available -> {
@@ -3502,7 +3649,7 @@ index 64cc01d..290ab88 100644
                              StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), stake -> {
                                  if (checkSlowModeAlert()) {
                                      SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.getDiceEmoji(), dialog_id, replyingMessageObject, getThreadMessage(), null, false, null, null, null, true, 0, 0, null, false);
-@@ -44738,6 +44924,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -44738,6 +44942,12 @@ public class ChatActivity extends BaseFragment implements
          ChatThemeController chatThemeController = ChatThemeController.getInstance(currentAccount);
          chatThemeController.setDialogTheme(dialog_id, theme, false);
  
@@ -3515,7 +3662,7 @@ index 64cc01d..290ab88 100644
          if (theme instanceof TLRPC.TL_chatThemeUniqueGift) {
              chatThemeController.putThemeIfNeeded(theme);
              EmojiThemes theme1 = chatThemeController.getTheme(key);
-@@ -44758,7 +44950,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -44758,7 +44968,7 @@ public class ChatActivity extends BaseFragment implements
              });
          }
          TLRPC.WallPaper wallPaper = chatThemeController.getDialogWallpaper(dialog_id);
@@ -3524,7 +3671,7 @@ index 64cc01d..290ab88 100644
      }
  
      @Override
-@@ -47859,7 +48051,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47859,7 +48069,7 @@ public class ChatActivity extends BaseFragment implements
              }
          }
  
@@ -3533,7 +3680,7 @@ index 64cc01d..290ab88 100644
                  selectedObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
                  && selectedObject.getDialogId() > 0
                  && getMessagesController().getUser(selectedObject.getDialogId()) != null) {
-@@ -47882,6 +48074,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47882,6 +48092,7 @@ public class ChatActivity extends BaseFragment implements
              options.add(OPTION_WELCOME_REVERT);
              icons.add(R.drawable.outline_revert_24);
          }
@@ -4219,6 +4366,37 @@ index 684dd99..2c2086d 100644
                      layout.titleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("ThemeAlsoDisabledForHint", R.string.ThemeAlsoDisabledForHint, user.first_name)));
                  } else {
                      layout.titleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("ThemeAlsoAppliedForHint", R.string.ThemeAlsoAppliedForHint, user.first_name)));
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ItemOptions.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ItemOptions.java
+index 7bb995b..d658158 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ItemOptions.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ItemOptions.java
+@@ -1395,7 +1395,7 @@ public class ItemOptions {
+                 .setColorProvider(colorProvider)
+                 .setPadding(dp(8))
+                 .setHasPadding(true)
+-                .setRadius(dp(12)));
++                .setRadius(org.astragram.AstraIOS.menuRadius()));
+         }
+         return this;
+     }
+@@ -1405,7 +1405,7 @@ public class ItemOptions {
+         if (layout instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) {
+             layout.setBackground(
+                 new BlurringShader.StoryBlurDrawer(blurManager, layout, BlurringShader.StoryBlurDrawer.BLUR_TYPE_MENU_BACKGROUND)
+-                    .makeDrawable(offsetX + ox + layout.getX(), offsetY + oy + layout.getY(), baseDrawable, dp(12))
++                    .makeDrawable(offsetX + ox + layout.getX(), offsetY + oy + layout.getY(), baseDrawable, org.astragram.AstraIOS.menuRadius())
+             );
+         } else {
+             for (int i = 0; i < layout.getChildCount(); ++i) {
+@@ -1413,7 +1413,7 @@ public class ItemOptions {
+                 if (child instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) {
+                     child.setBackground(
+                         new BlurringShader.StoryBlurDrawer(blurManager, child, BlurringShader.StoryBlurDrawer.BLUR_TYPE_MENU_BACKGROUND)
+-                            .makeDrawable(offsetX + ox + layout.getX() + child.getX(), offsetY + oy + layout.getY() + child.getY(), baseDrawable, dp(12))
++                            .makeDrawable(offsetX + ox + layout.getX() + child.getX(), offsetY + oy + layout.getY() + child.getY(), baseDrawable, org.astragram.AstraIOS.menuRadius())
+                     );
+                 }
+             }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/MentionsContainerView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/MentionsContainerView.java
 index c47e364..55fa6ac 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/MentionsContainerView.java
@@ -7195,7 +7373,7 @@ index 1382ff0..3b25203 100644
              AndroidUtilities.logFlagSecure();
          }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index 6c90195..fe9b6b4 100644
+index 6c90195..bc66a91 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 @@ -528,12 +528,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
@@ -7216,19 +7394,53 @@ index 6c90195..fe9b6b4 100644
          }
          subtitleView.setText(sb);
  
-@@ -794,6 +795,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -713,6 +714,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+     }
+ 
+     private ArrayList<Integer> accountNumbers = new ArrayList<>();
++    private static void iosRow(ArrayList<UItem> items, int id, IconBackgroundColors color, int icon, CharSequence title, CharSequence value) {
++        items.add(SettingCell.Factory.of(id, color.top, color.bottom, icon, title, null, value));
++    }
++
+     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+         if (searchItem.isSearchFieldVisible2()) {
+             items.add(UItem.asSpace(ActionBar.getCurrentActionBarHeight()));
+@@ -794,6 +799,25 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              items.add(UItem.asShadow(null));
          }
  
-+        if (org.astragram.AstraIOS.on()) {
-+            items.add(SettingCell.Factory.of(7301, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.settings_account, getString(R.string.MyProfile)));
-+        }
++        if (org.astragram.AstraIOS.on()) { // the order of the iPhone's settings, rows of one line
++            iosRow(items, 7301, IconBackgroundColors.RED, R.drawable.settings_account, getString(R.string.MyProfile), null);
++            iosRow(items, 1, IconBackgroundColors.BLUE, R.drawable.settings_account, getString(R.string.SettingsAccount), null);
++            items.add(UItem.asShadow(null));
++            iosRow(items, 7302, IconBackgroundColors.BLUE, R.drawable.msg_saved, getString(R.string.SavedMessages), null);
++            iosRow(items, 7303, IconBackgroundColors.GREEN, R.drawable.settings_calls, getString(R.string.Calls), null);
++            iosRow(items, 8, IconBackgroundColors.ORANGE, R.drawable.settings_devices, getString(R.string.SettingsDevices), null);
++            iosRow(items, 7, IconBackgroundColors.CYAN, R.drawable.settings_folders, getString(R.string.SettingsFolders), null);
++            items.add(UItem.asShadow(null));
++            items.add(SettingCell.Factory.of(7300, 0xFF7B5CFF, 0xFF4B2FD6, R.drawable.msg_stories_stealth, "AstraGram"));
++            iosRow(items, 5, IconBackgroundColors.RED, R.drawable.settings_sounds, getString(R.string.SettingsNotifications), null);
++            iosRow(items, 3, IconBackgroundColors.GRAY, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), null);
++            iosRow(items, 6, IconBackgroundColors.GREEN, R.drawable.settings_data, getString(R.string.SettingsData), null);
++            iosRow(items, 2, IconBackgroundColors.CYAN, R.drawable.settings_chat, getString(R.string.SettingsChat), null);
++            iosRow(items, 9, IconBackgroundColors.ORANGE_DEEP, R.drawable.settings_power, getString(R.string.SettingsPowerSaving), null);
++            iosRow(items, 10, IconBackgroundColors.PURPLE, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName());
++        } else {
 +        items.add(SettingCell.Factory.of(7300, 0xFF7B5CFF, 0xFF4B2FD6, R.drawable.msg_stories_stealth, "AstraGram", org.astragram.AstraStrings.t("Призрак, удалённые, оформление, плагины", "Ghost mode, deleted messages, looks, plugins")));
 +        items.add(UItem.asShadow(null));
          items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));
          items.add(SettingCell.Factory.of(2, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_chat, getString(R.string.SettingsChat), getString(R.string.SettingsChatInfo)));
          items.add(SettingCell.Factory.of(3, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), getString(R.string.SettingsPrivacySecurityInfo)));
-@@ -868,6 +874,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -804,6 +828,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         items.add(SettingCell.Factory.of(9, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.settings_power, getString(R.string.SettingsPowerSaving), getString(R.string.SettingsPowerSavingInfo)));
+         items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));
+ 
++        }
++
+         items.add(UItem.asShadow(null));
+         if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
+             final GramWallet wallet = GramWallet.getInstance(currentAccount);
+@@ -868,6 +894,25 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      }
  
      private void onClick(UItem item, View view, int position, float x, float y) {
@@ -7239,6 +7451,14 @@ index 6c90195..fe9b6b4 100644
 +            presentFragment(new ProfileActivity(args));
 +            return;
 +        }
++        if (item.id == 7302) {
++            presentFragment(ChatActivity.of(getUserConfig().getClientUserId()));
++            return;
++        }
++        if (item.id == 7303) {
++            presentFragment(new CallLogActivity());
++            return;
++        }
 +        if (item.id == 7300) {
 +            org.astragram.AstraScreens.openSettings(this);
 +            return;
@@ -7246,7 +7466,7 @@ index 6c90195..fe9b6b4 100644
          if (item.object instanceof TLRPC.TL_attachMenuBot) {
              TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
              if (attachMenuBot.inactive || attachMenuBot.side_menu_disclaimer_needed) {
-@@ -1257,6 +1274,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1257,6 +1302,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      public static class SettingCell extends LinearLayout implements Theme.Colorable {
  
          private final Theme.ResourcesProvider resourcesProvider;
@@ -7254,7 +7474,7 @@ index 6c90195..fe9b6b4 100644
          private final Background iconBackground;
          private final FrameLayout iconLayout;
          private final ImageView iconView;
-@@ -1289,7 +1307,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1289,7 +1335,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              textLayout.setOrientation(VERTICAL);
  
              titleView = new TextView(context);
@@ -7263,7 +7483,7 @@ index 6c90195..fe9b6b4 100644
              textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0));
  
              subtitleView = new TextView(context);
-@@ -1297,7 +1315,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1297,7 +1343,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
  
              valueView = new TextView(context);
@@ -7272,7 +7492,7 @@ index 6c90195..fe9b6b4 100644
              if (LocaleController.isRTL) {
                  addView(valueView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
                  addView(textLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, 20, 0, mini ? 12 : 18, 0));
-@@ -1314,7 +1332,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1314,7 +1360,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          public void updateColors() {
              titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
              subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
@@ -7284,7 +7504,7 @@ index 6c90195..fe9b6b4 100644
              iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
          }
          @Override
-@@ -1324,6 +1345,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1324,6 +1373,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              colors.add(Theme.key_windowBackgroundWhiteBlueText);
          }
  
@@ -7299,7 +7519,7 @@ index 6c90195..fe9b6b4 100644
          private boolean twoLines;
  
          public void set(
-@@ -1355,7 +1384,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1355,7 +1412,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
              super.onMeasure(
                  MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
@@ -7308,7 +7528,7 @@ index 6c90195..fe9b6b4 100644
              );
          }
  
-@@ -1757,6 +1786,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1757,6 +1814,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          return getBaseSimpleGlass().getFrostedGlassSource();
      }
  

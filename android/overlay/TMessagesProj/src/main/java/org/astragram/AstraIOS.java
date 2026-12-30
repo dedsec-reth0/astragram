@@ -257,6 +257,11 @@ public class AstraIOS {
         from.setStrokeCap(cap);
     }
 
+    /** The corners of a menu. */
+    public static int menuRadius() {
+        return dp(on() ? 24 : 12);
+    }
+
     public static int tabSelector() {
         return Theme.isCurrentThemeDark() ? 0x1fffffff : 0x12000000;
     }
