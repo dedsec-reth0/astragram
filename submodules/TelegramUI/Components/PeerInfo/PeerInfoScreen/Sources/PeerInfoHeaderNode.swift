@@ -317,6 +317,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     var displayStatusPremiumIntro: (() -> Void)?
     var displayUniqueGiftInfo: ((UIView, String) -> Void)?
     var openUniqueGift: ((UIView, String) -> Void)?
+    /// AstraGram: a gift of AstraGram's by the avatar opens as from the gifts' list.
+    var astraOpenGift: ((ProfileGiftsContext.State.StarGift) -> Void)?
     
     var navigateToForum: (() -> Void)?
     
@@ -2968,10 +2970,16 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     sideInsets: sideInsets,
                     bottomHeight: !buttonKeys.isEmpty ? 81.0 : 30.0,
                     action: { [weak self] gift in
-                        guard let self, case let .unique(gift) = gift.gift else {
+                        guard let self else {
                             return
                         }
-                        // An AstraGram gift has no page of its own.
+                        if gift.astraIsVisual {
+                            self.astraOpenGift?(gift)
+                            return
+                        }
+                        guard case let .unique(gift) = gift.gift else {
+                            return
+                        }
                         if !gift.slug.isEmpty {
                             self.openUniqueGift?(self.view, gift.slug)
                         }

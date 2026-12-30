@@ -9,7 +9,7 @@ final class AstraGramTransferTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        for id: Int64 in 987654401 ... 987654404 {
+        for id: Int64 in 987654401 ... 987654405 {
             UserDefaults.standard.removeObject(forKey: "astragram.gramTransfers.\(self.peer(id).toInt64())")
             UserDefaults.standard.removeObject(forKey: "astragram.ownProfile.\(self.peer(id).toInt64())")
         }
@@ -31,6 +31,51 @@ final class AstraGramTransferTests: XCTestCase {
         }
         XCTAssertNil(AstraGramTransfer.reference(in: "Hello"))
         XCTAssertNil(AstraGramTransfer.reference(in: ""))
+    }
+
+    /// A comment goes under the words that say what this is, and never breaks what the message carries.
+    func testTextCarriesAComment() {
+        for isRussian in [true, false] {
+            let plain = AstraGramTransfer.text(id: 42, amount: 5, isRussian: isRussian)
+            XCTAssertEqual(AstraGramTransfer.text(id: 42, amount: 5, comment: nil, isRussian: isRussian), plain)
+            XCTAssertEqual(AstraGramTransfer.text(id: 42, amount: 5, comment: " \n ", isRussian: isRussian), plain)
+            XCTAssertNil(AstraGramTransfer.commentText(in: plain))
+            let text = AstraGramTransfer.text(id: 42, amount: 5, comment: "За\nобед 🍕", isRussian: isRussian)
+            XCTAssertTrue(text.hasPrefix(plain))
+            XCTAssertEqual(AstraGramTransfer.commentText(in: text), "За обед 🍕")
+            XCTAssertEqual(AstraGramTransfer.reference(in: text)?.id, 42)
+            XCTAssertEqual(AstraGramTransfer.reference(in: text)?.amount, 5)
+        }
+        // Every digit next to a mark, in a text as the message store gives it: a search by characters missed some of them.
+        for id in Int64(1) ... 64 {
+            for amount in [Int64(1), 4, 1_000_000_000, 9_024_740_000_000] {
+                let text = AstraGramTransfer.text(id: id, amount: amount, comment: "Hi", isRussian: true)
+                XCTAssertEqual(AstraGramTransfer.commentText(in: text), "Hi", "\(id), \(amount)")
+                XCTAssertEqual(AstraGramTransfer.commentText(in: NSString(string: text) as String), "Hi", "\(id), \(amount)")
+                XCTAssertNil(AstraGramTransfer.commentText(in: AstraGramTransfer.text(id: id, amount: amount, isRussian: true)))
+            }
+        }
+        // Somebody else's transfer pasted as a comment leaves no hidden characters.
+        let pasted = AstraGramTransfer.text(id: 1, amount: 2, comment: AstraGramTransfer.text(id: 3, amount: 4, isRussian: false), isRussian: false)
+        XCTAssertEqual(AstraGramTransfer.reference(in: pasted)?.id, 1)
+        XCTAssertNil(AstraGramTransfer.reference(in: AstraGramTransfer.commentText(in: pasted) ?? ""))
+        XCTAssertEqual(AstraGramTransfer.comment(String(repeating: "a", count: 500))?.count, AstraGramTransfer.maxCommentLength)
+    }
+
+    /// The income moved to the wallet is a line of its history, and only once.
+    func testWithdrawal() {
+        let account = self.peer(987654405)
+        XCTAssertNil(AstraGramTransfer.withdraw(date: 1, accountPeerId: account))
+        AstraOwnProfile.update(accountPeerId: account, { values in
+            values.nanograms = 30
+            values.wallet = 5
+        })
+        XCTAssertEqual(AstraGramTransfer.withdraw(date: 2, accountPeerId: account), 30)
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 35)
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).nanograms, 0)
+        XCTAssertEqual(AstraGramTransfer.operations(accountPeerId: account).map { $0.isWithdrawal }, [true])
+        XCTAssertNil(AstraGramTransfer.withdraw(date: 3, accountPeerId: account))
+        XCTAssertEqual(AstraGramTransfer.operations(accountPeerId: account).count, 1)
     }
 
     /// Each transfer counts once, also when the server gives it again or an older answer comes late.

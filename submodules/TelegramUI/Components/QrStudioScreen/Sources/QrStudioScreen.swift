@@ -5,6 +5,7 @@ import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
 import AccountContext
+import AstraGramUI
 import ComponentFlow
 import ViewControllerComponent
 import BundleIconComponent
@@ -280,7 +281,9 @@ final class QrStudioScreenComponent: Component {
             }
             let giftsContext = ProfileGiftsContext(account: component.context.account, peerId: component.peer.id, filter: [.unique, .displayed, .hidden])
             self.giftsContext = giftsContext
-            self.giftsDisposable = (giftsContext.state
+            // AstraGram: one's own upgraded AstraGram gifts are in the list too; the look with one stays on this device.
+            let giftsState = component.peer.id == component.context.account.peerId ? astraVisualGiftsState(context: component.context, peerId: component.peer.id, state: giftsContext.state) : giftsContext.state
+            self.giftsDisposable = (giftsState
             |> deliverOnMainQueue).startStrict(next: { [weak self] state in
                 guard let self else {
                     return
@@ -304,7 +307,8 @@ final class QrStudioScreenComponent: Component {
 
         private func mergedGifts(_ loadedGifts: [QrStudioGift], isComplete: Bool) -> [QrStudioGift] {
             var gifts = loadedGifts
-            for extra in isComplete ? [] : [self.localGift, self.serverGift] {
+            // AstraGram: the chosen AstraGram gift stays while the list of them is still on its way.
+            for extra in isComplete ? [self.localGift].filter({ $0?.gift.slug.isEmpty == true }) : [self.localGift, self.serverGift] {
                 if let extra, !gifts.contains(where: { $0.id == extra.id }) {
                     gifts.append(extra)
                 }
@@ -581,6 +585,10 @@ final class QrStudioScreenComponent: Component {
             guard current.serverLook(hasPremium: context.isPremium) != serverLook else {
                 return
             }
+            // AstraGram: Telegram does not know a look with an AstraGram gift, so its own older one does not replace it.
+            if self.canEdit(component), self.look.kind == .gift, self.look.selectedGift?.gift.slug.isEmpty == true {
+                return
+            }
             let settings = current.applying(serverLook)
             self.rawSettings = settings
             self.applyRawSettings(context: context)
@@ -654,6 +662,13 @@ final class QrStudioScreenComponent: Component {
                 }, backdropId: backdropId)
             case let .gift(giftId):
                 guard let gift = self.look.gifts.first(where: { $0.id == giftId }) else {
+                    return
+                }
+                if gift.gift.slug.isEmpty {
+                    // AstraGram: Telegram has no such gift; the look is kept on this device only.
+                    self.saveWorkItem?.perform()
+                    self.saveWorkItem?.cancel()
+                    self.saveWorkItem = nil
                     return
                 }
                 update = .gift(gift: gift.gift, reference: gift.reference ?? .slug(slug: gift.gift.slug))

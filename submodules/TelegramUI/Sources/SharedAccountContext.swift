@@ -3408,7 +3408,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makeChatQrCodeScreen(context: AccountContext, peer: EnginePeer, threadId: Int64?, temporary: Bool) -> ViewController {
-        return QrStudioScreen(context: context, peer: peer, threadId: threadId, temporary: temporary)
+        // AstraGram: the code of an account without a username would carry its number.
+        let hidesPhone = peer.id == context.account.peerId && (peer.addressName ?? "").isEmpty && AstraOwnProfile.hidesRealPhone(accountPeerId: peer.id)
+        return QrStudioScreen(context: context, peer: peer, threadId: threadId, temporary: temporary || hidesPhone)
     }
     
     public func makePrivacyAndSecurityController(context: AccountContext) -> ViewController {

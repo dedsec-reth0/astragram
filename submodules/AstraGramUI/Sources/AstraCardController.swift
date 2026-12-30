@@ -475,6 +475,8 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
     switch operation.kind {
     case _ where operation.isDice == true:
         rows.append(AstraCard.Row(id: "source", title: strings.cardOperation, value: .text(strings.moneyDice(isWin: operation.kind != .sent))))
+    case _ where operation.isWithdrawal == true:
+        rows.append(AstraCard.Row(id: "source", title: strings.cardOperation, value: .text(strings.moneyWithdrawn)))
     case .topUp:
         rows.append(AstraCard.Row(id: "source", title: strings.cardOperation, value: .text(strings.moneyToppedUp)))
     case .sent, .received:
@@ -488,6 +490,9 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
         } else {
             rows.append(AstraCard.Row(id: "peer", title: title, value: .text("ID \(operation.user ?? 0)")))
         }
+    }
+    if let comment = operation.comment {
+        rows.append(AstraCard.Row(id: "comment", title: strings.moneyComment, value: .text(comment)))
     }
     if operation.kind == .received {
         rows.append(AstraCard.Row(id: "service", title: strings.cardService, value: .text("AstraGram")))
@@ -511,12 +516,13 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
 }
 
 /// The card of a play Gram transfer in a chat (`AstraGramTransfer.address`) was tapped.
-public func astraOpenGramTransfer(context: AccountContext, amount: Int64, isIncoming: Bool, date: Int32, chatPeer: EnginePeer?) {
+public func astraOpenGramTransfer(context: AccountContext, amount: Int64, isIncoming: Bool, date: Int32, comment: String?, chatPeer: EnginePeer?) {
     astraShowGramOperation(context: context, operation: AstraGramOperation(
         kind: isIncoming ? .received : .sent,
         amount: amount,
         date: date,
-        user: chatPeer?.id.id._internalGetInt64Value()
+        user: chatPeer?.id.id._internalGetInt64Value(),
+        comment: comment
     ), peer: chatPeer, fromChat: true)
 }
 

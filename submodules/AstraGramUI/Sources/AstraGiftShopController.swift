@@ -7,6 +7,8 @@ import TelegramPresentationData
 import AccountContext
 import ComponentFlow
 import GiftItemComponent
+import GiftUnpinScreen
+import TelegramStringFormatting
 import PresentationDataUtils
 import UndoUI
 
@@ -393,6 +395,8 @@ public struct AstraVisualGiftAction {
     public var note: String?
     /// The price the user set for their own upgraded gift (it names AstraGram).
     public var price: String?
+    /// Opens the price; it takes what closes the gift's screen.
+    public var openPrice: ((@escaping () -> Void) -> Void)?
 }
 
 public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void = { _ in }, open: @escaping (ProfileGiftsContext.State.StarGift) -> Void = { _ in }) -> AstraVisualGiftAction? {
@@ -427,12 +431,19 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         })
         action.note = AstraOwnProfile.showsMark(isOwn: true) ? AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings).visualGiftNote : nil
         action.price = entry.meta.unique == nil ? nil : AstraOwnProfile.values(accountPeerId: accountPeerId).giftPrices?[entry.ref].map { astraPriceText(context: context, $0) }
+        if let price = action.price {
+            action.openPrice = { dismiss in
+                astraShowGiftPrice(context: context, ref: entry.ref, item: item, price: price, dismiss: dismiss)
+            }
+        }
         var menu: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
         if !entry.meta.isHidden {
             menu.append((entry.meta.isPinned ? strings.PeerInfo_Gifts_Context_Unpin : strings.PeerInfo_Gifts_Context_Pin, entry.meta.isPinned ? "Chat/Context Menu/Unpin" : "Chat/Context Menu/Pin", false, later {
                 AstraVisualGifts.setPinned(context: context, entry: entry, pinned: !entry.meta.isPinned, completion: { result in
                     if case .done = result {
                         astraPinToast(context: context, item: item, isPinned: !entry.meta.isPinned)
+                    } else if case .pinLimit = result {
+                        astraReplacePinnedGift(context: context, entry: entry, item: item, push: push)
                     } else {
                         astraChangeFailed(context: context, result, isRussian: isRussian)
                     }
@@ -781,7 +792,7 @@ private func astraGiftToast(context: AccountContext, item: ProfileGiftsContext.S
 }
 
 /// Telegram's toast of a pinned or an unpinned gift.
-private func astraPinToast(context: AccountContext, item: ProfileGiftsContext.State.StarGift, isPinned: Bool) {
+private func astraPinToast(context: AccountContext, item: ProfileGiftsContext.State.StarGift, isPinned: Bool, replacing: String? = nil) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = presentationData.strings
     var title: String?
@@ -791,9 +802,73 @@ private func astraPinToast(context: AccountContext, item: ProfileGiftsContext.St
         if case let .unique(gift) = item.gift {
             title = strings.PeerInfo_Gifts_ToastPinned_TitleNew("\(gift.title) #\(gift.number)").string
         }
-        text = strings.PeerInfo_Gifts_ToastPinned_Text
+        text = replacing.map { strings.PeerInfo_Gifts_ToastPinned_ReplacingText($0).string } ?? strings.PeerInfo_Gifts_ToastPinned_Text
     }
     context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .universal(animation: isPinned ? "anim_toastpin" : "anim_toastunpin", scale: 0.06, colors: [:], title: title, text: text, customUndoText: nil, timeout: 5), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
+}
+
+/// Telegram's screen that takes a pinned gift off for another one, when all the places are taken.
+private func astraReplacePinnedGift(context: AccountContext, entry: AstraVisualGifts.Entry, item: ProfileGiftsContext.State.StarGift, push: @escaping (ViewController) -> Void) {
+    let accountPeerId = context.account.peerId
+    let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+    let pinned = AstraVisualGifts.pinnedEntries(accountPeerId: accountPeerId)
+    // The screen names its gifts by Telegram's references; these never leave it.
+    func reference(_ ref: String) -> StarGiftReference {
+        return .slug(slug: "astra_ref_\(ref)")
+    }
+    let _ = (combineLatest(pinned.map { astraGiftItem(context: context, peerId: accountPeerId, ref: $0.ref, reference: reference($0.ref)) })
+    |> take(1)
+    |> deliverOnMainQueue).start(next: { items in
+        let items = items.compactMap { $0 }
+        guard !items.isEmpty else {
+            astraChangeFailed(context: context, .pinLimit, isRussian: isRussian)
+            return
+        }
+        push(GiftUnpinScreen(context: context, gift: item, pinnedGifts: items, completion: { selected in
+            guard let old = pinned.first(where: { reference($0.ref) == selected }), let oldItem = items.first(where: { $0.reference == selected }) else {
+                return
+            }
+            AstraVisualGifts.replacePinned(context: context, old: old, with: entry, completion: { result in
+                if case .done = result {
+                    astraPinToast(context: context, item: item, isPinned: true, replacing: astraGiftName(oldItem.gift))
+                } else {
+                    astraChangeFailed(context: context, result, isRussian: isRussian)
+                }
+            })
+        }))
+    })
+}
+
+private func astraGiftName(_ gift: StarGift) -> String {
+    switch gift {
+    case let .generic(gift):
+        return gift.title ?? AstraGiftMessage.gift(id: gift.id)?.title ?? "Gift"
+    case let .unique(gift):
+        return "\(gift.title) #\(gift.number)"
+    }
+}
+
+/// The price the user set for a gift of theirs, opened from the gift's table.
+private func astraShowGiftPrice(context: AccountContext, ref: String, item: ProfileGiftsContext.State.StarGift, price: String, dismiss: @escaping () -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    astraShowCard(context: context, AstraCard(
+        header: .icon(name: "Chat/Context Menu/Ton", color: presentationData.theme.list.itemAccentColor),
+        title: price,
+        subtitle: strings.ownProfileGiftPrice,
+        rows: [
+            AstraCard.Row(id: "gift", title: strings.cardGift, value: .text(astraGiftName(item.gift))),
+            AstraCard.Row(id: "date", title: presentationData.strings.Gift_View_Date, value: .text(stringForMediumDate(timestamp: item.date, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat)))
+        ],
+        button: AstraCard.Action(title: strings.cardChange, run: {
+            // The gift's screen would keep the old price.
+            dismiss()
+            Queue.mainQueue().after(0.4, {
+                astraAskGiftPrice(context: context, ref: ref)
+            })
+        }),
+        secondaryButton: nil
+    ))
 }
 
 /// Telegram's alert before something that cannot be undone, or (not `isDestructive`) before something to agree to.

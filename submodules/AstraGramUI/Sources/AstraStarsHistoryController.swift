@@ -90,7 +90,10 @@ private func astraShowStarsOperation(context: AccountContext, operation: AstraSt
                     return
                 }
                 context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
-            }, send: nil)))
+            }, send: {
+                // As Telegram offers a gift to the person of a Star transaction.
+                astraOpenGiftShop(context: context, giftTo: peer)
+            })))
         } else {
             rows.append(AstraCard.Row(id: "peer", title: title, value: .text("ID \(user)")))
         }
@@ -132,9 +135,12 @@ public func astraStarsHistoryController(context: AccountContext) -> ViewControll
         }
     }
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, operations, peers)
-    |> map { presentationData, operations, peers -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let tabPromise = ValuePromise<Int>(0, ignoreRepeated: true)
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, operations, peers, tabPromise.get())
+    |> map { presentationData, allOperations, peers, tab -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
+        // Telegram's parts of a balance's history: all, incoming, outgoing.
+        let operations = allOperations.filter { tab == 0 || $0.isIncome == (tab == 1) }
         var entries: [AstraStarsHistoryEntry] = []
         for (index, operation) in operations.enumerated() {
             let peer = operation.user.flatMap { peers[EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0))] }
@@ -148,12 +154,16 @@ public func astraStarsHistoryController(context: AccountContext) -> ViewControll
             entries.append(.operation(index: index, title: title, amount: astraStarsText(operation), detail: details.joined(separator: " · "), peer: peer, operation: operation))
         }
         if operations.isEmpty {
-            entries.append(.empty(text: strings.starsHistoryEmpty))
+            entries.append(.empty(text: allOperations.isEmpty ? strings.starsHistoryEmpty : strings.starsHistoryNone))
         }
         let listPresentationData = ItemListPresentationData(presentationData)
-        let controllerState = ItemListControllerState(presentationData: listPresentationData, title: .text(strings.starsHistory), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let controllerState = ItemListControllerState(presentationData: listPresentationData, title: allOperations.isEmpty ? .text(strings.starsHistory) : .sectionControl(strings.starsHistoryTabs, tab), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: listPresentationData, entries: entries, style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.titleControlValueChanged = { index in
+        tabPromise.set(index)
+    }
+    return controller
 }

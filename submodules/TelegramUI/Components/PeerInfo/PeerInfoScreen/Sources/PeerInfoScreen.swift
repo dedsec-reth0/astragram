@@ -2283,11 +2283,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     return
                 }
                 var actions: [ContextMenuAction] = []
-                let customPhone = AstraOwnProfile.values(accountPeerId: strongSelf.context.account.peerId).phone
-                if copyPhone, let phone = customPhone ?? user.phone, !phone.isEmpty {
+                let accountPeerId = strongSelf.context.account.peerId
+                if copyPhone, let phone = AstraOwnProfile.phoneToCopy(real: user.phone, accountPeerId: accountPeerId, format: { formatPhoneNumber(context: strongSelf.context, number: $0) }) {
                     actions.append(ContextMenuAction(content: .text(title: strongSelf.presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: strongSelf.presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
                         if let strongSelf = self {
-                            UIPasteboard.general.string = customPhone ?? formatPhoneNumber(context: strongSelf.context, number: phone)
+                            UIPasteboard.general.string = phone
                             
                             let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                             strongSelf.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
@@ -2295,7 +2295,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     }))
                 }
                 
-                if copyUsername, let username = user.addressName, !username.isEmpty {
+                if copyUsername, let username = user.addressName.flatMap({ $0.isEmpty ? nil : $0 }) ?? AstraOwnProfile.values(accountPeerId: accountPeerId).usernames?.first {
                     actions.append(ContextMenuAction(content: .text(title: strongSelf.presentationData.strings.Settings_CopyUsername, accessibilityLabel: strongSelf.presentationData.strings.Settings_CopyUsername), action: { [weak self] in
                         UIPasteboard.general.string = "@\(username)"
                         
@@ -2306,6 +2306,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     }))
                 }
                 
+                guard !actions.isEmpty else {
+                    return
+                }
                 let contextMenuController = makeContextMenuController(actions: actions)
                 strongSelf.controller?.present(contextMenuController, in: .window(.root), with: ContextMenuControllerPresentationArguments(sourceNodeAndRect: { [weak self] in
                     if let strongSelf = self {
@@ -2538,6 +2541,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         }
         
+        self.headerNode.astraOpenGift = { [weak self] gift in
+            guard let self else {
+                return
+            }
+            astraOpenProfileGift(context: self.context, peerId: self.peerId, item: gift, push: { [weak self] controller in
+                self?.controller?.push(controller)
+            })
+        }
         self.headerNode.openUniqueGift = { [weak self] _, slug in
             if slug.isEmpty {
                 // AstraGram: a worn AstraGram gift, which has no page of its own.

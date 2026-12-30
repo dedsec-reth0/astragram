@@ -6,6 +6,7 @@ import SwiftSignalKit
 import TelegramCore
 import ContextUI
 import PeerInfoVisualMediaPaneNode
+import AstraGramUI
 
 extension PeerInfoScreenNode {
     func displayGiftsContextMenu(source: ContextReferenceContentNode, gesture: ContextGesture?) {
@@ -34,8 +35,9 @@ extension PeerInfoScreenNode {
         let isCollection = giftsContext.collectionId != nil
             
         let strings = self.presentationData.strings
-        let items: Signal<ContextController.Items, NoError> = giftsContext.state
+        let items: Signal<ContextController.Items, NoError> = astraVisualGiftsState(context: self.context, peerId: self.peerId, collectionId: giftsContext.collectionId, state: giftsContext.state)
         |> map { state in
+            // AstraGram's pinned gifts are put in order too.
             var hasPinnedGifts = false
             for gift in state.gifts {
                 if gift.pinnedToTop {

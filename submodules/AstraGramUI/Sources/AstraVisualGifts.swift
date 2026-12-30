@@ -756,7 +756,11 @@ public enum AstraVisualGifts {
     /// Puts the account's pinned gifts in the order of `items`.
     static func setPinnedOrder(context: AccountContext, items: [ProfileGiftsContext.State.StarGift], completion: @escaping (ChangeResult) -> Void) {
         let accountPeerId = context.account.peerId
-        let entries = items.compactMap { AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: accountPeerId, item: $0) }.filter { $0.meta.isPinned }
+        AstraVisualGifts.setPinnedOrder(context: context, entries: items.compactMap { AstraVisualGifts.entry(accountPeerId: accountPeerId, peerId: accountPeerId, item: $0) }.filter { $0.meta.isPinned }, completion: completion)
+    }
+
+    private static func setPinnedOrder(context: AccountContext, entries: [Entry], completion: @escaping (ChangeResult) -> Void) {
+        let accountPeerId = context.account.peerId
         let current = entries.sorted(by: { ($0.meta.pinnedAt ?? 0) < ($1.meta.pinnedAt ?? 0) })
         guard entries.count > 1, entries.map({ $0.ref }) != current.map({ $0.ref }) else {
             completion(.done)
@@ -776,6 +780,44 @@ public enum AstraVisualGifts {
                 }
             }
             completion(result)
+        })
+    }
+
+    /// The account's pinned gifts, in their order.
+    static func pinnedEntries(accountPeerId: EnginePeer.Id) -> [Entry] {
+        return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter { $0.meta.isPinned }.sorted(by: { ($0.meta.pinnedAt ?? 0) < ($1.meta.pinnedAt ?? 0) })
+    }
+
+    /// `refs` with `new` in the place of `old`; what is no longer pinned is left out.
+    static func pinnedOrder(_ refs: [String], replacing old: String, with new: String) -> [String] {
+        return refs.filter { $0 != new }.map { $0 == old ? new : $0 }
+    }
+
+    /// Pins `entry` in the place of the pinned `old`, which comes off. When the pin is not taken, `old` goes back.
+    static func replacePinned(context: AccountContext, old: Entry, with entry: Entry, completion: @escaping (ChangeResult) -> Void) {
+        let accountPeerId = context.account.peerId
+        let order = AstraVisualGifts.pinnedOrder(AstraVisualGifts.pinnedEntries(accountPeerId: accountPeerId).map { $0.ref }, replacing: old.ref, with: entry.ref)
+        let restore: ([String]) -> [Entry] = { refs in
+            let pinned = AstraVisualGifts.pinnedEntries(accountPeerId: accountPeerId)
+            return refs.compactMap { ref in pinned.first(where: { $0.ref == ref }) }
+        }
+        AstraVisualGifts.setPinned(context: context, entry: old, pinned: false, completion: { result in
+            guard case .done = result else {
+                completion(result)
+                return
+            }
+            AstraVisualGifts.setPinned(context: context, entry: entry, pinned: true, completion: { result in
+                guard case .done = result else {
+                    AstraVisualGifts.setPinned(context: context, entry: old, pinned: true, completion: { _ in
+                        completion(result)
+                    })
+                    return
+                }
+                // Pinned already: a failed order only leaves it the last.
+                AstraVisualGifts.setPinnedOrder(context: context, entries: restore(order), completion: { _ in
+                    completion(.done)
+                })
+            })
         })
     }
 
@@ -1964,6 +2006,11 @@ public extension ProfileGiftsContext.State.StarGift {
     var astraIsVisual: Bool {
         return self.reference == nil && self.collectionIds == [AstraVisualGifts.marker]
     }
+
+    /// What lists tell an AstraGram gift apart by: it has no reference on Telegram.
+    var astraItemId: String {
+        return "astra_\(AstraVisualGifts.giftId(of: self))_\(self.date)_\(self.fromPeer?.id.toInt64() ?? 0)"
+    }
 }
 
 extension AstraVisualGifts {
@@ -2039,7 +2086,7 @@ public func astraWornGiftItem(context: AccountContext, peerId: EnginePeer.Id) ->
 }
 
 /// An AstraGram gift of somebody's as Telegram's gift screen takes it; nil when this account does not know the gift.
-public func astraGiftItem(context: AccountContext, peerId: EnginePeer.Id, ref: String) -> Signal<ProfileGiftsContext.State.StarGift?, NoError> {
+public func astraGiftItem(context: AccountContext, peerId: EnginePeer.Id, ref: String, reference: StarGiftReference? = nil) -> Signal<ProfileGiftsContext.State.StarGift?, NoError> {
     guard let entry = AstraVisualGifts.entries(accountPeerId: context.account.peerId, peerId: peerId).first(where: { $0.ref == ref }) else {
         return .single(nil)
     }
@@ -2059,14 +2106,14 @@ public func astraGiftItem(context: AccountContext, peerId: EnginePeer.Id, ref: S
         for item in catalog ?? [] {
             if case let .generic(gift) = item, gift.id == entry.gift {
                 let unique = entry.meta.unique.flatMap { AstraVisualGifts.uniqueGift(gift: gift, look: $0, attributes: attributes[entry.gift] ?? [], ownerPeerId: peerId) }
-                return AstraVisualGifts.item(gift: gift, entry: entry, fromPeer: giver, unique: unique)
+                return AstraVisualGifts.item(gift: gift, entry: entry, fromPeer: giver, unique: unique, reference: reference)
             }
         }
         return nil
     }
 }
 
-/// A profile's gifts with its visual gifts after the pinned ones and before the rest (in the "All" view only). A
+/// A profile's gifts with its visual gifts after the pinned ones and before the rest; a filter keeps those it asks for. A
 /// collection has the visual gifts its owner put there, first; only the owner sees them in it.
 public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id, collectionId: Int32? = nil, state: Signal<ProfileGiftsContext.State, NoError>) -> Signal<ProfileGiftsContext.State, NoError> {
     if collectionId != nil && peerId != context.account.peerId {
@@ -2135,11 +2182,10 @@ public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id
         }
         if collectionId != nil {
             var state = state
+            let shownItems = items.filter { state.filter.astraIncludes($0) }
             state.gifts = items + state.gifts
-            if state.filter == .All {
-                state.filteredGifts = items + state.filteredGifts
-            }
-            state.count = (state.count ?? 0) + Int32(items.count)
+            state.filteredGifts = shownItems + state.filteredGifts
+            state.count = (state.count ?? 0) + Int32(shownItems.count)
             return state
         }
         // Pinned AstraGram gifts first (in the order they were pinned), then the owner's pinned Telegram gifts, then the
@@ -2147,16 +2193,14 @@ public func astraVisualGiftsState(context: AccountContext, peerId: EnginePeer.Id
         let pinnedEntries = entries.enumerated().filter { $0.element.meta.isPinned }.sorted(by: { ($0.element.meta.pinnedAt ?? 0) < ($1.element.meta.pinnedAt ?? 0) })
         let pinnedItems = pinnedEntries.compactMap { pair in items.first(where: { $0.date == pair.element.date && $0.pinnedToTop && AstraVisualGifts.giftId(of: $0) == pair.element.gift }) }
         let otherItems = items.filter { !$0.pinnedToTop }
-        func inserted(_ list: [ProfileGiftsContext.State.StarGift]) -> [ProfileGiftsContext.State.StarGift] {
+        func inserted(_ list: [ProfileGiftsContext.State.StarGift], filter: ProfileGiftsContext.Filters) -> [ProfileGiftsContext.State.StarGift] {
             let pinned = list.prefix(while: { $0.pinnedToTop })
-            return pinnedItems + Array(pinned) + otherItems + list.dropFirst(pinned.count)
+            return pinnedItems.filter { filter.astraIncludes($0) } + Array(pinned) + otherItems.filter { filter.astraIncludes($0) } + list.dropFirst(pinned.count)
         }
         var state = state
-        state.gifts = inserted(state.gifts)
-        if state.filter == .All {
-            state.filteredGifts = inserted(state.filteredGifts)
-        }
-        state.count = (state.count ?? 0) + Int32(items.count)
+        state.gifts = inserted(state.gifts, filter: .All)
+        state.filteredGifts = inserted(state.filteredGifts, filter: state.filter)
+        state.count = (state.count ?? 0) + Int32(items.filter { state.filter.astraIncludes($0) }.count)
         return state
     }
 }
