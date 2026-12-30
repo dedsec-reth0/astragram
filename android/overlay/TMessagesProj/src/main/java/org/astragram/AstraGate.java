@@ -154,7 +154,15 @@ public class AstraGate extends Dialog {
         layout.addView(new View(context), LayoutHelper.createLinear(0, 0, 1f));
         ImageView icon = new ImageView(context);
         icon.setImageResource(R.drawable.astra_icon);
-        layout.addView(icon, LayoutHelper.createLinear(120, 120));
+        icon.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        icon.setClipToOutline(true);
+        int size = context.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 72 : 120;
+        layout.addView(icon, LayoutHelper.createLinear(size, size));
         TextView title = text(context, 26, Theme.key_windowBackgroundWhiteBlackText, AstraStrings.t("AstraGram закрыт", "AstraGram Is Closed"));
         title.setTypeface(AndroidUtilities.bold());
         layout.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 24, 16, 0));
@@ -175,10 +183,23 @@ public class AstraGate extends Dialog {
             news.setOnClickListener(v -> Browser.openUrlInSystemBrowser(context, url));
             layout.addView(news, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 6, 0, 0));
         }
-        setContentView(layout, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // A turned phone is too low for all of it.
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        scroll.addView(layout, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         Window window = getWindow();
         if (window != null) {
             window.setLayout(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR);
+            int color = Theme.getColor(Theme.key_windowBackgroundWhite);
+            window.setStatusBarColor(color);
+            window.setNavigationBarColor(color);
+            boolean light = AndroidUtilities.computePerceivedBrightness(color) > .72f;
+            AndroidUtilities.setLightStatusBar(this, light);
+            AndroidUtilities.setLightNavigationBar(this, light);
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Theme.getColor(Theme.key_windowBackgroundWhite)));
         }
     }

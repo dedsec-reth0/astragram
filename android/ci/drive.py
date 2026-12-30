@@ -332,7 +332,7 @@ def show(what, name, expect=None, scrolls=0, seconds=7, restart=True):
         assert not (what.startswith('page:') and 'Режим призрака' in found and 'Конфиденциальность' in found), 'the page did not open'
         if expect:
             # a moving screen sometimes gives no text at all the first time
-            assert wait(expect, 20), 'no "%s": %s' % (expect, found[:40])
+            assert wait(expect, 45), 'no "%s": %s' % (expect, found[:40])
         for i in range(scrolls):
             shot(name)
             shell('input swipe 540 1900 540 500 400')
@@ -500,6 +500,10 @@ def screen(what, name, expect=None, swipes=0, seconds=5, taps=()):
         fresh()
         opened(what, seconds)
         found = save_texts(name)
+        if expect and not any(re.search(expect, t, re.I) for t in found):
+            # A moving screen sometimes gives no text at all the first time.
+            wait(expect, 30)
+            found = save_texts(name)
         shot(name)
         for i in range(swipes):
             shell('input swipe 540 1700 540 800 400')
@@ -570,7 +574,7 @@ def chat_cards():
     n = find('За кофе|Перевод')
     tap(n['x'], n['y']) if n else tap(540, 1300)
     # The sheet opens late on a slow emulator, and its gift is drawn after it.
-    assert wait('^Владелец$|^Комментарий$|^Стоимость$|^Сервис$|^Owner$|^Value$|^Comment$', 20), 'the card in the chat opened nothing'
+    assert wait('^Владелец$|^Комментарий$|^Стоимость$|^Сервис$|^Owner$|^Value$|^Comment$', 45), 'the card in the chat opened nothing'
     time.sleep(6)
     save_texts('card_receipt')
     shot('card_receipt')
