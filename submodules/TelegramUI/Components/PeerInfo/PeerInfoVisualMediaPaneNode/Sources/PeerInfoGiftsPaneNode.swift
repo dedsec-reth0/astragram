@@ -1119,6 +1119,16 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
                 })
             }))
         }
+        if self.peerId != self.context.account.peerId, let action {
+            // Another's gift: giving one, as under it on its screen.
+            items.insert(.action(ContextMenuActionItem(text: action.title, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Gift"), color: theme.contextMenu.primaryColor)
+            }, action: { c, _ in
+                c?.dismiss(completion: {
+                    action.action()
+                })
+            })), at: 0)
+        }
         guard !items.isEmpty else {
             gesture.cancel()
             return
@@ -1136,6 +1146,14 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             }
             items.insert(.separator, at: 0)
             items.insert(self.addToCollectionItem(gift: gift, presentationData: presentationData), at: 0)
+            if case let .collection(id) = self.currentCollection, AstraVisualGifts.isInCollection(accountPeerId: self.peerId, item: gift, collectionId: id) {
+                items.append(.action(ContextMenuActionItem(text: presentationData.strings.PeerInfo_Gifts_Context_RemoveFromCollection, textColor: .destructive, textLayout: .twoLinesMax, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Peer Info/Gifts/RemoveFromCollection"), color: theme.contextMenu.destructiveColor)
+                }, action: { [weak self] _, f in
+                    f(.default)
+                    self?.astraRemoveFromCollection(gift: gift, collectionId: id, presentationData: presentationData)
+                })))
+            }
         }
         let contextController = makeContextController(
             context: self.context,
@@ -1144,6 +1162,38 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             items: .single(ContextController.Items(content: .list(items))), gesture: gesture
         )
         self.parentController?.presentInGlobalOverlay(contextController)
+    }
+    
+    /// AstraGram: takes one's own AstraGram gift out of the open collection and says so in Telegram's words.
+    private func astraRemoveFromCollection(gift: ProfileGiftsContext.State.StarGift, collectionId: Int32, presentationData: PresentationData) {
+        AstraVisualGifts.setInCollection(accountPeerId: self.context.account.peerId, items: [gift], collectionId: collectionId, added: false)
+        guard let collection = self.collections?.first(where: { $0.id == collectionId }) else {
+            return
+        }
+        let file: TelegramMediaFile?
+        let text: String
+        switch gift.gift {
+        case let .generic(gift):
+            file = gift.file
+            text = presentationData.strings.PeerInfo_Gifts_RemovedFromCollection(collection.title).string
+        case let .unique(gift):
+            file = gift.attributes.lazy.compactMap { attribute -> TelegramMediaFile? in
+                if case let .model(_, file, _, _) = attribute {
+                    return file
+                }
+                return nil
+            }.first
+            text = presentationData.strings.PeerInfo_Gifts_RemovedFromCollectionUnique("\(gift.title) #\(formatCollectibleNumber(gift.number, dateTimeFormat: presentationData.dateTimeFormat))", collection.title).string
+        }
+        guard let file else {
+            return
+        }
+        self.parentController?.present(UndoOverlayController(
+            presentationData: presentationData,
+            content: .sticker(context: self.context, file: file, loop: false, title: nil, text: text, undoText: nil, customAction: nil),
+            elevatedLayout: true,
+            action: { _ in return true }
+        ), in: .current)
     }
     
     /// The "Add to Collection" item with its list, for Telegram's gifts and AstraGram's own.

@@ -859,6 +859,17 @@ final class AstraGiftBubblesView: UIView, UIGestureRecognizerDelegate {
         return 1.0 + AstraGiftBubblesView.depthSize * bubble.depth
     }
 
+    /// The bubbles that can be seen, for VoiceOver (`PeerInfoGiftsCoverComponent`).
+    var accessibleItems: [(id: AnyHashable, gift: ProfileGiftsContext.State.StarGift, frame: CGRect)] {
+        guard self.isUserInteractionEnabled, self.alpha > 0.1 else {
+            return []
+        }
+        return self.bubbles.filter { $0.view.superview != nil && $0.view.alpha > 0.1 }.map { bubble in
+            let radius = max(16.0, self.drawnRadius(bubble))
+            return (bubble.id, bubble.gift, CGRect(x: bubble.position.x - radius, y: bubble.position.y - radius, width: radius * 2.0, height: radius * 2.0))
+        }
+    }
+
     private func layoutBubbles() {
         for bubble in self.bubbles {
             let view = bubble.view

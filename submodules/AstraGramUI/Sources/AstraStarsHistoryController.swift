@@ -17,8 +17,8 @@ private func astraStarsDate(_ operation: AstraStarsOperation, presentationData: 
 }
 
 /// Notes an operation with the AstraGram Stars, now.
-func astraNoteStars(_ kind: AstraStarsOperation.Kind, _ amount: Int64, user: EnginePeer.Id? = nil, gift: String? = nil, accountPeerId: EnginePeer.Id) {
-    AstraStarsHistory.note(AstraStarsOperation(kind: kind, amount: amount, date: Int32(Date().timeIntervalSince1970), user: user?.id._internalGetInt64Value(), gift: gift), accountPeerId: accountPeerId)
+func astraNoteStars(_ kind: AstraStarsOperation.Kind, _ amount: Int64, user: EnginePeer.Id? = nil, gift: String? = nil, giftId: Int64? = nil, accountPeerId: EnginePeer.Id) {
+    AstraStarsHistory.note(AstraStarsOperation(kind: kind, amount: amount, date: Int32(Date().timeIntervalSince1970), user: user?.id._internalGetInt64Value(), gift: gift, giftId: giftId), accountPeerId: accountPeerId)
 }
 
 private final class AstraStarsHistoryArguments {
@@ -34,9 +34,16 @@ private final class AstraStarsHistoryArguments {
 private enum AstraStarsHistoryEntry: ItemListNodeEntry {
     case operation(index: Int, title: String, amount: String, detail: String, peer: EnginePeer?, operation: AstraStarsOperation)
     case empty(text: String)
+    case totalsHeader(text: String)
+    case total(isIncome: Bool, title: String, amount: String)
 
     var section: ItemListSectionId {
-        return 0
+        switch self {
+        case .totalsHeader, .total:
+            return 0
+        case .operation, .empty:
+            return 1
+        }
     }
 
     var stableId: Int {
@@ -45,6 +52,10 @@ private enum AstraStarsHistoryEntry: ItemListNodeEntry {
             return index
         case .empty:
             return 100000
+        case .totalsHeader:
+            return -3
+        case let .total(isIncome, _, _):
+            return isIncome ? -2 : -1
         }
     }
 
@@ -66,13 +77,35 @@ private enum AstraStarsHistoryEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? icon : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: detail, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.open(operation, peer)
             })
+        case let .totalsHeader(text):
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+        case let .total(_, title, amount):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: amount, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: nil)
         case let .empty(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
     }
 }
 
-/// An operation as Telegram shows a Star transaction. No transaction ID: it was not on Telegram's servers.
+/// The own gift an operation is about, while it is still on the profile: of several of a kind, the one with the number
+/// named there, or the newest.
+private func astraOperationGift(_ operation: AstraStarsOperation, accountPeerId: EnginePeer.Id) -> AstraVisualGifts.Entry? {
+    guard let giftId = operation.giftId, operation.user == nil else {
+        return nil
+    }
+    let entries = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter { $0.gift == giftId }
+    if operation.kind == .number {
+        return entries.first(where: { entry in
+            guard let number = entry.meta.unique?.number else {
+                return false
+            }
+            return operation.gift?.hasSuffix(" #\(number)") == true
+        })
+    }
+    return entries.min(by: { abs(Int64($0.date) - Int64(operation.date)) < abs(Int64($1.date) - Int64(operation.date)) })
+}
+
+/// An operation as Telegram shows a Star transaction. Its ID is AstraGram's own: it was not on Telegram's servers.
 private func astraShowStarsOperation(context: AccountContext, operation: AstraStarsOperation, peer: EnginePeer?) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = AstraStrings(presentationData.strings)
@@ -80,7 +113,13 @@ private func astraShowStarsOperation(context: AccountContext, operation: AstraSt
         AstraCard.Row(id: "operation", title: strings.cardOperation, value: .text(strings.starsOperation(operation)))
     ]
     if let gift = operation.gift {
-        rows.append(AstraCard.Row(id: "gift", title: strings.starsGift, value: .text(gift)))
+        if let entry = astraOperationGift(operation, accountPeerId: context.account.peerId) {
+            rows.append(AstraCard.Row(id: "gift", title: strings.starsGift, value: .link(gift, open: {
+                astraOpenOwnGiftScreen(context: context, ref: entry.ref)
+            })))
+        } else {
+            rows.append(AstraCard.Row(id: "gift", title: strings.starsGift, value: .text(gift)))
+        }
     }
     if let user = operation.user {
         let title = operation.kind == .returned ? presentationData.strings.Wallet_Transaction_Sender : presentationData.strings.Wallet_Transaction_Recipient
@@ -97,6 +136,9 @@ private func astraShowStarsOperation(context: AccountContext, operation: AstraSt
         } else {
             rows.append(AstraCard.Row(id: "peer", title: title, value: .text("ID \(user)")))
         }
+    }
+    if let id = operation.id {
+        rows.append(AstraCard.Row(id: "id", title: presentationData.strings.Stars_Transaction_Id, value: .copy(id, copied: presentationData.strings.Stars_Transaction_CopiedId)))
     }
     rows.append(AstraCard.Row(id: "date", title: presentationData.strings.Wallet_Transaction_Date, value: .text(astraStarsDate(operation, presentationData: presentationData))))
     astraShowCard(context: context, AstraCard(
@@ -142,6 +184,12 @@ public func astraStarsHistoryController(context: AccountContext) -> ViewControll
         // Telegram's parts of a balance's history: all, incoming, outgoing.
         let operations = allOperations.filter { tab == 0 || $0.isIncome == (tab == 1) }
         var entries: [AstraStarsHistoryEntry] = []
+        if tab == 0, !allOperations.isEmpty {
+            let totals = AstraStarsHistory.totals(allOperations, since: Int32(Date().timeIntervalSince1970) - 30 * 86400)
+            entries.append(.totalsHeader(text: strings.starsLastMonth.uppercased()))
+            entries.append(.total(isIncome: true, title: strings.starsIncome, amount: "\(AstraVisualStars.number(totals.income)) ⭐️"))
+            entries.append(.total(isIncome: false, title: strings.starsSpent, amount: "\(AstraVisualStars.number(totals.spent)) ⭐️"))
+        }
         for (index, operation) in operations.enumerated() {
             let peer = operation.user.flatMap { peers[EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0))] }
             var details = [astraStarsDate(operation, presentationData: presentationData)]

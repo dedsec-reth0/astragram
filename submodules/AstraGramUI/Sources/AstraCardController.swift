@@ -17,6 +17,7 @@ import TableComponent
 import PremiumDiamondComponent
 import AvatarComponent
 import TelegramStringFormatting
+import UndoUI
 
 /// What a card says: Telegram's transaction card (a header, an amount, a table, a button) for AstraGram's own values.
 struct AstraCard {
@@ -29,6 +30,10 @@ struct AstraCard {
 
     enum Value {
         case text(String)
+        /// A number of an operation, copied on a tap; `copied` says so.
+        case copy(String, copied: String)
+        /// Opens something once the card has gone.
+        case link(String, open: () -> Void)
         /// A person, who opens on a tap; `send` adds Telegram's "send" beside the name.
         case peer(EnginePeer, open: () -> Void, send: (() -> Void)?)
     }
@@ -114,6 +119,31 @@ private final class AstraCardContentComponent: Component {
                 return AnyComponent(MultilineTextComponent(
                     text: .plain(NSAttributedString(string: text, font: font, textColor: theme.list.itemPrimaryTextColor)),
                     maximumNumberOfLines: 0
+                ))
+            case let .copy(text, copied):
+                let context = component.context
+                return AnyComponent(Button(
+                    content: AnyComponent(MultilineTextComponent(
+                        text: .plain(NSAttributedString(string: text, font: Font.monospace(15.0), textColor: theme.list.itemPrimaryTextColor)),
+                        maximumNumberOfLines: 0,
+                        lineSpacing: 0.2
+                    )),
+                    action: {
+                        UIPasteboard.general.string = text
+                        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                        context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: copied), elevatedLayout: false, action: { _ in return true }), on: .root, blockInteraction: false, completion: {})
+                    }
+                ))
+            case let .link(text, open):
+                let dismiss = component.dismiss
+                return AnyComponent(Button(
+                    content: AnyComponent(MultilineTextComponent(
+                        text: .plain(NSAttributedString(string: text, font: font, textColor: theme.list.itemAccentColor)),
+                        maximumNumberOfLines: 0
+                    )),
+                    action: {
+                        dismiss(open)
+                    }
                 ))
             case let .peer(peer, open, send):
                 let dismiss = component.dismiss
@@ -511,7 +541,22 @@ func astraShowGramOperation(context: AccountContext, operation: AstraGramOperati
         amount: operation.kind == .sent ? -operation.amount : operation.amount,
         subtitle: operation.kind == .received ? strings.cardPlayGram : nil,
         rows: rows,
-        button: button
+        button: button,
+        secondaryButton: operation.user == nil ? nil : AstraCard.Action(title: strings.moneyHelpLink, run: {
+            astraShowGramHelp(context: context)
+        })
+    ))
+}
+
+/// What a transfer of play Gram is, who gets it and when it comes back: only where it was asked for.
+func astraShowGramHelp(context: AccountContext) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = AstraStrings(presentationData.strings)
+    astraShowCard(context: context, AstraCard(
+        header: .gram,
+        title: strings.moneyHelp,
+        text: strings.moneyHelpText,
+        button: AstraCard.Action(title: presentationData.strings.Common_OK, run: {})
     ))
 }
 

@@ -523,6 +523,20 @@ public enum AstraVisualGifts {
         return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: peerId).compactMap { $0.received }.filter { $0.canTakeBack == true && $0.gift == gift && distance($0) <= 600 }.min(by: { distance($0) < distance($1) })
     }
 
+    /// The own gift that a gift message from `from` (nil: an anonymous giver) is about: of that kind, given at the
+    /// message's time.
+    public static func receivedGiftRef(accountPeerId: EnginePeer.Id, from: EnginePeer.Id?, gift: Int64, date: Int32) -> String? {
+        func distance(_ entry: Entry) -> Int64 {
+            return abs(Int64(entry.date) - Int64(date))
+        }
+        return AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter { entry in
+            guard let received = entry.received, entry.gift == gift, distance(entry) <= 600 else {
+                return false
+            }
+            return from == nil || received.from == 0 || received.from == from?.id._internalGetInt64Value()
+        }.min(by: { distance($0) < distance($1) })?.ref
+    }
+
     /// Takes a gift someone gave this account off its profile.
     static func hideReceived(context: AccountContext, id: Int64, completion: @escaping (Bool) -> Void) {
         let accountPeerId = context.account.peerId
@@ -2031,6 +2045,10 @@ extension AstraVisualGifts {
     }
 
     /// The own gifts whose upgrade kept the giver's name and words ("Add sender's name" in the upgrade); this device's only.
+    static func keepsOriginalInfo(accountPeerId: EnginePeer.Id, ref: String) -> Bool {
+        return (UserDefaults.standard.stringArray(forKey: AstraVisualGifts.originalInfoKey(accountPeerId)) ?? []).contains(ref)
+    }
+
     static func setKeepsOriginalInfo(accountPeerId: EnginePeer.Id, ref: String, keeps: Bool) {
         let key = AstraVisualGifts.originalInfoKey(accountPeerId)
         var refs = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != ref }

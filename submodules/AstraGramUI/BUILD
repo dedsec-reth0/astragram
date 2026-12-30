@@ -67,6 +67,7 @@ swift_library(
         "//submodules/TelegramUI/Components/AvatarComponent:AvatarComponent",
         "//submodules/TelegramUI/Components/AlertComponent",
         "//submodules/TelegramUI/Components/AlertComponent/AlertInputFieldComponent",
+        "//submodules/TelegramUI/Components/AlertComponent/AlertTransferHeaderComponent",
         "//submodules/TelegramUI/Components/AlertComponent/AlertMultilineInputFieldComponent",
         "//submodules/TelegramUI/Components/Gifts/GiftItemComponent:GiftItemComponent",
         "//submodules/TelegramUI/Components/Gifts/GiftUnpinScreen:GiftUnpinScreen",

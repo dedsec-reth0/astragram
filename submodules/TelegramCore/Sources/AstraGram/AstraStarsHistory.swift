@@ -27,9 +27,14 @@ public struct AstraStarsOperation: Codable, Equatable {
     public var gift: String?
     /// A paid reaction (`reduced`). Apart from `kind`, whose new values versions up to 1.0.127 could not read.
     public var isReaction: Bool?
+    /// Telegram's ID of a gift bought for the own profile or given a number, to open it from the operation.
+    public var giftId: Int64?
+    /// The operation's own number, made on this device (nil before 1.0.133).
+    public var id: String?
 
-    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, gift: String? = nil, isReaction: Bool? = nil) {
+    public init(kind: Kind, amount: Int64, date: Int32, user: Int64? = nil, gift: String? = nil, isReaction: Bool? = nil, giftId: Int64? = nil) {
         self.isReaction = isReaction
+        self.giftId = giftId
         self.kind = kind
         self.amount = amount
         self.date = date
@@ -85,10 +90,28 @@ public enum AstraStarsHistory {
         }
     }
 
+    /// What came and what went since `since`, by the operations kept.
+    public static func totals(_ operations: [AstraStarsOperation], since: Int32) -> (income: Int64, spent: Int64) {
+        var income: Int64 = 0
+        var spent: Int64 = 0
+        for operation in operations where operation.date >= since {
+            if operation.isIncome {
+                income = income.addingReportingOverflow(operation.amount).overflow ? .max : income + operation.amount
+            } else {
+                spent = spent.addingReportingOverflow(operation.amount).overflow ? .max : spent + operation.amount
+            }
+        }
+        return (income, spent)
+    }
+
     /// Adds an operation that went through (main queue).
     public static func note(_ operation: AstraStarsOperation, accountPeerId: PeerId) {
         guard operation.amount > 0 else {
             return
+        }
+        var operation = operation
+        if operation.id == nil {
+            operation.id = UUID().uuidString.lowercased()
         }
         let operations = [operation] + AstraStarsHistory.operations(accountPeerId: accountPeerId)
         AstraStarsHistory.store(Array(operations.prefix(AstraStarsHistory.maxOperations)), accountPeerId: accountPeerId)

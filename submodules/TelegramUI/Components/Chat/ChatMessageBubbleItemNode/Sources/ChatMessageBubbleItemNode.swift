@@ -8225,8 +8225,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         if let item = self.item, let credibilityIconView = self.credibilityIconView, let iconContent = self.credibilityIconContent, let peer = item.message.author {
             if case let .starGift(_, _, _, slug, _, _, _, _, _) = peer.emojiStatus?.content {
                 if slug.isEmpty {
-                    // AstraGram: a worn AstraGram gift has no page of its own; the profile shows it.
-                    self.nameButtonPressed()
+                    // AstraGram: a worn AstraGram gift has no page on t.me: its own screen opens.
+                    item.controllerInteraction.openUniqueGift(AstraWornGiftSlug.make(peerId: peer.id))
                 } else {
                     item.controllerInteraction.openUniqueGift(slug)
                 }

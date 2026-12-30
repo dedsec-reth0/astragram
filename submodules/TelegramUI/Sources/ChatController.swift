@@ -159,6 +159,7 @@ import OpenUserGeneratedUrl
 import PeerInfoData
 import PeerInfoCommon
 import AstraGramUI
+import PeerInfoVisualMediaPaneNode
 
 /// "через 12 секунд", "через 21 секунду", "через 23 секунды".
 private func astraSecondsText(_ value: Int32, isRussian: Bool) -> String {
@@ -5662,6 +5663,23 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             })
         }, openUniqueGift: { [weak self] slug in
             guard let self else {
+                return
+            }
+            if let peerId = AstraWornGiftSlug.peerId(slug) {
+                // AstraGram: a worn AstraGram gift has no page on t.me: its own screen opens, or the profile.
+                astraOpenWornGift(context: self.context, peerId: peerId, push: { [weak self] controller in
+                    self?.push(controller)
+                }, notFound: { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+                    |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
+                        if let peer {
+                            self?.openPeer(peer: peer, navigation: .info(nil), fromMessage: nil)
+                        }
+                    })
+                })
                 return
             }
             self.openUrl("https://t.me/nft/\(slug)", concealed: false)

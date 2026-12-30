@@ -6,6 +6,10 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import ComponentFlow
+import AlertComponent
+import AlertInputFieldComponent
+import AlertTransferHeaderComponent
+import AvatarComponent
 import GiftItemComponent
 import GiftUnpinScreen
 import TelegramStringFormatting
@@ -197,11 +201,10 @@ final class AstraGiftShopController: UIViewController, UICollectionViewDataSourc
             guard let self else {
                 return
             }
-            if self.giftTo != nil {
-                // The shop goes with the sheet over it.
-                (self.navigationController?.presentingViewController ?? self).dismiss(animated: true)
-            } else {
-                self.dismiss(animated: true)
+            // The shop goes with the sheet over it: the gift, or the chat it went to, opens next.
+            (self.navigationController?.presentingViewController ?? self).dismiss(animated: true)
+            if self.giftTo == nil {
+                astraShowBoughtGift(context: self.context, giftId: gift.id)
             }
         }), animated: true)
     }
@@ -259,7 +262,7 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
         let text: String
         switch result {
         case .given:
-            astraNoteStars(.given, gift.price, user: peer.id, gift: gift.title, accountPeerId: accountPeerId)
+            astraNoteStars(.given, gift.price, user: peer.id, gift: gift.title, giftId: gift.id, accountPeerId: accountPeerId)
             AstraHaptics.success()
             text = isRussian ? "Подарок для \(name) уже в профиле" : "The gift is on \(name)'s profile"
         case .limit:
@@ -270,6 +273,7 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
         if case .given = result {
             completion(true)
             astraToast(context: context, text)
+            astraOpenGiftChat(context: context, peer: peer)
         } else {
             AstraVisualStars.giveBack(gift.price, accountPeerId: accountPeerId)
             completion(false)
@@ -309,6 +313,7 @@ public func astraGiveVisualGiftFromSetup(context: AccountContext, peerId: Engine
             guard bought else {
                 return
             }
+            astraShowBoughtGift(context: context, giftId: gift.id)
             if AstraStreakBot.isLinked(accountPeerId: peerId) {
                 astraToast(context: context, isRussian ? "Подарок в вашем профиле" : "The gift is on your profile")
             } else {
@@ -485,7 +490,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                 astraTransferVisualGift(context: context, entry: current, push: push)
             }))
         }
-        let upgradedItems: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = [
+        var upgradedItems: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = [
             (text("Выбрать номер", "Pick a Number"), "Chat/Context Menu/Edit", false, later {
                 astraPickGiftNumber(context: context, ref: entry.ref)
             }),
@@ -495,10 +500,21 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
             (strings.Gift_View_Context_SetAsTheme, "Chat/Context Menu/ApplyTheme", false, later {
                 astraSetGiftTheme(context: context, ref: entry.ref, push: push)
             }),
+            (strings.Gift_View_Context_CopyLink, "Chat/Context Menu/Link", false, later {
+                astraCopyGiftLink(context: context, ref: entry.ref)
+            }),
             (strings.Gift_View_Context_Share, "Chat/Context Menu/Forward", false, later {
                 astraShareGift(context: context, ref: entry.ref)
             })
         ]
+        if AstraVisualGifts.keepsOriginalInfo(accountPeerId: accountPeerId, ref: entry.ref) {
+            upgradedItems.append((strings.Gift_RemoveDetails_Title, "Chat/Context Menu/Clear", false, later {
+                astraConfirm(context: context, title: strings.Gift_RemoveDetails_Title, text: strings.Gift_RemoveDetails_Text, action: strings.Common_Delete, confirmed: {
+                    AstraVisualGifts.setKeepsOriginalInfo(accountPeerId: accountPeerId, ref: entry.ref, keeps: false)
+                    astraGiftToast(context: context, item: item, strings.Gift_RemoveDetails_Success(astraGiftName(item.gift)).string)
+                })
+            }))
+        }
         let ordinaryCount = menu.count
         if entry.meta.unique != nil {
             menu.append(contentsOf: upgradedItems)
@@ -750,8 +766,15 @@ private func astraCraftVisualGift(context: AccountContext, entry: AstraVisualGif
         return isRussian ? ru : en
     }
     let accountPeerId = context.account.peerId
-    guard AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter({ $0.meta.unique != nil }).count >= AstraVisualGifts.minCraftGifts else {
-        astraToast(context: context, text("Для крафта нужны хотя бы три улучшенных подарка", "Crafting takes at least three upgraded gifts"))
+    let count = AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).filter({ $0.meta.unique != nil }).count
+    guard count >= AstraVisualGifts.minCraftGifts else {
+        let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+        astraConfirm(context: context, title: strings.craftNeedsGiftsTitle, text: strings.craftNeedsGiftsText(count: count), action: strings.openGiftShop, isDestructive: false, confirmed: {
+            // After the alert has gone.
+            Queue.mainQueue().after(0.4, {
+                astraOpenGiftShop(context: context)
+            })
+        })
         return
     }
     let local = AstraVisualGifts.localCraft(context: context)
@@ -947,25 +970,55 @@ private func astraWearVisualGift(context: AccountContext, entry: AstraVisualGift
     })
 }
 
-/// Asks for a caption and whether to hide the giver's name, then calls `done`.
-private func astraAskCaption(context: AccountContext, title: String, message: String, isRussian: Bool, done: @escaping (_ text: String, _ anonymous: Bool) -> Void) {
-    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-    alert.addTextField { field in
-        field.placeholder = isRussian ? "Подпись (необязательно)" : "Caption (optional)"
-        field.autocapitalizationType = .sentences
+/// Telegram's question before a gift is passed on, with the gift and who gets it, and a caption for it. Then calls `done`.
+private func astraAskCaption(context: AccountContext, peer: EnginePeer, item: ProfileGiftsContext.State.StarGift?, title: String, message: String, isRussian: Bool, done: @escaping (_ text: String, _ anonymous: Bool) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let inputState = AlertInputFieldComponent.ExternalState()
+    let finish: (Bool) -> Void = { anonymous in
+        done(String(inputState.value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(255)), anonymous)
     }
-    let text = { () -> String in
-        return String((alert.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(255))
+    var content: [AnyComponentWithIdentity<AlertComponentEnvironment>] = []
+    if let item, case let .generic(gift) = item.gift {
+        content.append(AnyComponentWithIdentity(id: "header", component: AnyComponent(AlertTransferHeaderComponent(
+            fromComponent: AnyComponentWithIdentity(id: "gift", component: AnyComponent(GiftItemComponent(
+                context: context,
+                theme: presentationData.theme,
+                strings: presentationData.strings,
+                peer: nil,
+                subject: .starGift(gift: gift, price: ""),
+                mode: .thumbnail
+            ))),
+            toComponent: AnyComponentWithIdentity(id: "user", component: AnyComponent(AvatarComponent(
+                context: context,
+                theme: presentationData.theme,
+                peer: peer
+            ))),
+            type: .transfer
+        ))))
     }
-    alert.addAction(UIAlertAction(title: isRussian ? "От своего имени" : "With My Name", style: .default, handler: { _ in
-        done(text(), false)
-    }))
-    alert.addAction(UIAlertAction(title: isRussian ? "Анонимно" : "Anonymously", style: .default, handler: { _ in
-        done(text(), true)
-    }))
-    alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel, handler: nil))
-    alert.astraFollowTheme(context)
-    astraPresent(alert)
+    content.append(AnyComponentWithIdentity(id: "title", component: AnyComponent(AlertTitleComponent(title: title))))
+    content.append(AnyComponentWithIdentity(id: "text", component: AnyComponent(AlertTextComponent(content: .plain(message)))))
+    content.append(AnyComponentWithIdentity(id: "input", component: AnyComponent(AlertInputFieldComponent(
+        context: context,
+        placeholder: isRussian ? "Подпись (необязательно)" : "Caption (optional)",
+        characterLimit: 255,
+        externalState: inputState
+    ))))
+    let controller = AlertScreen(
+        configuration: AlertScreen.Configuration(actionAlignment: .vertical, allowInputInset: true),
+        content: content,
+        actions: [
+            .init(title: isRussian ? "От своего имени" : "With My Name", type: .default, action: {
+                finish(false)
+            }),
+            .init(title: isRussian ? "Анонимно" : "Anonymously", action: {
+                finish(true)
+            }),
+            .init(title: presentationData.strings.Common_Cancel)
+        ],
+        updatedPresentationData: (presentationData, context.sharedContext.presentationData)
+    )
+    context.sharedContext.mainWindow?.present(controller, on: .root, blockInteraction: false, completion: {})
 }
 
 private func astraTransferVisualGift(context: AccountContext, entry: AstraVisualGifts.Entry, push: @escaping (ViewController) -> Void) {
@@ -978,9 +1031,13 @@ private func astraTransferVisualGift(context: AccountContext, entry: AstraVisual
             return
         }
         let name = peer.compactDisplayTitle
-        Queue.mainQueue().after(0.4, {
+        let _ = (astraGiftItem(context: context, peerId: context.account.peerId, ref: entry.ref)
+        |> delay(0.4, queue: .mainQueue())
+        |> deliverOnMainQueue).start(next: { item in
             astraAskCaption(
                 context: context,
+                peer: peer,
+                item: item,
                 title: isRussian ? "Передать подарок \(name)?" : "Transfer the gift to \(name)?",
                 message: isRussian ? "Подарок уйдёт из вашего профиля в профиль \(name). В чат с \(name) уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s. A message about it goes to your chat with \(name).",
                 isRussian: isRussian,
@@ -989,6 +1046,7 @@ private func astraTransferVisualGift(context: AccountContext, entry: AstraVisual
                         if case .done = result {
                             AstraHaptics.success()
                             astraToast(context: context, isRussian ? "Подарок передан \(name)" : "The gift went to \(name)")
+                            astraOpenGiftChat(context: context, peer: peer)
                         } else {
                             astraChangeFailed(context: context, result, isRussian: isRussian)
                         }

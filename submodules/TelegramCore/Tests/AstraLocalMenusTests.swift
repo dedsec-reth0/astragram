@@ -27,6 +27,38 @@ final class AstraLocalMenusTests: XCTestCase {
         XCTAssertEqual(operations.map { $0.isIncome }, [false, false, true])
     }
 
+    /// Every operation gets its own number, and the totals leave out what is older.
+    func testStarsOperationNumbersAndTotals() {
+        let account = self.peer(987654410)
+        AstraStarsHistory.note(AstraStarsOperation(kind: .topUp, amount: 1000, date: 10), accountPeerId: account)
+        AstraStarsHistory.note(AstraStarsOperation(kind: .topUp, amount: 300, date: 100), accountPeerId: account)
+        AstraStarsHistory.note(AstraStarsOperation(kind: .bought, amount: 50, date: 101, gift: "Bear", giftId: 7), accountPeerId: account)
+        let operations = AstraStarsHistory.operations(accountPeerId: account)
+        XCTAssertEqual(Set(operations.compactMap { $0.id }).count, 3)
+        XCTAssertEqual(operations.first?.giftId, 7)
+        let totals = AstraStarsHistory.totals(operations, since: 100)
+        XCTAssertEqual(totals.income, 300)
+        XCTAssertEqual(totals.spent, 50)
+        XCTAssertEqual(AstraStarsHistory.totals([AstraStarsOperation(kind: .topUp, amount: .max, date: 1), AstraStarsOperation(kind: .topUp, amount: 1, date: 1)], since: 0).income, .max)
+    }
+
+    /// What an older version kept has no number and no gift.
+    func testStarsOperationOfAnOlderVersion() throws {
+        var old = AstraStarsOperation(kind: .bought, amount: 50, date: 3, gift: "Bear")
+        old.id = nil
+        let decoded = try JSONDecoder().decode(AstraStarsOperation.self, from: JSONEncoder().encode(old))
+        XCTAssertNil(decoded.id)
+        XCTAssertNil(decoded.giftId)
+        XCTAssertEqual(decoded, old)
+    }
+
+    /// The slug that stands for a worn gift names its wearer, and Telegram's slugs do not.
+    func testWornGiftSlug() {
+        XCTAssertEqual(AstraWornGiftSlug.peerId(AstraWornGiftSlug.make(peerId: self.peer(777))), self.peer(777))
+        XCTAssertNil(AstraWornGiftSlug.peerId("PlushPepe-1"))
+        XCTAssertNil(AstraWornGiftSlug.peerId(""))
+    }
+
     private func theme(ref: String, number: Int32) -> ChatTheme {
         let gift = StarGift.UniqueGift(
             id: 1, giftId: 2, title: "Gift", number: number, slug: AstraChatTheme.slug(ref: ref, number: number), owner: .name(""), attributes: [],
@@ -57,6 +89,9 @@ final class AstraLocalMenusTests: XCTestCase {
         XCTAssertEqual(self.current(AstraChatTheme.shownWallpaper(over: .single(.color(0x222222)), peerId: chat, accountPeerId: account)), .color(0x222222))
         // Another chat and another gift are not touched.
         XCTAssertEqual(self.current(AstraChatTheme.shown(over: own, peerId: self.peer(6), accountPeerId: account)), .emoticon("🏠"))
+        XCTAssertEqual(AstraChatTheme.chats(ref: "o12", except: self.peer(6), accountPeerId: account), [chat])
+        XCTAssertEqual(AstraChatTheme.chats(ref: "o12", except: chat, accountPeerId: account), [])
+        XCTAssertEqual(AstraChatTheme.chats(ref: "o1", except: self.peer(6), accountPeerId: account), [])
         AstraChatTheme.removeGift(ref: "o1", accountPeerId: account)
         XCTAssertEqual(self.current(AstraChatTheme.shown(over: own, peerId: chat, accountPeerId: account)), shown)
 

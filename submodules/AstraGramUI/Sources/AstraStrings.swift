@@ -941,6 +941,23 @@ public struct AstraStrings {
     var moneyCommentHint: String { t("Получатель увидит его под переводом.", "The recipient will see it under the transfer.") }
     func moneyDice(isWin: Bool) -> String { isWin ? t("Выигрыш в кубик", "Dice Winnings") : t("Ставка на кубик", "Dice Stake") }
     func gramNeeded(_ amount: String) -> String { t("Не хватает \(amount) Gram", "\(amount) Gram Needed") }
+    // How the transfers work: from the Money screen's settings and from a transfer's card.
+    var moneyHelp: String { t("Как работают переводы", "How Transfers Work") }
+    var moneyHelpLink: String { t("Как это работает?", "How does it work?") }
+    var moneyHelpText: String {
+        return t(
+            "Это игровые Gram: обменять их на деньги или вывести на биржу нельзя.\n\nПеревод увидит и получит на баланс тот, у кого есть AstraGram. В обычном Telegram придёт только сообщение.\n\nGram списываются сразу. Если сервер не принял перевод, они вернутся сами. Принятый перевод отменить нельзя.",
+            "This is play Gram: it can't be changed for money or moved to an exchange.\n\nWhoever has AstraGram sees the transfer and gets it on their balance. The regular Telegram app shows only a message.\n\nGram is taken at once. If the server doesn't accept the transfer, it comes back by itself. An accepted transfer can't be undone."
+        )
+    }
+    // The Stars' operations.
+    var starsLastMonth: String { t("За 30 дней", "Last 30 Days") }
+    var starsIncome: String { t("Получено", "Received") }
+    var starsSpent: String { t("Потрачено", "Spent") }
+    // What a gift needs before something can be done with it.
+    var craftNeedsGiftsTitle: String { t("Нужны три улучшенных подарка", "Three Upgraded Gifts Needed") }
+    func craftNeedsGiftsText(count: Int) -> String { t("Крафт собирает новый подарок из трёх и более улучшенных. У вас сейчас: \(count). Купите подарки в магазине и улучшите их бесплатно.", "Crafting makes a new gift out of three or more upgraded ones. You have \(count) now. Get gifts in the shop and upgrade them for free.") }
+    var openGiftShop: String { t("Открыть магазин", "Open the Shop") }
     var cardOpenMoney: String { t("Открыть Money", "Open Money") }
     /// On what somebody sent: always there.
     var cardPlayGram: String { t("Это игровые Gram", "This is play Gram") }

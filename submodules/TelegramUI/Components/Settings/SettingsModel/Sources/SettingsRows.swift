@@ -261,21 +261,12 @@ public struct SettingsAccountKind: Equatable {
     }
 }
 
-/// Today's Add Account limit (`PeerInfoScreenSettingsActions.swift`, `.addAccount`): 3 accounts, or 4 when this account
-/// (outside the test environment) or any other non-test account is Premium; test accounts are not counted. `count` is
-/// what the limit screen shows.
+/// Today's Add Account limit (`PeerInfoScreenSettingsActions.swift`, `.addAccount`). AstraGram: no limit, as there
+/// (`maximumNumberOfAccounts`): Telegram allows 3, or 4 with Premium. Test accounts are not counted. `count` is what the
+/// limit screen shows.
 public func settingsAddAccountLimit(current: SettingsAccountKind, others: [SettingsAccountKind]) -> (count: Int, limit: Int, reached: Bool) {
-    var limit = 3
-    if current.isPremium && !current.isTest {
-        limit = 4
-    }
-    var count = 1
-    for other in others where !other.isTest {
-        if other.isPremium {
-            limit = 4
-        }
-        count += 1
-    }
+    let limit = 1000
+    let count = 1 + others.filter { !$0.isTest }.count
     return (count, limit, count >= limit)
 }
 

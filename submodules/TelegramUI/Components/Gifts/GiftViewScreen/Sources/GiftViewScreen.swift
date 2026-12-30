@@ -5375,7 +5375,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                 // AstraGram: a visual gift (it has a custom action) offers only its own wearing.
                 let astraCustomAction = state.astraCustomAction
                 if let uniqueGift {
-                    if let astraCustomAction, let astraWear = astraCustomAction.wear {
+                    if let astraCustomAction, let astraWear = astraCustomAction.wear, !showWearPreview {
                     let buttonHeight = headerButtonHeight
                     var buttonColor: UIColor = UIColor(rgb: 0xffffff, alpha: 0.1)
                     if case let .color(color) = buttonsBackground {
@@ -5388,6 +5388,11 @@ private final class GiftViewSheetContent: CombinedComponent {
                             buttonColor: buttonColor,
                             iconName: astraCustomAction.isWorn ? "Premium/Collectible/Unwear" : "Premium/Collectible/Wear",
                             action: { [weak state] in
+                                // As Telegram's: what wearing gives shows first.
+                                if !astraCustomAction.isWorn {
+                                    state?.requestWearPreview()
+                                    return
+                                }
                                 astraWear()
                                 state?.dismiss(animated: true)
                             }
@@ -6262,17 +6267,21 @@ private final class GiftViewSheetContent: CombinedComponent {
                 let upgraded = customAction.upgrade != nil && uniqueGift != nil
                 // As in Telegram, the variants show first, and the upgrade is confirmed there.
                 let confirmsUpgrade = customAction.upgrade != nil && !upgraded && showUpgradePreview
+                let title = showWearPreview ? strings.Gift_Wear_Start : (upgraded ? strings.Common_Done : (confirmsUpgrade ? strings.Gift_Upgrade_Confirm : customAction.title))
                 buttonComponent = ButtonComponent(
                         background: buttonBackground,
                         content: AnyComponentWithIdentity(
-                            id: AnyHashable(upgraded ? "custom_done" : (confirmsUpgrade ? "custom_confirm" : "custom")),
-                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: upgraded ? strings.Common_Done : (confirmsUpgrade ? strings.Gift_Upgrade_Confirm : customAction.title), font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
+                            id: AnyHashable(showWearPreview ? "custom_wear" : upgraded ? "custom_done" : (confirmsUpgrade ? "custom_confirm" : "custom")),
+                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: title, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
                         ),
                         isEnabled: true,
                         displaysProgress: state.inProgress,
                         action: { [weak state] in
                             if let state {
-                                if upgraded {
+                                if showWearPreview {
+                                    customAction.wear?()
+                                    state.dismiss(animated: true)
+                                } else if upgraded {
                                     state.dismiss(animated: true)
                                 } else if let upgrade = customAction.upgrade {
                                     if !state.inUpgradePreview && state.upgradePreview != nil {
@@ -6859,7 +6868,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                     }
                 ))
             }
-            if let customAction = state.astraCustomAction, !customAction.menu.isEmpty, !state.canSkip, !state.inProgress, !showUpgradePreview {
+            if let customAction = state.astraCustomAction, !customAction.menu.isEmpty, !state.canSkip, !state.inProgress, !showUpgradePreview, !showWearPreview {
                 rightControlItems.append(GlassControlGroupComponent.Item(
                     id: AnyHashable("more"),
                     content: .animation("anim_morewide"),

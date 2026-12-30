@@ -2,6 +2,23 @@ import Foundation
 import Postbox
 import SwiftSignalKit
 
+/// AstraGram: a gift worn beside a name has no page on t.me, so its slug is empty. Where only a slug is passed on, this one
+/// names the wearer; Telegram's never look so.
+public enum AstraWornGiftSlug {
+    private static let prefix = "astra-worn:"
+
+    public static func make(peerId: PeerId) -> String {
+        return "\(AstraWornGiftSlug.prefix)\(peerId.toInt64())"
+    }
+
+    public static func peerId(_ slug: String) -> PeerId? {
+        guard slug.hasPrefix(AstraWornGiftSlug.prefix) else {
+            return nil
+        }
+        return Int64(slug.dropFirst(AstraWornGiftSlug.prefix.count)).map { PeerId($0) }
+    }
+}
+
 /// AstraGram: the chat message of a visual gift (AstraGram's gift shop). The giver's app sends a plain text message
 /// with the gift's ID hidden in invisible characters; AstraGram draws such a message as Telegram's gift card, other
 /// apps show the text.

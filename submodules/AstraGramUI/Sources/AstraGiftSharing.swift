@@ -6,6 +6,11 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import UndoUI
+import ComponentFlow
+import AlertComponent
+import AlertTransferHeaderComponent
+import AvatarComponent
+import GiftItemComponent
 
 private func astraTopController(_ context: AccountContext) -> ViewController? {
     return (context.sharedContext.mainWindow?.viewController as? NavigationController)?.viewControllers.last as? ViewController
@@ -26,6 +31,31 @@ private func astraUniqueGift(context: AccountContext, ref: String, found: @escap
 /// "Share" of an upgraded AstraGram gift, on Telegram's share screen. Telegram shares a t.me/nft page; these gifts have
 /// none, so a text goes that says whose gift it is, with the link to the owner's profile where they have a username.
 func astraShareGift(context: AccountContext, ref: String) {
+    astraGiftText(context: context, ref: ref, found: { text in
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let controller = context.sharedContext.makeShareScreen(context: context, params: ShareControllerParams(
+            subject: .text(text),
+            actionCompleted: {
+                astraToast(context: context, presentationData.strings.Conversation_TextCopied)
+            },
+            enqueued: { peerIds, _ in
+                astraSharedToast(context: context, peerIds: peerIds)
+            }
+        ))
+        astraTopController(context)?.present(controller, in: .window(.root))
+    })
+}
+
+/// "Copy Link" of an upgraded AstraGram gift: what sharing it would send.
+func astraCopyGiftLink(context: AccountContext, ref: String) {
+    astraGiftText(context: context, ref: ref, found: { text in
+        UIPasteboard.general.string = text
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .linkCopied(title: nil, text: presentationData.strings.Conversation_LinkCopied), elevatedLayout: false, action: { _ in return false }), on: .root, blockInteraction: false, completion: {})
+    })
+}
+
+private func astraGiftText(context: AccountContext, ref: String, found: @escaping (String) -> Void) {
     astraUniqueGift(context: context, ref: ref, found: { gift in
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
         |> deliverOnMainQueue).start(next: { account in
@@ -35,16 +65,7 @@ func astraShareGift(context: AccountContext, ref: String) {
             if let username = account?.addressName, !username.isEmpty {
                 text += "\nhttps://t.me/\(username)"
             }
-            let controller = context.sharedContext.makeShareScreen(context: context, params: ShareControllerParams(
-                subject: .text(text),
-                actionCompleted: {
-                    astraToast(context: context, presentationData.strings.Conversation_TextCopied)
-                },
-                enqueued: { peerIds, _ in
-                    astraSharedToast(context: context, peerIds: peerIds)
-                }
-            ))
-            astraTopController(context)?.present(controller, in: .window(.root))
+            found(text)
         })
     })
 }
@@ -136,6 +157,39 @@ private func astraGiftTheme(gift: StarGift.UniqueGift, slug: String) -> ChatThem
     return .gift(.unique(gift.astraForCraft(slug: slug, chancePermille: nil)), [day, night])
 }
 
+/// Telegram's question when the gift is the theme of another chat already.
+private func astraConfirmGiftThemeMove(context: AccountContext, gift: StarGift.UniqueGift, previousPeer: EnginePeer, confirmed: @escaping () -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let strings = presentationData.strings
+    let controller = AlertScreen(
+        context: context,
+        content: [
+            AnyComponentWithIdentity(id: "header", component: AnyComponent(AlertTransferHeaderComponent(
+                fromComponent: AnyComponentWithIdentity(id: "gift", component: AnyComponent(GiftItemComponent(
+                    context: context,
+                    theme: presentationData.theme,
+                    strings: strings,
+                    peer: nil,
+                    subject: .uniqueGift(gift: gift, price: nil),
+                    mode: .thumbnail
+                ))),
+                toComponent: AnyComponentWithIdentity(id: "user", component: AnyComponent(AvatarComponent(
+                    context: context,
+                    theme: presentationData.theme,
+                    peer: previousPeer
+                ))),
+                type: .take
+            ))),
+            AnyComponentWithIdentity(id: "text", component: AnyComponent(AlertTextComponent(content: .plain(strings.Conversation_Theme_GiftTransfer_Text(previousPeer.compactDisplayTitle).string))))
+        ],
+        actions: [
+            .init(title: strings.Common_Cancel),
+            .init(title: strings.Conversation_Theme_GiftTransfer_Proceed, type: .default, action: confirmed)
+        ]
+    )
+    context.sharedContext.mainWindow?.present(controller, on: .root, blockInteraction: false, completion: {})
+}
+
 /// "Set as Theme" of an upgraded AstraGram gift: picks a chat, as Telegram does, and colors it on this device only.
 func astraSetGiftTheme(context: AccountContext, ref: String, push: @escaping (ViewController) -> Void) {
     let accountPeerId = context.account.peerId
@@ -149,14 +203,32 @@ func astraSetGiftTheme(context: AccountContext, ref: String, push: @escaping (Vi
                 picker?.dismiss()
                 return
             }
-            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Wallpaper(id: peer.id))
-            |> deliverOnMainQueue).start(next: { wallpaper in
-                AstraChatTheme.set(theme, over: wallpaper, peerId: peer.id, accountPeerId: accountPeerId)
-                picker?.dismiss()
-                if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
-                    context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
+            let previous = AstraChatTheme.chats(ref: ref, except: peer.id, accountPeerId: accountPeerId)
+            let apply: () -> Void = {
+                let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Wallpaper(id: peer.id))
+                |> deliverOnMainQueue).start(next: { wallpaper in
+                    for id in previous {
+                        AstraChatTheme.remove(peerId: id, accountPeerId: accountPeerId)
+                    }
+                    AstraChatTheme.set(theme, over: wallpaper, peerId: peer.id, accountPeerId: accountPeerId)
+                    picker?.dismiss()
+                    if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
+                        context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
+                    }
+                    AstraHaptics.success()
+                })
+            }
+            guard let previousId = previous.first else {
+                apply()
+                return
+            }
+            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: previousId))
+            |> deliverOnMainQueue).start(next: { previousPeer in
+                guard let previousPeer else {
+                    apply()
+                    return
                 }
-                AstraHaptics.success()
+                astraConfirmGiftThemeMove(context: context, gift: gift, previousPeer: previousPeer, confirmed: apply)
             })
         }
         push(picker)

@@ -89,7 +89,7 @@ func astraPickGiftNumber(context: AccountContext, ref: String) {
         AstraVisualGifts.setNumber(context: context, entry: entry, number: number, completion: { result in
             switch result {
             case .done:
-                astraNoteStars(.number, price, gift: "\(AstraGiftMessage.gift(id: entry.gift)?.title ?? look.model) #\(number)", accountPeerId: accountPeerId)
+                astraNoteStars(.number, price, gift: "\(AstraGiftMessage.gift(id: entry.gift)?.title ?? look.model) #\(number)", giftId: entry.gift, accountPeerId: accountPeerId)
                 AstraHaptics.success()
                 astraToast(context: context, strings.giftNumberDone(number))
             case .pinLimit:
@@ -104,7 +104,7 @@ func astraPickGiftNumber(context: AccountContext, ref: String) {
     }, clear: {})
 }
 
-private func astraTopUpGram(context: AccountContext) {
+private func astraTopUpGram(context: AccountContext, completion: @escaping () -> Void = {}) {
     let accountPeerId = context.account.peerId
     let strings = astraMoneyStrings(context)
     astraOwnProfilePrompt(context: context, title: strings.moneyTopUp, message: strings.moneyTopUpHint, value: nil, keyboardType: .decimalPad, apply: { text in
@@ -113,6 +113,7 @@ private func astraTopUpGram(context: AccountContext) {
         }
         AstraGramTransfer.topUp(amount, date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
         AstraVisualGifts.sendProfile(context: context)
+        completion()
         return true
     }, clear: {})
 }
@@ -144,6 +145,8 @@ private func astraAskGramAmount(context: AccountContext, balance: Int64, to peer
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     push(AstraGramAmountController(context: context, peer: peer, balance: balance, amountText: { amount in
         return astraGramText(amount, presentationData: presentationData)
+    }, topUp: { completion in
+        astraTopUpGram(context: context, completion: completion)
     }, send: { amount, comment in
         astraConnectForGram(context: context, name: peer.compactDisplayTitle, connected: {
             astraCheckGramRecipient(context: context, peer: peer, confirmed: {

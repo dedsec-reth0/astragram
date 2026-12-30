@@ -1468,12 +1468,14 @@ public func astraOpenOwnGift(context: AccountContext, ref: String, push: @escapi
 }
 
 /// AstraGram: a tap on an AstraGram gift worn beside a name opens the gift's screen. Such a gift has no page on t.me: its
-/// slug is empty. Nothing opens when this account does not know the gift.
-public func astraOpenWornGift(context: AccountContext, peerId: EnginePeer.Id, push: @escaping (ViewController) -> Void) {
+/// slug is empty. `notFound` when this account does not know the gift.
+public func astraOpenWornGift(context: AccountContext, peerId: EnginePeer.Id, push: @escaping (ViewController) -> Void, notFound: @escaping () -> Void = {}) {
     let _ = (astraWornGiftItem(context: context, peerId: peerId)
     |> deliverOnMainQueue).start(next: { item in
         if let item {
             astraOpenVisualGiftScreen(context: context, peerId: peerId, item: item, push: push)
+        } else {
+            notFound()
         }
     })
 }
