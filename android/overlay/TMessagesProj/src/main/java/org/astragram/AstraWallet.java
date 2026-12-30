@@ -113,6 +113,7 @@ public class AstraWallet extends GramWallet {
 
     @Override
     public Runnable listen() {
+        AstraOwn.endLostGram(currentAccount);
         if (AstraBot.isLinked(currentAccount)) {
             AstraGifts.request(currentAccount, new JSONObject(), new long[0], (object, status) -> {});
         }
@@ -187,6 +188,12 @@ public class AstraWallet extends GramWallet {
         return TextUtils.isEmpty(username) ? null : "https://" + MessagesController.getInstance(account).linkPrefix + "/" + username;
     }
 
+    /** The username a link, a QR code or a typed @name leads to; null for anything else. */
+    public static String username(String text) {
+        java.util.regex.Matcher found = java.util.regex.Pattern.compile("(?i)^\\s*(?:(?:https?://)?(?:www\\.)?(?:t\\.me|telegram\\.me|telegram\\.dog)/|@)([a-z][a-z0-9_]{3,31})/?(?:\\?.*)?\\s*$").matcher(text == null ? "" : text);
+        return found.matches() ? found.group(1) : null;
+    }
+
     public static void topUp(BaseFragment from) {
         AstraMoney.topUpGram(from);
     }
@@ -228,7 +235,9 @@ public class AstraWallet extends GramWallet {
             TL_wallet.walletTransaction result = new TL_wallet.walletTransaction();
             boolean sent = "sent".equals(operation.optString("kind"));
             long user = operation.optLong("user");
-            result.id = PREFIX + operation.optInt("date") + ":" + index + ":" + operation.optLong("amount");
+            result.id = PREFIX + (operation.has("id") ? operation.optString("id") : operation.optInt("date") + ":" + index + ":" + operation.optLong("amount"));
+            result.pending = "pending".equals(operation.optString("state"));
+            result.failed = "failed".equals(operation.optString("state"));
             result.incoming = !sent;
             result.amount = sent ? -operation.optLong("amount") : operation.optLong("amount");
             result.date = operation.optInt("date");

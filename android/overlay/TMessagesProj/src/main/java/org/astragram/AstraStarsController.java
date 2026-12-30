@@ -23,6 +23,25 @@ public class AstraStarsController extends StarsController {
 
     /** One of the operations of AstraGram Stars, for the original list and receipt. */
     public static class Operation extends TL_stars.StarsTransaction {
+        private String ref;
+        private long owner;
+
+        /** The name of the gift, which opens it while it is there; null without one. */
+        public String giftName() {
+            return stargift == null ? null : stargift.title;
+        }
+
+        public void openGift(org.telegram.ui.ActionBar.BaseFragment from) {
+            if (from == null) {
+                return;
+            }
+            String found = ref == null || AstraGifts.find(from.getCurrentAccount(), owner, ref) == null ? AstraGifts.newest(from.getCurrentAccount(), owner, stargift.id) : ref;
+            if (found == null) {
+                AstraUI.toast(from, AstraStrings.t("Этого подарка в профиле уже нет", "The gift is no longer on the profile"));
+            } else {
+                AstraGiftSheet.open(from, owner, found);
+            }
+        }
     }
 
     public static AstraStarsController of(int account) {
@@ -79,13 +98,20 @@ public class AstraStarsController extends StarsController {
         }
     }
 
+    static boolean isPlus(String kind) {
+        return kind.equals("topUp") || kind.equals("returned") || kind.equals("converted");
+    }
+
     private Operation operation(JSONObject from) {
         String kind = from.optString("kind");
-        boolean plus = kind.equals("topUp") || kind.equals("returned") || kind.equals("converted");
+        boolean plus = isPlus(kind);
         long user = from.optLong("user");
         Operation result = new Operation();
         result.amount = TL_stars.StarsAmount.ofStars(plus ? from.optLong("amount") : -from.optLong("amount"));
         result.date = from.optInt("date");
+        result.id = from.has("id") ? from.optString("id") : null;
+        result.ref = from.optString("ref").isEmpty() ? null : from.optString("ref");
+        result.owner = kind.equals("given") && user != 0 ? user : shownUser;
         result.peer = new TL_stars.TL_starsTransactionPeer();
         result.peer.peer = new TLRPC.TL_peerUser();
         result.peer.peer.user_id = user == 0 ? shownUser : user;

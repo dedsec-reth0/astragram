@@ -248,6 +248,17 @@ public class AstraGifts {
         return null;
     }
 
+    /** The latest of these gifts on the profile, or null. */
+    static String newest(int account, long user, long gift) {
+        Entry found = null;
+        for (Entry entry : entries(account, user)) {
+            if (entry.gift == gift && (found == null || entry.date > found.date)) {
+                found = entry;
+            }
+        }
+        return found == null ? null : found.ref();
+    }
+
     static String wornRef(int account) {
         JSONObject worn = AstraOwn.others(account, "worn").optJSONObject("" + self(account));
         return worn == null ? null : worn.optString("ref");

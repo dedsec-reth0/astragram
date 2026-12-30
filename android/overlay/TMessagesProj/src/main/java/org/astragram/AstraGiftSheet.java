@@ -55,6 +55,63 @@ public class AstraGiftSheet {
         }
     }
 
+    /** Opens the upgraded gift with the id Telegram's screens know it by; false when it is not AstraGram's. */
+    public static boolean openUnique(BaseFragment from, long owner, long id) {
+        if (from == null || owner <= 0) {
+            return false;
+        }
+        for (AstraGifts.Entry entry : AstraGifts.entries(from.getCurrentAccount(), owner)) {
+            TL_stars.TL_starGiftUnique gift = entry.look == null ? null : AstraGifts.unique(from.getCurrentAccount(), entry.gift, entry.look, owner);
+            if (gift != null && gift.id == id) {
+                open(from, owner, entry.ref());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What a screen reader says of a gift around an avatar. */
+    public static String spoken(int account, long owner, long id) {
+        StarsController.GiftsList list = StarsController.getInstance(account).getProfileGiftsList(owner);
+        for (int i = 0; list != null && i < list.gifts.size(); i++) {
+            TL_stars.StarGift gift = list.gifts.get(i).gift;
+            if (gift != null && gift.id == id) {
+                return LocaleController.getString(R.string.Gift2Gift) + ", " + gift.title + (gift instanceof TL_stars.TL_starGiftUnique ? " #" + ((TL_stars.TL_starGiftUnique) gift).num : "");
+            }
+        }
+        return LocaleController.getString(R.string.Gift2Gift);
+    }
+
+    /** What AstraGram draws beside the person's name, when it is a gift. */
+    private static AstraGifts.Entry worn(int account, long user) {
+        org.json.JSONObject worn = AstraOwn.others(account, "worn").optJSONObject("" + user);
+        if (worn == null) {
+            return null;
+        }
+        long gift = AstraBot.big(worn, "gift");
+        org.json.JSONObject look = worn.optJSONObject("u");
+        for (AstraGifts.Entry entry : AstraGifts.entries(account, user)) {
+            if (entry.gift == gift && (look == null ? entry.look == null : entry.look != null && entry.look.optInt("n") == look.optInt("n"))) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    public static boolean wears(int account, long user) {
+        return worn(account, user) != null;
+    }
+
+    /** A tap on the worn gift beside a name. */
+    public static boolean openWorn(BaseFragment from, long user) {
+        AstraGifts.Entry entry = from == null || user <= 0 ? null : worn(from.getCurrentAccount(), user);
+        if (entry == null) {
+            return false;
+        }
+        open(from, user, entry.ref());
+        return true;
+    }
+
     private static void show(BaseFragment from, long owner, AstraGifts.Entry entry) {
         AstraGifts.Saved saved = AstraGifts.saved(from.getCurrentAccount(), owner, entry);
         if (saved != null) {

@@ -94,6 +94,9 @@ public class AstraMoney {
         from.presentFragment(new WalletSendEnterAmount(user, true).setAllowOpenChat());
     }
 
+    /** The row of the last transfer, for Telegram's flight of the diamond to it. */
+    public static org.telegram.tgnet.tl.TL_wallet.walletTransaction sent;
+
     public interface SendCallback {
         /** 0: nothing is on its way, 1: it is being sent, 2: sent. */
         void run(int state);
@@ -125,7 +128,8 @@ public class AstraMoney {
 
     private static void transfer(BaseFragment from, TLRPC.User user, long amount, String comment, SendCallback callback) {
         int account = from.getCurrentAccount();
-        if (!AstraOwn.takeGram(account, amount)) {
+        String operation = AstraOwn.startGram(account, amount, user.id, AstraGiftMessages.comment(comment));
+        if (operation == null) {
             callback.run(0);
             AstraUI.toast(from, AstraStrings.moneyNotEnough());
             return;
@@ -134,14 +138,23 @@ public class AstraMoney {
         AstraGifts.change(account, AstraBot.json("gram", AstraBot.json("to", user.id, "amount", "" + amount)), new long[0], (result, answer) -> {
             long id = answer == null ? 0 : answer.optLong("gram");
             if (id == 0) {
-                AstraOwn.set(account, "wallet", AstraOwn.add(AstraOwn.number(account, "wallet"), amount));
+                AstraOwn.endGram(account, operation, "failed");
                 callback.run(0);
-                AstraUI.toast(from, result == AstraGifts.Result.LIMIT ? AstraStrings.moneyLimit() : AstraStrings.moneyFailed());
+                AstraUI.toast(from, result == AstraGifts.Result.LIMIT ? AstraStrings.moneyLimit() : result == AstraGifts.Result.REFUSED ? AstraStrings.moneyFailed()
+                    : AstraStrings.t("Сервер не ответил, Gram вернулись на баланс. Если перевод всё же дошёл, человек увидит его у себя", "The server did not answer and the Gram are back on your balance. If the transfer did get through, the person will see it"));
                 return;
             }
-            AstraOwn.noteGram(account, "sent", amount, user.id, AstraGiftMessages.comment(comment));
+            AstraOwn.endGram(account, operation, null);
             AstraGifts.sendProfile(account);
+            int message = org.telegram.messenger.UserConfig.getInstance(account).lastSendMessageId;
             AstraGiftMessages.sendGram(account, user.id, id, amount, comment);
+            sent = null;
+            for (org.telegram.tgnet.tl.TL_wallet.walletTransaction each : AstraWallet.of(account).getTransactions().allTransactions) {
+                if (each.id.endsWith(operation)) {
+                    sent = each;
+                    sent.localMessageId = message;
+                }
+            }
             callback.run(2);
         });
     }

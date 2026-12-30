@@ -241,6 +241,29 @@ public class AstraOwn {
         return userId == user(account) ? AstraConfig.getBool("showOwnVisualMarks") : AstraConfig.getBool("showOthersVisualMarks");
     }
 
+    /** The real number is hidden or another one is shown for it: no row, code or link tells it then. */
+    public static boolean coversPhone(int account) {
+        return AstraConfig.hideOwnPhone || !values(account).optString("phone").isEmpty();
+    }
+
+    /** The own number as the settings show it; null for none. */
+    public static String shownPhone(int account, org.telegram.tgnet.TLRPC.User user) {
+        String own = values(account).optString("phone");
+        return !own.isEmpty() ? own : AstraConfig.hideOwnPhone || android.text.TextUtils.isEmpty(user.phone) ? null : org.telegram.PhoneFormat.PhoneFormat.getInstance().format("+" + user.phone);
+    }
+
+    public static String phoneRow(int account, org.telegram.tgnet.TLRPC.User user) {
+        String shown = shownPhone(account, user);
+        return shown == null ? AstraStrings.t("Номер скрыт", "Number Hidden") : shown;
+    }
+
+    /** The username the settings show: Telegram's, or without one the first of the own ones. */
+    public static String shownUsername(int account, org.telegram.tgnet.TLRPC.User user) {
+        String real = org.telegram.messenger.UserObject.getPublicUsername(user);
+        JSONArray own = real != null || user == null ? null : values(account).optJSONArray("usernames");
+        return own == null || own.length() == 0 ? real : own.optString(0);
+    }
+
     static String mark(int account, long userId) {
         return showsMark(account, userId) ? " " + MARK : "";
     }
@@ -367,8 +390,13 @@ public class AstraOwn {
 
     /** {@code kind}: topUp, reduced, bought, given, returned, number. */
     static void noteStars(int account, String kind, long amount, long user, String gift) {
+        noteStars(account, kind, amount, user, gift, null);
+    }
+
+    /** {@code ref}: the gift itself, which the receipt opens. */
+    static void noteStars(int account, String kind, long amount, long user, String gift, String ref) {
         if (amount > 0) {
-            addOperation(account, "starsHistory", AstraBot.json("kind", kind, "amount", amount, "date", now(), "user", user, "gift", gift == null ? "" : gift));
+            addOperation(account, "starsHistory", AstraBot.json("kind", kind, "amount", amount, "date", now(), "user", user, "gift", gift == null ? "" : gift, "ref", ref == null ? "" : ref));
         }
     }
 
@@ -384,7 +412,12 @@ public class AstraOwn {
         }
     }
 
-    private static void addOperation(int account, String list, JSONObject operation) {
+    private static String addOperation(int account, String list, JSONObject operation) {
+        String id = Long.toHexString(org.telegram.messenger.Utilities.random.nextLong() | Long.MIN_VALUE);
+        try {
+            operation.put("id", id);
+        } catch (Exception ignore) {
+        }
         JSONArray old = operations(account, list);
         JSONArray result = new JSONArray();
         result.put(operation);
@@ -393,6 +426,7 @@ public class AstraOwn {
         }
         prefs().edit().putString(list + user(account), result.toString()).apply();
         changed();
+        return id;
     }
 
     // Play Gram: the balance of Money. Not money, and told so wherever it is sent.
@@ -409,6 +443,57 @@ public class AstraOwn {
         }
         set(account, "wallet", wallet - amount);
         return true;
+    }
+
+    /** The transfers whose answer this run of the app still waits for. */
+    private static final java.util.HashSet<String> flying = new java.util.HashSet<>();
+
+    /** Takes the Gram and puts the transfer into the history as pending; null when there are not enough. */
+    static String startGram(int account, long amount, long user, String comment) {
+        if (!takeGram(account, amount)) {
+            return null;
+        }
+        String id = addOperation(account, "gram", AstraBot.json("kind", "sent", "amount", amount, "date", now(), "user", user, "comment", comment == null ? "" : comment, "state", "pending"));
+        flying.add(id);
+        changed();
+        return id;
+    }
+
+    /** {@code state}: null when the server took the transfer; else the Gram come back and the row stays as failed. */
+    static void endGram(int account, String id, String state) {
+        flying.remove(id);
+        JSONArray list = operations(account, "gram");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject each = list.optJSONObject(i);
+            if (each == null || !id.equals(each.optString("id")) || !each.optString("state").equals("pending")) {
+                continue;
+            }
+            try {
+                each.put("state", state);
+            } catch (Exception ignore) {
+            }
+            prefs().edit().putString("gram" + user(account), list.toString()).apply();
+            if (state != null) {
+                set(account, "wallet", add(number(account, "wallet"), each.optLong("amount")));
+            }
+            changed();
+            return;
+        }
+    }
+
+    static boolean isFlying(String id) {
+        return flying.contains(id);
+    }
+
+    /** The app was closed before the answer: such a transfer counts as failed. */
+    static void endLostGram(int account) {
+        JSONArray list = operations(account, "gram");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject each = list.optJSONObject(i);
+            if (each != null && each.optString("state").equals("pending") && !flying.contains(each.optString("id"))) {
+                endGram(account, each.optString("id"), "failed");
+            }
+        }
     }
 
     static void noteGram(int account, String kind, long amount, long user, String comment) {

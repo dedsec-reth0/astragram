@@ -277,9 +277,21 @@ public class AstraGiftMessages {
             return AstraStrings.t("🎁 Подарок в AstraGram", "🎁 A gift in AstraGram");
         }
         String amount = AstraOwn.grams(message.messageOwner.action.amount) + " Gram";
-        return message.isOutOwner() ? AstraStrings.t("Вы отправили " + amount + " в AstraGram", "You sent " + amount + " in AstraGram")
-            : AstraStrings.t(AstraOwn.userName(message.currentAccount, message.getDialogId()) + ": вам " + amount + " в AstraGram. Это игровые Gram",
-                AstraOwn.userName(message.currentAccount, message.getDialogId()) + " sent you " + amount + " in AstraGram. This is play Gram");
+        TLRPC.User user = MessagesController.getInstance(message.currentAccount).getUser(message.getDialogId());
+        String name = user == null ? AstraOwn.userName(message.currentAccount, message.getDialogId()) : "un1";
+        String text = message.isOutOwner() ? AstraStrings.t("Вы отправили " + amount + " в AstraGram. Получатель: " + name, "You sent " + amount + " to " + name + " in AstraGram")
+            : AstraStrings.t(name + ": вам " + amount + " в AstraGram. Это игровые Gram", name + " sent you " + amount + " in AstraGram. This is play Gram");
+        // A tap on the name opens the profile, as in Telegram's lines.
+        return user == null ? text : MessageObject.replaceWithLink(text, "un1", user);
+    }
+
+    /** The message in the list of chats and in a notification. */
+    public static String preview(MessageObject message) {
+        if (isGiftCard(message.messageOwner)) {
+            return serviceText(message).toString();
+        }
+        String comment = message.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer ? ((TLRPC.TL_messageActionGramTransfer) message.messageOwner.action).comment : null;
+        return AstraStrings.t("💎 Перевод " + AstraOwn.grams(message.messageOwner.action.amount) + " игровых Gram", "💎 " + AstraOwn.grams(message.messageOwner.action.amount) + " play Gram") + (comment == null ? "" : ": " + comment);
     }
 
     /** The transfer's receipt. */

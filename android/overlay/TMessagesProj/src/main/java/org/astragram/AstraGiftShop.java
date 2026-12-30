@@ -123,9 +123,20 @@ public class AstraGiftShop {
             }
             AstraGifts.Done answered = (result, answer) -> {
                 if (result == AstraGifts.Result.DONE) {
-                    AstraOwn.noteStars(account, user == null ? "bought" : "given", gift.stars, user == null ? 0 : user.id, gift.title);
+                    String ref = AstraGifts.newest(account, to, gift.id);
+                    AstraOwn.noteStars(account, user == null ? "bought" : "given", gift.stars, user == null ? 0 : user.id, gift.title, ref);
                     done.run(true);
-                    AstraUI.done(from, user == null ? AstraStrings.t("Подарок теперь в вашем профиле", "The gift is on your profile now") : AstraStrings.t("Подарок теперь в профиле " + name, "The gift is on " + name + "'s profile now"));
+                    // As Telegram's: the bought gift opens, a given one leads to the chat.
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (user != null) {
+                            AstraGiftSheet.toChat(from, user.id, () -> AstraStrings.t("Подарок теперь в профиле " + name, "The gift is on " + name + "'s profile now"));
+                            return;
+                        }
+                        AstraUI.done(from, AstraStrings.t("Подарок теперь в вашем профиле", "The gift is on your profile now"));
+                        if (ref != null) {
+                            AstraGiftSheet.open(from, to, ref);
+                        }
+                    }, 350);
                     return;
                 }
                 AstraOwn.giveStarsBack(account, gift.stars);
