@@ -10,7 +10,7 @@ globalThis.TextEncoder = class {
     return new Uint8Array(bytes);
   }
 };
-globalThis.crypto = { subtle: { digest: async (_alg, data) => {
+const fakeCrypto = { getRandomValues: (a) => a.fill(7), subtle: { digest: async (_alg, data) => {
   const hex = call({ op: 'sha256', bytes: Array.from(data) });
   const out = new Uint8Array(32);
   for (let i = 0; i < 32; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
@@ -19,6 +19,7 @@ globalThis.crypto = { subtle: { digest: async (_alg, data) => {
   importKey: async (_f, keyBytes) => Array.from(keyBytes),
   sign: async (_alg, key, data) => new Uint8Array(call({ op: 'hmac', key, bytes: Array.from(data) })).buffer,
 } };
+Object.defineProperty(globalThis, 'crypto', { value: fakeCrypto, configurable: true, writable: true });   // Node's own is read-only
 globalThis.URLSearchParams = class {
   constructor(s) {
     this.list = s.split('&').filter(Boolean).map((p) => {
@@ -44,6 +45,14 @@ globalThis.Response = class {
     this.headers = init.headers || {};
   }
 };
+// What a file's request to Telegram is built through: here the parts written, joined.
+globalThis.FixedLengthStream = class {
+  constructor(length) {
+    const bytes = [];
+    this.readable = { length, bytes, text: () => decodeURIComponent(escape(String.fromCharCode(...bytes))) };
+    this.writable = { getWriter: () => ({ write: async (part) => { bytes.push(...part); }, close: async () => { bytes.closed = true; }, releaseLock: () => {} }) };
+  }
+};
 globalThis.btoa = globalThis.btoa || ((s) => s);
 const sent = [];
 let nextMessageId = 1000;
@@ -60,6 +69,16 @@ globalThis.fetch = async (url, init) => {
       { tag_name: 'v13.2.0', draft: true, name: 'draft', published_at: week, assets: [] },
     ] : []) };
   }
+  if (init.body && init.body.text) {   // a file (tgFile): its fields by name, the file as {name, data}
+    await new Promise((done) => { let n = 0; const tick = () => (init.body.bytes.closed || ++n > 50 ? done() : Promise.resolve().then(tick)); tick(); });
+    const raw = init.body.text(), form = { whole: init.body.bytes.length === init.body.length };
+    for (const part of raw.split('--' + init.headers['content-type'].split('boundary=')[1]).slice(1, -1)) {
+      const [head, ...data] = part.split('\r\n\r\n'), name = head.match(/ name="([^"]*)"/)[1], file = head.match(/filename="([^"]*)"/);
+      form[name] = file ? { name: file[1], data: data.join('\r\n\r\n').slice(0, -2) } : data.join('\r\n\r\n').slice(0, -2);
+    }
+    sent.push({ method: url.split('/').pop(), ...form });
+    return { json: async () => ({ ok: true, result: { message_id: nextMessageId++ } }) };
+  }
   const body = JSON.parse(init.body);
   if (url.endsWith('/getChat')) return { json: async () => ({ ok: true, result: { id: body.chat_id, first_name: 'Из', last_name: 'Телеграма', username: 'tg' + body.chat_id } }) };
   sent.push({ method: url.split('/').pop(), ...body });
@@ -68,7 +87,7 @@ globalThis.fetch = async (url, init) => {
   if (url.endsWith('/createForumTopic')) return { json: async () => ({ ok: true, result: { message_thread_id: 500 + sent.length } }) };
   if (url.endsWith('/copyMessage') && body.chat_id === rateLimitedChat) return { json: async () => ({ ok: false, error_code: 429 }) };
   if (url.endsWith('/copyMessage')) return { json: async () => ({ ok: true, result: { message_id: nextMessageId++ } }) };
-  if (url.endsWith('/sendMessage')) return { json: async () => ({ ok: true, result: { message_id: nextMessageId++ } }) };
+  if (url.endsWith('/sendMessage') || url.endsWith('/forwardMessage')) return { json: async () => ({ ok: true, result: { message_id: nextMessageId++ } }) };
   return { json: async () => ({ ok: true, result: {} }) };
 };
 // Trips to the database and the statements in them.
@@ -574,18 +593,18 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q('INSERT INTO owners (token_hash, tg_id, name, created_at) VALUES (?, 200, ?, 0)', ['f'.repeat(64), 'OwnerC2']);
   await sync('C', { v: 2, pairs: [{ ...restorePair, restorableDay: today - 2, day: today - 1 }] });
   sent.length = 0;
-  await update({ message_id: 20, from: friend, chat: { id: 600, type: 'private' }, text: '/streaks' });
-  let list = sent.find((m) => m.method === 'sendMessage');
-  check('a stale row offers no restore', list.reply_markup.inline_keyboard.flat().filter((b) => (b.callback_data || '').startsWith('r:')).length, 0);
-  check('a streak is listed once with two devices', (list.text.match(/🔥 /g) || []).length, 1);
+  const mine = async () => {
+    const pass = (await post('/api/site', { action: 'hello', initData: call({ op: 'webappdata', id: 600 }) })).body;
+    return pass.streaks.map((x) => [x.owner, x.restore]);
+  };
+  check('a streak is listed once with two devices, a stale row offers no restore', await mine(), [[200, false]]);
   sent.length = 0;
   await callback(friend, 'r:200');
   check('a stale restore is refused', [sent.find((m) => m.method === 'answerCallbackQuery').text, q('SELECT COUNT(*) AS c FROM restore_requests')[0].c], ['Восстановить уже нельзя', 0]);
   await sync('C', { v: 2, pairs: [{ ...restorePair, restorableDay: today - 1, day: today }] });
   sent.length = 0;
-  await update({ message_id: 21, from: friend, chat: { id: 600, type: 'private' }, text: '/streaks' });
-  list = sent.find((m) => m.method === 'sendMessage');
-  check('a current row offers the restore', list.reply_markup.inline_keyboard.flat().map((b) => b.callback_data || '').filter((d) => d.startsWith('r:')), ['r:200']);
+  check('a current row offers the restore', await mine(), [[200, true]]);
+  // The buttons under older messages still work.
   await callback(friend, 'r:200');
   check('the restore is asked for', q('SELECT day FROM restore_requests WHERE owner_id = 200').map((x) => x.day), [today - 1]);
   r = await sync('C', { v: 2, pairs: [{ ...restorePair, restorableDay: today - 1, day: today }] });
@@ -603,11 +622,14 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   const linkHash = call({ op: 'sha256', bytes: Array.from(new TextEncoder().encode(linkToken)) });
   sent.length = 0;
   await update({ message_id: 30, from: { id: 700, first_name: 'L', language_code: 'ru' }, chat: { id: 700, type: 'private' }, text: '/start l' + linkToken });
-  check('the link asks first', [q('SELECT COUNT(*) AS c FROM owners WHERE token_hash = ?', [linkHash])[0].c, sent[0].reply_markup.inline_keyboard[0][0].callback_data], [0, 'l:' + linkToken]);
-  await callback({ id: 700, first_name: 'L', language_code: 'ru' }, 'l:' + linkToken);
-  check('the button links', q('SELECT tg_id FROM owners WHERE token_hash = ?', [linkHash]).map((x) => x.tg_id), [700]);
-  await callback({ id: 701, first_name: 'M', language_code: 'ru' }, 'l:' + linkToken);
-  check('a linked token stays with its account', q('SELECT tg_id FROM owners WHERE token_hash = ?', [linkHash]).map((x) => x.tg_id), [700]);
+  check('the link asks first', [q('SELECT COUNT(*) AS c FROM owners WHERE token_hash = ?', [linkHash])[0].c, sent[0].reply_markup.inline_keyboard[0][0].web_app.url], [0, 'https://bot.example/?s=link&t=' + linkToken]);
+  const linkAs = async (id, token) => {
+    const { pass } = (await post('/api/site', { action: 'hello', initData: call({ op: 'webappdata', id }) })).body;
+    return (await post('/api/site', { action: 'link', pass, token })).body.ok;
+  };
+  check('the button on the site links', [await linkAs(700, linkToken), q('SELECT tg_id FROM owners WHERE token_hash = ?', [linkHash]).map((x) => x.tg_id)], [true, [700]]);
+  check('a linked token stays with its account', [await linkAs(701, linkToken), q('SELECT tg_id FROM owners WHERE token_hash = ?', [linkHash]).map((x) => x.tg_id)], [false, [700]]);
+  check('not a token: refused', await linkAs(701, 'x'), false);
   r = await login(call({ op: 'webappdata', id: 701 }), linkToken);
   check('nor through the signed login', [r.status, q('SELECT tg_id FROM owners WHERE token_hash = ?', [linkHash])[0].tg_id], [409, 700]);
 
@@ -741,7 +763,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q('DELETE FROM streak_list WHERE owner_id = 200');
   q('DELETE FROM streak_restores WHERE owner_id = 200');
 
-  // New-streak notices: at most 20 a day per owner, with a button to say "I do not know them", which silences them.
+  // New-streak notices: at most 20 a day per owner; "m:" under older ones silences the owner.
   q('DELETE FROM notified');
   q('DELETE FROM notify_log');
   for (let i = 0; i < 25; i++) q('INSERT OR REPLACE INTO friends (tg_id, started_at, stopped) VALUES (?, 0, 0)', [300000 + i]);
@@ -749,14 +771,11 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await sync('C', { v: 2, pairs: Array.from({ length: 25 }, (_, i) => pair(300000 + i)) });
   const notices = sent.filter((m) => m.method === 'sendMessage' && /начал\(а\) с тобой огонёк/.test(m.text || ''));
   check('notices capped per day', notices.length, 20);
-  const muteButton = notices[0].reply_markup.inline_keyboard.flat().find((b) => /^m:/.test(b.callback_data));
-  check('a notice can be silenced', muteButton.callback_data, 'm:200');
+  check('a notice opens the site', notices[0].reply_markup.inline_keyboard.flat().map((b) => b.web_app.url), ['https://bot.example/']);
   sent.length = 0;
-  await tgUpdate({ callback_query: { id: 'cb', from: { id: notices[0].chat_id, first_name: 'F', language_code: 'ru' }, data: muteButton.callback_data } }, secret);
+  await tgUpdate({ callback_query: { id: 'cb', from: { id: notices[0].chat_id, first_name: 'F', language_code: 'ru' }, data: 'm:200' } }, secret);
   check('silenced', q('SELECT COUNT(*) AS c FROM muted WHERE friend_id = ? AND owner_id = 200', [notices[0].chat_id])[0].c, 1);
-  sent.length = 0;
-  await tgUpdate({ message: { chat: { type: 'private', id: notices[0].chat_id }, from: { id: notices[0].chat_id, first_name: 'F', language_code: 'ru' }, text: '/streaks' } }, secret);
-  check('a silenced owner is not listed', /OwnerC/.test((sent.find((m) => m.method === 'sendMessage') || {}).text || ''), false);
+  check('a silenced owner is not listed', (await post('/api/site', { action: 'hello', initData: call({ op: 'webappdata', id: notices[0].chat_id }) })).body.streaks, []);
   q('DELETE FROM pairs WHERE owner_id = 200');
   q('DELETE FROM streak_list WHERE owner_id = 200');
   q('DELETE FROM friends WHERE tg_id >= 300000');
@@ -830,6 +849,8 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('admin api: no data refused', r.status, 403);
   q("INSERT INTO badges (tg_id, updated_at) VALUES (4242, 1)");
   r = await adminApi(call({ op: 'webappdata', id: ADMIN }));
+  for (let i = 0; i < 100; i++) await null;   // the releases are read after the first answer
+  r = await adminApi(call({ op: 'webappdata', id: ADMIN }));
   check('admin api: admin gets stats', r.status, 200);
   check('releases counted', [r.body.releases.total, r.body.releases.week, r.body.releases.downloads, r.body.releases.downloadsWeek], [2, 1, 12, 7]);
   check('users listed', r.body.list.length > 0 && r.body.list.every((x) => Number.isInteger(x.id)), true);
@@ -860,48 +881,46 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('/admin: no button for others', sent.some((m) => m.reply_markup && JSON.stringify(m.reply_markup).includes('/admin')), false);
   check('profile remembered from a message', q('SELECT first_name FROM profiles WHERE tg_id = 5')[0].first_name, 'X');
 
-  // The donate menu: /donate and the channel's link both open it, with four Stars invoice buttons.
-  sent.length = 0;
-  await update({ message_id: 300, from: { id: 830, first_name: 'D', language_code: 'ru' }, chat: { id: 830, type: 'private' }, text: '/start donate' });
-  const menu = sent.filter((m) => m.method === 'sendMessage' && m.chat_id === 830);
-  check('donate menu: one message', menu.length, 1);
-  check('donate menu: four amounts', (menu[0] && menu[0].reply_markup.inline_keyboard.length) || 0, 4);
-  check('donate menu: invoices in stars', sent.filter((m) => m.method === 'createInvoiceLink' && m.currency === 'XTR').map((m) => m.prices[0].amount), [50, 100, 250, 500]);
-  sent.length = 0;
-  await update({ message_id: 301, from: { id: 830, first_name: 'D', language_code: 'ru' }, chat: { id: 830, type: 'private' }, text: '/donate' });
-  check('/donate works like the link', sent.filter((m) => m.method === 'sendMessage' && m.chat_id === 830).length, 1);
-  // 13. Support without the AI (this env has no AI binding, as when /ai off): a free message of 3+ characters goes to
-  // support too, so no question is lost; shorter ones and the message right after "Cancel" get the menu.
+  // Every command only opens the site, at its part: one message with one button.
   const user = { id: 810, first_name: 'U', language_code: 'ru' };
-  const say = (text, id) => update({ message_id: id, from: user, chat: { id: 810, type: 'private' }, text });
+  const say = (text, id = 99, extra = {}) => update({ message_id: id, from: user, chat: { id: 810, type: 'private' }, text, ...extra });
   const clicks = (data) => worker.fetch({ url: 'https://bot.example/tg', method: 'POST',
     headers: { get: (k) => (k === 'x-telegram-bot-api-secret-token' ? WEBHOOK : null) },
     json: async () => ({ update_id: 2, callback_query: { id: 'cb', from: user, data, message: { message_id: 1, chat: { id: 810 } } } }) }, env);
+  const replies = () => sent.filter((m) => m.method === 'sendMessage' && m.chat_id === 810);
+  const opens = () => replies().map((m) => m.reply_markup.inline_keyboard.flat().map((b) => (b.web_app ? b.web_app.url.replace('https://bot.example', '') : JSON.stringify(b))).join());
+  const opened = {};
+  const paths = { '/start': '/', '/menu': '/', '/streaks': '/', '/start donate': '/?s=donate', '/donate': '/?s=donate', '/start plus': '/?s=plus', '/plus': '/?s=plus',
+    '/terms': '/?s=terms', '/support': '/?s=support', '/paysupport': '/?s=support', '/rules': '/?s=rules', '/privacy': '/?s=privacy', '/help': '/?s=help', '/stop': '/?s=reminders', '/start whatever': '/', '/Help@infoastragram_bot': '/?s=help' };
+  for (const text of Object.keys(paths)) { sent.length = 0; await say(text); opened[text] = opens().join(' | '); }
+  check('commands open the site', opened, paths);
+  check('no command is named in the replies', Object.keys(paths).length > 0 && replies().some((m) => /(^|\s)\/[a-z]/.test(m.text)), false);
+  await say('/stop');
+  check('/stop works at once', q('SELECT stopped FROM friends WHERE tg_id = 810')[0].stopped, 1);
+  await say('/start');
+  check('/start turns the news on again', q('SELECT stopped FROM friends WHERE tg_id = 810')[0].stopped, 0);
+  // 13. What is typed in the chat reaches support as if written on the site (no AI here, as when it is off), and the chat
+  // only says so. A couple of characters or an unknown command get the button alone.
+  for (const text of ['ок', '/nosuch']) {
+    sent.length = 0;
+    await say(text);
+    check('chat: only the button for ' + text, [opens(), sent.some((m) => m.method === 'forwardMessage')], [['/'], false]);
+  }
+  const inbox = () => sent.filter((m) => m.chat_id !== 810 && /810/.test((m.text || '') + (m.caption || '')));
   sent.length = 0;
-  await say('ок', 99);
-  check('short free message: not forwarded', sent.filter((m) => m.method === 'forwardMessage').length, 0);
-  check('short free message: menu shown', sent.some((m) => m.chat_id === 810 && JSON.stringify(m.reply_markup || {}).includes('u:support')), true);
+  await say('не работает перевод', 100);
+  check('chat: a question goes to support', [inbox().length, /не работает перевод/.test(inbox()[0].text), opens()], [1, true, ['/?s=support']]);
+  check('chat: and is in the site\'s chat', (await post('/api/site', { action: 'chat', pass: (await post('/api/site', { action: 'hello', initData: call({ op: 'webappdata', id: 810 }) })).body.pass })).body.messages.map((m) => m.text), ['не работает перевод', 'passed']);
   sent.length = 0;
-  await say('привет', 100);
-  check('free question without AI: forwarded', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [100]);
-  check('free question without AI: confirmed', sent.some((m) => m.chat_id === 810 && /Отправлено/.test(m.text || '')), true);
-  sent.length = 0;
-  await clicks('u:support');
-  await say('не работает перевод', 101);
-  check('support mode: forwarded once', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [101]);
-  check('support mode: confirmed', sent.some((m) => m.chat_id === 810 && /Отправлено/.test(m.text || '')), true);
-  sent.length = 0;
-  await say('и ещё', 102);
-  check('next free message without AI: forwarded too', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [102]);
-  sent.length = 0;
-  await say('/support', 103);
-  await clicks('u:cancel');
-  await say('передумал', 104);
-  check('cancel: nothing forwarded', sent.filter((m) => m.method === 'forwardMessage').length, 0);
-  q("INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('sup:810', '1', 1)");
-  sent.length = 0;
-  await say('поздно', 105);
-  check('after an old support mode: forwarded as a free question', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [105]);
+  await say(undefined, 101, { photo: [{ file_id: 'p' }], caption: 'вот снимок' });
+  check('chat: a photo is forwarded once and logged', [sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), inbox().filter((m) => m.method === 'sendMessage').length, opens(),
+    q('SELECT question FROM ai_log WHERE user_id = 810 ORDER BY id DESC LIMIT 1')[0].question], [[101], 0, ['/?s=support'], '📎 Фото\nвот снимок']);
+  // The buttons under messages from before.
+  for (const [data, path] of [['u:support', '/?s=support'], ['u:human', '/?s=support'], ['u:plus_refund:5', '/?s=plus'], ['u:t3', '/'], ['u:menu', '/']]) {
+    sent.length = 0;
+    await clicks(data);
+    check('old button ' + data, [sent.filter((m) => m.method === 'answerCallbackQuery').length, opens()], [1, [path]]);
+  }
 
   // 13a. The site: a person sees only their own data, by Telegram's signature and then the server's pass.
   const site = async (action, more) => post('/api/site', { action, ...more });
@@ -919,7 +938,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   const bossAsClient = await hello(ADMIN);
   check('admin: the clients\' pass does not open the panel', [(await panel('overview', { pass: me.pass })).status, (await panel('overview', { pass: bossAsClient.pass })).status], [401, 401]);
   check('admin: its pass does not open the clients\' site', (await site('home', { pass: boss.pass })).status, 401);
-  const ADMIN_ACTIONS = ['overview', 'names', 'user', 'dialogs', 'dialog', 'take', 'give', 'msg', 'restrict', 'lift', 'bans', 'feedback', 'ai', 'ai_set', 'ai_resume', 'ai_test', 'post_preview', 'post_send', 'post_cancel', 'post_media'];
+  const ADMIN_ACTIONS = ['overview', 'names', 'user', 'dialogs', 'dialog', 'take', 'give', 'msg', 'restrict', 'lift', 'bans', 'feedback', 'ai', 'ai_set', 'ai_resume', 'ai_test', 'post_preview', 'post_send', 'post_cancel', 'post_media', 'plus_sales', 'plus_gifts', 'plus_give', 'plus_take'];
   const taken = [];
   for (const action of ADMIN_ACTIONS) {
     if ((await site(action, { pass: bossAsClient.pass, id: 5, text: 'x' })).body.text !== 'unknown action') taken.push(action);
@@ -944,7 +963,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   r = await site('send', { pass: me.pass, text: 'Не работает перевод' });
   check('site: message shown as passed on', r.body.messages.map((m) => m.by), ['me', 'note']);
-  const passed = sent.filter((m) => /с сайта:[^]*Не работает перевод/.test(m.text || ''));
+  const passed = sent.filter((m) => /\(id 610\):[^]*Не работает перевод/.test(m.text || ''));
   check('site: message in the inbox once, answerable', [passed.length, q('SELECT COUNT(*) AS c FROM support WHERE user_id = 610')[0].c], [1, 1]);
   r = await panel('dialog', { pass: boss.pass, id: 610 });
   check('site admin: reads the dialog', r.body.messages.map((m) => m.text), ['Не работает перевод', 'Передано вам']);
@@ -964,22 +983,50 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('site admin: listed among restrictions', (await panel('bans', { pass: boss.pass })).body.list.map((x) => [x.id, x.kind, x.reason]), [[610, 'mute', 'спам']]);
   r = await panel('lift', { pass: boss.pass, id: 610, kind: 'mute' });
   check('site admin: restriction lifted', [r.body.ok, q('SELECT COUNT(*) AS c FROM bot_bans')[0].c], [true, 0]);
-  // /rules answers everybody, a banned person too, who gets nothing else.
+  // A banned person still opens the rules, their data and their payments, and gets nothing else.
   const said = async (text, id = 610) => {
     sent.length = 0;
     await tgUpdate({ message: { message_id: 1, from: { id, first_name: 'R', language_code: 'ru' }, chat: { id, type: 'private' }, text } }, secret);
-    return sent.filter((x) => x.chat_id === id && x.text).map((x) => x.text).join('\n');
+    return sent.filter((x) => x.chat_id === id && x.text).map((x) => x.reply_markup.inline_keyboard[0][0].web_app.url.replace('https://bot.example', '')).join();
   };
-  check('rules: shown', /Что нельзя/.test(await said('/rules')), true);
-  check('rules: shown to the admin', /Что нельзя/.test(await said('/rules', ADMIN)), true);
   sent.length = 0;
   await panel('restrict', { pass: boss.pass, id: 610, kind: 'ban', reason: 'реклама' });
-  check('rules: named in the notice of a ban', sent.some((x) => x.chat_id === 610 && /реклама[\s\S]*\/rules/.test(x.text || '')), true);
-  check('rules: shown to a banned person', /Что нельзя/.test(await said('/rules')), true);
-  check('privacy: shown to a banned person', /Что хранит/.test(await said('/privacy')), true);
-  check('rules: nothing else for a banned person', await said('/menu'), '');
+  check('rules: a button in the notice of a ban', sent.filter((x) => x.chat_id === 610 && /реклама/.test(x.text || '')).map((x) => x.reply_markup.inline_keyboard[0][0].web_app.url), ['https://bot.example/?s=rules']);
+  check('banned: what still opens', [await said('/rules'), await said('/privacy'), await said('/plus'), await said('/terms'), await said('/stop')], ['/?s=rules', '/?s=privacy', '/?s=plus', '/?s=terms', '/?s=reminders']);
+  check('banned: nothing else', [await said('/menu'), await said('помогите мне')], ['', '']);
+  check('banned: own data and payments on the site', [(await site('reminders', { pass: me.pass, on: false })).body.ok, (await site('plus', { pass: me.pass })).body.ok, (await site('restore', { pass: me.pass, owner: 200 })).body.ok, (await site('plus_buy', { pass: me.pass, kind: 'month' })).body.ok], [true, true, false, false]);
   await panel('lift', { pass: boss.pass, id: 610, kind: 'ban' });
   check('site admin: cannot restrict themselves', (await panel('restrict', { pass: boss.pass, id: ADMIN, kind: 'ban' })).body.ok, false);
+  // Files: to support from the clients' site, to a person and as a post from the admin's. The caption cannot add a field.
+  const bytes = (text) => Array.from(new TextEncoder().encode(text));
+  const file = async (which, pass, headers, data = 'DATA') => {
+    const all = { 'x-pass': pass, 'x-kind': 'photo', 'x-name': 'photo.jpg', 'content-length': String(data.length), ...headers };
+    const response = await worker.fetch({ url: `https://bot.example/api/${which}/file`, method: 'POST', headers: { get: (k) => (k in all ? all[k] : null) },
+      body: { pipeTo: async (to) => { await to.getWriter().write(bytes(data)); } } }, env);
+    return { status: response.status, body: JSON.parse(response.body) };
+  };
+  q('DELETE FROM ai_log WHERE user_id = 610');
+  sent.length = 0;
+  const trick = 'Снимок\r\n--x\r\ncontent-disposition: form-data; name="chat_id"\r\n\r\n5';
+  r = await file('site', me.pass, { 'x-text': encodeURIComponent(trick) });
+  const photo = sent.find((m) => m.method === 'sendPhoto');
+  check('file: reaches the inbox whole', [r.body.ok, photo.whole, photo.photo, photo.chat_id !== '5', photo.caption.includes('(id 610)')], [true, true, { name: 'photo.jpg', data: 'DATA' }, true, true]);
+  check('file: in the chat, and answerable', [/^📎 Фото\nСнимок/.test(r.body.messages[0].text), q('SELECT COUNT(*) AS c FROM support WHERE user_id = 610')[0].c > 0], [true, true]);
+  r = await file('site', me.pass, { 'x-kind': 'video', 'x-size': '640,360,12', 'x-name': encodeURIComponent('a"b.mp4') });
+  const video = sent.find((m) => m.method === 'sendVideo');
+  check('file: a video with its size, a clean name', [r.body.ok, video.width, video.height, video.duration, video.video.name], [true, '640', '360', '12', 'a_b.mp4']);
+  check('file: refused without a pass, too big, of another kind', [(await file('site', 'x', {})).status, (await file('site', me.pass, { 'content-length': String(11 << 20) })).body.ok, (await file('site', me.pass, { 'x-kind': 'constructor' })).body.ok], [401, false, false]);
+  await panel('restrict', { pass: boss.pass, id: 610, kind: 'mute', seconds: 3600 });
+  check('file: a muted person cannot send', (await file('site', me.pass, {})).body.ok, false);
+  await panel('lift', { pass: boss.pass, id: 610, kind: 'mute' });
+  check('file: the clients\' pass does not open the panel\'s', [(await file('admin', me.pass, {})).status, (await file('admin', bossAsClient.pass, {})).status], [401, 401]);
+  sent.length = 0;
+  r = await file('admin', boss.pass, { 'x-to': '610', 'x-text': encodeURIComponent('Вот так') });
+  check('file: from the admin to a person', [r.body.ok, sent.filter((m) => m.method === 'sendPhoto').map((m) => [m.chat_id, m.caption]), r.body.messages.slice(-1)[0].text, r.body.live], [true, [['610', 'Вот так']], '📎 Фото\nВот так', true]);
+  await panel('give', { pass: boss.pass, id: 610 });
+  r = await file('admin', boss.pass, { 'x-text': encodeURIComponent('<b>Пост</b>') });
+  check('file: a post waits for the confirmation', [r.body.ok, r.body.count > 0, q("SELECT value FROM kv WHERE key = 'pending_post'")[0].value.includes(String(r.body.post)), q('SELECT COUNT(*) AS c FROM broadcast_queue')[0].c], [true, true, true, 0]);
+  await panel('post_cancel', { pass: boss.pass });
   // A broadcast goes only after the preview is confirmed, and only once.
   const queued = () => q('SELECT COUNT(*) AS c FROM broadcast_queue')[0].c;
   r = await panel('post_preview', { pass: boss.pass, text: '<b>Новость</b>' });
@@ -999,6 +1046,10 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   sent.length = 0;
   await update({ message_id: 401, from: admin, chat: { id: ADMIN, type: 'private' }, text: '/menu' });
   check('/menu: the admin gets only the panel', sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard.flat().filter((b) => b.web_app).map((b) => b.web_app.url)), [['https://bot.example/admin']]);
+  const panelFor = async (text, extra = {}) => { sent.length = 0; await update({ message_id: 402, from: admin, chat: { id: ADMIN, type: 'private' }, text, ...extra }); return sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard[0][0].web_app.url.replace('https://bot.example', '')).join(); };
+  check('the admin\'s commands open the panel', [await panelFor('/post'), await panelFor('/plus on'), await panelFor('/dialog 610'), await panelFor('/ban 610 спам'), await panelFor('/plus give 610'), await panelFor('/ai_off'), await panelFor('/banlist'), await panelFor('/stats')],
+    ['/admin?s=post', '/admin?s=plus', '/admin?s=dialog&id=610', '/admin?s=user&id=610', '/admin?s=user&id=610', '/admin?s=ai', '/admin?s=bans', '/admin']);
+  check('and change nothing by themselves', [q('SELECT COUNT(*) AS c FROM bot_bans')[0].c, q("SELECT COUNT(*) AS c FROM kv WHERE key = 'plus_sales' AND value = '1'")[0].c], [0, 0]);
   sent.length = 0;
   await update({ message_id: 400, from: { id: 612, first_name: 'N', language_code: 'ru' }, chat: { id: 612, type: 'private' }, text: '/start' });
   check('/start opens the site', sent.filter((m) => m.method === 'sendMessage').map((m) => m.reply_markup.inline_keyboard[0][0].web_app.url), ['https://bot.example/']);
@@ -1013,29 +1064,25 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   globalThis.setTimeout = globalThis.setTimeout || ((done) => Promise.resolve().then(done));
   let asked = 0;
   env.AI = { run: async () => { asked++; throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } };
-  sent.length = 0;
+  // The answers are read on the site; the chat says there is one.
+  q('DELETE FROM ai_log WHERE user_id = 810');
+  const logged = () => q('SELECT answer, handed_off FROM ai_log WHERE user_id = 810 ORDER BY id DESC LIMIT 1')[0];
   await say('не приходят уведомления', 106);
-  check('no neurons: ready answer', sent.some((m) => m.method === 'sendMessage' && m.chat_id === 810 && /Уведомления без push/.test(m.text || '')), true);
-  check('no neurons: no notes to the bot in it', sent.some((m) => m.chat_id === 810 && /Боту:|Слова:/.test(m.text || '')), false);
+  check('no neurons: ready answer', /Уведомления без push/.test(logged().answer), true);
+  check('no neurons: no notes to the bot in it', /Боту:|Слова:/.test(logged().answer), false);
+  check('no neurons: the chat points to it', [/Ответ на ваш вопрос/.test(replies().slice(-1)[0].text), opens().slice(-1)[0]], [true, '/?s=support']);
   sent.length = 0;
   await say('у меня странная полоска сверху', 107);
   check('no neurons: tried once, then left alone', asked, 1);
-  check('no neurons: unknown question forwarded', sent.filter((m) => m.method === 'forwardMessage').map((m) => m.message_id), [107]);
-  sent.length = 0;
+  check('no neurons: unknown question passed on', [logged().handed_off, inbox().length, /передан разработчику/.test(replies()[0].text)], [1, 1, true]);
   await say('я задонатил звезды и ничего', 108);
-  check('no neurons: money reaches the developer', sent.some((m) => m.chat_id === 810 && /Передал разработчику/.test(m.text || '')), true);
-  sent.length = 0;
+  check('no neurons: money reaches the developer', [logged().answer.length > 20, logged().handed_off], [true, 1]);
   await say('привет', 109);
-  check('no neurons: greeting answered', sent.some((m) => m.chat_id === 810 && /Рады вас видеть/.test(m.text || '')), true);
+  check('no neurons: greeting answered', /Рады вас видеть/.test(logged().answer), true);
   sent.length = 0;
-  await say('где смотреть удаленные сообщения и как переводить чат на английский', 110);
-  const offer = sent.find((m) => m.chat_id === 810 && /может, ответ уже есть/.test(m.text || ''));
-  check('no neurons: topics offered and forwarded', [!!offer, sent.filter((m) => m.method === 'forwardMessage').length], [true, 1]);
-  const topic = offer && offer.reply_markup.inline_keyboard[0][0];
-  check('no neurons: button data fits Telegram (64 bytes)', !!topic && offer.reply_markup.inline_keyboard.every(([b]) => unescape(encodeURIComponent(b.callback_data)).length <= 64), true);
-  sent.length = 0;
-  if (topic) await clicks(topic.callback_data);
-  check('no neurons: topic answers', sent.some((m) => m.method === 'sendMessage' && m.chat_id === 810 && (m.text || '').length > 100 && !/Боту:|Слова:/.test(m.text)), true);
+  const reader = (await hello(810)).pass;
+  r = await site('send', { pass: reader, text: 'где смотреть удаленные сообщения и как переводить чат на английский' });
+  check('no neurons: topics offered and passed on', [r.body.topics.length > 0, r.body.topics.every((x) => x.q && x.a.length > 20 && !/Боту:|Слова:/.test(x.a)), inbox().length], [true, true, 1]);
   // The spare helper (Groq) answers when Cloudflare does not, and gets the question without the client's name.
   const realFetch = globalThis.fetch, groq = [];
   globalThis.AbortSignal = globalThis.AbortSignal || { timeout: () => undefined };
@@ -1047,7 +1094,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   env.GROQ_API_KEY = 'test';
   sent.length = 0;
   await say('у меня странная полоска сверху', 111);
-  check('groq: answers the client', sent.some((m) => m.chat_id === 810 && /Ответ запасного помощника/.test(m.text || '')), true);
+  check('groq: answers the client', /Ответ запасного помощника/.test(logged().answer), true);
   check('groq: asked once, no id in the request', [groq.length, /810/.test(groq[0] || '')], [1, false]);
   globalThis.fetch = realFetch;
   delete env.GROQ_API_KEY;
@@ -1128,7 +1175,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await syncAgain();
   const first = told();
   check('the limit leaves some out', first.length > 0 && first.length < 40, true);
-  check('told in English', [/started a streak with you/.test(first[0].text), /I don't know/.test(JSON.stringify(first[0].reply_markup)), /[а-я]/i.test(first[0].text.replace('Имя', '').replace(/Имя/g, ''))], [true, true, false]);
+  check('told in English', [/started a streak with you/.test(first[0].text), /Open AstraGram/.test(JSON.stringify(first[0].reply_markup)), /[а-я]/i.test(first[0].text.replace('Имя', '').replace(/Имя/g, ''))], [true, true, false]);
   await syncAgain();
   check('nobody more the same day', told().length, 0);
   const heard = new Set(first.map((m) => m.chat_id));
@@ -1201,7 +1248,14 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   const pay = (id, payload, stars, charge, extra = {}) => update({ message_id: 900, date: seconds(), from: person(id), chat: { id, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: stars, invoice_payload: payload, telegram_payment_charge_id: charge, ...extra } });
   const state = async (d) => (await plus(d, {})).body;
   const seen = async (d, id) => (await post('/api/gifts', { check: [id] }, { authorization: 'Bearer ' + TOKENS[d] })).body;
-  const kvOff = async (on) => update({ message_id: 905, from: admin, chat: { id: admin.id, type: 'private' }, text: on ? '/plus on' : '/plus off' });
+  const kvOff = async (on) => manage('plus_sales', { on });
+  const bossPass = (await post('/api/admin', { action: 'hello', initData: call({ op: 'webappdata', id: ADMIN }) })).body.pass;
+  const manage = async (action, more) => (await post('/api/admin', { action, pass: bossPass, ...more })).body;
+  const passes = {};
+  const onSite = async (id, action, more) => {
+    passes[id] = passes[id] || (await post('/api/site', { action: 'hello', initData: call({ op: 'webappdata', id }) })).body.pass;
+    return (await post('/api/site', { action, pass: passes[id], ...more })).body;
+  };
   const month = (n) => ({ subscription_expiration_date: seconds() + n * 86400, is_recurring: true, is_first_recurring: true });
 
   check('plus: off by default', [(await state('A')).sales, (await state('A')).active, (await plus('A', { buy: 'month' })).status, await pre(100, 'plus:month:100', 100)], [false, false, 409, false]);
@@ -1211,7 +1265,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await update({ message_id: 901, from: person(100), chat: { id: 100, type: 'private' }, text: '/plus on' });
   check('plus: the app offers nothing yet', (await seen('A', 200)).plusOffered, false);
   check('plus: only the admin turns it on', (await state('A')).sales, false);
-  await update({ message_id: 902, from: admin, chat: { id: admin.id, type: 'private' }, text: '/plus on' });
+  check('plus: the panel turns it on', (await manage('plus_sales', { on: true })).sales, true);
   r = await state('A');
   check('plus: on, early price, one of the first', [r.sales, r.prices, r.first], [true, { month: 100, year: 250, yearLater: 500, yearEarly: 50, forever: 250, foreverLater: 500, early: 0 }, true]);
   sent.length = 0;
@@ -1370,11 +1424,10 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q("INSERT INTO visual_gifts (tg_id, gifts, updated_at) VALUES (200, '[\"7\"]', ?), (301, '[\"8\"]', ?)", [seconds(), seconds()]);
   q("INSERT INTO visual_gift_worn (tg_id, ref, updated_at) VALUES (200, 'o7', 1)");
   const gifts = async (d, id) => { const b = await seen(d, id); return [b.users[id] || [], (b.received[id] || []).map((x) => x.id).sort(), Boolean(b.worn[id])]; };
-  const command = (text) => update({ message_id: 906, from: admin, chat: { id: admin.id, type: 'private' }, text });
   check('gifts: free at first', await gifts('A', 200), [['7'], [1, 2], true]);
-  await command('/plus gifts on');
+  await manage('plus_gifts', { when: 'month' });
   check('gifts: and during the notice', await gifts('A', 200), [['7'], [1, 2], true]);
-  await command('/plus gifts now');
+  await manage('plus_gifts', { when: 'now' });
   check('gifts: without Plus the worn one, and what I gave', await gifts('A', 200), [['7'], [1], true]);
   q("INSERT INTO visual_gift_meta (tg_id, ref, pinned_at) VALUES (200, 'r2', 5)");
   check('gifts: a pinned one first', await gifts('A', 200), [[], [1, 2], false]);
@@ -1384,7 +1437,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('gifts: with Plus everyone does', (await gifts('A', 301))[0], ['8']);
   const own = (await post('/api/gifts', {}, { authorization: 'Bearer ' + TOKENS.C })).body;
   check('gifts: the owner sees their own', [own.mine, own.mineReceived.length], [['7'], 2]);
-  await command('/plus gifts off');
+  await manage('plus_gifts', { when: 'off' });
   check('gifts: free again', await gifts('A', 200), [['7'], [1, 2], true]);
 
   // A payment whose write fails is asked for again.
@@ -1404,12 +1457,26 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await state('C');
   check('plus: restored on coming back', [r.forever, r.look, r.number], [true, null, 0]);
 
+  // The clients' page: the state, buying, the terms, and one's own refund.
+  r = await onSite(305, 'plus');
+  check('plus on the site: for sale', [r.ok, r.sales, r.active, r.terms.length > 5, r.look, r.number], [true, true, false, true, undefined, undefined]);
   sent.length = 0;
-  await update({ message_id: 903, from: person(305), chat: { id: 305, type: 'private' }, text: '/plus' });
-  check('plus: the bot sells both', sent.find((m) => m.method === 'sendMessage').reply_markup.inline_keyboard.length, 2);
+  check('plus on the site: an invoice', [(await onSite(305, 'plus_buy', { kind: 'year' })).link, sent.find((m) => m.method === 'createInvoiceLink').payload], ['https://t.me/$invoice', `plus:year:${r.prices.year}`]);
+  await pay(305, 'plus:month:100', 100, 'w1', month(30));
+  r = await onSite(305, 'plus');
+  check('plus on the site: bought', [r.active, r.renews, r.refund, (await onSite(305, 'home')).plus], [true, true, 100, { shown: true, active: true }]);
+  check('plus on the site: renewal off', (await onSite(305, 'plus_cancel')).renews, false);
+  check('plus on the site: another payment is not refunded by mistake', (await onSite(305, 'plus_refund', { refundId: r.refundId - 1 })).ok, false);
   sent.length = 0;
-  await update({ message_id: 904, from: person(305), chat: { id: 305, type: 'private' }, text: '/terms' });
-  check('plus: terms', /Условия AstraGram Plus/.test(sent[0].text), true);
+  const back = await onSite(305, 'plus_refund', { refundId: r.refundId });
+  check('plus on the site: refunded once', [back.ok, back.active, sent.filter((m) => m.method === 'refundStarPayment').length, (await onSite(305, 'plus_refund', { refundId: r.refundId })).ok], [true, false, 1, false]);
+  // The panel: give, take, refund.
+  check('panel: given', [(await manage('plus_give', { id: 306 })).ok, (await onSite(306, 'plus')).forever, (await manage('user', { id: 306 })).plus.given], [true, true, true]);
+  check('panel: taken', [(await manage('plus_take', { id: 306 })).ok, (await onSite(306, 'plus')).active], [true, false]);
+  await pay(306, 'plus:month:100', 100, 'w2', month(30));
+  const card = (await manage('user', { id: 306 })).plus;
+  check('panel: another payment is not refunded', (await manage('plus_refund', { id: 306, refundId: card.refundId - 1 })).ok, false);
+  check('panel: refunded', [card.refund, (await manage('plus_refund', { id: 306, refundId: card.refundId })).ok, (await onSite(306, 'plus')).active], [100, true, false]);
   }
 
   print(failures ? `${failures} FAILED` : 'all passed');
