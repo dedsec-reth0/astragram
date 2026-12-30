@@ -411,6 +411,10 @@ public class AstraOwn {
         return true;
     }
 
+    static void noteGram(int account, String kind, long amount, long user, String comment) {
+        addOperation(account, "gram", AstraBot.json("kind", kind, "amount", amount, "date", now(), "user", user, "comment", comment == null ? "" : comment));
+    }
+
     static void noteGram(int account, String kind, long amount, long user, boolean dice) {
         addOperation(account, "gram", AstraBot.json("kind", kind, "amount", amount, "date", now(), "user", user, "dice", dice));
     }

@@ -1,41 +1,39 @@
 package org.astragram;
 
-import android.content.Context;
 import android.os.Bundle;
-import android.view.View;
+import android.text.TextUtils;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.Components.UItem;
-import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.ui.Components.UniversalFragment;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.Gifts.GiftSheet;
+import org.telegram.ui.Stars.StarsIntroActivity;
 
 import java.util.ArrayList;
 
-/** The gift shop: Telegram's gifts for AstraGram Stars, for the account's own profile or for somebody else. */
-public class AstraGiftShop extends UniversalFragment {
-    private final TLRPC.User to;
-    private final Runnable reload = () -> {
-        if (listView != null && listView.adapter != null) {
-            listView.adapter.update(true);
-        }
-    };
-
+/** The gift shop: Telegram's own screens of gifts, with AstraGram Stars, for the account's own profile or for somebody else. */
+public class AstraGiftShop {
     interface UserCallback {
         void run(TLRPC.User user);
     }
 
-    private AstraGiftShop(TLRPC.User to) {
-        this.to = to;
+    public static void open(BaseFragment from, long to) {
+        if (from == null || from.getParentActivity() == null) {
+            return;
+        }
+        long self = from.getUserConfig().getClientUserId();
+        TLRPC.User user = to == 0 ? null : from.getMessagesController().getUser(to);
+        GiftSheet.own(from.getParentActivity(), from.getCurrentAccount(), user == null ? self : user.id).show();
     }
 
-    public static void open(BaseFragment from, long to) {
-        TLRPC.User user = to == 0 || to == from.getUserConfig().getClientUserId() ? null : from.getMessagesController().getUser(to);
-        from.presentFragment(new AstraGiftShop(user));
+    public static void pickAndOpen(BaseFragment from) {
+        if (from != null) {
+            pickUser(from, user -> open(from, user.id));
+        }
     }
 
     /** Asks for a person: not a bot, not the account itself, not Telegram. */
@@ -52,87 +50,103 @@ public class AstraGiftShop extends UniversalFragment {
                 return false;
             }
             fragment.finishFragment();
-            org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> callback.run(user), 300);
+            AndroidUtilities.runOnUIThread(() -> callback.run(user), 300);
             return true;
         });
         from.presentFragment(picker);
     }
 
-    @Override
-    public boolean onFragmentCreate() {
-        AstraGifts.listeners.add(reload);
-        if (AstraGiftCatalog.gifts(currentAccount) == null) {
-            org.telegram.messenger.AndroidUtilities.runOnUIThread(new Runnable() {
-                private int tries;
+    // What Telegram's screens show and do here.
 
-                @Override
-                public void run() {
-                    if (AstraGiftCatalog.gifts(currentAccount) != null) {
-                        reload.run();
-                    } else if (++tries < 60 && !isFinished) {
-                        org.telegram.messenger.AndroidUtilities.runOnUIThread(this, 500);
-                    }
-                }
-            }, 500);
-        }
-        return super.onFragmentCreate();
+    /** Null while they load. */
+    public static ArrayList<TL_stars.StarGift> gifts(int account) {
+        return AstraGiftCatalog.gifts(account);
     }
 
-    @Override
-    public void onFragmentDestroy() {
-        AstraGifts.listeners.remove(reload);
-        super.onFragmentDestroy();
-    }
-
-    @Override
-    public View createView(Context context) {
-        View view = super.createView(context);
-        listView.setSpanCount(3);
-        listView.setSections();
-        return view;
-    }
-
-    @Override
-    protected CharSequence getTitle() {
-        return to == null ? AstraStrings.t("Магазин подарков", "Gift Shop") : AstraStrings.t("Подарить", "Give a Gift");
-    }
-
-    @Override
-    protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asButton(1, AstraStrings.t("Звёзды AstraGram", "AstraGram Stars"), "⭐️ " + AstraOwn.grouped(AstraOwn.stars(currentAccount))));
-        if (to == null) {
-            items.add(UItem.asButton(2, AstraStrings.t("Подарить другу", "Give to a Friend"), ""));
-            items.add(UItem.asButton(3, AstraStrings.starsHistory(), ""));
-        }
-        items.add(UItem.asShadow(to == null
+    public static String info(String name) {
+        return name == null
             ? AstraStrings.t("Подарки появятся в вашем профиле. Их видят пользователи AstraGram; в обычном Telegram их нет.", "The gifts show on your profile. AstraGram users see them; the regular Telegram app does not.")
-            : AstraStrings.t("Подарок для " + UserObject.getUserName(to) + ". Его увидят пользователи AstraGram.", "A gift for " + UserObject.getUserName(to) + ". AstraGram users will see it.")));
-        ArrayList<TL_stars.StarGift> gifts = AstraGiftCatalog.gifts(currentAccount);
-        if (gifts == null) {
-            items.add(UItem.asShadow(AstraStrings.t("Загружаем подарки…", "Loading the gifts…")));
+            : AstraStrings.t("Подарок для " + name + ". Его увидят пользователи AstraGram.", "A gift for " + name + ". AstraGram users will see it.");
+    }
+
+    public static String giveToFriend() {
+        return AstraStrings.t("Подарить другу >", "Give to a friend >");
+    }
+
+    public static String hideNameInfo(String name) {
+        return AstraStrings.t("Если скрыть, ваше имя увидит только " + name + ", и сообщение в чат не уйдёт.", "If hidden, only " + name + " sees your name, and no message goes to the chat.");
+    }
+
+    /** Draws the shop again as its gifts load and change. */
+    public static void whileShown(android.app.Dialog shop, int account, Runnable changed) {
+        AstraGifts.listeners.add(changed);
+        boolean[] closed = new boolean[1];
+        AndroidUtilities.runOnUIThread(new Runnable() {
+            private int tries;
+            private boolean shown;
+            private boolean loaded = AstraGiftCatalog.gifts(account) != null;
+
+            @Override
+            public void run() {
+                shown |= shop.isShowing();
+                closed[0] = shown && !shop.isShowing() || ++tries > 1200;
+                if (closed[0]) {
+                    AstraGifts.listeners.remove(changed);
+                    return;
+                }
+                if (!loaded && AstraGiftCatalog.gifts(account) != null) {
+                    loaded = true;
+                    changed.run();
+                }
+                AndroidUtilities.runOnUIThread(this, 500);
+            }
+        }, 500);
+    }
+
+    /** Buys the gift for the own profile or gives it; {@code done} gets whether it is there. */
+    public static void send(BaseFragment from, TL_stars.StarGift gift, long to, String caption, boolean anonymous, Utilities.Callback<Boolean> done) {
+        if (from == null) {
+            done.run(false);
             return;
         }
-        for (TL_stars.StarGift gift : gifts) {
-            items.add(GiftSheet.GiftCell.Factory.asStarGift(0, gift, false, false, false, false, false));
+        int account = from.getCurrentAccount();
+        long self = from.getUserConfig().getClientUserId();
+        TLRPC.User user = to == self ? null : from.getMessagesController().getUser(to);
+        String name = user == null ? "" : UserObject.getUserName(user);
+        String text = caption == null ? "" : caption.trim();
+        String note = text.codePointCount(0, text.length()) <= 255 ? text : text.substring(0, text.offsetByCodePoints(0, 255));
+        Runnable proceed = () -> {
+            if (!AstraOwn.takeStars(account, gift.stars)) {
+                done.run(false);
+                AstraStars.need(from, gift.stars, user == null ? StarsIntroActivity.StarsNeededSheet.TYPE_BIZ : StarsIntroActivity.StarsNeededSheet.TYPE_STAR_GIFT_BUY, user == null ? gift.title : UserObject.getForcedFirstName(user), () -> send(from, gift, to, note, anonymous, done));
+                return;
+            }
+            AstraGifts.Done answered = (result, answer) -> {
+                if (result == AstraGifts.Result.DONE) {
+                    AstraOwn.noteStars(account, user == null ? "bought" : "given", gift.stars, user == null ? 0 : user.id, gift.title);
+                    done.run(true);
+                    AstraUI.done(from, user == null ? AstraStrings.t("Подарок теперь в вашем профиле", "The gift is on your profile now") : AstraStrings.t("Подарок теперь в профиле " + name, "The gift is on " + name + "'s profile now"));
+                    return;
+                }
+                AstraOwn.giveStarsBack(account, gift.stars);
+                done.run(false);
+                if (result == AstraGifts.Result.LIMIT && user == null) {
+                    AstraUI.toast(from, AstraStrings.t("В профиле нет места: можно до 100 купленных и подаренных подарков", "No room on the profile: up to 100 bought and given gifts"));
+                } else {
+                    AstraGiftSheet.said(from, result, null);
+                }
+            };
+            if (user == null) {
+                AstraGifts.buy(account, gift.id, answered);
+            } else {
+                AstraGifts.give(account, user.id, gift.id, note, anonymous, answered);
+            }
+        };
+        if (user == null && !AstraGifts.mine(account).contains(gift.id) || AstraBot.isLinked(account)) {
+            proceed.run();
+        } else {
+            done.run(false);
+            AstraGiftSheet.connected(from, proceed);
         }
-        items.add(UItem.asShadow(null));
-    }
-
-    @Override
-    protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.id == 1) {
-            AstraMoney.topUpStars(this, 0);
-        } else if (item.id == 2) {
-            pickUser(this, user -> open(this, user.id));
-        } else if (item.id == 3) {
-            presentFragment(new AstraMoney.StarsHistory());
-        } else if (item.object instanceof TL_stars.StarGift) {
-            AstraGiftSheet.buy(this, (TL_stars.StarGift) item.object, to);
-        }
-    }
-
-    @Override
-    protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
-        return false;
     }
 }

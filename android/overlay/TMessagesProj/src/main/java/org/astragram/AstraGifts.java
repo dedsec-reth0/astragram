@@ -59,6 +59,10 @@ public class AstraGifts {
         }
     }
 
+    /** An upgraded AstraGram gift. */
+    static class Unique extends TL_stars.TL_starGiftUnique {
+    }
+
     /** The gift among a profile's Telegram ones. */
     public static class Saved extends TL_stars.TL_savedStarGift {
         public Entry entry;
@@ -85,7 +89,7 @@ public class AstraGifts {
     }
 
     /** mine, dates, mineMeta, mineReceived, users, usersDate, usersMeta, received, unsent, merge, collections. */
-    private static JSONObject state(int account) {
+    static JSONObject state(int account) {
         JSONObject state = states.get(account);
         if (state == null) {
             try {
@@ -98,7 +102,7 @@ public class AstraGifts {
         return state;
     }
 
-    private static void save(int account) {
+    static void save(int account) {
         prefs().edit().putString("" + self(account), state(account).toString()).apply();
         parsed.clear();
         changed();
@@ -278,7 +282,7 @@ public class AstraGifts {
         if (model == null || pattern == null || backdrop == null) {
             return null;
         }
-        TL_stars.TL_starGiftUnique result = new TL_stars.TL_starGiftUnique();
+        TL_stars.TL_starGiftUnique result = new Unique();
         result.num = look.optInt("n");
         result.id = id * 31 + result.num | Long.MIN_VALUE;
         result.gift_id = id;
@@ -642,6 +646,12 @@ public class AstraGifts {
     }
 
     static void change(int account, JSONObject body, long[] asked, Done done) {
+        if (AstraStudio.isStudio(account)) {
+            JSONObject answer = AstraStudio.change(account, state(account), body);
+            save(account);
+            AndroidUtilities.runOnUIThread(() -> done.run(Result.DONE, answer), 700);
+            return;
+        }
         if (!AstraBot.isLinked(account)) {
             done.run(Result.FAILED, null);
             return;

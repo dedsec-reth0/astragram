@@ -207,20 +207,25 @@ def login():
     assert box, 'no test server switch: %s' % texts()
     if not box['checked']:
         tap(box['x'], box['y'])
-    dc = random.choice('123')
-    number = '99966%s%04d' % (dc, random.randint(1000, 9999))
-    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    assert fields, 'no fields'
-    # The country code's field comes first; "999" is the test servers' code.
-    tap(fields[0]['x'], fields[0]['y'])
-    shell('input keyevent --longpress ' + ' '.join(['67'] * 5))
-    write(number)
-    shot('number')
-    shell('input keyevent 66')
-    time.sleep(3)
-    yes = find('^(Да|Yes|Готово|Continue|Продолжить|Done)$')
-    if yes:
-        tap(yes['x'], yes['y'])
+    for attempt in range(4):
+        dc = random.choice('123')
+        number = '99966%s%04d' % (dc, random.randint(1000, 9999))
+        fields = [n for n in nodes() if n['cls'].endswith('EditText')]
+        assert fields, 'no fields'
+        # The country code's field comes first; "999" is the test servers' code.
+        tap(fields[0]['x'], fields[0]['y'])
+        shell('input keyevent --longpress ' + ' '.join(['67'] * 16))
+        write(number)
+        shot('number')
+        shell('input keyevent 66')
+        time.sleep(3)
+        yes = find('^(Да|Yes|Готово|Continue|Продолжить|Done)$')
+        if yes:
+            tap(yes['x'], yes['y'])
+        time.sleep(4)
+        if not find('Некорректный номер|Invalid phone'):
+            break
+        click('^OK$')
     time.sleep(8)
     shot('code')
     write(dc * 5)
@@ -428,15 +433,76 @@ def soundpad():
     save_texts('soundpad_list')
 
 
-def money_flow():
-    opened('page:1022', 6)
-    shot('shop')
-    tap(300, 1100)
-    time.sleep(4)
-    save_texts('shop_gift')
+FEATURES = [ghost_button, deleted_and_edited, reveal, message_menu, dot_commands, calculator, double_bottom, attach_menu, video_note, confirm_voice, soundpad]
+
+def screen(what, name, expect=None, swipes=0, seconds=5, taps=()):
+    """A screen of the money and the gifts: its screenshots, then after swipes, then after taps on what is written."""
+    def body():
+        fresh()
+        opened(what, seconds)
+        found = save_texts(name)
+        shot(name)
+        for i in range(swipes):
+            shell('input swipe 540 1700 540 800 400')
+            time.sleep(1.5)
+            shot('%s_%d' % (name, i + 2))
+        for i, pattern in enumerate(taps):
+            click(pattern, 6)
+            time.sleep(4)
+            save_texts('%s_tap%d' % (name, i + 1))
+            shot('%s_tap%d' % (name, i + 1))
+        if expect:
+            assert any(re.search(expect, t, re.I) for t in found), 'no "%s": %s' % (expect, found[:40])
+    body.__name__ = name
+    return body
 
 
-FEATURES = [ghost_button, deleted_and_edited, reveal, message_menu, dot_commands, calculator, double_bottom, attach_menu, video_note, confirm_voice, soundpad, money_flow]
+MONEY = [
+    screen('stars', 'stars', '50.?000', 1), screen('ostars', 'stars_telegram'),
+    screen('stars', 'stars_buy', None, 0, 5, ('^(Купить|Buy|Пополнить|Top Up|Купить ещё|Buy More).*',)),
+    screen('gram', 'gram', '25', 1), screen('ogram', 'gram_telegram'),
+    screen('send:%d' % ALICE, 'gram_send'),
+    screen('shop:%d' % ALICE, 'shop', None, 1), screen('oshop:%d' % ALICE, 'shop_telegram', None, 1), screen('shop:0', 'shop_self'),
+    screen('osend:%d' % ALICE, 'gift_buy_telegram'),
+    screen('gift:990000100:0', 'gift_unique', None, 1), screen('ogift:990000100:0', 'gift_unique_telegram', None, 1),
+    screen('gift:990000100:1', 'gift_plain'), screen('ogift:990000100:1', 'gift_plain_telegram'),
+    screen('gift:990000100:2', 'gift_upgrade', None, 0, 5, ('^(Улучшить|Upgrade).*', '^(Улучшить|Upgrade).*')),
+    screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:1' % ALICE, 'gift_alice_unique'),
+    screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1),
+]
+
+
+def gift_buying():
+    """A gift bought in Telegram's screens with the own stars must be on the profile."""
+    fresh()
+    opened('shop:%d' % ALICE)
+    tap(200, 1500)
+    time.sleep(3)
+    save_texts('gift_buy')
+    shot('gift_buy')
+    click('^(Отправить|Подарить|Send|Купить|Buy).*(50|⭐)', 6)
+    time.sleep(5)
+    shot('gift_bought')
+    opened('chat:%d' % ALICE, 4)
+
+
+def profile_wallet():
+    fresh()
+    opened('profile:%d' % ALICE, 5)
+    click('12[.,]3|GRAM', 6)
+    time.sleep(3)
+    save_texts('profile_wallet')
+
+
+def chat_cards():
+    fresh()
+    opened('cards', 3)
+    opened('chat:%d' % ALICE, 6)
+    save_texts('chat_cards')
+    shot('chat_cards')
+    tap(700, 1500)
+    time.sleep(3)
+
 
 ONLINE = [('page:1022', 'shop_online', None, 1, 15), ('page:1021', 'streaks_online', None, 0), ('page:1023', 'tools_online', None, 0), ('page:7010', 'soundpad_online', None, 0),
           ('page:1025', 'money_online', None, 0), ('profile:0', 'own_profile_online', None, 1)]
@@ -490,6 +556,9 @@ def run(part):
                     step(feature)
                     if feature is not deleted_and_edited:
                         fresh()
+            elif part == 'money':
+                for each in MONEY + [gift_buying, profile_wallet, chat_cards]:
+                    step(each)
             elif part == 'looks':
                 step(effects)
                 for name, json in LOOKS:

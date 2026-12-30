@@ -23,152 +23,19 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
-import org.telegram.ui.QrShare.QrShareActivity;
-import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
+import org.telegram.ui.Wallet.WalletSendEnterAmount;
 
 import java.util.ArrayList;
 
-/** Money: the play Gram of AstraGram, its transfers, and the values people set for themselves. */
-public class AstraMoney extends AstraPage {
-    private boolean collectibles;
-    private final Runnable changed = this::update;
-
-    @Override
-    public boolean onFragmentCreate() {
-        AstraGifts.listeners.add(changed);
-        if (AstraBot.isLinked(currentAccount)) {
-            AstraGifts.request(currentAccount, new JSONObject(), new long[0], (object, status) -> {});
-        }
-        return super.onFragmentCreate();
-    }
-
-    @Override
-    public void onFragmentDestroy() {
-        AstraGifts.listeners.remove(changed);
-        super.onFragmentDestroy();
-    }
-
-    @Override
-    protected CharSequence getTitle() {
-        return "Money";
-    }
-
-    private View card() {
-        Context context = getContext();
-        LinearLayout layout = new LinearLayout(context);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        FrameLayout card = new FrameLayout(context);
-        GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xff2a7bf0, 0xff5b4bd8, 0xff8f3fd0});
-        background.setCornerRadius(AndroidUtilities.dp(20));
-        card.setBackground(background);
-        TextView title = new TextView(context);
-        title.setText("AstraGram Money");
-        title.setTextColor(0xccffffff);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-        card.addView(title, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 20, 18, 20, 0));
-        TextView balance = new TextView(context);
-        balance.setText(AstraOwn.grams(AstraOwn.number(currentAccount, "wallet")) + " Gram");
-        balance.setTextColor(0xffffffff);
-        balance.setTypeface(AndroidUtilities.bold());
-        balance.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 32);
-        balance.setSingleLine(true);
-        balance.setAutoSizeTextTypeUniformWithConfiguration(14, 32, 1, TypedValue.COMPLEX_UNIT_DIP);
-        card.addView(balance, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 46, Gravity.CENTER_VERTICAL, 20, 0, 20, 0));
-        TextView name = new TextView(context);
-        name.setText(UserObject.getUserName(getUserConfig().getCurrentUser()));
-        name.setTextColor(0xccffffff);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        card.addView(name, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.BOTTOM, 20, 0, 20, 16));
-        layout.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 170, 16, 14, 16, 12));
-        LinearLayout buttons = new LinearLayout(context);
-        ButtonWithCounterView topUp = new ButtonWithCounterView(context, false, null);
-        topUp.setText(AstraStrings.moneyTopUp(), false);
-        topUp.setOnClickListener(v -> topUpGram(this));
-        ButtonWithCounterView send = new ButtonWithCounterView(context, null);
-        send.setText(AstraStrings.moneySend(), false);
-        send.setOnClickListener(v -> AstraGiftShop.pickUser(this, user -> send(this, user)));
-        buttons.addView(topUp, LayoutHelper.createLinear(0, 48, 1f, 16, 0, 6, 14));
-        buttons.addView(send, LayoutHelper.createLinear(0, 48, 1f, 6, 0, 16, 14));
-        layout.addView(buttons);
-        return layout;
-    }
-
-    @Override
-    protected void rows() {
-        items.add(UItem.asCustom(card()));
-        items.add(UItem.asShadow(AstraStrings.moneyFooter()));
-        button(collectibles ? AstraStrings.moneyCollectibles() : AstraStrings.moneyOperations(), collectibles ? AstraStrings.t("Операции", "Transactions") : AstraStrings.t("Коллекционное", "Collectibles"), () -> {
-            collectibles = !collectibles;
-            update();
-        });
-        if (collectibles) {
-            collectibles();
-        } else {
-            operations();
-        }
-        items.add(UItem.asShadow(null));
-        button(R.drawable.msg_qrcode, AstraStrings.moneyQrCode(), "", () -> {
-            android.os.Bundle args = new android.os.Bundle();
-            args.putLong("user_id", getUserConfig().getClientUserId());
-            presentFragment(new QrShareActivity(args));
-        });
-        button(R.drawable.msg_fave, AstraStrings.starsHistory(), "⭐️ " + AstraOwn.grouped(AstraOwn.stars(currentAccount)), () -> presentFragment(new StarsHistory()));
-        button(R.drawable.msg_edit, AstraStrings.ownProfileTitle(), "", () -> presentFragment(new Own()));
-        items.add(UItem.asShadow(AstraStrings.moneyQrCodeText()));
-    }
-
-    private void operations() {
-        JSONArray operations = AstraOwn.operations(currentAccount, "gram");
-        if (operations.length() == 0) {
-            footer(AstraStrings.moneyNoOperations());
-        }
-        for (int i = 0; i < operations.length(); i++) {
-            JSONObject each = operations.optJSONObject(i);
-            boolean minus = "sent".equals(each.optString("kind"));
-            long user = each.optLong("user");
-            String title = each.optBoolean("dice") ? (minus ? AstraStrings.t("Ставка на кубик", "Dice Stake") : AstraStrings.t("Выигрыш в кубик", "Dice Winnings")) : user == 0 ? AstraStrings.moneyToppedUp() : AstraOwn.userName(currentAccount, user);
-            button(title, (minus ? "−" : "+") + AstraOwn.grams(each.optLong("amount")), () -> AstraUI.message(getParentActivity(), title, (minus ? "−" : "+") + AstraOwn.grams(each.optLong("amount")) + " Gram\n"
-                + LocaleController.formatDateAudio(each.optInt("date"), false) + "\n\n" + AstraStrings.cardPlayGram()));
-        }
-    }
-
-    private void collectibles() {
-        JSONObject values = AstraOwn.values(currentAccount);
-        boolean any = false;
-        if (!values.optString("phone").isEmpty()) {
-            any = true;
-            button(values.optString("phone"), values.optLong("phonePrice") > 0 ? AstraOwn.grams(values.optLong("phonePrice")) + " TON" : "", () -> askPrice(this, AstraStrings.ownProfilePhonePrice(), values.optLong("phonePrice"),
-                price -> AstraOwn.set(currentAccount, "phonePrice", price)));
-        }
-        JSONObject prices = values.optJSONObject("giftPrices");
-        for (AstraGifts.Entry entry : AstraGifts.entries(currentAccount, getUserConfig().getClientUserId())) {
-            if (entry.look != null) {
-                any = true;
-                long price = prices == null ? 0 : prices.optLong(entry.ref());
-                button(AstraGiftSheet.title(currentAccount, entry), price > 0 ? AstraOwn.grams(price) + " TON" : "", () -> AstraGiftSheet.open(this, getUserConfig().getClientUserId(), entry.ref()));
-            }
-        }
-        if (!any) {
-            footer(AstraStrings.moneyNoCollectibles());
-        }
-    }
-
+/** The play Gram of AstraGram, its transfers, and the values people set for themselves. The screens are Telegram's. */
+public class AstraMoney {
     // Stars and Gram.
 
-    static void topUpStars(BaseFragment from, long needed) {
-        int account = from.getCurrentAccount();
-        long current = AstraOwn.stars(account);
-        AstraUI.inputNumber(from.getParentActivity(), AstraStrings.ownProfileStars(), AstraStrings.t("Сколько звёзд AstraGram будет на балансе. Это не звёзды Telegram: за них берут подарки AstraGram.",
-            "How many AstraGram Stars the balance has. These are not Telegram Stars: they buy AstraGram gifts."), Math.max(current, needed), text -> {
-                Long value = AstraOwn.parse(text, 0, AstraOwn.MAX_STARS);
-                if (value == null) {
-                    AstraUI.toast(from, AstraStrings.ownProfileBadValue());
-                    return;
-                }
-                long before = AstraOwn.stars(account);
-                AstraOwn.set(account, "stars", value == 0 ? null : value);
-                AstraOwn.noteStars(account, value > before ? "topUp" : "reduced", Math.abs(value - before), 0, null);
-            });
+    /** Telegram's sheet with the packs of Stars. */
+    static void topUpStars(BaseFragment from) {
+        if (from.getParentActivity() != null) {
+            AstraStars.showOptions(from.getParentActivity(), from.getResourceProvider());
+        }
     }
 
     private static void askDecimal(BaseFragment from, String title, String hint, String value, AstraUI.TextCallback callback) {
@@ -222,94 +89,61 @@ public class AstraMoney extends AstraPage {
         });
     }
 
-    /** Sends play Gram: the amount, the connection, a warning when AstraGram is not seen at the recipient's. */
+    /** Telegram's screen of a transfer, with AstraGram's play Gram. */
     public static void send(BaseFragment from, TLRPC.User user) {
-        int account = from.getCurrentAccount();
-        String name = UserObject.getUserName(user);
-        long balance = AstraOwn.number(account, "wallet");
-        if (balance <= 0) {
-            AstraUI.toast(from, AstraStrings.moneyEmpty());
-            return;
-        }
-        askDecimal(from, AstraStrings.t("Отправить Gram: " + name, "Send Gram to " + name), AstraStrings.t("Доступно " + AstraOwn.grams(balance) + " Gram. ", AstraOwn.grams(balance) + " Gram available. ") + AstraStrings.cardPlayGram() + ".", "", text -> {
-            Long amount = AstraOwn.parseGrams(text);
-            if (amount == null || amount == 0) {
-                AstraUI.toast(from, AstraStrings.ownProfileBadValue());
-                return;
-            }
-            if (amount > AstraOwn.number(account, "wallet")) {
-                AstraUI.toast(from, AstraStrings.moneyNotEnough());
-                return;
-            }
-            AstraGiftSheet.connected(from, () -> AstraGifts.change(account, AstraBot.json("gramTo", user.id), new long[0], (result, answer) -> {
-                if (answer != null && answer.optBoolean("gramReaches")) {
-                    send(from, user, amount);
-                    return;
-                }
-                AstraUI.confirm(from.getParentActivity(), AstraStrings.moneyMayNotReachTitle(), AstraStrings.t(
-                    "AstraGram не видит, что " + name + " им пользуется. В обычном Telegram придёт только текст, без карточки и без Gram на балансе. Они появятся, если открыть этот аккаунт в новой версии AstraGram с подключённым сервером.",
-                    "AstraGram does not see " + name + " using it. Telegram's own app gets only a text, with no card and no Gram on a balance. They appear once this account is opened in a new version of AstraGram with the server connected."),
-                    AstraStrings.moneySendAnyway(), false, () -> send(from, user, amount));
-            }));
-        });
+        from.presentFragment(new WalletSendEnterAmount(user, true).setAllowOpenChat());
     }
 
-    private static void send(BaseFragment from, TLRPC.User user, long amount) {
+    public interface SendCallback {
+        /** 0: nothing is on its way, 1: it is being sent, 2: sent. */
+        void run(int state);
+    }
+
+    /** Sends play Gram: the connection, a warning when AstraGram is not seen at the recipient's, the transfer. */
+    public static void send(BaseFragment from, TLRPC.User user, long amount, String comment, SendCallback callback) {
         int account = from.getCurrentAccount();
-        if (!AstraOwn.takeGram(account, amount)) {
+        String name = UserObject.getUserName(user);
+        if (amount > AstraOwn.number(account, "wallet")) {
             AstraUI.toast(from, AstraStrings.moneyNotEnough());
             return;
         }
+        AstraGiftSheet.connected(from, () -> {
+            callback.run(1);
+            AstraGifts.change(account, AstraBot.json("gramTo", user.id), new long[0], (result, answer) -> {
+                if (answer != null && answer.optBoolean("gramReaches")) {
+                    transfer(from, user, amount, comment, callback);
+                    return;
+                }
+                callback.run(0);
+                AstraUI.confirm(from.getParentActivity(), AstraStrings.moneyMayNotReachTitle(), AstraStrings.t(
+                    "AstraGram не видит, что " + name + " им пользуется. В обычном Telegram придёт только текст, без карточки и без Gram на балансе. Они появятся, если открыть этот аккаунт в новой версии AstraGram с подключённым сервером.",
+                    "AstraGram does not see " + name + " using it. Telegram's own app gets only a text, with no card and no Gram on a balance. They appear once this account is opened in a new version of AstraGram with the server connected."),
+                    AstraStrings.moneySendAnyway(), false, () -> transfer(from, user, amount, comment, callback));
+            });
+        });
+    }
+
+    private static void transfer(BaseFragment from, TLRPC.User user, long amount, String comment, SendCallback callback) {
+        int account = from.getCurrentAccount();
+        if (!AstraOwn.takeGram(account, amount)) {
+            callback.run(0);
+            AstraUI.toast(from, AstraStrings.moneyNotEnough());
+            return;
+        }
+        callback.run(1);
         AstraGifts.change(account, AstraBot.json("gram", AstraBot.json("to", user.id, "amount", "" + amount)), new long[0], (result, answer) -> {
             long id = answer == null ? 0 : answer.optLong("gram");
             if (id == 0) {
                 AstraOwn.set(account, "wallet", AstraOwn.add(AstraOwn.number(account, "wallet"), amount));
+                callback.run(0);
                 AstraUI.toast(from, result == AstraGifts.Result.LIMIT ? AstraStrings.moneyLimit() : AstraStrings.moneyFailed());
                 return;
             }
-            AstraOwn.noteGram(account, "sent", amount, user.id, false);
+            AstraOwn.noteGram(account, "sent", amount, user.id, AstraGiftMessages.comment(comment));
             AstraGifts.sendProfile(account);
-            AstraGiftMessages.sendGram(account, user.id, id, amount);
-            if (!(from instanceof ChatActivity && ((ChatActivity) from).getDialogId() == user.id)) {
-                from.presentFragment(ChatActivity.of(user.id));
-            }
+            AstraGiftMessages.sendGram(account, user.id, id, amount, comment);
+            callback.run(2);
         });
-    }
-
-    /** The history of AstraGram Stars. */
-    static class StarsHistory extends AstraPage {
-        @Override
-        protected CharSequence getTitle() {
-            return AstraStrings.starsHistory();
-        }
-
-        private String kind(String kind) {
-            switch (kind) {
-                case "topUp": return AstraStrings.moneyToppedUp();
-                case "reduced": return AstraStrings.t("Баланс уменьшен", "Balance Lowered");
-                case "bought": return AstraStrings.t("Покупка подарка", "Gift Purchase");
-                case "given": return AstraStrings.t("Подарок человеку", "Gift to a Person");
-                case "returned": return AstraStrings.t("Возврат за подарок", "Gift Refund");
-                default: return AstraStrings.giftNumber();
-            }
-        }
-
-        @Override
-        protected void rows() {
-            JSONArray list = AstraOwn.operations(currentAccount, "starsHistory");
-            if (list.length() == 0) {
-                footer(AstraStrings.starsHistoryEmpty());
-                return;
-            }
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject each = list.optJSONObject(i);
-                String kind = each.optString("kind");
-                boolean plus = kind.equals("topUp") || kind.equals("returned");
-                String amount = (plus ? "+" : "−") + AstraOwn.grouped(each.optLong("amount")) + " ⭐️";
-                String title = each.optLong("user") == 0 ? kind(kind) : AstraOwn.userName(currentAccount, each.optLong("user"));
-                button(title, amount, () -> AstraUI.message(getParentActivity(), kind(kind), amount + (each.optString("gift").isEmpty() ? "" : "\n" + each.optString("gift")) + "\n" + LocaleController.formatDateAudio(each.optInt("date"), false)));
-            }
-        }
     }
 
     /** The values a person sets for themselves. */
@@ -357,7 +191,16 @@ public class AstraMoney extends AstraPage {
             int decimal = number | InputType.TYPE_NUMBER_FLAG_DECIMAL;
             int plain = InputType.TYPE_CLASS_TEXT;
             header(AstraStrings.ownProfileBalancesHeader());
-            button(AstraStrings.ownProfileStars(), text(values, "stars"), () -> topUpStars(this, 0));
+            button(AstraStrings.ownProfileStars(), text(values, "stars"), () -> ask(AstraStrings.ownProfileStars(), AstraStrings.ownProfileLocalHint(), values.optString("stars"), number, 12, text -> {
+                Long value = AstraOwn.parse(text, 0, AstraOwn.MAX_STARS);
+                if (value == null && !text.isEmpty()) {
+                    bad();
+                    return;
+                }
+                long change = (value == null ? 0 : value) - values.optLong("stars");
+                AstraOwn.noteStars(currentAccount, change > 0 ? "topUp" : "reduced", Math.abs(change), 0, null);
+                set("stars", value);
+            }));
             button(AstraStrings.ownProfileGrams(), values.has("nanograms") ? AstraOwn.grams(values.optLong("nanograms")) : "", () ->
                 ask(AstraStrings.ownProfileGrams(), AstraStrings.ownProfileLocalHint(), plain(values.optLong("nanograms")), decimal, 20, text -> {
                     Long value = AstraOwn.parseGrams(text);
@@ -541,6 +384,22 @@ public class AstraMoney extends AstraPage {
         return true;
     }
 
+    /** The play Gram of a profile in the shape of Telegram's card of a wallet. */
+    public static class Card extends org.telegram.tgnet.tl.TL_wallet.card {
+    }
+
+    /** Null without play Gram, and with a card of Telegram's own. */
+    public static Card walletCard(int account, long user) {
+        TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user);
+        long wallet = full != null && full.wallet_card != null ? 0 : AstraOwn.profile(account, user).optLong("wallet");
+        if (wallet <= 0) {
+            return null;
+        }
+        Card card = new Card();
+        card.balance = wallet;
+        return card;
+    }
+
     /** What a profile shows of these values, one line each, with the mark: the title, then the value. */
     public static ArrayList<String[]> profileRows(int account, long user) {
         ArrayList<String[]> result = new ArrayList<>();
@@ -564,7 +423,7 @@ public class AstraMoney extends AstraPage {
             result.add(new String[]{AstraStrings.t("Уровень ", "Level ") + rating + mark, AstraStrings.t("Рейтинг AstraGram", "AstraGram rating")});
         }
         long wallet = profile.optLong("wallet");
-        if (wallet > 0) {
+        if (wallet > 0 && walletCard(account, user) == null) {
             result.add(new String[]{"💎 " + AstraOwn.grams(wallet) + " Gram" + mark, own ? AstraStrings.t("Баланс AstraGram", "AstraGram balance") : AstraStrings.visualWalletExplanation()});
         }
         JSONArray names = profile.optJSONArray("names");

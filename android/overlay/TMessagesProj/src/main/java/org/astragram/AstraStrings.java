@@ -758,4 +758,11 @@ public class AstraStrings {
             default: return null;
         }
     }
+
+    // Telegram's screens of Stars and Gram with the account's own values.
+    public static String starsTitle() { return t("Звёзды AstraGram", "AstraGram Stars"); }
+    public static String starsInfo() { return t("За них берут подарки AstraGram себе и другим. Это не звёзды Telegram.", "They buy AstraGram gifts for you and for others. These are not Telegram Stars."); }
+    public static String giftShop() { return t("Магазин подарков", "Gift Shop"); }
+    public static String receiptOperation() { return t("Операция", "Transaction"); }
+    public static String receiptService() { return t("Сервис", "Service"); }
 }

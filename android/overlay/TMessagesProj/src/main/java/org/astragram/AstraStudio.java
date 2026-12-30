@@ -5,12 +5,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.tgnet.tl.TL_update;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
@@ -143,6 +146,138 @@ public class AstraStudio {
         storage.putMessages(messages, false, true, false, 0, 0, 0);
     }
 
+    private static final long[] GIFTS = {5922558454332916696L, 5992502615223568003L, 5956217000635139069L, 5935895822435615975L, 5866352046986232958L, 5969796561943660080L};
+    private static final Object[] BACKDROPS = {"Deep Cyan", 0x31B5AA, 0x189681, 0x005F4E, "Amber", 0xDAB345, 0xB1802A, 0x7A4C00, "Grape", 0x9D74C1, 0x7E4DA6, 0x4A1D6E};
+
+    private static JSONObject look(int number, String model, String backdrop) {
+        return AstraBot.json("n", number, "m", model, "p", "Star", "b", backdrop);
+    }
+
+    /** Gifts, histories and what other people set for themselves, as a server would say. */
+    private static void seed(int account) {
+        JSONObject state = AstraGifts.state(account);
+        if (state.has("mine")) {
+            return;
+        }
+        try {
+            long alice = 990000001L;
+            int now = (int) (System.currentTimeMillis() / 1000);
+            state.put("mine", new JSONArray().put("" + GIFTS[0]).put("" + GIFTS[1]).put("" + GIFTS[2]).put("" + GIFTS[3]));
+            state.put("dates", AstraBot.json("" + GIFTS[0], now - 60, "" + GIFTS[1], now - 86400, "" + GIFTS[2], now - 2 * 86400, "" + GIFTS[3], now - 3 * 86400));
+            state.put("mineMeta", AstraBot.json("" + GIFTS[1], AstraBot.json("u", look(7, "Sapphire", "Deep Cyan"), "pin", 1), "" + GIFTS[3], AstraBot.json("u", look(3112, "Gold", "Grape"))));
+            state.put("mineReceived", new JSONArray().put(AstraBot.json("id", 11, "gift", "" + GIFTS[4], "from", alice, "date", now - 3600, "text", "Держи мишку")));
+            state.put("users", AstraBot.json("" + alice, new JSONArray().put("" + GIFTS[5]).put("" + GIFTS[0])));
+            state.put("usersMeta", AstraBot.json("" + alice, AstraBot.json("" + GIFTS[0], AstraBot.json("u", look(21, "Ruby", "Amber")))));
+            state.put("usersDate", AstraBot.json("" + alice, now - 5 * 86400));
+            state.put("received", AstraBot.json("" + alice, new JSONArray().put(AstraBot.json("id", 12, "gift", "" + GIFTS[2], "from", SELF, "date", now - 1800, "text", "С днём рождения!", "back", true))));
+            AstraOwn.storeOthers(account, "profiles", AstraBot.json("" + alice, AstraBot.json("wallet", 12_300_000_000L, "stars", 1200)), new long[]{alice});
+            AstraOwn.noteGram(account, "sent", 2_000_000_000L, alice, "За билеты в кино");
+            AstraOwn.noteGram(account, "received", 5_500_000_000L, 990000002L, null);
+            AstraOwn.noteStars(account, "bought", 50, 0, "Football Bear");
+            AstraOwn.noteStars(account, "given", 50, alice, "New Year's Bear");
+        } catch (Exception e) {
+            org.telegram.messenger.FileLog.e(e);
+        }
+        AstraGifts.save(account);
+    }
+
+    /** Patterns and backdrops, which only Telegram's server has. */
+    static ArrayList<TL_stars.StarGiftAttribute> looks(TLRPC.Document sticker) {
+        ArrayList<TL_stars.StarGiftAttribute> result = new ArrayList<>();
+        TL_stars.TL_starGiftAttributeRarity rarity = new TL_stars.TL_starGiftAttributeRarity();
+        rarity.permille = 20;
+        TL_stars.starGiftAttributePattern pattern = new TL_stars.starGiftAttributePattern();
+        pattern.name = "Star";
+        pattern.document = sticker;
+        pattern.rarity = rarity;
+        result.add(pattern);
+        for (int i = 0; i < BACKDROPS.length; i += 4) {
+            TL_stars.starGiftAttributeBackdrop backdrop = new TL_stars.starGiftAttributeBackdrop();
+            backdrop.name = (String) BACKDROPS[i];
+            backdrop.backdrop_id = i;
+            backdrop.center_color = (Integer) BACKDROPS[i + 1];
+            backdrop.edge_color = (Integer) BACKDROPS[i + 2];
+            backdrop.pattern_color = (Integer) BACKDROPS[i + 3];
+            backdrop.text_color = 0xFFFFFF;
+            backdrop.rarity = rarity;
+            result.add(backdrop);
+        }
+        return result;
+    }
+
+    private static JSONObject row(JSONObject state, String ref) throws Exception {
+        if (ref.startsWith("r")) {
+            JSONArray list = state.getJSONArray("mineReceived");
+            for (int i = 0; i < list.length(); i++) {
+                if (ref.equals("r" + list.getJSONObject(i).optLong("id"))) {
+                    return list.getJSONObject(i);
+                }
+            }
+        }
+        JSONObject metas = state.optJSONObject("mineMeta");
+        if (metas == null) {
+            state.put("mineMeta", metas = new JSONObject());
+        }
+        if (!metas.has(ref.substring(1))) {
+            metas.put(ref.substring(1), new JSONObject());
+        }
+        return metas.getJSONObject(ref.substring(1));
+    }
+
+    /** What the server would do with a change of the gifts and the play Gram. */
+    static JSONObject change(int account, JSONObject state, JSONObject body) {
+        JSONObject answer = AstraBot.json("gramReaches", true);
+        try {
+            JSONObject send = body.optJSONObject("send");
+            if (send != null) {
+                String to = send.optString("to");
+                JSONObject all = to.equals("" + SELF) ? state : state.optJSONObject("received") == null ? new JSONObject() : state.getJSONObject("received");
+                String key = all == state ? "mineReceived" : to;
+                JSONArray list = all.optJSONArray(key) == null ? new JSONArray() : all.getJSONArray(key);
+                list.put(AstraBot.json("id", System.currentTimeMillis() % 1000000, "gift", send.optString("gift"), "from", SELF, "date", AstraOwn.now(), "text", send.optString("text"), "anon", send.optBoolean("anonymous"), "back", all != state));
+                all.put(key, list);
+                if (all != state) {
+                    state.put("received", all);
+                }
+            }
+            if (body.has("gram")) {
+                answer.put("gram", 78);
+            }
+            JSONArray metas = body.optJSONArray("meta");
+            for (int i = 0; metas != null && i < metas.length(); i++) {
+                JSONObject meta = metas.getJSONObject(i);
+                JSONObject row = row(state, meta.getString("ref"));
+                if (meta.has("pinned")) {
+                    row.put("pin", meta.getBoolean("pinned") ? 2 : 0);
+                }
+                if (meta.has("hidden")) {
+                    row.put("hidden", meta.getBoolean("hidden"));
+                }
+            }
+            JSONObject upgrade = body.optJSONObject("upgrade");
+            if (upgrade != null) {
+                JSONObject look = look(101, upgrade.getString("model"), upgrade.getString("backdrop"));
+                row(state, upgrade.getString("ref")).put("u", look);
+                answer.put("upgraded", look);
+            }
+            if (body.has("wear")) {
+                JSONObject wear = body.optJSONObject("wear");
+                JSONObject worn = new JSONObject();
+                if (wear != null) {
+                    for (AstraGifts.Entry entry : AstraGifts.entries(account, SELF)) {
+                        if (entry.ref().equals(wear.getString("ref"))) {
+                            worn.put("" + SELF, AstraBot.json("ref", entry.ref(), "gift", "" + entry.gift, "u", entry.look));
+                        }
+                    }
+                }
+                AstraOwn.storeOthers(account, "worn", worn, new long[]{SELF});
+            }
+        } catch (Exception e) {
+            org.telegram.messenger.FileLog.e(e);
+        }
+        return answer;
+    }
+
     private static void update(int account, TLRPC.Update update) {
         ArrayList<TLRPC.Update> updates = new ArrayList<>();
         updates.add(update);
@@ -172,6 +307,51 @@ public class AstraStudio {
                 AstraScreens.openSettings(last);
             } else if (what.equals("values")) {
                 AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo");
+                seed(account);
+            } else if (what.equals("stars")) {
+                last.presentFragment(new AstraStars());
+            } else if (what.equals("ostars")) {
+                last.presentFragment(new org.telegram.ui.Stars.StarsIntroActivity());
+            } else if (what.equals("gram")) {
+                last.presentFragment(new org.telegram.ui.Wallet.WalletActivity().own());
+            } else if (what.equals("ogram")) {
+                last.presentFragment(new org.telegram.ui.Wallet.WalletActivity());
+            } else if (what.startsWith("send:")) {
+                AstraMoney.send(last, last.getMessagesController().getUser(Long.parseLong(what.substring(5))));
+            } else if (what.startsWith("shop:")) {
+                AstraGiftShop.open(last, Long.parseLong(what.substring(5)));
+            } else if (what.startsWith("oshop:")) {
+                ArrayList<TL_stars.StarGift> shown = org.telegram.ui.Stars.StarsController.getInstance(account).gifts;
+                shown.clear();
+                shown.addAll(AstraGiftCatalog.gifts(account));
+                new org.telegram.ui.Gifts.GiftSheet(last.getParentActivity(), account, Long.parseLong(what.substring(6)), null, null).show();
+            } else if (what.startsWith("osend:")) {
+                new org.telegram.ui.Gifts.SendGiftSheet(last.getParentActivity(), account, AstraGiftCatalog.gifts(account).get(0), Long.parseLong(what.substring(6)), null, false, false).show();
+            } else if (what.startsWith("gift:") || what.startsWith("ogift:")) {
+                // gift:PERSON:INDEX, Telegram's own screen of the same gift with an o
+                String[] parts = what.split(":");
+                long person = Long.parseLong(parts[1]);
+                AstraGifts.Entry entry = AstraGifts.entries(account, person).get(Integer.parseInt(parts[2]));
+                if (what.startsWith("g")) {
+                    AstraGiftSheet.open(last, person, entry.ref());
+                } else {
+                    TL_stars.TL_savedStarGift gift = new TL_stars.TL_savedStarGift();
+                    AstraGifts.Saved saved = AstraGifts.saved(account, person, entry);
+                    gift.gift = saved.gift;
+                    gift.date = saved.date;
+                    gift.from_id = saved.from_id;
+                    gift.message = saved.message;
+                    gift.flags = saved.flags;
+                    gift.name_hidden = saved.name_hidden;
+                    new org.telegram.ui.Stars.StarGiftSheet(last.getParentActivity(), account, person, null).set(gift, null).show();
+                }
+            } else if (what.equals("cards")) {
+                long alice = 990000001L;
+                AstraGiftMessages.sendGift(account, alice, GIFTS[2], "С днём рождения!");
+                AstraGiftMessages.sendGram(account, alice, 77, 1_500_000_000L, "За кофе");
+                TL_update.TL_updateNewMessage update = new TL_update.TL_updateNewMessage();
+                update.message = message(900, alice, alice, AstraGiftMessages.giftText(account, GIFTS[4], "Держи мишку"), (int) (System.currentTimeMillis() / 1000));
+                update(account, update);
             } else if (what.startsWith("look:")) {
                 // look:PERSON:JSON, what a server would say of a person's Plus
                 String[] parts = what.split(":", 3);

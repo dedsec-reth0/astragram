@@ -485,7 +485,7 @@ index 2750d4c..2bd5b3b 100644
          int index;
          int start = -1;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
-index 7c46423..18cd0cb 100644
+index 7c46423..4690891 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
 @@ -269,8 +269,8 @@ public class MessageObject {
@@ -508,15 +508,16 @@ index 7c46423..18cd0cb 100644
              return false;
          }
          return true;
-@@ -2076,6 +2076,7 @@ public class MessageObject {
+@@ -2076,6 +2076,8 @@ public class MessageObject {
          this.searchType = searchType;
  
          currentAccount = accountNum;
 +        org.astragram.AstraLocalPremium.restore(accountNum, message);
++        org.astragram.AstraGiftMessages.restore(accountNum, message);
          messageOwner = message;
          replyMessageObject = replyToMessage;
          eventId = eid;
-@@ -4177,7 +4178,7 @@ public class MessageObject {
+@@ -4177,7 +4179,7 @@ public class MessageObject {
                  }
              }
          }
@@ -525,7 +526,28 @@ index 7c46423..18cd0cb 100644
          message.flags |= 1048576;
      }
  
-@@ -7895,7 +7896,7 @@ public class MessageObject {
+@@ -4821,7 +4823,9 @@ public class MessageObject {
+         drawServiceWithDefaultTypeface = false;
+ 
+         channelJoined = false;
+-        if (messageOwner instanceof TLRPC.TL_messageService) {
++        if (org.astragram.AstraGiftMessages.isCard(messageOwner)) {
++            messageText = messageTextShort = org.astragram.AstraGiftMessages.serviceText(this);
++        } else if (messageOwner instanceof TLRPC.TL_messageService) {
+             if (messageOwner.action != null) {
+                 if (messageOwner.action instanceof TLRPC.TL_messageActionNewCreatorPending) {
+                     final TLRPC.TL_messageActionNewCreatorPending action = (TLRPC.TL_messageActionNewCreatorPending) messageOwner.action;
+@@ -6891,6 +6895,9 @@ public class MessageObject {
+             contentType = 0;
+             type = TYPE_JOINED_CHANNEL;
+             channelJoinedExpanded = MessagesController.getInstance(currentAccount).getMainSettings().getBoolean("c" + getDialogId() + "_rec", true);
++        } else if (org.astragram.AstraGiftMessages.isCard(messageOwner)) {
++            contentType = 1;
++            type = org.astragram.AstraGiftMessages.isGiftCard(messageOwner) ? TYPE_GIFT_STARS : TYPE_DATE;
+         } else if (messageOwner instanceof TLRPC.TL_message || messageOwner instanceof TLRPC.TL_messageForwarded_old2) {
+             if (getMedia(messageOwner) instanceof TLRPC.TL_messageMediaUnsupported) {
+                 contentType = 10;
+@@ -7895,7 +7902,7 @@ public class MessageObject {
              return;
          }
          captionLinksHidden = hideLinks;
@@ -534,7 +556,7 @@ index 7c46423..18cd0cb 100644
          ArrayList<TLRPC.MessageEntity> entities = messageOwner.entities;
          boolean forceManualEntities = false;
          if (type == TYPE_STORY) {
-@@ -7974,6 +7975,7 @@ public class MessageObject {
+@@ -7974,6 +7981,7 @@ public class MessageObject {
              if (captionLinksHidden) {
                  removeLinks(caption);
              }
@@ -542,7 +564,7 @@ index 7c46423..18cd0cb 100644
          }
      }
  
-@@ -8808,7 +8810,7 @@ public class MessageObject {
+@@ -8808,7 +8816,7 @@ public class MessageObject {
              }
          } else if (maxWidth == 0) {
              final boolean needDrawAvatarInternal = needDrawAvatarInternal();
@@ -551,7 +573,7 @@ index 7c46423..18cd0cb 100644
              if (sideMenuEnabled) {
                  // A rich message fills this width: the side menu shifts its bubble as far as the cell
                  // does (ChatMessageCell#getBackgroundDrawableLeft), one dp more as for the avatar.
-@@ -8978,7 +8980,7 @@ public class MessageObject {
+@@ -8978,7 +8986,7 @@ public class MessageObject {
          if (translated && messageOwner.translatedRichMessage != null) {
              return messageOwner.translatedRichMessage;
          }
@@ -560,7 +582,7 @@ index 7c46423..18cd0cb 100644
              if (widgetRichMessage == null) {
                  widgetRichMessage = WidgetMedia.richMessage(this, (TLRPC.TL_messageMediaWidget) getMedia(messageOwner));
              }
-@@ -9002,6 +9004,7 @@ public class MessageObject {
+@@ -9002,6 +9010,7 @@ public class MessageObject {
      }
  
      public void generateLayout(TLRPC.User fromUser) {
@@ -568,22 +590,17 @@ index 7c46423..18cd0cb 100644
          if (type == TYPE_ARTICLE) {
              final int maxWidth = getMaxMessageTextWidth();
              if (richLayout == null || messageOwner != null && richLayout.needsUpdate(getDisplayRichMessage(), maxWidth)) {
-@@ -9016,7 +9019,13 @@ public class MessageObject {
+@@ -9016,7 +9025,9 @@ public class MessageObject {
          if (type != TYPE_TEXT && type != TYPE_EMOJIS && type != TYPE_STORY_MENTION || messageOwner.peer_id == null || TextUtils.isEmpty(messageText) && !isBotPendingDraft) {
              return;
          }
--        boolean hasUrls = applyEntities();
 +        messageText = org.astragram.AstraMarks.withoutPrevious(messageText);
-+        final CharSequence astraCard = org.astragram.AstraGiftMessages.cardText(this);
-+        if (astraCard != null) {
-+            messageText = astraCard;
-+        }
-+        boolean hasUrls = astraCard == null && applyEntities();
+         boolean hasUrls = applyEntities();
 +        messageText = org.astragram.AstraMarks.withPrevious(this, messageText);
          boolean noforwards = messageOwner != null && messageOwner.noforwards;
          if (!noforwards) {
              final long dialogId = getDialogId();
-@@ -11440,7 +11449,7 @@ public class MessageObject {
+@@ -11440,7 +11451,7 @@ public class MessageObject {
      public boolean isStakedDice() {
          final TLRPC.MessageMedia media = getMedia(messageOwner);
          if (media instanceof TLRPC.TL_messageMediaDice)
@@ -592,7 +609,7 @@ index 7c46423..18cd0cb 100644
          return false;
      }
  
-@@ -11457,8 +11466,8 @@ public class MessageObject {
+@@ -11457,8 +11468,8 @@ public class MessageObject {
  
      public long getStakedDiceWinAmount() {
          final TLRPC.MessageMedia media = getMedia(messageOwner);
@@ -603,7 +620,7 @@ index 7c46423..18cd0cb 100644
              if (outcome.ton_amount > 0) {
                  return outcome.ton_amount;
              } else {
-@@ -11470,8 +11479,8 @@ public class MessageObject {
+@@ -11470,8 +11481,8 @@ public class MessageObject {
  
      public long getStakedDiceAmount() {
          final TLRPC.MessageMedia media = getMedia(messageOwner);
@@ -615,7 +632,7 @@ index 7c46423..18cd0cb 100644
          return 0;
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index 5e8a3a7..d944029 100644
+index 5e8a3a7..5e1d579 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 @@ -526,7 +526,7 @@ public class MessagesController extends BaseController implements NotificationCe
@@ -858,6 +875,15 @@ index 5e8a3a7..d944029 100644
          SponsoredMessagesInfo info = sponsoredMessages.get(dialogId);
          if (info != null && (info.loading || Math.abs(SystemClock.elapsedRealtime() - info.loadTime) <= 5 * 60 * 1000)) {
              return info;
+@@ -20202,7 +20241,7 @@ public class MessagesController extends BaseController implements NotificationCe
+         if (mode == ChatActivity.MODE_DEFAULT) {
+             ArrayList<MessageObject> gramMessages = null;
+             for (MessageObject message : messages) {
+-                if (message.getId() > 0 && message.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer) {
++                if (message.getId() > 0 && message.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer && !org.astragram.AstraGiftMessages.isCard(message.messageOwner)) {
+                     if (gramMessages == null) gramMessages = new ArrayList<>();
+                     gramMessages.add(message);
+                 }
 @@ -20675,6 +20714,9 @@ public class MessagesController extends BaseController implements NotificationCe
                  }
                  for (int a = 0, N = allDialogs.size(); a < N; a++) {
@@ -1226,9 +1252,18 @@ index dbff36f..3008ddb 100644
                  MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitDefault.get()
          );
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-index d667d9c..80e27d6 100644
+index d667d9c..54aba0f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
+@@ -1719,7 +1719,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+             }
+             return false;
+         }
+-        if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer) {
++        if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer && !org.astragram.AstraGiftMessages.isCard(messageObject.messageOwner)) {
+             // A chat retry must never turn a wallet operation into messages.sendMessage
+             // or sign another transfer. Interrupted submissions need wallet-side resolution.
+             if (unsent) completeSendingGramTransfer(messageObject, null, false);
 @@ -2235,8 +2235,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
          final long peer,
          boolean forwardFromMyName,
@@ -1590,10 +1625,44 @@ index e8f98ee..dd4e7bd 100644
              }
              cell.setDivider(USE_DIVIDERS && (isReversed ? position > 0 : position < getItemCount() - 1));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
-index 270ccb7..468b4e5 100644
+index 270ccb7..edf086b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
-@@ -2344,7 +2344,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1761,6 +1761,10 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+         } else if (currentMessageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift) {
+             final TLRPC.TL_messageActionStarGift action = (TLRPC.TL_messageActionStarGift) currentMessageObject.messageOwner.action;
+             if (action.forceIn) return;
++            if (org.astragram.AstraGiftMessages.isGiftCard(currentMessageObject.messageOwner)) {
++                org.astragram.AstraGiftMessages.openGift(delegate != null && delegate.getBaseFragment() != null ? delegate.getBaseFragment() : LaunchActivity.getSafeLastFragment(), currentMessageObject);
++                return;
++            }
+ //            StarsIntroActivity.showActionGiftSheet(getContext(), currentAccount, currentMessageObject.getDialogId(), currentMessageObject.isOutOwner(), currentMessageObject.messageOwner.date, currentMessageObject.getId(), action, themeDelegate);
+             new StarGiftSheet(getContext(), currentAccount, currentMessageObject.getDialogId(), themeDelegate)
+                 .set(currentMessageObject)
+@@ -2220,6 +2224,13 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+         final boolean failed = msg.isOutOwner() && msg.messageOwner.send_state == MessageObject.MESSAGE_SEND_STATE_SEND_ERROR;
+         final boolean sending = msg.isOutOwner() && msg.messageOwner.send_state == MessageObject.MESSAGE_SEND_STATE_SENDING;
+         playSoundEffect(SoundEffectConstants.CLICK);
++        if (org.astragram.AstraGiftMessages.isCard(msg.messageOwner)) {
++            WalletActivity.openTransactionSheet(getContext(), currentAccount, org.astragram.AstraGiftMessages.receipt(msg), null, null, null, () -> {
++                final BaseFragment fragment = delegate != null && delegate.getBaseFragment() != null ? delegate.getBaseFragment() : LaunchActivity.getSafeLastFragment();
++                if (fragment != null) fragment.presentFragment(new WalletActivity().own());
++            }, themeDelegate);
++            return;
++        }
+         TL_wallet.walletTransaction t = wallet.findTransaction(msg);
+         if (t == null) {
+             if ((sending || TextUtils.isEmpty(action.transaction_id)) && !action.comment_encrypted_preparing) return;
+@@ -2286,7 +2297,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+         if (messageObject != null) {
+             if (hasWalletActionLayout()) {
+                 final TLRPC.TL_messageActionGramTransfer action = (TLRPC.TL_messageActionGramTransfer) messageObject.messageOwner.action;
+-                final CharSequence worth = GramWallet.getInstance(currentAccount).formatCurrency(action.amount);
++                final CharSequence worth = org.astragram.AstraGiftMessages.isCard(messageObject.messageOwner) ? null : GramWallet.getInstance(currentAccount).formatCurrency(action.amount);
+                 if (!TextUtils.isEmpty(worth)) {
+                     text = LocaleController.formatSpannable(R.string.WalletTransferWorth, AnimatedEmojiSpan.cloneSpans(messageObject.messageText), worth);
+                 }
+@@ -2344,7 +2355,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                  ((SpannableStringBuilder) text).setSpan(new ColoredImageSpan(iconResId), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
              }
          }
@@ -1869,7 +1938,7 @@ index ceb50c2..2f41489 100644
          ThemeBind.textColor(nameTextView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d..f1a3467 100644
+index 64cc01d..6dcd364 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -1559,6 +1559,81 @@ public class ChatActivity extends BaseFragment implements
@@ -2244,7 +2313,29 @@ index 64cc01d..f1a3467 100644
          boolean preserveDim = false;
          switch (option) {
              case OPTION_RETRY: {
-@@ -38796,6 +38947,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -35484,6 +35635,10 @@ public class ChatActivity extends BaseFragment implements
+                 break;
+             }
+             case OPTION_GIFT: {
++                if (selectedObject != null && org.astragram.AstraGiftMessages.isCard(selectedObject.messageOwner)) {
++                    org.astragram.AstraGiftShop.open(this, getDialogId());
++                    break;
++                }
+                 showDialog(new GiftSheet(getContext(), currentAccount, getDialogId(), null, null));
+                 break;
+             }
+@@ -35498,6 +35653,10 @@ public class ChatActivity extends BaseFragment implements
+                 }
+                 final long dialogId = selectedObject.getDialogId();
+                 final TLRPC.User user = getMessagesController().getUser(dialogId);
++                if (user != null && org.astragram.AstraGiftMessages.isCard(selectedObject.messageOwner)) {
++                    org.astragram.AstraMoney.send(this, user);
++                    break;
++                }
+                 if (user != null) {
+                     presentFragment(new WalletSendEnterAmount(user).setAllowOpenChat());
+                 }
+@@ -38796,6 +38955,9 @@ public class ChatActivity extends BaseFragment implements
          @Override
          public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
              View view = null;
@@ -2254,7 +2345,7 @@ index 64cc01d..f1a3467 100644
              if (viewType == 0) {
                  view = new ChatMessageCell(mContext, currentAccount, true, sharedResources, themeDelegate);
                  ChatMessageCell chatMessageCell = (ChatMessageCell) view;
-@@ -39270,6 +39424,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -39270,6 +39432,9 @@ public class ChatActivity extends BaseFragment implements
                      final ChatMessageCell messageCell = (ChatMessageCell) view;
                      MessageObject.GroupedMessages groupedMessages = getValidGroupedMessage(message);
                      messageCell.isChat = currentChat != null || UserObject.isUserSelf(currentUser) || UserObject.isReplyUser(currentUser) || (chatMode == MODE_SEARCH);
@@ -2264,7 +2355,7 @@ index 64cc01d..f1a3467 100644
                      messageCell.setSponsoredMessageVisible(true, false);
                      messageCell.isBotForum = UserObject.isBotForum(currentUser);
                      messageCell.isReportChat = isReport();
-@@ -39815,7 +39972,11 @@ public class ChatActivity extends BaseFragment implements
+@@ -39815,7 +39980,11 @@ public class ChatActivity extends BaseFragment implements
                  } else {
                      messages = ChatActivity.this.messages;
                  }
@@ -2277,7 +2368,7 @@ index 64cc01d..f1a3467 100644
              } else if (position == botInfoRow) {
                  return 3;
              } else if (position == userInfoRow) {
-@@ -43265,7 +43426,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -43265,7 +43434,7 @@ public class ChatActivity extends BaseFragment implements
  
                  if (message.isStakeableDice()) {
                      getMessagesController().loadStakeDiceInfo(available -> {
@@ -2286,7 +2377,16 @@ index 64cc01d..f1a3467 100644
                              StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), stake -> {
                                  if (checkSlowModeAlert()) {
                                      SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.getDiceEmoji(), dialog_id, replyingMessageObject, getThreadMessage(), null, false, null, null, null, true, 0, 0, null, false);
-@@ -47882,6 +48043,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47859,7 +48028,7 @@ public class ChatActivity extends BaseFragment implements
+             }
+         }
+ 
+-        if (getMessagesController().config.walletAvailable.get() &&
++        if ((getMessagesController().config.walletAvailable.get() || org.astragram.AstraGiftMessages.isCard(selectedObject.messageOwner)) &&
+                 selectedObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
+                 && selectedObject.getDialogId() > 0
+                 && getMessagesController().getUser(selectedObject.getDialogId()) != null) {
+@@ -47882,6 +48051,7 @@ public class ChatActivity extends BaseFragment implements
              options.add(OPTION_WELCOME_REVERT);
              icons.add(R.drawable.outline_revert_24);
          }
@@ -3161,10 +3261,172 @@ index 8ac3f0c..8111ae1 100644
                  showDialog(new LimitReachedBottomSheet(this, getContext(), LimitReachedBottomSheet.TYPE_CHATS_IN_FOLDER, currentAccount, null));
                  return;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
-index 4d611fb..b0bc51f 100644
+index 4d611fb..906b6d9 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftSheet.java
-@@ -2276,6 +2276,13 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+@@ -203,7 +203,41 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+     }
+ 
+     public GiftSheet(Context context, int currentAccount, long dialogId, List<TLRPC.TL_premiumGiftCodeOption> options, Utilities.Callback<Boolean> closeParentSheet) {
++        this(context, currentAccount, dialogId, options, closeParentSheet, false);
++    }
++
++    /** AstraGram: the shop of its gifts, for its own Stars. */
++    public static GiftSheet own(Context context, int currentAccount, long dialogId) {
++        return new GiftSheet(context, currentAccount, dialogId, null, null, true);
++    }
++
++    private final boolean own;
++    private final Runnable ownChanged = () -> {
++        if (adapter != null) {
++            adapter.update(true);
++        }
++    };
++
++    private void fillOwnItems(ArrayList<UItem> items) {
++        items.add(UItem.asCustom(topView));
++        items.add(UItem.asCustom(starsHeaderView));
++        items.add(UItem.asSpace(dp(12)));
++        final ArrayList<TL_stars.StarGift> gifts = org.astragram.AstraGiftShop.gifts(currentAccount);
++        if (gifts == null) {
++            for (int i = 1; i <= 9; ++i) {
++                items.add(UItem.asFlicker(i, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
++            }
++        } else {
++            for (TL_stars.StarGift gift : gifts) {
++                items.add(GiftCell.Factory.asStarGift(0, gift, false, false, false, false, false));
++            }
++        }
++        items.add(UItem.asSpace(dp(40)));
++    }
++
++    private GiftSheet(Context context, int currentAccount, long dialogId, List<TLRPC.TL_premiumGiftCodeOption> options, Utilities.Callback<Boolean> closeParentSheet, boolean own) {
+         super(context, null, false, false, false, null);
++        this.own = own;
+ 
+         this.currentAccount = currentAccount;
+         this.dialogId = dialogId;
+@@ -212,7 +246,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+         this.closeParentSheet = closeParentSheet;
+         setBackgroundColorKey(Theme.key_dialogGiftsBackground);
+         fixNavigationBarKey(Theme.key_dialogGiftsBackground);
+-        myGifts = StarsController.getInstance(currentAccount).getProfileGiftsList(UserConfig.getInstance(currentAccount).getClientUserId());
++        myGifts = own ? null : StarsController.getInstance(currentAccount).getProfileGiftsList(UserConfig.getInstance(currentAccount).getClientUserId());
+ 
+         StarsController.getInstance(currentAccount).loadStarGifts();
+ 
+@@ -227,7 +261,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+             avatarImageView.setForUserOrChat(user, avatarDrawable);
+ 
+             final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
+-            userSettings = dialogId != UserConfig.getInstance(currentAccount).getClientUserId() && userFull != null ? userFull.disallowed_stargifts : null;
++            userSettings = !own && dialogId != UserConfig.getInstance(currentAccount).getClientUserId() && userFull != null ? userFull.disallowed_stargifts : null;
+             if (userFull == null) {
+                 MessagesController.getInstance(currentAccount).loadFullUser(user, 0, true);
+             }
+@@ -358,8 +392,11 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+             subtitleStarsView2.setGravity(Gravity.CENTER);
+             starsHeaderView.addView(subtitleStarsView2, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 26, 4, 26, 6));
+ 
+-            subtitleStarsView.setText(getString(R.string.Gift2StarsSelfInfo1));
+-            subtitleStarsView2.setText(getString(R.string.Gift2StarsSelfInfo2));
++            subtitleStarsView.setText(own ? org.astragram.AstraGiftShop.info(null) : getString(R.string.Gift2StarsSelfInfo1));
++            subtitleStarsView2.setText(own ? AndroidUtilities.replaceArrows(AndroidUtilities.makeClickable(org.astragram.AstraGiftShop.giveToFriend(), () -> {
++                dismiss();
++                org.astragram.AstraGiftShop.pickAndOpen(LaunchActivity.getSafeLastFragment());
++            }), true) : getString(R.string.Gift2StarsSelfInfo2));
+             this.subtitleStarsView2 = subtitleStarsView2;
+         } else if (dialogId < 0) {
+             starsHeaderView.addView(subtitleLayout, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 9, 0, 4));
+@@ -370,6 +407,11 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+ 
+             final StarsController.GiftsList list = StarsController.getInstance(currentAccount).getProfileGiftsList(dialogId);
+             final Runnable setSubtitle = () -> {
++                if (own) {
++                    subtitleStarsView.setText(org.astragram.AstraGiftShop.info(name));
++                    subtitleStarsView.setMaxWidth(HintView2.cutInFancyHalf(subtitleStarsView.getText(), subtitleStarsView.getPaint()));
++                    return;
++                }
+                 for (int a = 0; a < 2; ++a) {
+                     final SpannableStringBuilder subtitle = new SpannableStringBuilder();
+                     subtitle.append(AndroidUtilities.replaceTags(a == 1 ? getString(R.string.Gift2StarsCollectibleInfo) : formatString(R.string.Gift2StarsInfo, name)));
+@@ -489,6 +531,10 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+                     return;
+                 } else if (item.object instanceof TL_stars.StarGift) {
+                     final TL_stars.StarGift gift = (TL_stars.StarGift) item.object;
++                    if (own) {
++                        SendGiftSheet.own(context, currentAccount, gift, this.dialogId, this::dismiss).show();
++                        return;
++                    }
+                     if (myGifts != null && selectedTab == TAB_MY_GIFTS) {
+                         TL_stars.SavedStarGift savedStarGift = null;
+                         for (TL_stars.SavedStarGift g : myGifts.gifts) {
+@@ -659,7 +705,11 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+             }
+         });
+ 
+-        updatePremiumTiers();
++        if (own) {
++            org.astragram.AstraGiftShop.whileShown(this, currentAccount, ownChanged);
++        } else {
++            updatePremiumTiers();
++        }
+         adapter.update(false);
+         updateTitle();
+ 
+@@ -771,6 +821,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+         simpleActionBar.setBackground(null);
+ 
+         final ResaleGiftsFragment.BalancePill balanceView = new ResaleGiftsFragment.BalancePill(context, currentAccount, resourcesProvider);
++        if (own) balanceView.own();
+         balanceView.setBackground(glass.factory.create(balanceView)
+             .setColorProvider(BlurredBackgroundProviderImpl.simpleActionBar(resourcesProvider))
+             .setRadius(dp(23))
+@@ -779,6 +830,13 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+         balanceView.setOnClickListener(v -> {
+             final BaseFragment lastFragment = LaunchActivity.getLastFragment();
+             if (lastFragment == null) return;
++            if (own) {
++                final BaseFragment.BottomSheetParams ownParams = new BaseFragment.BottomSheetParams();
++                ownParams.transitionFromLeft = true;
++                ownParams.allowNestedScroll = false;
++                lastFragment.showAsSheet(new org.astragram.AstraStars(), ownParams);
++                return;
++            }
+             final org.telegram.ui.Components.ItemOptions options = org.telegram.ui.Components.ItemOptions.makeOptions(container, resourcesProvider, balanceView);
+             balanceView.open(options, fragment -> {
+                 final BaseFragment.BottomSheetParams bottomSheetParams = new BaseFragment.BottomSheetParams();
+@@ -1019,6 +1077,9 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+ 
+     @Override
+     public void didReceivedNotification(int id, int account, Object... args) {
++        if (own && id != NotificationCenter.starGiftsLoaded) {
++            return;
++        }
+         if (id == NotificationCenter.billingProductDetailsUpdated) {
+             updatePremiumTiers();
+         } else if (id == NotificationCenter.starGiftsLoaded) {
+@@ -1030,7 +1091,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+             if ((long) args[0] == dialogId) {
+                 if (dialogId > 0) {
+                     final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
+-                    userSettings = dialogId != UserConfig.getInstance(currentAccount).getClientUserId() && userFull != null ? userFull.disallowed_stargifts : null;
++                    userSettings = !own && dialogId != UserConfig.getInstance(currentAccount).getClientUserId() && userFull != null ? userFull.disallowed_stargifts : null;
+                     if (userSettings != null && userSettings.disallow_premium_gifts && userSettings.disallow_unique_stargifts && userSettings.disallow_limited_stargifts && userSettings.disallow_unlimited_stargifts) {
+                         dismiss();
+                         BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+@@ -1162,6 +1223,10 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
+     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+         tabsShown = false;
+         premiumShown = false;
++        if (own) {
++            fillOwnItems(items);
++            return;
++        }
+         boolean pushedTopView = false;
+         if (!self && dialogId >= 0 && !(userSettings != null && userSettings.disallow_premium_gifts)) {
+             items.add(UItem.asCustom(topView));
+@@ -2276,6 +2341,13 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
          }
  
          private void updateRibbonText() {
@@ -3218,6 +3480,149 @@ index 6d54093..350941e 100644
          }
          if (dialogId >= 0) {
              final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
+index bfd192f..163290d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ResaleGiftsFragment.java
+@@ -2034,6 +2034,15 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+             return content;
+         }
+ 
++        /** AstraGram: shows the account's AstraGram Stars. */
++        public BalancePill own() {
++            own = true;
++            updateBalance(false);
++            return this;
++        }
++
++        private boolean own;
++
+         @Override
+         public void getSearchCloseGlassRect(RectF out) {
+             final int padding = dp(GLASS_PADDING_DP);
+@@ -2131,6 +2140,12 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
+         }
+ 
+         private void updateBalance(boolean animated) {
++            if (own) {
++                lastBalance = org.astragram.AstraStarsController.of(currentAccount).getBalance().amount;
++                starsTextView.setText(StarsIntroActivity.replaceStarsWithPlain("⭐️ " + LocaleController.formatNumber(lastBalance, ' '), .8f), animated);
++                tonTextView.setVisibility(View.GONE);
++                return;
++            }
+             final StarsController c = StarsController.getInstance(currentAccount);
+             final StarsController tc = StarsController.getTonInstance(currentAccount);
+             final long balance = c.getBalance().amount; // loads it when not yet
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java
+index 67d6d6a..5b6eb8e 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java
+@@ -154,7 +154,19 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     private SendGiftSheet(Context context, int currentAccount, TL_stars.StarGift starGift, GiftPremiumBottomSheet.GiftTier premiumTier, long dialogId, Runnable closeParentSheet, boolean forceUpgrade, boolean forceNotUpgrade) {
++        this(context, currentAccount, starGift, premiumTier, dialogId, closeParentSheet, forceUpgrade, forceNotUpgrade, false);
++    }
++
++    /** AstraGram: one of its gifts, for its own Stars. */
++    public static SendGiftSheet own(Context context, int currentAccount, TL_stars.StarGift gift, long dialogId, Runnable closeParentSheet) {
++        return new SendGiftSheet(context, currentAccount, gift, null, dialogId, closeParentSheet, false, false, true);
++    }
++
++    private final boolean own;
++
++    private SendGiftSheet(Context context, int currentAccount, TL_stars.StarGift starGift, GiftPremiumBottomSheet.GiftTier premiumTier, long dialogId, Runnable closeParentSheet, boolean forceUpgrade, boolean forceNotUpgrade, boolean own) {
+         super(context, null, true, false, false, false, ActionBarType.SLIDING, null);
++        this.own = own;
+ 
+         self = dialogId == UserConfig.getInstance(currentAccount).getClientUserId();
+         setImageReceiverNumLevel(0, 4);
+@@ -162,7 +174,7 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
+ //        setSlidingActionBar();
+         headerPaddingTop = dp(4);
+         headerPaddingBottom = dp(-10);
+-        if (self) {
++        if (self && !own) {
+             anonymous = true;
+         }
+ 
+@@ -322,7 +334,7 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
+         message.peer_id = MessagesController.getInstance(currentAccount).getPeer(dialogId   );
+         message.action = action;
+ 
+-        send_paid_messages_stars = starGift != null ? MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialogId) : 0;
++        send_paid_messages_stars = starGift != null && !own ? MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialogId) : 0;
+ 
+         messageObject = new MessageObject(currentAccount, message, false, false);
+         actionCell.setMessageObject(messageObject, true);
+@@ -657,10 +669,10 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
+                 button.setSubText(null, animated);
+             }
+         } else if (starGift != null) {
+-            final long balance = StarsController.getInstance(currentAccount).getBalance().amount;
++            final long balance = own ? org.astragram.AstraStarsController.of(currentAccount).getBalance().amount : StarsController.getInstance(currentAccount).getBalance().amount;
+             final long price = this.starGift.stars + (upgrade ? this.starGift.upgrade_stars : 0) + (TextUtils.isEmpty(messageEdit.getText()) ? 0 : send_paid_messages_stars);
+             button.setText(StarsIntroActivity.replaceStars(LocaleController.formatPluralStringComma(self ? "Gift2SendSelf" : "Gift2Send", (int) price), cachedStarSpan), animated);
+-            if (StarsController.getInstance(currentAccount).balanceAvailable() && price > balance) {
++            if ((own || StarsController.getInstance(currentAccount).balanceAvailable()) && price > balance) {
+                 button.setSubText(LocaleController.formatPluralStringComma("Gift2SendYourBalance", (int) balance), animated);
+             } else {
+                 button.setSubText(null, animated);
+@@ -707,6 +719,23 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     private void buyStarGift() {
++        if (own) {
++            final TLRPC.TL_textWithEntities message = ((TLRPC.TL_messageActionStarGift) action).message;
++            org.astragram.AstraGiftShop.send(LaunchActivity.getSafeLastFragment(), starGift, dialogId, message == null ? "" : message.text, anonymous, sent -> {
++                button.setLoading(false);
++                if (sent) {
++                    if (closeParentSheet != null) {
++                        closeParentSheet.run();
++                    }
++                    AndroidUtilities.hideKeyboard(messageEdit);
++                    dismiss();
++                    if (!isDismissed) {
++                        AndroidUtilities.runOnUIThread(this::dismiss, 500);
++                    }
++                }
++            });
++            return;
++        }
+         StarsController.getInstance(currentAccount).buyStarGift(
+             this.starGift,
+             anonymous,
+@@ -932,14 +961,19 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+-        final long paidMessagesStarsPrice = MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialogId);
++        final long paidMessagesStarsPrice = own ? 0 : MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialogId);
+         items.add(UItem.asCustom(-1, chatView));
++        if (own && self) {
++            items.add(UItem.asShadow(-6, org.astragram.AstraGiftShop.info(null)));
++            if (reverseLayout) Collections.reverse(items);
++            return;
++        }
+         if (paidMessagesStarsPrice <= 0) {
+             items.add(UItem.asCustom(-2, messageEdit));
+             items.add(UItem.asSpace(dp(12)));
+         }
+         if (starGift != null) {
+-            if (starGift.can_upgrade && !self) {
++            if (starGift.can_upgrade && !self && !own) {
+                 items.add(UItem.asShadow(-3, null));
+                 items.add(UItem.asCheck(2, StarsIntroActivity.replaceStarsWithPlain(formatString(self ? R.string.Gift2UpgradeSelf : R.string.Gift2Upgrade, (int) starGift.upgrade_stars), .78f)).setChecked(upgrade));
+                 items.add(UItem.asShadow(-5, forceNotUpgrade ? formatString(dialogId < 0 ? R.string.Gift2NoUpgradeChannelForcedInfo : R.string.Gift2NoUpgradeForcedInfo, name) : forceUpgrade ? formatString(dialogId < 0 ? R.string.Gift2UpgradeChannelForcedInfo : R.string.Gift2UpgradeForcedInfo, name) : AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(self ? getString(R.string.Gift2UpgradeSelfInfo) : formatString(dialogId >= 0 ? R.string.Gift2UpgradeInfo : R.string.Gift2UpgradeChannelInfo, name), () -> {
+@@ -950,7 +984,7 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
+                 items.add(UItem.asShadow(-5, null));
+             }
+             items.add(UItem.asCheck(1, getString(self ? R.string.Gift2HideSelf : R.string.Gift2Hide)).setChecked(anonymous));
+-            items.add(UItem.asShadow(-6, self ? getString(R.string.Gift2HideSelfInfo) : dialogId < 0 ? getString(R.string.Gift2HideChannelInfo) : formatString(R.string.Gift2HideInfo, name)));
++            items.add(UItem.asShadow(-6, own ? org.astragram.AstraGiftShop.hideNameInfo(name) : self ? getString(R.string.Gift2HideSelfInfo) : dialogId < 0 ? getString(R.string.Gift2HideChannelInfo) : formatString(R.string.Gift2HideInfo, name)));
+ 
+             if (limitContainerWrapper != null) {
+                 final CharSequence s = AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(formatPluralString("Gift2AuctionInfoLearnMore2", starGift.gifts_per_round, starGift.gifts_per_round),
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/GroupCallActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/GroupCallActivity.java
 index 2ebb11b..84f2ab4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/GroupCallActivity.java
@@ -3556,7 +3961,7 @@ index 446c95a..7dc3f67 100644
                          checkCell.setTextAndCheck(getString(R.string.PrivacyGiftsTypeUnique), selectedGiftUniqueValue, true);
                          checkCell.setCheckBoxIcon(!getUserConfig().isPremium() && selectedGiftUniqueValue ? R.drawable.permission_locked : 0);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
-index 9c844fe..c65ea53 100644
+index 9c844fe..d26dca1 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 @@ -611,6 +611,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
@@ -3705,6 +4110,18 @@ index 9c844fe..c65ea53 100644
              initialTab = SharedMediaLayout.TAB_GIFTS;
              openedGifts = true;
          } else if (openSimilar) {
+@@ -4292,9 +4371,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                 musicView.setGlassFactory(buttonsGlass.actionsFactory);
+             }
+             balanceView.setOnClickListener(v -> {
+-                if (userInfo != null && userInfo.wallet_card != null && getParentActivity() != null) {
++                if (walletCard() != null && getParentActivity() != null) {
+                     showDialog(new ProfileWalletCardDialog(this, balanceView,
+-                            getMessagesController().getUser(userId), userInfo.wallet_card));
++                            getMessagesController().getUser(userId), walletCard()));
+                 }
+             });
+             musicView.setColor(peerColor);
 @@ -5646,12 +5725,44 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          topView.setBackgroundColorId(peerColor, false);
          topView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
@@ -3823,7 +4240,7 @@ index 9c844fe..c65ea53 100644
          }
          if (emojiStatusGiftId != null) {
              popupLayout.setSelected(emojiStatusGiftId);
-@@ -7992,7 +8130,52 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -7992,7 +8130,56 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          presentFragment(fragment);
      }
  
@@ -3838,6 +4255,10 @@ index 9c844fe..c65ea53 100644
 +                astraRows[a] = rowCount++;
 +            }
 +        }
++    }
++
++    private org.telegram.tgnet.tl.TL_wallet.card walletCard() {
++        return userInfo != null && userInfo.wallet_card != null ? userInfo.wallet_card : org.astragram.AstraMoney.walletCard(currentAccount, userId);
 +    }
 +
 +    private int astraRow(int position) {
@@ -3876,7 +4297,7 @@ index 9c844fe..c65ea53 100644
          if (position == usernameRow || position == setUsernameRow) {
              final String username;
              final TLRPC.TL_username usernameObj;
-@@ -11566,6 +11749,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11566,6 +11753,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          locationRow = -1;
          channelInfoRow = -1;
          usernameRow = -1;
@@ -3884,7 +4305,16 @@ index 9c844fe..c65ea53 100644
          settingsTimerRow = -1;
          settingsKeyRow = -1;
          notificationsDividerRow = -1;
-@@ -11634,7 +11818,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11603,7 +11791,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         channelBalanceRow = -1;
+         balanceDividerRow = -1;
+         hasMusic = false;
+-        hasBalance = userId != 0 && userInfo != null && userInfo.wallet_card != null
++        hasBalance = userId != 0 && walletCard() != null
+                 && (imageUpdater == null || myProfile);
+ 
+         unblockRow = -1;
+@@ -11634,7 +11822,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          if (!hasMedia && userInfo != null && userInfo.bot_info != null) {
              hasMedia = userInfo.bot_info.has_preview_medias;
          }
@@ -3893,7 +4323,7 @@ index 9c844fe..c65ea53 100644
              hasMedia = true;
          }
          if (!hasMedia && chatInfo != null) {
-@@ -11762,6 +11946,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11762,6 +11950,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  if (user != null && username != null) {
                      usernameRow = rowCount++;
                  }
@@ -3901,7 +4331,7 @@ index 9c844fe..c65ea53 100644
                  if (userInfo != null) {
                      if (userInfo.birthday != null) {
                          birthdayRow = rowCount++;
-@@ -11925,6 +12110,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -11925,6 +12114,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  if (ChatObject.isPublic(currentChat)) {
                      usernameRow = rowCount++;
                  }
@@ -3911,7 +4341,16 @@ index 9c844fe..c65ea53 100644
              }
              if (emptyRow < 0 && emptyRow2 < 0) {
                  if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
-@@ -12344,10 +12532,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12108,7 +12300,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+             }
+             musicView.setVisibility(hasMusic ? View.VISIBLE : View.GONE);
+             if (hasBalance) {
+-                balanceView.setBalance(userInfo.wallet_card.balance);
++                balanceView.setBalance(walletCard().balance);
+             }
+             balanceView.setVisibility(hasBalance ? View.VISIBLE : View.GONE);
+             musicView.invalidate();
+@@ -12344,10 +12536,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  photoBig = user.photo.photo_big;
              }
              avatarDrawable.setInfo(currentAccount, user);
@@ -3925,7 +4364,7 @@ index 9c844fe..c65ea53 100644
              if (peerColor == null) {
                  final int colorId = UserObject.getProfileColorId(user);
                  final MessagesController.PeerColors peerColors = MessagesController.getInstance(currentAccount).profilePeerColors;
-@@ -12356,8 +12545,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12356,8 +12549,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              if (wasPeerColor != peerColor) {
                  updatedPeerColor();
              }
@@ -3943,7 +4382,7 @@ index 9c844fe..c65ea53 100644
              }
              if (ratingView != null) {
                  ratingView.updateColors(peerColor);
-@@ -12445,6 +12642,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -12445,6 +12646,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              hasCustomPhoto = user.photo != null && user.photo.personal;
              try {
                  newString = Emoji.replaceEmoji(newString, nameTextView.getPaint().getFontMetricsInt(), false);
@@ -3951,7 +4390,7 @@ index 9c844fe..c65ea53 100644
              } catch (Exception ignore) {
              }
              if (copyFromChatActivity) {
-@@ -13245,6 +13443,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -13245,6 +13447,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              }
          }
  
@@ -3967,7 +4406,7 @@ index 9c844fe..c65ea53 100644
          if (imageUpdater != null) {
              otherItem.addSubItem(set_as_main, R.drawable.msg_openprofile, LocaleController.getString(R.string.SetAsMain));
              otherItem.addSubItem(gallery_menu_save, R.drawable.msg_gallery, LocaleController.getString(R.string.SaveToGallery));
-@@ -14348,6 +14555,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -14348,6 +14559,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
  
                              containsGift = !myProfile && today && !getMessagesController().premiumPurchaseBlocked();
                          }
@@ -3981,7 +4420,7 @@ index 9c844fe..c65ea53 100644
                      } else if (position == phoneRow) {
                          String text;
                          TLRPC.User user = getMessagesController().getUser(userId);
-@@ -15212,7 +15426,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -15212,7 +15430,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                      position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                  return VIEW_TYPE_HEADER;
@@ -3990,7 +4429,7 @@ index 9c844fe..c65ea53 100644
                  return VIEW_TYPE_TEXT_DETAIL;
              } else if (position == usernameRow || position == setUsernameRow) {
                  return VIEW_TYPE_TEXT_DETAIL_MULTILINE;
-@@ -16586,6 +16800,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -16586,6 +16804,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              put(++pointer, userInfoRow, sparseIntArray);
              put(++pointer, channelInfoRow, sparseIntArray);
              put(++pointer, usernameRow, sparseIntArray);
@@ -4224,10 +4663,322 @@ index adf3397..fc468cb 100644
              sortedGifts.add(gift);
          }
          Collections.sort(sortedGifts, (a, b) -> Float.compare(a.bubbleDepth, b.bubbleDepth));
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
+index d288aba..a96cb8d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarGiftSheet.java
+@@ -956,6 +956,47 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         return title;
+     }
+ 
++    /** AstraGram: its own gift, none of which Telegram's server knows. */
++    private org.astragram.AstraGifts.Saved own() {
++        return savedStarGift instanceof org.astragram.AstraGifts.Saved ? (org.astragram.AstraGifts.Saved) savedStarGift : null;
++    }
++
++    private void reloadOwn() {
++        final org.astragram.AstraGifts.Saved saved = own() == null ? null : org.astragram.AstraGiftSheet.reload(currentAccount, own());
++        if (saved != null && !isDismissed()) {
++            set(saved, giftsList);
++        }
++    }
++
++    private void openOwnUpgrade() {
++        final BaseFragment from = LaunchActivity.getSafeLastFragment();
++        if (from == null || button.isLoading()) return;
++        button.setLoading(true);
++        AndroidUtilities.runOnUIThread(() -> button.setLoading(false), 12000);
++        org.astragram.AstraGiftSheet.looks(from, own(), looks -> {
++            button.setLoading(false);
++            if (own() == null || isDismissed()) return;
++            sample_attributes = looks;
++            openUpgradeAfter();
++        });
++    }
++
++    private void doOwnUpgrade() {
++        final BaseFragment from = LaunchActivity.getSafeLastFragment();
++        if (from == null || button.isLoading()) return;
++        button.setLoading(true);
++        org.astragram.AstraGiftSheet.upgrade(from, own(), upgraded -> {
++            button.setLoading(false);
++            if (upgraded == null || isDismissed()) return;
++            upgradedOnce = true;
++            rolling = true;
++            set(upgraded, giftsList);
++            sample_attributes = null;
++            rolling = false;
++            switchPage(PAGE_INFO, true);
++        });
++    }
++
+     public static boolean isMine(int currentAccount, long dialogId) {
+         if (dialogId >= 0) {
+             return UserConfig.getInstance(currentAccount).getClientUserId() == dialogId;
+@@ -1129,6 +1170,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         // in landscape the sheet is centered: popup is positioned in window coordinates
+         final int[] containerLocation = new int[2];
+         container.getLocationInWindow(containerLocation);
++        if (own() != null) {
++            final ItemOptions ownOptions = ItemOptions.makeOptions(container, resourcesProvider, btn);
++            org.astragram.AstraGiftSheet.addOptions(ownOptions, LaunchActivity.getSafeLastFragment(), own(), this::dismiss, x -> reloadOwn());
++            ownOptions.setDrawScrim(false)
++                .setOnTopOfScrim()
++                .setDimAlpha(0)
++                .translate(containerLocation[0] + backgroundPaddingLeft, -dp(2));
++            showSimpleMenu(btn, ownOptions);
++            return;
++        }
+         final ItemOptions options = ItemOptions.makeOptions(container, resourcesProvider, btn)
+             .addIf(getUniqueGift() != null && isMineWithActions(currentAccount, DialogObject.getPeerDialogId(getUniqueGift().owner_id)) && giftsList instanceof StarsController.GiftsList && savedStarGift != null && getInputStarGift() != null, (savedStarGift != null && savedStarGift.pinned_to_top) ? R.drawable.msg_unpin : R.drawable.msg_pin, getString((savedStarGift != null && savedStarGift.pinned_to_top) ? R.string.Gift2Unpin : R.string.Gift2Pin), () -> {
+                 if (savedStarGift.unsaved) {
+@@ -1274,7 +1325,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     private ColoredImageSpan lockSpan;
+     private boolean shownWearInfo;
+     private void onWearPressed(View v) {
+-        if (UserConfig.getInstance(currentAccount).isPremium() && (isWorn(currentAccount, getUniqueGift()) || shownWearInfo)) {
++        if ((UserConfig.getInstance(currentAccount).isPremium() || own() != null) && (isWorn(currentAccount, getUniqueGift()) || shownWearInfo)) {
+             toggleWear();
+             return;
+         }
+@@ -1284,7 +1335,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         final String product = gift.title + " #" + LocaleController.formatNumber(gift.num, ',');
+         wearTitle.setText(LocaleController.formatString(R.string.Gift2WearTitle, product));
+         SpannableStringBuilder buttonText = new SpannableStringBuilder(getString(R.string.Gift2WearStart));
+-        if (!UserConfig.getInstance(currentAccount).isPremium()) {
++        if (!UserConfig.getInstance(currentAccount).isPremium() && own() == null) {
+             buttonText.append(" l");
+             if (lockSpan == null) {
+                 lockSpan = new ColoredImageSpan(R.drawable.msg_mini_lock3);
+@@ -1329,6 +1380,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+ 
+     public static boolean isWorn(int currentAccount, TL_stars.TL_starGiftUnique gift) {
+         if (gift == null) return false;
++        if (org.astragram.AstraGiftSheet.isOwn(gift)) return org.astragram.AstraGiftSheet.isWorn(currentAccount, gift);
+         final long dialogId = gift.owner_id != null ? DialogObject.getPeerDialogId(gift.owner_id) : DialogObject.getPeerDialogId(gift.host_id);
+         if (dialogId == 0) return false;
+         if (dialogId > 0) {
+@@ -1353,6 +1405,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     public void toggleWear(boolean checkedLevel) {
+         final TL_stars.TL_starGiftUnique gift = getUniqueGift();
+         if (gift == null) return;
++        if (own() != null) {
++            final BaseFragment from = LaunchActivity.getSafeLastFragment();
++            if (from == null) return;
++            org.astragram.AstraGiftSheet.wear(from, own(), () -> {
++                if (isDismissed()) return;
++                reloadOwn();
++                if (!currentPage.is(PAGE_INFO)) switchPage(PAGE_INFO, true);
++            });
++            return;
++        }
+         MessagesController.getGlobalMainSettings().edit().putInt("statusgiftpage", 3).apply();
+         final boolean worn = !isWorn(currentAccount, getUniqueGift());
+         if (isWorn(currentAccount, getUniqueGift())) {
+@@ -1449,6 +1511,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+ 
+     private ShareAlert shareAlert;
+     public void onSharePressed(View btn) {
++        if (own() != null) {
++            final BaseFragment from = LaunchActivity.getSafeLastFragment();
++            if (from != null) org.astragram.AstraGiftSheet.share(from, own());
++            return;
++        }
+         if (shareAlert != null && shareAlert.isShown()) {
+             shareAlert.dismiss();
+         }
+@@ -1547,6 +1614,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     public void onResellPressed(View btn) {
++        if (own() != null) {
++            final BaseFragment from = LaunchActivity.getSafeLastFragment();
++            dismiss();
++            if (from != null) org.astragram.AstraGiftSheet.askPrice(from, own());
++            return;
++        }
+         final TL_stars.TL_starGiftUnique onchainGift = getUniqueGift();
+         if (OnchainGiftSale.usesOnchainMarket(onchainGift)) {
+             // onchain_sale (layer 234): listed and unlisted with the on-chain methods only, minted or not, never with
+@@ -4837,7 +4910,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         final boolean withActions = walletTransaction == null;
+         topView.setInWallet(withActions && walletCollectible == null && sitsInBuiltInWallet(gift));
+         topView.setGift(gift, withActions && isMineWithActions(currentAccount, owner_id), withActions && isMineWithActions(currentAccount, host_id), isWorn(currentAccount, getUniqueGift()), getLink() != null, rolling);
+-        topView.setShowOptions(false);
++        topView.setShowOptions(own() != null);
++        if (own() != null) {
++            topView.buttons[2].set(R.drawable.filled_gift_sell_on, org.astragram.AstraGiftSheet.priceTitle(), false);
++        }
+         if (walletCollectible != null) {
+             if (walletCardDelegate != null) {
+                 topView.setWalletButtons(v -> openWalletTransfer(), walletColorDelegate == null ? null : v -> onWalletColorPressed(), v -> onWalletCardPressed(), true);
+@@ -4957,6 +5033,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                 });
+             }
+         }
++        addOwnPriceRow();
+         final TL_stars.starGiftAttributeOriginalDetails details = findAttribute(gift.attributes, TL_stars.starGiftAttributeOriginalDetails.class);
+         if (details != null) {
+             SpannableString from = null;
+@@ -5190,6 +5267,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         }
+     }
+ 
++    private void addOwnPriceRow() {
++        final String price = own() == null ? null : org.astragram.AstraGiftSheet.price(currentAccount, own());
++        if (price != null) {
++            tableView.addRow(org.astragram.AstraGiftSheet.priceTitle(), price);
++        }
++    }
++
+     private void showDeleteDescriptionAlert(CharSequence text) {
+         final TL_stars.TL_starGiftUnique gift = getUniqueGift();
+         final TL_stars.InputSavedStarGift inputGift = getInputStarGift();
+@@ -5332,6 +5416,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         this.savedStarGift = savedStarGift;
+         this.giftsList = list;
+         this.messageObject = null;
++        if (own() != null) {
++            savedStarGift.can_upgrade = org.astragram.AstraGiftSheet.canUpgrade(currentAccount, own());
++        }
+ 
+         if (!rolling && roller != null && roller.isRolling() && roller.rollingGift != null) {
+             roller.detach();
+@@ -5371,7 +5458,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             hosted = false;
+ 
+                     topView.setGift(savedStarGift.gift, false, false, isWorn(currentAccount, getUniqueGift()), getLink() != null, false);
+-            topView.setShowOptions(canDelete());
++            topView.setShowOptions(own() != null || canDelete());
+             tableView.clear();
+             if (self) {
+                 title = savedStarGift.gift_num != 0 && savedStarGift.gift != null && savedStarGift.gift.title != null ?
+@@ -5433,6 +5520,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+ //            if (!refunded && savedStarGift.can_upgrade) {
+ //                tableView.addRow(getString(R.string.Gift2Status), getString(R.string.Gift2StatusNonUnique), getString(R.string.Gift2StatusUpgrade), this::openUpgrade);
+ //            }
++            addOwnPriceRow();
+             if (savedStarGift.message != null && !TextUtils.isEmpty(savedStarGift.message.text) && !refunded) {
+                 tableView.addFullRow(savedStarGift.message.text, savedStarGift.message.entities);
+             }
+@@ -5517,6 +5605,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+                 Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
+             }), true, dp(8f / 3f), dp(.66f)));
+             afterTableTextView.setVisibility(View.VISIBLE);
++        } else if (own() != null && !myProfile) {
++            afterTableTextView.setText(org.astragram.AstraGiftSheet.note());
++            afterTableTextView.setVisibility(View.VISIBLE);
+         } else if (myProfile && isMine(currentAccount, dialogId)) {
+             if (dialogId >= 0) {
+                 final SpannableStringBuilder sb = new SpannableStringBuilder();
+@@ -6077,7 +6168,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+ 
+     private String getLink() {
+         final TL_stars.StarGift starGift = getGift();
+-        if (starGift instanceof TL_stars.TL_starGiftUnique && starGift.slug != null) {
++        if (starGift instanceof TL_stars.TL_starGiftUnique && starGift.slug != null && own() == null) {
+             return MessagesController.getInstance(currentAccount).linkPrefix + "/nft/" + starGift.slug;
+         }
+         return null;
+@@ -6367,6 +6458,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+ 
+     private void toggleShow() {
+         if (button.isLoading()) return;
++        if (own() != null) {
++            final BaseFragment from = LaunchActivity.getSafeLastFragment();
++            if (from != null) org.astragram.AstraGiftSheet.toggleShow(from, own(), this::reloadOwn);
++            return;
++        }
+ 
+         final boolean saved;
+         final TLRPC.Document sticker;
+@@ -6455,6 +6551,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     private void openGiftSheet(long dialogId) {
++        if (own() != null) {
++            dismiss();
++            org.astragram.AstraGiftShop.open(LaunchActivity.getSafeLastFragment(), dialogId);
++            return;
++        }
+         if (dialogId > 0 && UserObject.areGiftsDisabled(MessagesController.getInstance(currentAccount).getUserFull(dialogId))) {
+             getBulletinFactory().createSimpleBulletin(R.raw.error, AndroidUtilities.replaceTags(LocaleController.formatString(R.string.UserDisallowedGifts, DialogObject.getShortName(dialogId)))).show(false);
+             return;
+@@ -6611,6 +6712,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+         if (switchingPagesAnimator != null) {
+             return;
+         }
++        if (own() != null) {
++            openOwnUpgrade();
++            return;
++        }
+ 
+         long paid_stars;
+         long gift_id;
+@@ -6731,7 +6836,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             return;
+         }
+ 
+-        if (sample_attributes == null || stars <= 0 && upgrade_form == null) {
++        if (sample_attributes == null || stars <= 0 && upgrade_form == null && own() == null) {
+             return;
+         }
+ 
+@@ -6786,7 +6891,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+             button.setText(getString(R.string.Confirm), true);
+         }
+         button.setOnClickListener(v -> doUpgrade());
+-        if (prepaying) {
++        if (prepaying || own() != null) {
+             checkboxLayout.setVisibility(View.GONE);
+             checkboxSeparator.setVisibility(View.GONE);
+         } else {
+@@ -7026,6 +7131,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+ 
+     private void doUpgrade() {
+         if (button.isLoading()) return;
++        if (own() != null) {
++            doOwnUpgrade();
++            return;
++        }
+ 
+         long stars;
+         String prepaid_upgrade_hash;
+@@ -7248,6 +7357,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     public void onTransferClick(View view) {
++        if (own() != null) {
++            final BaseFragment from = LaunchActivity.getSafeLastFragment();
++            final org.astragram.AstraGifts.Saved saved = own();
++            dismiss();
++            if (from != null) org.astragram.AstraGiftSheet.giveAway(from, saved);
++            return;
++        }
+         if (showUnlistFirstAlert()) return;
+         if (view.getAlpha() < 0.99f) {
+             cantWithBlockchainGiftAlert(0);
+@@ -8378,6 +8494,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
+     }
+ 
+     private TL_stars.InputSavedStarGift getInputStarGift() {
++        if (own() != null) return null;
+         if (dialogId < 0) {
+             final TL_stars.TL_inputSavedStarGiftChat stargift = new TL_stars.TL_inputSavedStarGiftChat();
+             stargift.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
-index f5cb36f..149b59d 100644
+index f5cb36f..0da2b50 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
+@@ -163,7 +163,7 @@ public class StarsController {
+     public final int currentAccount;
+     public final boolean ton;
+ 
+-    private StarsController(int account, boolean ton) {
++    protected StarsController(int account, boolean ton) {
+         this.currentAccount = account;
+         this.ton = ton;
+     }
 @@ -3733,9 +3733,11 @@ public class StarsController {
          public ArrayList<TL_stars.SavedStarGift> gifts = new ArrayList<>();
          public int currentRequestId = -1;
@@ -4277,6 +5028,474 @@ index f5cb36f..149b59d 100644
                      pinned.add(gift);
                  }
              }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java
+index 06a6091..c1ad1cf 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java
+@@ -213,6 +213,23 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+     private ButtonWithCounterView topupButton;
+     private ButtonWithCounterView giftButton;
+ 
++    /** AstraGram: its own screen of Stars gives its own balance here. */
++    protected StarsController stars() {
++        return StarsController.getInstance(currentAccount);
++    }
++
++    private boolean isAstra() {
++        return stars() instanceof org.astragram.AstraStarsController;
++    }
++
++    private void showOptions(Context context) {
++        if (isAstra()) {
++            org.astragram.AstraStars.showOptions(context, resourceProvider);
++        } else {
++            new StarsOptionsSheet(context, resourceProvider).show();
++        }
++    }
++
+     public StarsIntroActivity() {
+         setWhiteBackground(true);
+     }
+@@ -224,9 +241,9 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starTransactionsLoaded);
+         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starSubscriptionsLoaded);
+         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.botStarsUpdated);
+-        StarsController.getInstance(currentAccount).invalidateTransactions(true);
+-        StarsController.getInstance(currentAccount).invalidateSubscriptions(true);
+-        StarsController.getInstance(currentAccount).getOptions();
++        stars().invalidateTransactions(true);
++        stars().invalidateSubscriptions(true);
++        stars().getOptions();
+         return super.onFragmentCreate();
+     }
+ 
+@@ -274,7 +291,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             }
+             applyScrolledPosition();
+         } else if (id == NotificationCenter.starTransactionsLoaded) {
+-            final StarsController c = StarsController.getInstance(currentAccount);
++            final StarsController c = stars();
+             if (hadTransactions != c.hasTransactions()) {
+                 hadTransactions = c.hasTransactions();
+                 saveScrollPosition();
+@@ -340,7 +357,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                 -Math.min(-dp(8), contentInsetBottom - dp(48)));
+         transactionsBoundary = scrollCoordinator.createBoundarySpacer(context);
+         transactionsLayout = new StarsTransactionsLayout(context, currentAccount, false, 0,
+-                getClassGuid(), getResourceProvider(), scrollCoordinator);
++                getClassGuid(), getResourceProvider(), scrollCoordinator, stars());
+         emptyLayout = new View(context) {
+             @Override
+             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+@@ -373,7 +390,8 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         iconTextureView.mRenderer.updateColors();
+         iconTextureView.setStarParticlesView(particlesView);
+         aboveTitleView.addView(iconTextureView, LayoutHelper.createFrame(190, 190, Gravity.CENTER, 0, 12, 0, 24));
+-        configureHeader(getString(R.string.TelegramStars), AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.TelegramStarsInfo2), () -> {
++        if (isAstra()) configureHeader(org.astragram.AstraStrings.starsTitle(), org.astragram.AstraStrings.starsInfo(), aboveTitleView, null);
++        else configureHeader(getString(R.string.TelegramStars), AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.TelegramStarsInfo2), () -> {
+             new ExplainStarsSheet(context).show();
+         }), true), aboveTitleView, null);
+ 
+@@ -394,7 +412,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         fireworksOverlay = new FireworksOverlay(getContext());
+         contentView.addView(fireworksOverlay, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+ 
+-        final StarsController s = StarsController.getInstance(currentAccount);
++        final StarsController s = stars();
+ 
+         balanceLayout = new LinearLayout(getContext());
+         balanceLayout.setOrientation(LinearLayout.VERTICAL);
+@@ -441,7 +459,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                 AccountFrozenAlert.show(currentAccount);
+                 return;
+             }
+-            new StarsOptionsSheet(context, resourceProvider).show();
++            showOptions(context);
+         });
+         oneButtonsLayout.addView(buyButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.FILL));
+ 
+@@ -461,7 +479,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         ssb.append(getString(R.string.StarsTopUp));
+         topupButton.setText(ssb, false);
+         topupButton.setOnClickListener(v -> {
+-            new StarsOptionsSheet(context, resourceProvider).show();
++            showOptions(context);
+         });
+         twoButtonsLayout.addView(topupButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER, 1, 0, 0, 8, 0));
+ 
+@@ -483,10 +501,14 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         SpannableStringBuilder sb2 = new SpannableStringBuilder();
+         sb2.append("G  ");
+         sb2.setSpan(new ColoredImageSpan(R.drawable.menu_stars_gift), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+-        sb2.append(LocaleController.getString(R.string.TelegramStarsGift));
++        sb2.append(isAstra() ? org.astragram.AstraStrings.giftShop() : LocaleController.getString(R.string.TelegramStarsGift));
+         giftButton.setText(sb2, false);
+         giftButton.setOnClickListener(v -> {
+-            StarsController.getInstance(currentAccount).getGiftOptions();
++            if (isAstra()) {
++                org.astragram.AstraGiftShop.open(this, 0);
++                return;
++            }
++            stars().getGiftOptions();
+             GiftRecipientSheet.openStars(BirthdayController.getInstance(currentAccount).getState());
+         });
+         balanceLayout.addView(giftButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER, 20, 8, 20, 0));
+@@ -497,15 +519,15 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             adapter.update(false);
+         }
+ 
+-        BotStarsController.getInstance(currentAccount).preloadStarsStats(getUserConfig().getClientUserId());
+-        final TLRPC.TL_payments_starsRevenueStats stats = BotStarsController.getInstance(currentAccount).getStarsRevenueStats(getUserConfig().getClientUserId());
++        if (!isAstra()) BotStarsController.getInstance(currentAccount).preloadStarsStats(getUserConfig().getClientUserId());
++        final TLRPC.TL_payments_starsRevenueStats stats = isAstra() ? null : BotStarsController.getInstance(currentAccount).getStarsRevenueStats(getUserConfig().getClientUserId());
+         updateButtonsLayouts(s.getBalance().amount > 0 && stats != null && stats.status != null && stats.status.overall_revenue.positive(), false);
+ 
+         return fragmentView;
+     }
+ 
+     private void updateBalance() {
+-        final StarsController s = StarsController.getInstance(currentAccount);
++        final StarsController s = stars();
+ 
+         final SpannableStringBuilder sb = new SpannableStringBuilder();
+         sb.append(starBalanceIcon);
+@@ -514,7 +536,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+ 
+         buyButton.setText(LocaleController.getString(s.getBalance().amount > 0 ? R.string.StarsBuyMore : R.string.StarsBuy), true);
+ 
+-        final TLRPC.TL_payments_starsRevenueStats stats = BotStarsController.getInstance(currentAccount).getStarsRevenueStats(getUserConfig().getClientUserId());
++        final TLRPC.TL_payments_starsRevenueStats stats = isAstra() ? null : BotStarsController.getInstance(currentAccount).getStarsRevenueStats(getUserConfig().getClientUserId());
+         updateButtonsLayouts(stats != null && stats.status != null && stats.status.overall_revenue.positive(), true);
+     }
+ 
+@@ -838,18 +860,18 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             return;
+         }
+ 
+-        final StarsController c = StarsController.getInstance(currentAccount);
++        final StarsController c = stars();
+ 
+         items.add(UItem.asFullyCustom(getHeader(getContext())));
+         items.add(UItem.asCustom(balanceLayout));
+ 
+         if (giftButton != null) {
+-            giftButton.setVisibility(getMessagesController().config.starsGiftsEnabled.get() ? View.VISIBLE : View.GONE);
++            giftButton.setVisibility(isAstra() || getMessagesController().config.starsGiftsEnabled.get() ? View.VISIBLE : View.GONE);
+         }
+ 
+         items.add(UItem.asShadow(null));
+ 
+-        if (getMessagesController().config.starrefConnectAllowed.get()) {
++        if (!isAstra() && getMessagesController().config.starrefConnectAllowed.get()) {
+             items.add(AffiliateProgramFragment.ColorfulTextCell.Factory.as(BUTTON_AFFILIATE, getThemedColor(Theme.key_color_green), R.drawable.filled_earn_stars, applyNewSpan(getString(R.string.UserAffiliateProgramRowTitle)), getString(R.string.UserAffiliateProgramRowText)));
+             items.add(UItem.asShadow(null));
+         }
+@@ -885,10 +907,10 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             expanded = !expanded;
+             adapter.update(true);
+         } else if (item.id == BUTTON_GIFT) {
+-            StarsController.getInstance(currentAccount).getGiftOptions();
++            stars().getGiftOptions();
+             GiftRecipientSheet.openStars(BirthdayController.getInstance(currentAccount).getState());
+         } else if (item.id == BUTTON_SUBSCRIPTIONS_EXPAND) {
+-            StarsController.getInstance(currentAccount).loadSubscriptions();
++            stars().loadSubscriptions();
+             adapter.update(true);
+         } else if (item.id == BUTTON_AFFILIATE) {
+             if (MessagesController.getInstance(currentAccount).isFrozen()) {
+@@ -898,12 +920,12 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             presentFragment(new ChannelAffiliateProgramsFragment(getUserConfig().getClientUserId()));
+         } else if (item.instanceOf(StarTierView.Factory.class)) {
+             if (item.object instanceof TL_stars.TL_starsTopupOption) {
+-                StarsController.getInstance(currentAccount).buy(getParentActivity(), (TL_stars.TL_starsTopupOption) item.object, (success, error) -> {
++                stars().buy(getParentActivity(), (TL_stars.TL_starsTopupOption) item.object, (success, error) -> {
+                     if (getContext() == null) return;
+                     if (success) {
+                         BulletinFactory.of(this).createSimpleBulletin(R.raw.stars_topup, getString(R.string.StarsAcquired), AndroidUtilities.replaceTags(formatPluralString("StarsAcquiredInfo", (int) item.longValue))).show();
+                         fireworksOverlay.start(true);
+-                        StarsController.getInstance(currentAccount).invalidateTransactions(true);
++                        stars().invalidateTransactions(true);
+                     } else if (error != null) {
+                         BulletinFactory.of(this).createSimpleBulletin(R.raw.error, LocaleController.formatString(R.string.UnknownErrorCode, error)).show();
+                     }
+@@ -974,6 +996,13 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             this.withTon = true;
+         }
+ 
++        private StarsController ownStars; // AstraGram
++        public void setStars(StarsController stars) {
++            ownStars = stars;
++            lastBalance = -1;
++            updateBalance(false);
++        }
++
+         public void setDialogId(long dialogId) {
+             if (this.dialogId != dialogId) {
+                 this.dialogId = dialogId;
+@@ -1014,7 +1043,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         private final ColoredImageSpan[] refTon = new ColoredImageSpan[1];
+ 
+         public void updateBalance(boolean animated) {
+-            StarsController c = StarsController.getInstance(currentAccount);
++            StarsController c = ownStars != null ? ownStars : StarsController.getInstance(currentAccount);
+             StarsController tc = withTon ? StarsController.getTonInstance(currentAccount) : null;
+ 
+             AmountUtils.Amount tonAmount = AmountUtils.Amount.fromNano(0, AmountUtils.Currency.TON);
+@@ -1354,10 +1383,12 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             private final int classGuid;
+             private final Theme.ResourcesProvider resourcesProvider;
+             private final long bot_id;
++            private final StarsController stars;
+             private RecyclerPagerView coordinatedPager;
+             private GlassEngine glassEngine;
+ 
+-            public PageAdapter(Context context, int currentAccount, boolean ton, long bot_id, int classGuid, Theme.ResourcesProvider resourcesProvider) {
++            public PageAdapter(Context context, int currentAccount, boolean ton, long bot_id, int classGuid, Theme.ResourcesProvider resourcesProvider, StarsController stars) {
++                this.stars = stars;
+                 this.context = context;
+                 this.currentAccount = currentAccount;
+                 this.ton = ton;
+@@ -1372,7 +1403,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             public void fill() {
+                 items.clear();
+                 if (bot_id == 0) {
+-                    StarsController s = StarsController.getInstance(currentAccount, ton);
++                    StarsController s = stars;
+                     items.add(UItem.asSpace(StarsController.ALL_TRANSACTIONS));
+                     if (s.hasTransactions(StarsController.INCOMING_TRANSACTIONS)) {
+                         items.add(UItem.asSpace(StarsController.INCOMING_TRANSACTIONS));
+@@ -1416,7 +1447,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+ 
+             @Override
+             public View createView(int viewType) {
+-                Page page = new Page(context, ton, bot_id, viewType, currentAccount, classGuid, resourcesProvider);
++                Page page = new Page(context, ton, bot_id, viewType, currentAccount, classGuid, resourcesProvider, stars);
+                 if (coordinatedPager != null) {
+                     page.setClipChildren(false);
+                     page.setClipToPadding(false);
+@@ -1492,6 +1523,11 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         /** Creates a fullscreen transaction host; the coordinator owns the detached tabs container. */
+         public StarsTransactionsLayout(Context context, int currentAccount, boolean ton, long bot_id, int classGuid,
+                                        Theme.ResourcesProvider resourcesProvider, SiblingRecyclerPagerLayout coordinator) {
++            this(context, currentAccount, ton, bot_id, classGuid, resourcesProvider, coordinator, StarsController.getInstance(currentAccount, ton));
++        }
++
++        public StarsTransactionsLayout(Context context, int currentAccount, boolean ton, long bot_id, int classGuid,
++                                       Theme.ResourcesProvider resourcesProvider, SiblingRecyclerPagerLayout coordinator, StarsController stars) {
+             super(context);
+             scrollCoordinator = coordinator;
+             this.currentAccount = currentAccount;
+@@ -1502,7 +1538,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+ 
+             viewPager = coordinator == null ? new ViewPagerFixed(context)
+                     : new RecyclerPagerView(context, resourcesProvider, coordinator);
+-            adapter = new PageAdapter(context, currentAccount, ton, bot_id, classGuid, resourcesProvider);
++            adapter = new PageAdapter(context, currentAccount, ton, bot_id, classGuid, resourcesProvider, stars);
+             adapter.coordinatedPager = coordinator == null ? null : (RecyclerPagerView) viewPager;
+             viewPager.setAdapter(adapter);
+             tabsView = viewPager.createTabsView(true, coordinator == null
+@@ -1585,8 +1621,11 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             private final boolean ton;
+             private final long bot_id;
+ 
+-            public Page(Context context, boolean ton, long bot_id, int type, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider) {
++            private final StarsController stars;
++
++            public Page(Context context, boolean ton, long bot_id, int type, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider, StarsController stars) {
+                 super(context);
++                this.stars = stars;
+ 
+                 this.type = type;
+                 this.ton = ton;
+@@ -1598,7 +1637,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                     if (bot_id != 0) {
+                         BotStarsController.getInstance(currentAccount).loadTransactions(bot_id, type);
+                     } else {
+-                        StarsController.getInstance(currentAccount, ton).loadTransactions(type);
++                        stars.loadTransactions(type);
+                     }
+                 };
+ 
+@@ -1678,7 +1717,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                         items.add(UItem.asFlicker(items.size(), FlickerLoadingView.DIALOG_CELL_TYPE));
+                     }
+                 } else {
+-                    final StarsController c = StarsController.getInstance(currentAccount, ton);
++                    final StarsController c = stars;
+                     if (ton && org.telegram.ui.TON.GramEarningsWithdraw.isAvailable(currentAccount)) {
+                         if (walletAddressFormatter == null) {
+                             walletAddressFormatter = new org.telegram.ui.Wallet.TransactionCell.SmartWalletAddressFormatter();
+@@ -2747,6 +2786,10 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         private final FrameLayout footerView;
+         private final FireworksOverlay fireworksOverlay;
+ 
++        protected StarsController stars() {
++            return StarsController.getInstance(currentAccount);
++        }
++
+         @Override
+         public void didReceivedNotification(int id, int account, Object... args) {
+             if (id == NotificationCenter.starOptionsLoaded || id == NotificationCenter.starBalanceUpdated) {
+@@ -2758,7 +2801,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+ 
+         @Override
+         public void show() {
+-            long balance = StarsController.getInstance(currentAccount).getBalance().amount;
++            long balance = stars().getBalance().amount;
+             BaseFragment lastFragment = LaunchActivity.getLastFragment();
+             if (lastFragment instanceof ChatActivity) {
+                 ChatActivity chatActivity = (ChatActivity) lastFragment;
+@@ -2843,7 +2886,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+             items.add(UItem.asHeader(getString(R.string.TelegramStarsChoose)));
+             int stars = 1;
+-            ArrayList<TL_stars.TL_starsTopupOption> options = StarsController.getInstance(currentAccount).getOptions();
++            ArrayList<TL_stars.TL_starsTopupOption> options = stars().getOptions();
+             if (options != null && !options.isEmpty()) {
+                 int hidden = 0;
+                 for (int id = 0; id < options.size(); ++id) {
+@@ -2881,10 +2924,10 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                     if (activity == null) {
+                         return;
+                     }
+-                    StarsController.getInstance(currentAccount).buy(activity, (TL_stars.TL_starsTopupOption) item.object, (success, error) -> {
++                    stars().buy(activity, (TL_stars.TL_starsTopupOption) item.object, (success, error) -> {
+                         if (getContext() == null) return;
+                         dismiss();
+-                        StarsController.getInstance(currentAccount).invalidateTransactions(true);
++                        stars().invalidateTransactions(true);
+                         BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+                         if (lastFragment == null) return;
+                         if (success) {
+@@ -2911,13 +2954,17 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         private final TLRPC.InputPeer purposePeer;
+         private final boolean canBuy;
+ 
++        protected StarsController stars() {
++            return StarsController.getInstance(currentAccount);
++        }
++
+         @Override
+         public void didReceivedNotification(int id, int account, Object... args) {
+             if (id == NotificationCenter.starOptionsLoaded || id == NotificationCenter.starBalanceUpdated) {
+                 if (adapter != null) {
+                     adapter.update(true);
+                 }
+-                long balance = StarsController.getInstance(currentAccount).getBalance().amount;
++                long balance = stars().getBalance().amount;
+                 headerView.titleView.setText(formatPluralStringComma("StarsNeededTitle", (int) (starsNeeded - balance)));
+                 if (actionBar != null) {
+                     actionBar.setTitle(getTitle());
+@@ -2943,7 +2990,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             }
+ 
+ 
+-            long balance = StarsController.getInstance(currentAccount).getBalance().amount;
++            long balance = stars().getBalance().amount;
+             if (balance >= starsNeeded) {
+                 if (whenPurchased != null) {
+                     whenPurchased.run();
+@@ -3003,7 +3050,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+ 
+             this.whenPurchased = whenPurchased;
+             this.purposePeer = purposePeerDialogId == 0 ? null : MessagesController.getInstance(currentAccount).getInputPeer(purposePeerDialogId);
+-            this.canBuy = StarsController.getInstance(currentAccount).canBuy(purposePeer);
++            this.canBuy = stars().canBuy(purposePeer);
+ 
+             fixNavigationBar();
+             recyclerListView.setPadding(backgroundPaddingLeft, 0, backgroundPaddingLeft, 0);
+@@ -3024,8 +3071,11 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+ 
+             this.starsNeeded = starsNeeded;
+             headerView = new HeaderView(context, currentAccount, resourcesProvider);
++            if (stars() instanceof org.astragram.AstraStarsController) {
++                headerView.balanceView.setStars(stars());
++            }
+ 
+-            long balance = StarsController.getInstance(currentAccount).getBalance().amount;
++            long balance = stars().getBalance().amount;
+             headerView.titleView.setText(formatPluralString("StarsNeededTitle", (int) Math.max(0, starsNeeded - balance)));
+             String stringRes;
+             if (type == TYPE_SUBSCRIPTION_BUY) {
+@@ -3127,7 +3177,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                 items.add(UItem.asHeader(getString(R.string.TelegramStarsChoose)));
+             }
+             int stars = 1;
+-            ArrayList<TL_stars.TL_starsTopupOption> options = StarsController.getInstance(currentAccount).getOptions();
++            ArrayList<TL_stars.TL_starsTopupOption> options = stars().getOptions();
+ 
+             if (!canBuy) {
+ 
+@@ -3202,12 +3252,12 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                     if (activity == null) {
+                         return;
+                     }
+-                    StarsController.getInstance(currentAccount).buy(activity, (TL_stars.TL_starsTopupOption) item.object, (success, error) -> {
++                    stars().buy(activity, (TL_stars.TL_starsTopupOption) item.object, (success, error) -> {
+                         if (getContext() == null) return;
+                         if (success) {
+                             BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createSimpleBulletin(R.raw.stars_topup, getString(R.string.StarsAcquired), AndroidUtilities.replaceTags(formatPluralString("StarsAcquiredInfo", (int) item.longValue))).show();
+                             fireworksOverlay.start(true);
+-                            StarsController.getInstance(currentAccount).invalidateTransactions(true);
++                            stars().invalidateTransactions(true);
+                         } else if (error != null) {
+                             BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createSimpleBulletin(R.raw.error, LocaleController.formatString(R.string.UnknownErrorCode, error)).show();
+                         }
+@@ -3260,7 +3310,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                         BaseFragment.BottomSheetParams bottomSheetParams = new BaseFragment.BottomSheetParams();
+                         bottomSheetParams.transitionFromLeft = true;
+                         bottomSheetParams.allowNestedScroll = false;
+-                        lastFragment.showAsSheet(new StarsIntroActivity(), bottomSheetParams);
++                        lastFragment.showAsSheet(balanceView.ownStars != null ? new org.astragram.AstraStars() : new StarsIntroActivity(), bottomSheetParams);
+                     }
+                 });
+                 topView.addView(balanceView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT, 0, 0, 0, 0));
+@@ -4052,6 +4102,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+         final boolean affiliate_to_bot = (transaction.flags & 131072) != 0 && !transaction.paid_message;
+         final boolean affiliate_to_channel = !affiliate_to_bot && (transaction.flags & 65536) != 0 && !transaction.paid_message;
+ 
++        final boolean astra = transaction instanceof org.astragram.AstraStarsController.Operation;
+         final boolean positive = transaction.amount.positive();
+         final boolean negative = transaction.amount.negative();
+ 
+@@ -4516,7 +4567,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                                     lastFragment.presentFragment(ChatActivity.of(did));
+                                 }
+                             }
+-                        }, didUser != null && !UserObject.isDeleted(didUser) && !UserObject.areGiftsDisabled(did) ? getString(R.string.Gift2ButtonSendGift) : null, () -> {
++                        }, didUser != null && !UserObject.isDeleted(didUser) && !UserObject.areGiftsDisabled(did) && !astra ? getString(R.string.Gift2ButtonSendGift) : null, () -> {
+                             new GiftSheet(context, currentAccount, did, sheet[0]::dismiss).show();
+                         });
+                     }
+@@ -4555,7 +4606,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                                 lastFragment.presentFragment(ChatActivity.of(did));
+                             }
+                         }
+-                    }, didUser != null && !UserObject.isDeleted(didUser) && !UserObject.areGiftsDisabled(did) ? getString(R.string.Gift2ButtonSendGift) : null, () -> {
++                    }, didUser != null && !UserObject.isDeleted(didUser) && !UserObject.areGiftsDisabled(did) && !astra ? getString(R.string.Gift2ButtonSendGift) : null, () -> {
+                         new GiftSheet(context, currentAccount, did, sheet[0]::dismiss).show();
+                     });
+                 }
+@@ -4815,6 +4866,9 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             tableView.addRow(getString(R.string.StarsTransactionFloodskipNumberName), LocaleController.formatPluralStringComma("StarsTransactionFloodskipNumber", transaction.floodskip_number));
+         }
+ 
++        if (astra) {
++            tableView.addRow(org.astragram.AstraStrings.receiptService(), "AstraGram");
++        }
+         tableView.addRow(getString(R.string.StarsTransactionDate), LocaleController.formatString(R.string.formatDateAtTime, LocaleController.getInstance().getFormatterGiveawayCard().format(new Date(transaction.date * 1000L)), LocaleController.getInstance().getFormatterDay().format(new Date(transaction.date * 1000L))));
+         if (transaction.stargift != null) {
+             if (transaction.stargift.limited) {
+@@ -4831,7 +4885,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+             tableView.addRow(getString(R.string.StarsTransactionTONDate), LocaleController.formatString(R.string.formatDateAtTime, LocaleController.getInstance().getFormatterGiveawayCard().format(new Date(transaction.transaction_date * 1000L)), LocaleController.getInstance().getFormatterDay().format(new Date(transaction.transaction_date * 1000L))));
+         }
+ 
+-        if (!ton) {
++        if (!ton && !astra) {
+             LinkSpanDrawable.LinksTextView textView = new LinkSpanDrawable.LinksTextView(context, resourcesProvider);
+             ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
+             ThemeBind.linkTextColor(textView, Theme.key_chat_messageLinkIn, resourcesProvider);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/DialogStoriesCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/DialogStoriesCell.java
 index 81ccaa5..079db1e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/DialogStoriesCell.java
@@ -4468,6 +5687,1036 @@ index a715f70..6718186 100644
          if (currentState == VoIPService.STATE_WAITING_INCOMING || currentState == VoIPService.STATE_BUSY) {
              if (service.privateCall != null && service.privateCall.video && currentState == VoIPService.STATE_WAITING_INCOMING) {
                  if (!service.isScreencast() && (currentUserIsVideo || callingUserIsVideo)) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GramWallet.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GramWallet.java
+index 1ef4ced..80f6639 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GramWallet.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GramWallet.java
+@@ -222,6 +222,13 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
+         refreshPreviousWallets();
+     }
+ 
++    /** AstraGram's own balance on this screen: nothing is asked from the server. */
++    protected GramWallet(int account, boolean own) {
++        currentAccount = account;
++        currencies = new CurrenciesController(this);
++        tonConnect = null;
++    }
++
+     public boolean isReady() {
+         return state instanceof TL_wallet.TL_walletState && engine != null && storage != null;
+     }
+@@ -3049,7 +3056,7 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
+         private String error;
+         private int reqId = -1;
+ 
+-        private CollectiblesList() {}
++        protected CollectiblesList() {}
+ 
+         private void setAddress(String address) {
+             if (!TextUtils.equals(this.address, address)) {
+@@ -3265,7 +3272,7 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
+             listeners.remove(listener);
+         }
+ 
+-        private void notifyUpdate() {
++        protected void notifyUpdate() {
+             for (Runnable listener : new ArrayList<>(listeners)) listener.run();
+         }
+     }
+@@ -3687,7 +3694,7 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
+         private boolean loading;
+         private int reqId = -1;
+ 
+-        private TransactionsList() {}
++        protected TransactionsList() {}
+ 
+         public boolean isLoading() {
+             return loading;
+@@ -3915,7 +3922,7 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
+             transactions.add(t);
+         }
+ 
+-        private void notifyUpdate() {
++        protected void notifyUpdate() {
+             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.walletTransactionsUpdate, this, GramWallet.this);
+         }
+     }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileWalletCardDialog.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileWalletCardDialog.java
+index bb80c3a..5daf421 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileWalletCardDialog.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileWalletCardDialog.java
+@@ -67,6 +67,7 @@ public class ProfileWalletCardDialog extends Dialog {
+     private final boolean showSendMoney;
+     private final boolean showHowItWorks;
+     private final boolean isSelf;
++    private final boolean own;
+     private final RectF source = new RectF();
+     private final FrameLayout root;
+     private final View blurView;
+@@ -99,7 +100,8 @@ public class ProfileWalletCardDialog extends Dialog {
+         this.anchor = anchor;
+         this.profileCard = profileCard;
+         isSelf = user != null && user.id == UserConfig.getInstance(fragment.getCurrentAccount()).getClientUserId();
+-        showSendMoney = user != null && !isSelf && MessagesController.getInstance(fragment.getCurrentAccount()).config.walletAvailable.get();
++        own = profileCard instanceof org.astragram.AstraMoney.Card;
++        showSendMoney = user != null && !isSelf && (own || MessagesController.getInstance(fragment.getCurrentAccount()).config.walletAvailable.get());
+         showHowItWorks = user != null && !isSelf && !showSendMoney;
+         anchor.getButtonBoundsOnScreen(source);
+         AndroidUtilities.enableEdgeToEdge(getWindow());
+@@ -214,7 +216,9 @@ public class ProfileWalletCardDialog extends Dialog {
+         card.setProfileCard(fragment.getCurrentAccount(), user, profileCard);
+         card.setCardOnClickListener(v -> {
+             if (dismissing) return;
+-            if (isSelf) {
++            if (own) {
++                if (isSelf) WalletActivity.openOwnQr(fragment);
++            } else if (isSelf) {
+                 WalletActivity.openWalletQRAlert(getContext(), fragment.getCurrentAccount(), fragment.getResourceProvider());
+             } else if (!TextUtils.isEmpty(profileCard.address)) {
+                 WalletActivity.openWalletQRAlert(getContext(), fragment.getCurrentAccount(), profileCard.address, false, !showSendMoney ? null : () -> {
+@@ -259,7 +263,9 @@ public class ProfileWalletCardDialog extends Dialog {
+         sendPill.setOnClickListener(v -> {
+             if (dismissing) return;
+             if (isSelf) {
+-                afterDismiss = () -> fragment.presentFragment(new WalletActivity());
++                afterDismiss = () -> fragment.presentFragment(own ? new WalletActivity().own() : new WalletActivity());
++            } else if (own) {
++                afterDismiss = () -> org.astragram.AstraMoney.send(fragment, user);
+             } else if (showHowItWorks) {
+                 afterDismiss = () -> WalletActivity.openWalletHowItWorksAlert(fragment.getContext(), fragment.getResourceProvider());
+             } else {
+@@ -279,7 +285,10 @@ public class ProfileWalletCardDialog extends Dialog {
+         publicNote.setLineSpacing(dp(18) - publicNote.getPaint().getFontMetricsInt(null), 1f);
+         updateNoteColor();
+         publicNote.setAlpha(0);
+-        if (isSelf) {
++        if (own) {
++            publicNote.setText(HintView2.cutInFancyHalfText(isSelf ? org.astragram.AstraStrings.t("Ваш баланс Gram видят пользователи AstraGram", "AstraGram users see your Gram balance")
++                : org.astragram.AstraStrings.visualWalletExplanation(), publicNote.getPaint()));
++        } else if (isSelf) {
+             publicNote.setText(getString(R.string.WalletPublicBalanceNote));
+         } else if (user != null) {
+             final String name = UserObject.getFirstName(user);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActionLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActionLayout.java
+index 0321685..5d37cdb 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActionLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActionLayout.java
+@@ -468,12 +468,13 @@ public class WalletActionLayout {
+         final String formattedAddress = WalletCardComponent.formatCardAddress(
+             WalletCardComponent.formatAddress(action.peer_address.toUpperCase(Locale.US))
+         );
++        final boolean own = org.astragram.AstraGiftMessages.ADDRESS.equals(action.peer_address);
+         addressText = new Text(
+             "",
+-            9.3f,
+-            AndroidUtilities.getTypeface("fonts/rmono.ttf")
++            own ? 13 : 9.3f,
++            own ? AndroidUtilities.bold() : AndroidUtilities.getTypeface("fonts/rmono.ttf")
+         ).multiline(2);
+-        addressText.setText(formattedAddress);
++        addressText.setText(own ? action.peer_address : formattedAddress);
+ 
+         if (TextUtils.isEmpty(peerLink)) {
+             peerLinkText = null;
+@@ -676,7 +677,7 @@ public class WalletActionLayout {
+             addressText.draw(canvas, addressX, addressTop + dp(1), 0x0FFFFFFF, 1.0f);
+             final int addressColor = backdropProgress >= 1f ? getCardNumberColor(cardBackdrop)
+                 : ColorUtils.blendARGB(getCardNumberColor(cardBackdropFrom), getCardNumberColor(cardBackdrop), backdropProgress);
+-            addressText.draw(canvas, addressX, addressTop, addressColor, 1.0f);
++            addressText.draw(canvas, addressX, addressTop, org.astragram.AstraGiftMessages.ADDRESS.equals(action.peer_address) ? 0xFFFFFFFF : addressColor, 1.0f);
+         }
+ 
+         if (loadingDrawable != null && !loadingDrawable.isDisappeared()) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java
+index 8f71a1b..a7ba169 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java
+@@ -283,6 +283,48 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         if (listView != null && listView.adapter != null) updateHistory(true);
+     };
+ 
++    /** AstraGram's own Gram on this screen instead of the wallet's. */
++    private boolean own;
++
++    public WalletActivity own() {
++        own = true;
++        return this;
++    }
++
++    boolean isOwn() {
++        return own;
++    }
++
++    private GramWallet wallet() {
++        return own ? org.astragram.AstraWallet.of(currentAccount) : GramWallet.getInstance(currentAccount);
++    }
++
++    private void openOwnQr() {
++        openOwnQr(this);
++    }
++
++    static void openOwnQr(BaseFragment from) {
++        final String link = org.astragram.AstraWallet.profileLink(from.getCurrentAccount());
++        if (link != null) {
++            openWalletQRAlert(from.getContext(), from.getCurrentAccount(), link, true, null, from.getResourceProvider());
++            return;
++        }
++        final android.os.Bundle args = new android.os.Bundle();
++        args.putLong("user_id", from.getUserConfig().getClientUserId());
++        from.presentFragment(new org.telegram.ui.QrShare.QrShareActivity(args));
++    }
++
++    private void openOwnMenu(View view) {
++        final ItemOptions o = ItemOptions.makeOptions(WalletActivity.this, view, true);
++        o.setGravity(Gravity.RIGHT);
++        o.add(R.drawable.wallet_card_qr, org.astragram.AstraStrings.moneyQrCode(), this::openOwnQr);
++        o.add(R.drawable.msg_edit, org.astragram.AstraStrings.ownProfileTitle(), () -> org.astragram.AstraWallet.opensOwnValues(WalletActivity.this));
++        o.add(R.drawable.msg_fave, org.astragram.AstraStrings.starsHistory(), () -> org.astragram.AstraWallet.openStars(WalletActivity.this));
++        o.addGap();
++        o.add(R.drawable.wallet_help, LocaleController.getString(R.string.WalletWhatIsWallet), () -> openOwnHowItWorksAlert(getContext(), getResourceProvider()));
++        o.show();
++    }
++
+     @Override
+     protected CharSequence getTitle() {
+         return LocaleController.getString(R.string.WalletTitle);
+@@ -385,8 +427,13 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         scanItem.setOnClickListener(v -> {
+             openWalletQrScanner();
+         });
++        if (own) scanItem.setVisibility(View.GONE);
+         final SimpleActionBarMenuItem otherItem = menu.addItem(1, R.drawable.ic_ab_other);
+         otherItem.setOnClickListener(v -> {
++            if (own) {
++                openOwnMenu(v);
++                return;
++            }
+             final GramWallet wallet = GramWallet.getInstance(currentAccount);
+             final ItemOptions o = ItemOptions.makeOptions(WalletActivity.this, v, true);
+             o.translate(0, -dp(48));
+@@ -734,7 +781,10 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             }
+         };
+         card.setDiamondOnCard(true);
+-        card.setCardOnClickListener(v -> openWalletQRAlert(getContext(), currentAccount, getResourceProvider()));
++        card.setCardOnClickListener(v -> {
++            if (own) openOwnQr();
++            else openWalletQRAlert(getContext(), currentAccount, getResourceProvider());
++        });
+         listView.addEdgeEffectListener(cardOverscrollListener);
+         cardShadowView = new View(context) {
+             @Override
+@@ -793,6 +843,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         balanceLayout = card.getBalanceLayout();
+         balanceView = card.getBalanceView();
+         usdBalanceView = card.getUsdBalanceView();
++        if (own) usdBalanceView.setVisibility(View.GONE);
+         card.setCardHolder(UserObject.getUserName(getUserConfig().getCurrentUser()).toUpperCase());
+ 
+         searchButtonsCollapse = 0;
+@@ -810,13 +861,21 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         addFundsButton.setText(LocaleController.getString(R.string.WalletAddFunds));
+         buttonsContainer.addView(addFundsButton, LayoutHelper.createLinear(0, 48, 1.0f, 0, 0, 4, 0));
+         addFundsButton.setOnClickListener(v -> {
++            if (own) {
++                org.astragram.AstraWallet.topUp(WalletActivity.this);
++                return;
++            }
+             openWalletQRAlert(getContext(), currentAccount, getResourceProvider());
+         });
+ 
+         sendButton = new ButtonWithCounterView(context, resourceProvider).setRound();
+         sendButton.setText(LocaleController.getString(R.string.WalletSend));
+-        sendButton.setEnabled(GramWallet.getInstance(currentAccount).canSend());
++        sendButton.setEnabled(wallet().canSend());
+         sendButton.setOnClickListener(v -> {
++            if (own) {
++                presentFragment(new WalletSendSelectSender().own());
++                return;
++            }
+             final GramWallet wallet = GramWallet.getInstance(currentAccount);
+             if (sendButton.isLoading()) return;
+             sendButton.setLoading(true);
+@@ -835,7 +894,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         buttonsContainer.addView(sendButton, LayoutHelper.createLinear(0, 48, 1.0f, 4, 0, 0, 0));
+         updateButtonColors(card.getStickerStyle());
+ 
+-        transactionsList = GramWallet.getInstance(currentAccount).getTransactions();
++        transactionsList = wallet().getTransactions();
+         listView.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+         giftStickers = new WalletGiftStickers(this, card, new WalletGiftStickers.Host() {
+             @Override
+@@ -2245,6 +2304,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+                 dp(12), dp(30), dp(12), dp(12) + AndroidUtilities.navigationBarHeight
+         ));
+ 
++        // AstraGram's card leads to the profile: a link and no address of a wallet
++        final boolean link = isLink(address);
+         final WalletQrView qrView = new WalletQrView(context, address);
+         if (!own) {
+             qrView.showQrButton.setText(LocaleController.getString(R.string.QrCode));
+@@ -2252,7 +2313,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         layout.addView(qrView, LayoutHelper.createLinear(288, 302, Gravity.CENTER_HORIZONTAL));
+ 
+         final TextView description = new TextView(context);
+-        description.setText(LocaleController.getString(R.string.WalletReceiveInfo));
++        description.setText(link ? org.astragram.AstraStrings.moneyQrCodeText() : LocaleController.getString(R.string.WalletReceiveInfo));
+         description.setTextColor(Color.WHITE);
+         description.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+         description.setGravity(Gravity.CENTER);
+@@ -2284,6 +2345,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         if (!own) {
+             description.setVisibility(View.GONE);
+             button.setVisibility(onSendMoney != null ? View.VISIBLE : View.GONE);
++        } else if (link) {
++            button.setVisibility(View.GONE);
+         }
+ 
+         final ImageView closeButton = new ImageView(context);
+@@ -2333,6 +2396,15 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+     }
+ 
+     public static void openWalletHowItWorksAlert(Context context, Theme.ResourcesProvider resourceProvider) {
++        openWalletHowItWorksAlert(context, false, resourceProvider);
++    }
++
++    /** The same sheet about the play Gram of AstraGram. */
++    public static void openOwnHowItWorksAlert(Context context, Theme.ResourcesProvider resourceProvider) {
++        openWalletHowItWorksAlert(context, true, resourceProvider);
++    }
++
++    private static void openWalletHowItWorksAlert(Context context, boolean own, Theme.ResourcesProvider resourceProvider) {
+         final BottomSheet.Builder builder = new BottomSheet.Builder(context, false, resourceProvider);
+         final BottomSheet[] sheet = new BottomSheet[1];
+ 
+@@ -2352,7 +2424,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         layout.addView(diamond, LayoutHelper.createLinear(160, 160, Gravity.CENTER_HORIZONTAL, 0, -12, 0, -8));
+ 
+         final TextView title = new TextView(context);
+-        title.setText(LocaleController.getString(R.string.WalletHowItWorks));
++        title.setText(own ? org.astragram.AstraStrings.gramInfoTitle() : LocaleController.getString(R.string.WalletHowItWorks));
+         ThemeBind.textColor(title, Theme.key_dialogTextBlack, resourceProvider);
+         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+         title.setTypeface(AndroidUtilities.getTypeface("fonts/rmedium.ttf"));
+@@ -2365,7 +2437,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         ));
+ 
+         final TextView subtitle = new TextView(context);
+-        subtitle.setText(LocaleController.getString(R.string.WalletHowItWorksInfo));
++        subtitle.setText(own ? org.astragram.AstraStrings.gramInfoText() : LocaleController.getString(R.string.WalletHowItWorksInfo));
+         ThemeBind.textColor(subtitle, Theme.key_windowBackgroundWhiteGrayText2, resourceProvider);
+         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+         subtitle.setGravity(Gravity.CENTER);
+@@ -2381,8 +2453,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         sendCell.setPadding(dp(0), dp(8), dp(0), dp(8));
+         sendCell.set(
+                 R.drawable.wallet_learn_instant,
+-                LocaleController.getString(R.string.WalletSendInstantly),
+-                LocaleController.getString(R.string.WalletSendInstantlyInfo)
++                own ? org.astragram.AstraStrings.gramInfoSendTitle() : LocaleController.getString(R.string.WalletSendInstantly),
++                own ? org.astragram.AstraStrings.gramInfoSendText() : LocaleController.getString(R.string.WalletSendInstantlyInfo)
+         );
+         layout.addView(sendCell, LayoutHelper.createLinear(
+                 LayoutHelper.MATCH_PARENT,
+@@ -2394,8 +2466,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         feesCell.setPadding(dp(0), dp(8), dp(0), dp(8));
+         feesCell.set(
+                 R.drawable.wallet_learn_fees,
+-                LocaleController.getString(R.string.WalletNoFees),
+-                LocaleController.getString(R.string.WalletNoFeesInfo)
++                own ? org.astragram.AstraStrings.gramInfoPlayTitle() : LocaleController.getString(R.string.WalletNoFees),
++                own ? org.astragram.AstraStrings.gramInfoPlayText() : LocaleController.getString(R.string.WalletNoFeesInfo)
+         );
+         layout.addView(feesCell, LayoutHelper.createLinear(
+                 LayoutHelper.MATCH_PARENT,
+@@ -2407,8 +2479,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         verifiedCell.setPadding(dp(0), dp(8), dp(0), dp(8));
+         verifiedCell.set(
+                 R.drawable.wallet_learn_verified,
+-                LocaleController.getString(R.string.WalletBlockchainVerified),
+-                LocaleController.getString(R.string.WalletBlockchainVerifiedInfo)
++                own ? org.astragram.AstraStrings.gramInfoCardTitle() : LocaleController.getString(R.string.WalletBlockchainVerified),
++                own ? org.astragram.AstraStrings.gramInfoCardText() : LocaleController.getString(R.string.WalletBlockchainVerifiedInfo)
+         );
+         layout.addView(verifiedCell, LayoutHelper.createLinear(
+                 LayoutHelper.MATCH_PARENT,
+@@ -2433,7 +2505,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         tosText.setText(themedSingleLink(LocaleController.getString(R.string.WalletTermsOfService), Theme.key_chat_messageLinkIn, resourceProvider, () -> {
+             Browser.openUrlInSystemBrowser(context, getString(R.string.TermsOfServiceUrl));
+         }));
+-        layout.addView(tosText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 6));
++        if (!own) layout.addView(tosText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 6));
+ 
+         builder.setCustomView(content);
+         sheet[0] = builder.create();
+@@ -2699,6 +2771,11 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         AndroidUtilities.setNavigationBarColor(sheet, backgroundColor, false);
+     }
+ 
++    /** The wallet the row is from: Telegram's or AstraGram's own. */
++    private static GramWallet walletOf(int currentAccount, TL_wallet.walletTransaction transaction) {
++        return org.astragram.AstraWallet.isOwn(transaction) ? org.astragram.AstraWallet.of(currentAccount) : GramWallet.getInstance(currentAccount);
++    }
++
+     public static void openTransactionSheet(
+         Context context,
+         int currentAccount,
+@@ -2732,7 +2809,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+ 
+         final NewBottomSheet[] sheet = new NewBottomSheet[1];
+         final View[] bottomBackground = new View[1];
+-        final GramWallet.TransactionsList history = GramWallet.getInstance(currentAccount).getTransactions();
++        final GramWallet.TransactionsList history = walletOf(currentAccount, initialTransaction).getTransactions();
+         final ArrayList<TL_wallet.walletTransaction> transactions = new ArrayList<>(history.allTransactions);
+         int initialPosition = -1;
+         for (int i = 0; i < transactions.size(); i++) {
+@@ -2967,6 +3044,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             boolean inPager
+     ) {
+         final boolean preview = onSend != null;
++        final boolean own = org.astragram.AstraWallet.isOwn(initialTransaction);
+         final LinearLayout layout = new LinearLayout(context);
+         layout.setOrientation(LinearLayout.VERTICAL);
+ 
+@@ -3083,7 +3161,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             amountLayout.addView(nameView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 12, 16, 12, 0));
+ 
+         }
+-        final String senderAddress = T.incoming ? T.peer != null ? T.peer.address : null : GramWallet.getInstance(currentAccount).getAddress();
++        final String senderAddress = T.incoming ? T.peer != null ? T.peer.address : null : walletOf(currentAccount, T).getAddress();
+         if (onSend == null) {
+             if (T.comment_encrypted || T.comment_encrypted_preparing) {
+                 if (T.comment_encrypted_preparing || !TextUtils.isEmpty(senderAddress)) {
+@@ -3364,7 +3442,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+                     amountText.setSpan(new RelativeSizeSpan(30f / 40f), amountEnd, amountText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                 }
+                 amountView.setText(amountText);
+-                final CharSequence currency = GramWallet.getInstance(currentAccount).formatCurrency(amount);
++                final CharSequence currency = own ? org.astragram.AstraStrings.cardPlayGram() : GramWallet.getInstance(currentAccount).formatCurrency(amount);
+                 if (unsettled) {
+                     final SpannableStringBuilder status = new SpannableStringBuilder(t.failed
+                             ? LocaleController.getString(R.string.WalletFailed)
+@@ -3404,7 +3482,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+                         sheet[0].setOnDismissListener(dialog -> {
+                             final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+                             if (lastFragment == null) return;
+-                            lastFragment.presentFragment(new WalletSendEnterAmount(user));
++                            lastFragment.presentFragment(own ? new WalletSendEnterAmount(user, true) : new WalletSendEnterAmount(user));
+                         });
+                         sheet[0].dismiss();
+                     });
+@@ -3445,7 +3523,9 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+                 }
+             } else if (t.peer instanceof TL_wallet.walletTransactionPeerAddress) {
+                 final TL_wallet.walletTransactionPeerAddress peer = (TL_wallet.walletTransactionPeerAddress) t.peer;
+-                if (!TextUtils.isEmpty(peer.domain)) {
++                if (own) {
++                    table.addRow(org.astragram.AstraStrings.receiptOperation(), peer.domain);
++                } else if (!TextUtils.isEmpty(peer.domain)) {
+                     if (!TextUtils.isEmpty(peer.address)) {
+                         table.addRowLink(incoming ? LocaleController.getString(R.string.WalletSender) : LocaleController.getString(R.string.WalletRecipient), peer.domain, () -> {
+                             sheet[0].setOnDismissListener(dialog -> {
+@@ -3502,7 +3582,9 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+                 addStakingRows(context, currentAccount, table, t, resourceProvider);
+             }
+ 
+-            if (t.peer instanceof TL_wallet.walletTransactionPeerUser || t.peer instanceof TL_wallet.walletTransactionPeerChannel || t.peer instanceof TL_wallet.walletTransactionPeerAddress) {
++            if (own) {
++                table.addRow(org.astragram.AstraStrings.receiptService(), "AstraGram");
++            } else if (t.peer instanceof TL_wallet.walletTransactionPeerUser || t.peer instanceof TL_wallet.walletTransactionPeerChannel || t.peer instanceof TL_wallet.walletTransactionPeerAddress) {
+                 final TL_wallet.WalletTransactionPeer peer = t.peer;
+                 final boolean hasRecipientUser = peer instanceof TL_wallet.walletTransactionPeerUser && MessagesController.getInstance(currentAccount).getUser(peer.user_id) != null && !UserObject.isService(peer.user_id);
+                 final boolean showAddressSend = onSend == null && !hasRecipientUser && TextUtils.isEmpty(peer.domain) && !TextUtils.isEmpty(peer.address);
+@@ -3566,7 +3648,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+                 @Override
+                 public void didReceivedNotification(int id, int account, Object... args) {
+                     if (id == NotificationCenter.walletUpdate || id == NotificationCenter.walletTransactionsUpdate) {
+-                        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++                        final GramWallet wallet = walletOf(currentAccount, initialTransaction);
+                         final GramWallet.TransactionsList transactions = wallet.getTransactions();
+                         TL_wallet.walletTransaction newTransaction = null;
+                         for (TL_wallet.walletTransaction t : transactions.allTransactions) {
+@@ -3662,7 +3744,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+                 );
+             }
+             options.add(R.drawable.wallet_help, LocaleController.getString(R.string.WalletWhatIsGram), () -> {
+-                openWalletHowItWorksAlert(context, resourceProvider);
++                openWalletHowItWorksAlert(context, own, resourceProvider);
+             });
+             options.translate(0, -dp(48));
+             options.show();
+@@ -3784,7 +3866,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+     }
+ 
+     private void update() {
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         updateWalletTopPanel();
+         sendButton.setEnabled(wallet.isReady() && wallet.canSend());
+         if (!wallet.isReady()) {
+@@ -3794,8 +3876,10 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         }
+ 
+         updateBalance(wallet.getBalance());
+-        GramWalletStaking.getInstance(currentAccount).load(false);
+-        updateStaking();
++        if (!own) {
++            GramWalletStaking.getInstance(currentAccount).load(false);
++            updateStaking();
++        }
+         if (nftsList != null && !nftsList.isLoaded() && !nftsList.isLoading() && nftsList.getError() == null) {
+             nftsList.load();
+         }
+@@ -3822,7 +3906,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         } else if (id == NotificationCenter.didSetOrRemoveTwoStepPassword) {
+             if (args.length > 0 && args[0] instanceof TL_account.Password) {
+                 updatePasswordState((TL_account.Password) args[0]);
+-            } else {
++            } else if (!own) {
+                 requestPassword();
+             }
+         } else if (id == NotificationCenter.walletTransactionsUpdate
+@@ -3857,8 +3941,10 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         sb.setSpan(balanceGramLabelSpan, from, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+         balanceView.setText(sb);
+ 
+-        final CharSequence currencyText = GramWallet.getInstance(currentAccount).formatCurrency(nanotons);
+-        if (TextUtils.isEmpty(currencyText)) {
++        final CharSequence currencyText = wallet().formatCurrency(nanotons);
++        if (own) {
++            usdBalanceView.setText("");
++        } else if (TextUtils.isEmpty(currencyText)) {
+             usdBalanceView.setText(loading(1));
+         } else {
+             usdBalanceView.setText(currencyText);
+@@ -3979,8 +4065,15 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+ 
+     private void updateWalletTopPanel() {
+         if (walletTopPanel == null) return;
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         final boolean animated = walletTopPanel.isAttachedToWindow() && walletTopPanel.isLaidOut();
++        if (own) {
++            walletTopPanel.setViewVisible(waltButton, false, false);
++            walletTopPanel.setViewVisible(oldWalletsButton, false, false);
++            walletTopPanel.setViewVisible(gramEarningsButton, false, false);
++            walletTopPanel.setViewVisible(stakingPayoutButton, false, false);
++            return;
++        }
+         walletTopPanel.setViewVisible(waltButton, wallet.hasWaltBalance(), animated);
+         final long previousWalletsBalance = wallet.getBalanceOfPreviousWallets();
+         final boolean showOldWallets = previousWalletsBalance > 500_000_000L;
+@@ -4032,6 +4125,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+ 
+     /** The staking card is shown while there is a position, or while the pool takes deposits. */
+     private boolean shouldShowStakingCard() {
++        if (own) return false;
+         final TL_wallet.walletStakingInfo info = GramWalletStaking.getInstance(currentAccount).getInfo();
+         return info != null && (info.staked > 0 || !info.halted && !info.deposits_closed);
+     }
+@@ -4050,7 +4144,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+ 
+     @Override
+     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         updateWalletTopPanel();
+         // Keep a stable item even when empty, so visibility changes animate its
+         // height instead of inserting/removing rows and shifting adapter positions.
+@@ -4065,13 +4159,17 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             items.add(UItem.asCustomShadow(stakingCard));
+         }
+         showingLearnCells = shouldShowLearnCells();
+-        if (showingLearnCells) {
++        if (showingLearnCells && own) {
++            items.add(LearnCell.Factory.of(R.drawable.wallet_learn_instant, org.astragram.AstraStrings.gramInfoSendTitle(), org.astragram.AstraStrings.gramInfoSendText()));
++            items.add(LearnCell.Factory.of(R.drawable.wallet_learn_verified, org.astragram.AstraStrings.gramInfoCardTitle(), org.astragram.AstraStrings.gramInfoCardText()));
++            items.add(LearnCell.Factory.of(R.drawable.wallet_learn_fees, org.astragram.AstraStrings.gramInfoPlayTitle(), org.astragram.AstraStrings.gramInfoPlayText()));
++        } else if (showingLearnCells) {
+             items.add(LearnCell.Factory.of(R.drawable.wallet_learn_instant, LocaleController.getString(R.string.WalletSendInstantly), LocaleController.getString(R.string.WalletSendInstantlyInfo)));
+             items.add(LearnCell.Factory.of(R.drawable.wallet_learn_fees, LocaleController.getString(R.string.WalletNoFees), LocaleController.getString(R.string.WalletNoFeesInfo)));
+             items.add(LearnCell.Factory.of(R.drawable.wallet_learn_verified, LocaleController.getString(R.string.WalletBlockchainVerified), LocaleController.getString(R.string.WalletBlockchainVerifiedInfo)));
+             items.add(UItem.asCustomShadow(tosSpacer));
+         } else if (historyLayout != null) {
+-            if (loadedPassword && !hasPassword && wallet.getBalance() > 500_000_000) {
++            if (!own && loadedPassword && !hasPassword && wallet.getBalance() > 500_000_000) {
+                 items.add(UItem.asCustom(protectAccountContainer));
+             }
+             items.add(UItem.asFullscreenCustom(historyLayout, 0, true));
+@@ -4142,7 +4240,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             items.add(UItem.asFlicker(-3, FlickerLoadingView.WALLET_TRANSACTION));
+         }
+         adapter.whiteSectionEnd();
+-        if (hasTransactions) {
++        if (hasTransactions && !own) {
+             final long min_amount = getMessagesController().config.walletTransferMinNanos.get();
+             if (min_amount > 0) {
+                 items.add(UItem.asShadow(LocaleController.formatSpannable(R.string.WalletHiddenTransactions, GramWallet.formatGramsWithUnit(min_amount))));
+@@ -4156,8 +4254,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         if (simpleActionBar != null) {
+             simpleActionBar.post(this::attachBalanceOverlay);
+         }
+-        GramWallet.getInstance(currentAccount).invalidateState();
+-        if (nftsList != null && GramWallet.getInstance(currentAccount).isReady()) nftsList.invalidate();
++        wallet().invalidateState();
++        if (nftsList != null && wallet().isReady()) nftsList.invalidate();
+         update();
+         if (listView != null) {
+             updateHistory(true);
+@@ -4174,12 +4272,12 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+         getNotificationCenter().addWeakObserver(this, NotificationCenter.walletTransactionsUpdate);
+         getNotificationCenter().addWeakObserver(this, NotificationCenter.walletStakingUpdate);
+         getNotificationCenter().addWeakObserver(this, NotificationCenter.didSetOrRemoveTwoStepPassword);
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         nftsList = wallet.getCollectibles();
+         nftsList.subscribe(onNftsChanged);
+         if (cancelListen != null) cancelListen.run();
+         cancelListen = wallet.listen();
+-        requestPassword();
++        if (!own) requestPassword();
+         return super.onFragmentCreate();
+     }
+ 
+@@ -4294,6 +4392,10 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+     }
+ 
+     void openWalletCollectible(TL_wallet.nftItem nft) {
++        if (own) {
++            org.astragram.AstraWallet.openCollectible(this, nft);
++            return;
++        }
+         if (nft.gift instanceof TL_stars.TL_starGiftUnique) {
+             TL_stars.TL_starGiftUnique gift = (TL_stars.TL_starGiftUnique) nft.gift;
+             final StarGiftSheet sheet = new StarGiftSheet(getContext(), currentAccount, 0, getResourceProvider())
+@@ -4356,8 +4458,12 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+     }
+ 
+     /** The code with a blank middle (the gram is a view over it); see {@link QrCodeLayer#logoShare}. */
++    private static boolean isLink(String address) {
++        return address != null && address.startsWith("https://");
++    }
++
+     private static QrCodeLayer.Code createWalletQrCode(String address) {
+-        return QrCodeLayer.build("ton://transfer/" + address, 768, ErrorCorrectionLevel.H, 1.0f, new ColorDrawable(Color.TRANSPARENT));
++        return QrCodeLayer.build(isLink(address) ? address : "ton://transfer/" + address, 768, ErrorCorrectionLevel.H, 1.0f, new ColorDrawable(Color.TRANSPARENT));
+     }
+ 
+     /** The wallet QR, assembled with the QR share screen's intro (where that plays) when first drawn. */
+@@ -4467,7 +4573,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             }
+ 
+             copyButton = new TextView(context);
+-            copyButton.setText(LocaleController.getString(R.string.WalletCopyAddress));
++            copyButton.setText(isLink(address) ? LocaleController.getString(R.string.CopyLink) : LocaleController.getString(R.string.WalletCopyAddress));
+             copyButton.setTextColor(WALLET_BLUE);
+             copyButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+             copyButton.setGravity(Gravity.CENTER);
+@@ -4500,7 +4606,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             ));
+ 
+             final TextView addressView = new TextView(context);
+-            addressView.setText(createAddressText(address));
++            addressView.setText(isLink(address) ? address.substring(8).replaceFirst("/", "/\n") : createAddressText(address));
+             addressView.setTextColor(Color.BLACK);
+             addressView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+             addressView.setTypeface(getWalletAddressTypeface(context));
+@@ -4516,7 +4622,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+             ));
+ 
+             final TextView copiedView = new TextView(context);
+-            copiedView.setText(LocaleController.getString(R.string.WalletAddressCopiedShort));
++            copiedView.setText(isLink(address) ? LocaleController.getString(R.string.LinkCopied) : LocaleController.getString(R.string.WalletAddressCopiedShort));
+             copiedView.setTextColor(WALLET_BLUE);
+             copiedView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+             copiedView.setTypeface(AndroidUtilities.getTypeface("fonts/rmedium.ttf"));
+@@ -4646,7 +4752,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
+ 
+         public AddressRingView(Context context, String address) {
+             super(context);
+-            this.address = formatAddress(
++            this.address = isLink(address) ? address.substring(8) + "   ·   " : formatAddress(
+                     address.toUpperCase()
+                             .replace('_', ' ')
+                             .replace('-', ' ')
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
+index 3d18eed..5d5ab6c 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
+@@ -712,7 +712,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+             setCardNumber(formatAddress(profileCard.address.toUpperCase(Locale.ROOT)));
+         }
+         setCardBalance(account, profileCard.balance);
+-        final CharSequence currency = GramWallet.getInstance(account).formatCurrency(profileCard.balance);
++        final CharSequence currency = profileCard instanceof org.astragram.AstraMoney.Card ? null : GramWallet.getInstance(account).formatCurrency(profileCard.balance);
+         if (!TextUtils.isEmpty(currency)) {
+             usdBalanceView.setText(currency, false);
+         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java
+index 98ec310..a2ef7a8 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java
+@@ -90,6 +90,8 @@ final class WalletGiftStickers extends View {
+ 
+     private final BaseFragment fragment;
+     private final boolean readOnly;
++    /** AstraGram's own card: its gifts are kept on the device and Telegram's card is not touched. */
++    private final boolean own;
+     private final WalletCardComponent card;
+     private final Host host;
+     private final SharedPreferences prefs;
+@@ -226,13 +228,14 @@ final class WalletGiftStickers extends View {
+         super(fragment.getContext());
+         this.fragment = fragment;
+         readOnly = profileCard != null;
++        own = fragment instanceof WalletActivity && ((WalletActivity) fragment).isOwn();
+         trashDrawable = new RLottieDrawable(R.raw.wallet_gift_trash, dp(42), dp(42), true, null);
+         trashDrawable.setMasterParent(this);
+         this.card = card;
+         this.host = host;
+         sheenPaint.setShader(sheen);
+         sheenPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
+-        prefs = readOnly ? null : getContext().getSharedPreferences("wallet_card_stickers_" + fragment.getCurrentAccount() + "_" + GramWallet.getInstance(fragment.getCurrentAccount()).getAddress(), Context.MODE_PRIVATE);
++        prefs = readOnly ? null : getContext().getSharedPreferences("wallet_card_stickers_" + fragment.getCurrentAccount() + "_" + (own ? "astra_" + UserConfig.getInstance(fragment.getCurrentAccount()).getClientUserId() : GramWallet.getInstance(fragment.getCurrentAccount()).getAddress()), Context.MODE_PRIVATE);
+         styleKey = readOnly ? null : prefs.getString("style", null);
+         hintOn = !readOnly && !MessagesController.getGlobalMainSettings().getBoolean("walletcardstickerhint", false);
+         outlinePaint.setStyle(Paint.Style.STROKE);
+@@ -446,7 +449,7 @@ final class WalletGiftStickers extends View {
+     }
+ 
+     private boolean colorAllowed(Sticker s) {
+-        return allowed(s) && isCardBgGift(fragment.getCurrentAccount(), s.nft.gift.slug);
++        return allowed(s) && (own || isCardBgGift(fragment.getCurrentAccount(), s.nft.gift.slug));
+     }
+ 
+     public static boolean isCardBgGift(int currentAccount, String slug) {
+@@ -1243,6 +1246,7 @@ final class WalletGiftStickers extends View {
+     }
+ 
+     private void loadCard() {
++        if (own) return; // restore() takes the places from the preferences
+         final int account = fragment.getCurrentAccount();
+         final MessagesController controller = MessagesController.getInstance(account);
+         final long selfId = UserConfig.getInstance(account).getClientUserId();
+@@ -1321,7 +1325,7 @@ final class WalletGiftStickers extends View {
+     }
+ 
+     private void changed() {
+-        if (readOnly || applying) return;
++        if (readOnly || own || applying) return;
+         dirty = true;
+         AndroidUtilities.cancelRunOnUIThread(sendCard);
+         AndroidUtilities.runOnUIThread(sendCard, 1500);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java
+index 99e2149..6f627df 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendEnterAmount.java
+@@ -967,6 +967,36 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         });
+     }
+ 
++    /** AstraGram's own Gram: a person and no address of a wallet. */
++    public WalletSendEnterAmount(TLRPC.User user, boolean own) {
++        this.own = own;
++        this.recipientUser = user;
++        this.recipientAddress = null;
++        this.comment_encrypted = false;
++    }
++
++    private boolean own;
++
++    private GramWallet wallet() {
++        return own ? org.astragram.AstraWallet.of(currentAccount) : GramWallet.getInstance(currentAccount);
++    }
++
++    private void openDeposit() {
++        if (own) {
++            org.astragram.AstraWallet.topUp(this);
++        } else {
++            WalletActivity.openWalletQRAlert(getContext(), currentAccount, getResourceProvider());
++        }
++    }
++
++    private long getMinAmount() {
++        return own ? 0 : MessagesController.getInstance(currentAccount).config.walletTransferMinNanos.get();
++    }
++
++    private boolean hasRecipient() {
++        return own ? recipientUser != null : WalletEngine2.isValidRecipientAddress(getAddress());
++    }
++
+     public WalletSendEnterAmount(String address) {
+         this(UserConfig.selectedAccount, address);
+     }
+@@ -1040,7 +1070,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+                 if (id == -1) {
+                     finishFragment();
+                 } else if (id == 2) {
+-                    WalletActivity.openWalletQRAlert(getContext(), currentAccount, getResourceProvider());
++                    openDeposit();
+                 } else if (id == 3) {
+                     openAddCommentAlert();
+                 }
+@@ -1174,7 +1204,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         usdView = new AnimatedTextView(context, false, true, true, true, true);
+         usdView.setAnimationProperties(.35f, 0, 320, 3.5f, CubicBezierInterpolator.EASE_OUT_QUINT);
+         usdView.setScaleProperty(0.25f);
+-        usdView.setText(getCurrencyPreviewText(GramWallet.getInstance(currentAccount), 0));
++        usdView.setText(getCurrencyPreviewText(wallet(), 0));
+         ThemeBind.textColor(usdView, ThemeBind.blendOver(Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhiteGrayText2), getResourceProvider());
+         usdView.setTextSize(dp(14));
+         usdView.setTypeface(AndroidUtilities.getTypeface("fonts/gram.ttf"));
+@@ -1194,6 +1224,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         ));
+         ScaleStateListAnimator.apply(usdView);
+         usdView.setOnClickListener(v -> switchInputMode());
++        if (own) usdView.setVisibility(View.GONE);
+ 
+         centerBottomContainer = new FrameLayout(context);
+         center.addView(centerBottomContainer, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+@@ -1220,7 +1251,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         ));
+         ScaleStateListAnimator.apply(depositFundsView);
+         depositFundsView.setOnClickListener(v -> {
+-            WalletActivity.openWalletQRAlert(getContext(), currentAccount, getResourceProvider());
++            openDeposit();
+         });
+ 
+         centerBottom.setVisibility(View.INVISIBLE);
+@@ -1425,7 +1456,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+                 sb.setSpan(new ClickableSpan() {
+                     @Override
+                     public void onClick(@NonNull View view) {
+-                        WalletActivity.openWalletQRAlert(getContext(), currentAccount, getResourceProvider());
++                        openDeposit();
+                     }
+                     @Override
+                     public void updateDrawState(@NonNull TextPaint ds) {
+@@ -1448,12 +1479,12 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+     }
+ 
+     private void loadFee() {
+-        if (!WalletEngine2.isValidRecipientAddress(getAddress())) return;
++        if (own || !WalletEngine2.isValidRecipientAddress(getAddress())) return;
+ 
+         fee = -1;
+         updateBalance();
+ 
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         if (
+             wallet.isGaslessAvailable() &&
+             !(GramWallet.addressEquals(wallet.getAddress(), getAddress())) &&
+@@ -1546,7 +1577,8 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         container.addView(editText, LayoutHelper.createLinear(
+             LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 4, 24, 4
+         ));
+-        container.addView(publicCommentCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT, 8, 0, 8, 0));
++        if (own) editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(org.astragram.AstraGiftMessages.MAX_COMMENT)});
++        else container.addView(publicCommentCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT, 8, 0, 8, 0));
+         builder.setCustomViewOffset(6);
+         builder.setView(container);
+         builder.setWidth(dp(292));
+@@ -1559,7 +1591,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+                 AndroidUtilities.shakeViewSpring(editText, shakeDp = -shakeDp);
+                 return;
+             }
+-            final String text = editText.getText().toString().trim();
++            final String text = own ? org.astragram.AstraGiftMessages.comment(editText.getText().toString()) : editText.getText().toString().trim();
+             comment = TextUtils.isEmpty(text) ? null : text;
+             comment_encrypted = !publicCommentCell.isChecked();
+ 
+@@ -1839,7 +1871,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+     }
+ 
+     private void updateInputModeViews() {
+-        amountInput.setCurrency(GramWallet.getInstance(currentAccount), inputInCurrency);
++        amountInput.setCurrency(wallet(), inputInCurrency);
+     }
+ 
+     private int getCurrencyAmountFractionDigits(BigDecimal currencyPerGram) {
+@@ -1877,7 +1909,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+     }
+ 
+     private BigDecimal getCurrencyPerGram() {
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         wallet.currencies.getCurrencies();
+         final double currencyRate = wallet.currencies.getCurrencyRate();
+         final double gramUsdRate = MessagesController.getInstance(currentAccount).config.tonUsdRate.get();
+@@ -1894,11 +1926,11 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         if (rate != null) {
+             return rate.exp;
+         }
+-        return TextUtils.equals(GramWallet.getInstance(currentAccount).currencies.getCurrency(), "USD") ? 2 : 0;
++        return TextUtils.equals(wallet().currencies.getCurrency(), "USD") ? 2 : 0;
+     }
+ 
+     private TL_wallet.currencyRate getSelectedCurrencyRate() {
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         final TL_wallet.currencyRates rates = wallet.currencies.getCurrencies();
+         if (rates == null) {
+             return null;
+@@ -1917,10 +1949,10 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+             return;
+         }
+ 
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         final long balance = wallet.getBalance();
+         final long amount = getGramNanoAmount();
+-        final long minAmount = MessagesController.getInstance(currentAccount).config.walletTransferMinNanos.get();
++        final long minAmount = getMinAmount();
+         if (amount > 0 && amount < minAmount) {
+             final String minimum = inputInCurrency
+                     ? formatCurrencyInput(minAmount, getCurrencyPerGram())
+@@ -1931,7 +1963,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+             return;
+         }
+         final boolean valid = (
+-            WalletEngine2.isValidRecipientAddress(getAddress())
++            hasRecipient()
+             && !loadingRecipient
+             && amount > 0
+             && amount <= balance
+@@ -1984,13 +2016,13 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+ 
+     private void send() {
+         if (!sendButton.isEnabled() || sendButton.isLoading()) return;
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         long _amount = getGramNanoAmount();
+         final long balance = wallet.getBalance();
+-        if (loadingRecipient || !WalletEngine2.isValidRecipientAddress(getAddress()) || _amount <= 0) {
++        if (loadingRecipient || !hasRecipient() || _amount <= 0) {
+             return;
+         }
+-        final long minAmount = MessagesController.getInstance(currentAccount).config.walletTransferMinNanos.get();
++        final long minAmount = getMinAmount();
+         if (_amount < minAmount) {
+             final String minimum = inputInCurrency
+                     ? formatCurrencyInput(minAmount, getCurrencyPerGram())
+@@ -2010,6 +2042,17 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         }
+         final long amount = _amount;
+         hideAmountKeyboard();
++        if (own) {
++            org.astragram.AstraMoney.send(this, recipientUser, amount, comment, state -> {
++                sendingToUser = state != 0;
++                sendButton.setLoading(state != 0);
++                if (state == 2) {
++                    if (openChat) returnToChat();
++                    else returnToWallet();
++                }
++            });
++            return;
++        }
+         sendButton.setLoading(true);
+         queuedTransaction = null;
+         if (recipientUser != null && TextUtils.isEmpty(recipientDomain)) {
+@@ -2143,10 +2186,11 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         }
+         final List<BaseFragment> remaining = layout.getFragmentStack();
+         if (remaining.size() >= 2 && remaining.get(remaining.size() - 2) instanceof WalletActivity
++                && ((WalletActivity) remaining.get(remaining.size() - 2)).isOwn() == own
+                 && remaining.get(remaining.size() - 2).getCurrentAccount() == currentAccount) {
+             sendDestination = (WalletActivity) remaining.get(remaining.size() - 2);
+         } else {
+-            final WalletActivity walletActivity = new WalletActivity();
++            final WalletActivity walletActivity = own ? new WalletActivity().own() : new WalletActivity();
+             walletActivity.setCurrentAccount(currentAccount);
+             if (layout.addFragmentToStack(walletActivity, remaining.size() - 1)) {
+                 sendDestination = walletActivity;
+@@ -2201,7 +2245,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
+         if (balanceView == null) {
+             return;
+         }
+-        final GramWallet wallet = GramWallet.getInstance(currentAccount);
++        final GramWallet wallet = wallet();
+         balanceView.setText(LocaleController.formatSpannable(R.string.WalletBalanceAmount, GramWallet.formatGramsBalanceWithUnit(wallet.getBalance(), false)));
+         hasEnteredAmount |= amountEdit != null && !TextUtils.isEmpty(amountEdit.getText());
+         final boolean showFee = !(wallet.isGaslessAvailable() && !GramWallet.addressEquals(wallet.getAddress(), getAddress())) && hasEnteredAmount;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java
+index 5d7e9fb..1ee5365 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletSendSelectSender.java
+@@ -78,6 +78,14 @@ public class WalletSendSelectSender extends UniversalFragment {
+     private static final int CAMERA_PERMISSION_REQUEST_CODE = 44;
+ 
+     private TL_wallet.nftItem collectible;
++    private boolean own;
++
++    /** For AstraGram's own Gram: only people, no addresses. */
++    public WalletSendSelectSender own() {
++        own = true;
++        return this;
++    }
++
+     private String sourceAddress;
+     private boolean selectingRecipient;
+     private Runnable cancelEmulation;
+@@ -105,6 +113,10 @@ public class WalletSendSelectSender extends UniversalFragment {
+     }
+ 
+     private void selectRecipient(TLRPC.User user, String address) {
++        if (own) {
++            if (user != null) presentFragment(new WalletSendEnterAmount(user, true));
++            return;
++        }
+         if (collectible == null) {
+             presentFragment(user != null ? new WalletSendEnterAmount(user) : new WalletSendEnterAmount(address).setRecipientDomain(TextUtils.equals(address, validAddress) ? recipientDomain : null));
+             return;
+@@ -317,6 +329,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+                 68,
+                 Gravity.BOTTOM | Gravity.FILL_HORIZONTAL
+         ));
++        if (own) buttonContainer.setVisibility(View.GONE);
+         updateBottomLayout();
+ 
+         listView.adapter.update(false);
+@@ -356,7 +369,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+         ThemeBind.textColor(recipientEdit, Theme.key_windowBackgroundWhiteBlackText, getResourceProvider());
+         ThemeBind.hintTextColor(recipientEdit, ThemeBind.multAlpha(Theme.key_windowBackgroundWhiteHintText, 0.72f), getResourceProvider());
+         recipientEdit.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+-        recipientEdit.setHint(LocaleController.getString(R.string.WalletAddressOrName));
++        recipientEdit.setHint(LocaleController.getString(own ? R.string.Search : R.string.WalletAddressOrName));
+         recipientEdit.setSingleLine(true);
+         recipientEdit.setBackground(null);
+         recipientEdit.setPadding(dp(12), 0, dp(12), 0);
+@@ -463,7 +476,7 @@ public class WalletSendSelectSender extends UniversalFragment {
+ 
+     private void updateRecipientButtons(boolean animated) {
+         if (scanButton == null) return;
+-        final boolean empty = recipientEdit.length() == 0;
++        final boolean empty = !own && recipientEdit.length() == 0;
+         setPasteButtonVisible(empty && clipboardHasData, animated);
+         if (scanButtonVisible != empty || !animated) {
+             scanButtonVisible = empty;
+@@ -635,8 +648,8 @@ public class WalletSendSelectSender extends UniversalFragment {
+             getConnectionsManager().cancelRequest(dnsRequestId, true);
+             dnsRequestId = 0;
+         }
+-        validAddress = isValidAddress(query) ? query : null;
+-        recipientDomain = validAddress == null ? GramWalletDns.normalizeDomain(query) : null;
++        validAddress = !own && isValidAddress(query) ? query : null;
++        recipientDomain = !own && validAddress == null ? GramWalletDns.normalizeDomain(query) : null;
+         final int id = ++searchId;
+         searchLoading = !TextUtils.isEmpty(query) && validAddress == null;
+         searchAdapterHelper.queryServerSearch(null, true, false, false, false, false, 0, false, 0, id);
+@@ -783,6 +796,12 @@ public class WalletSendSelectSender extends UniversalFragment {
+             for (TLRPC.User user : recentUsers) {
+                 if (added.add(user.id)) users.add(user);
+             }
++            if (own && users.isEmpty()) {
++                for (TLRPC.Dialog dialog : getMessagesController().dialogsUsersOnly) {
++                    final TLRPC.User user = dialog == null || dialog.id <= 0 ? null : getMessagesController().getUser(dialog.id);
++                    if (isSelectableUser(user) && added.add(user.id)) users.add(user);
++                }
++            }
+         } else {
+             users = searchUsers;
+         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/audio/AudioCapture.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/audio/AudioCapture.java
 index 8a53e6b..2fec0f8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/audio/AudioCapture.java

@@ -125,7 +125,7 @@ public class AstraScreens {
             case 212: from.presentFragment(new AstraPins.Page()); break;
             case 184: from.presentFragment(new AstraEffects.Picker()); break;
             case 1022: AstraGiftShop.open(from, 0); break;
-            case 1025: from.presentFragment(new AstraMoney()); break;
+            case 1025: from.presentFragment(new org.telegram.ui.Wallet.WalletActivity().own()); break;
             case 81: AstraApiKeysActivity.open(from.getParentActivity()); break;
             case 85: AstraUpdates.checkNow(from); break;
             case 61: from.presentFragment(AstraToolPages.filters()); break;

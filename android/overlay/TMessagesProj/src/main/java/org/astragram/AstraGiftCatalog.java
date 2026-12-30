@@ -69,7 +69,9 @@ public class AstraGiftCatalog {
         StarsController controller = StarsController.getInstance(account);
         controller.loadStarGifts();
         ArrayList<TL_stars.StarGift> source = controller.gifts;
-        if (source == null || source.isEmpty()) {
+        if (AstraStudio.isStudio(account)) {
+            source = new ArrayList<>();
+        } else if (source == null || source.isEmpty()) {
             return null;
         }
         if (caches[account] == null || sizes[account] != source.size()) {
@@ -247,7 +249,7 @@ public class AstraGiftCatalog {
             done.run(new ArrayList<>());
         } else if (gift.upgrade_stars > 0) {
             load(account, id, done);
-        } else if (hasNoUniqueVersions(gift)) {
+        } else if (hasNoUniqueVersions(gift) || AstraStudio.isStudio(account)) {
             own(account, gift, done);
         } else {
             load(account, id, result -> {
@@ -275,11 +277,12 @@ public class AstraGiftCatalog {
                 donor = other.id;
             }
         }
-        if (donor == 0) {
+        boolean studio = AstraStudio.isStudio(account);
+        if (donor == 0 && !studio) {
             done.run(new ArrayList<>());
             return;
         }
-        load(account, donor, looks -> animation(account, gift.sticker, 0, data -> {
+        Attributes make = looks -> animation(account, gift.sticker, 0, data -> {
             if (data == null || looks.isEmpty()) {
                 done.run(new ArrayList<>());
                 return;
@@ -303,7 +306,12 @@ public class AstraGiftCatalog {
                 }
                 AndroidUtilities.runOnUIThread(() -> done.run(result));
             });
-        }));
+        });
+        if (studio) {
+            make.run(AstraStudio.looks(gift.sticker));
+        } else {
+            load(account, donor, make);
+        }
     }
 
     /** The animation's text; null when it did not load in 20 seconds. */
