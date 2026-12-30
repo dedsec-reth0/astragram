@@ -390,7 +390,8 @@ public struct AstraVisualGiftAction {
     /// The menu as it is once the gift's screen has upgraded it.
     public var menuAfterUpgrade: [(title: String, icon: String, isDestructive: Bool, action: () -> Void)] = []
     /// A free upgrade, revealed with Telegram's upgrade animation: the gift's item as a unique one, or nil.
-    public var upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
+    /// Takes whether the upgraded gift keeps the giver, the date and the words.
+    public var upgrade: ((Bool) -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
     /// Says on the gift's screen that the gift is visual, where the settings ask for the mark.
     public var note: String?
     /// The price the user set for their own upgraded gift (it names AstraGram).
@@ -526,7 +527,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         }
         action.menuAfterUpgrade = menuAfterUpgrade.filter { $0.icon != transferIcon }
         let fromPeer = item.fromPeer
-        action.upgrade = {
+        action.upgrade = { keepsOriginalInfo in
             return Signal { subscriber in
                 AstraVisualGifts.upgrade(context: context, entry: entry, completion: { result in
                     guard case let .upgraded(look) = result else {
@@ -540,6 +541,7 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
                         return
                     }
                     AstraHaptics.success()
+                    AstraVisualGifts.setKeepsOriginalInfo(accountPeerId: accountPeerId, ref: entry.ref, keeps: keepsOriginalInfo)
                     let _ = (combineLatest(
                         AstraGiftCatalog.gifts(context: context) |> filter { $0 != nil } |> take(1),
                         AstraVisualGifts.attributes(context: context, giftIds: [entry.gift], waitsForModels: true)

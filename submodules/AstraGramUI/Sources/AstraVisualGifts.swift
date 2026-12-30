@@ -2026,7 +2026,33 @@ extension AstraVisualGifts {
     /// Kept in a synthetic item's collections, which no real gift has (Telegram's collection IDs are positive).
     static let marker: Int32 = Int32.min + 0x4153
 
+    private static func originalInfoKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astragram.visualGifts.originalInfo.\(accountPeerId.toInt64())"
+    }
+
+    /// The own gifts whose upgrade kept the giver's name and words ("Add sender's name" in the upgrade); this device's only.
+    static func setKeepsOriginalInfo(accountPeerId: EnginePeer.Id, ref: String, keeps: Bool) {
+        let key = AstraVisualGifts.originalInfoKey(accountPeerId)
+        var refs = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != ref }
+        if keeps {
+            refs.append(ref)
+        }
+        UserDefaults.standard.set(refs, forKey: key)
+        AstraVisualGifts.changed()
+    }
+
+    /// The upgraded gift with the line Telegram shows under a gift that kept its sender.
+    private static func withOriginalInfo(_ unique: StarGift.UniqueGift, entry: Entry, fromPeer: EnginePeer?) -> StarGift.UniqueGift {
+        guard case let .peerId(ownerPeerId) = unique.owner, (UserDefaults.standard.stringArray(forKey: AstraVisualGifts.originalInfoKey(ownerPeerId)) ?? []).contains(entry.ref) else {
+            return unique
+        }
+        // A gift bought for oneself came from oneself; an unknown or anonymous giver is not named.
+        let sender = entry.received == nil ? ownerPeerId : (entry.received?.anonymous == true ? nil : fromPeer?.id)
+        return unique.withAttributes(unique.attributes + [.originalInfo(senderPeerId: sender, recipientPeerId: ownerPeerId, date: entry.date, text: entry.received?.text, entities: nil)])
+    }
+
     static func item(gift: StarGift.Gift, entry: Entry, fromPeer: EnginePeer?, unique: StarGift.UniqueGift? = nil, reference: StarGiftReference? = nil) -> ProfileGiftsContext.State.StarGift {
+        let unique = unique.map { AstraVisualGifts.withOriginalInfo($0, entry: entry, fromPeer: fromPeer) }
         return ProfileGiftsContext.State.StarGift(
             gift: unique.map { .unique($0) } ?? .generic(gift),
             reference: reference,

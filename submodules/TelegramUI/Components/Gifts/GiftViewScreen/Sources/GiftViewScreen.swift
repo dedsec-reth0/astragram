@@ -3027,7 +3027,7 @@ private final class GiftViewSheetContent: CombinedComponent {
         }
         
         /// AstraGram: a visual gift's free upgrade, revealed the way Telegram reveals a paid one.
-        func astraCommitUpgrade(_ upgrade: @escaping () -> Signal<ProfileGiftsContext.State.StarGift?, NoError>) {
+        func astraCommitUpgrade(_ upgrade: @escaping (Bool) -> Signal<ProfileGiftsContext.State.StarGift?, NoError>) {
             guard let peerId = self.subject.arguments?.peerId, !self.inProgress else {
                 return
             }
@@ -3041,7 +3041,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                 self.updated()
             }
             let minimumSpin: Signal<Void, NoError> = hasPreview ? (.single(Void()) |> delay(1.2, queue: Queue.mainQueue())) : .single(Void())
-            self.upgradeDisposable = (combineLatest(upgrade() |> take(1), minimumSpin)
+            self.upgradeDisposable = (combineLatest(upgrade(self.keepOriginalInfo) |> take(1), minimumSpin)
             |> map { result, _ in result }
             |> deliverOnMainQueue).start(next: { [weak self] result in
                 guard let self else {
@@ -7624,7 +7624,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         /// AstraGram: the menu once `upgrade` has upgraded the gift.
         public let menuAfterUpgrade: [MenuItem]
         /// AstraGram: a free upgrade, shown with Telegram's own upgrade animation; nil from the signal when it failed.
-        public let upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
+        public let upgrade: ((Bool) -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)?
         /// AstraGram: a line above the button that says the gift is visual (nil: none).
         public let note: String?
         /// AstraGram: the price the user set for the gift, shown in its table (nil: none).
@@ -7646,7 +7646,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             }
         }
         
-        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: (() -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil, price: String? = nil, openPrice: ((@escaping () -> Void) -> Void)? = nil) {
+        public init(title: String, action: @escaping () -> Void, wear: (() -> Void)? = nil, isWorn: Bool = false, setHidden: ((Bool) -> Void)? = nil, menu: [MenuItem] = [], menuAfterUpgrade: [MenuItem]? = nil, upgrade: ((Bool) -> Signal<ProfileGiftsContext.State.StarGift?, NoError>)? = nil, note: String? = nil, price: String? = nil, openPrice: ((@escaping () -> Void) -> Void)? = nil) {
             self.price = price
             self.openPrice = openPrice
             self.title = title
