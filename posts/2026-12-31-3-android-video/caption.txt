@@ -1,0 +1,6 @@
+AstraGram теперь есть на Android 🤖
+
+Нужен Android 6 или новее. Скачайте APK, откройте и войдите:
+https://dedsec-reth0.github.io/astragram/install/#android
+
+Версия первая: полный вход мы сами ещё не проверили. Если что-то не работает, напишите в @infoastragram_bot.
