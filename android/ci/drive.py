@@ -672,7 +672,9 @@ def gram_by_link():
     opened('find', 5)
     shot('gram_whom')
     typed('https://t.me/alisa_demo')
-    time.sleep(3)
+    # Slow emulators get the letters one by one, long after the command has returned.
+    wait('Алиса', 60)
+    time.sleep(1)
     save_texts('gram_by_link')
     shot('gram_by_link')
     n = find('Алиса')
