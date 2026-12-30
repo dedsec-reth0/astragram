@@ -1460,6 +1460,10 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   // The clients' page: the state, buying, the terms, and one's own refund.
   r = await onSite(305, 'plus');
   check('plus on the site: for sale', [r.ok, r.sales, r.active, r.terms.length > 5, r.look, r.number], [true, true, false, true, undefined, undefined]);
+  check('plus on the site: without the app connected', r.linked, false);
+  q('INSERT INTO owners (token_hash, tg_id, name, created_at) VALUES (?, 305, ?, ?)', ['plus-linked', 'W', seconds()]);
+  check('plus on the site: with the app connected', (await onSite(305, 'plus')).linked, true);
+  q("DELETE FROM owners WHERE token_hash = 'plus-linked'");
   sent.length = 0;
   check('plus on the site: an invoice', [(await onSite(305, 'plus_buy', { kind: 'year' })).link, sent.find((m) => m.method === 'createInvoiceLink').payload], ['https://t.me/$invoice', `plus:year:${r.prices.year}`]);
   await pay(305, 'plus:month:100', 100, 'w1', month(30));

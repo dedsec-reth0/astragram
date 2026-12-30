@@ -172,7 +172,10 @@ function plusPage(put, r) {
   var done = function (x, text) { if (!x.ok) return; me.plus.active = x.active; toast(text); plusPage(put, x); };
   var buy = function (kind, title, sub) {
     return h('button', { class: 'row', onclick: async function (e) {
-      var x = await act(e.currentTarget, 'plus_buy', { kind: kind });
+      var button = e.currentTarget;
+      // Asked again: the app may have been connected while this page was open.
+      if (!r.linked && !(await call('plus')).linked && !(await ask(T('Купить без AstraGram?', 'Buy without AstraGram?'), T('Приложение AstraGram к вашему аккаунту не подключено. Пока его нет, воспользоваться Plus не получится, а оплаченное время пойдёт сразу.', 'The AstraGram app is not connected to your account. Without it Plus cannot be used, and the paid time starts right away.'), T('Всё равно купить', 'Buy anyway')))) return;
+      var x = await act(button, 'plus_buy', { kind: kind });
       if (!x.ok) return;
       invoice(x.link, async function () {
         // Telegram tells the page first and the server a moment later.
@@ -196,6 +199,9 @@ function plusPage(put, r) {
         if (!(await ask(T('Отключить продление?', 'Cancel the renewal?'), T('Plus доработает до конца оплаченного срока, больше звёзды не спишутся.', 'Plus works until the paid time ends, no more Stars are taken.'), T('Отключить', 'Cancel renewal')))) return;
         done(await act(button, 'plus_cancel'), T('Продление отключено', 'The renewal is off'));
       } }, T('Отключить продление', 'Cancel renewal')))),
+    !r.linked && (r.active || r.sales) && h('div', { class: 'card', style: 'margin-top:12px' }, h('h3', null, r.active ? T('Осталось подключить AstraGram', 'Connect AstraGram to use it') : T('Сначала установите AstraGram', 'Install AstraGram first')),
+      h('p', { class: 'muted', style: 'margin-top:6px' }, T('Plus работает только в приложении AstraGram для iPhone, в обычном Telegram его не видно. Установите AstraGram, войдите в свой аккаунт и откройте настройки AstraGram → «AstraGram Plus».', 'Plus works only in the AstraGram app for iPhone; the regular Telegram app does not show it. Install AstraGram, log in to your account and open AstraGram settings → “AstraGram Plus”.')),
+      h('div', { class: 'btns' }, h('a', { class: 'btn', href: SITE + 'install/', target: '_blank', rel: 'noopener' }, icon('load'), T('Установить', 'Install')))),
     r.sales && !r.forever && !r.paidAhead && [h('h2', null, r.active ? T('Продлить', 'Extend') : T('Подключить', 'Get Plus')), h('div', { class: 'list' },
       !r.renews && buy('month', T('Месяц', 'Month'), T('Продлевается каждые 30 дней, отключить можно здесь', 'Renews every 30 days, cancel it here')),
       buy('year', T('12 месяцев', '12 months'), T('Один платёж, сам не продлевается', 'One payment, does not renew'))),
