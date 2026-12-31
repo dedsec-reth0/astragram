@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
@@ -395,6 +396,85 @@ public class AstraStudio {
         return answer;
     }
 
+    /** A small blurred picture, as the server gives before a purchase. */
+    private static TLRPC.PhotoSize stripped() {
+        TLRPC.TL_photoStrippedSize size = new TLRPC.TL_photoStrippedSize();
+        size.type = "i";
+        size.bytes = android.util.Base64.decode("ARwor7aNtPkZYx8x59O9JbuJnCH5STT5nuVyobto21ri3iCbdgPuRzWfKiRztEGyR271KqXDlINtFTbaKrnDlM8kk5JJPvQCVIIJBHIIpKKokuyanO8KoMK38TDqf8KpUUUkktgJVuJVGN2frRUVFFkO7A==", android.util.Base64.DEFAULT);
+        return size;
+    }
+
+    /** Messages of the kinds that need a server: a protected one, a lost self-destructing photo, a paid photo, a video. */
+    private static void special(int account, String video) {
+        long person = 990000003L;
+        int now = (int) (System.currentTimeMillis() / 1000);
+        ArrayList<TLRPC.Message> messages = new ArrayList<>();
+        TLRPC.TL_message closed = message(920, person, person, "Этот текст нельзя копировать", now - 5);
+        closed.noforwards = true;
+        closed.flags |= 1 << 26;
+        messages.add(closed);
+
+        TLRPC.TL_message lost = message(921, person, person, "", now - 4);
+        TLRPC.TL_messageMediaPhoto photo = new TLRPC.TL_messageMediaPhoto();
+        photo.photo = new TLRPC.TL_photo();
+        photo.photo.id = 921;
+        photo.photo.file_reference = new byte[0];
+        photo.photo.date = now;
+        photo.photo.sizes.add(stripped());
+        TLRPC.TL_photoSize big = new TLRPC.TL_photoSize();
+        big.type = "x";
+        big.w = 800;
+        big.h = 560;
+        big.size = 100000;
+        photo.photo.sizes.add(big);
+        photo.ttl_seconds = 10;
+        photo.flags = 1 | 4;
+        lost.media = photo;
+        messages.add(lost);
+        AstraLostMedia.note(account, person + "_921");
+
+        TLRPC.TL_message paid = message(922, person, person, "Платное фото", now - 3);
+        TLRPC.TL_messageMediaPaidMedia media = new TLRPC.TL_messageMediaPaidMedia();
+        media.stars_amount = 25;
+        TLRPC.TL_messageExtendedMediaPreview preview = new TLRPC.TL_messageExtendedMediaPreview();
+        preview.flags = 1 | 2;
+        preview.w = 800;
+        preview.h = 560;
+        preview.thumb = stripped();
+        media.extended_media.add(preview);
+        paid.media = media;
+        messages.add(paid);
+
+        if (!video.isEmpty()) {
+            TLRPC.TL_message film = message(923, person, person, "", now - 2);
+            TLRPC.TL_messageMediaDocument document = new TLRPC.TL_messageMediaDocument();
+            document.flags = 1;
+            document.document = new TLRPC.TL_document();
+            document.document.id = 923;
+            document.document.file_reference = new byte[0];
+            document.document.mime_type = "video/mp4";
+            document.document.size = new java.io.File(video).length();
+            document.document.date = now;
+            TLRPC.TL_documentAttributeVideo attribute = new TLRPC.TL_documentAttributeVideo();
+            attribute.supports_streaming = true;
+            attribute.duration = 60;
+            attribute.w = 480;
+            attribute.h = 320;
+            document.document.attributes.add(attribute);
+            film.media = document;
+            film.attachPath = video;
+            messages.add(film);
+        }
+        for (TLRPC.Message message : messages) {
+            if (!(message.media instanceof TLRPC.TL_messageMediaEmpty)) {
+                message.flags |= 512;
+            }
+            TL_update.TL_updateNewMessage update = new TL_update.TL_updateNewMessage();
+            update.message = message;
+            update(account, update);
+        }
+    }
+
     private static void update(int account, TLRPC.Update update) {
         ArrayList<TLRPC.Update> updates = new ArrayList<>();
         updates.add(update);
@@ -561,6 +641,43 @@ public class AstraStudio {
                     gift.name_hidden = saved.name_hidden;
                     new org.telegram.ui.Stars.StarGiftSheet(last.getParentActivity(), account, person, null).set(gift, null).show();
                 }
+            } else if (what.startsWith("special:")) {
+                special(account, what.substring(8));
+            } else if (what.equals("keys")) {
+                android.util.Log.i("AstraGram", "keys\t" + AstraKeyboardView.places());
+            } else if (what.startsWith("mine:") || what.startsWith("theirs:")) {
+                // mine:PERSON:LANGUAGE, theirs:PERSON:LANGUAGE
+                String[] parts = what.split(":");
+                if (what.startsWith("m")) {
+                    AstraTranslate.setOutgoing(Long.parseLong(parts[1]), parts[2]);
+                } else {
+                    AstraTranslate.setIncoming(account, Long.parseLong(parts[1]), parts[2]);
+                }
+            } else if (what.equals("placed")) {
+                // The first upgraded gift stands on the card of the own balance and of the other person's
+                try {
+                    for (long person : new long[]{SELF, 990000001L}) {
+                        for (AstraGifts.Entry entry : AstraGifts.entries(account, person)) {
+                            if (entry.look == null) {
+                                continue;
+                            }
+                            if (person == SELF) {
+                                ApplicationLoader.applicationContext.getSharedPreferences("wallet_card_stickers_" + account + "_astra_" + SELF, 0).edit().putBoolean("touched", true)
+                                    .putString(entry.ref(), new JSONObject().put("x", .7).put("y", .4).put("s", 1).put("r", 12).toString()).commit();
+                            } else {
+                                JSONObject profile = AstraOwn.profile(account, person);
+                                profile.put("card", new JSONArray().put(AstraBot.json("ref", entry.ref(), "x", .7, "y", .4, "scale", 1, "angle", .2, "color", true)));
+                                AstraOwn.storeOthers(account, "profiles", new JSONObject().put("" + person, profile), new long[]{person});
+                            }
+                            break;
+                        }
+                    }
+                } catch (Exception e) {
+                    org.telegram.messenger.FileLog.e(e);
+                }
+                AstraGifts.changed();
+            } else if (what.startsWith("hide:")) {
+                AstraHiddenChats.set(account, new ArrayList<>(java.util.Collections.singletonList(Long.parseLong(what.substring(5)))));
             } else if (what.equals("cards")) {
                 long alice = 990000001L;
                 AstraGiftMessages.sendGift(account, alice, GIFTS[2], "С днём рождения!");

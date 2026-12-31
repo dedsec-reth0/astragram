@@ -962,6 +962,525 @@ def ios_tour(theme):
     go('chat_hold', lambda: hold(540, 700), 2)
 
 
+# What the iPhone app had and Android did not: every function by what it does, not only by its screen.
+
+SONYA = 990000003
+
+
+def message_texts():
+    return ' | '.join(texts())
+
+
+def last_text(pattern, seconds=12):
+    n = wait(pattern, seconds)
+    assert n, 'no "%s": %s' % (pattern, texts()[:40])
+    return n
+
+
+def double_tap(n):
+    shell('input tap %d %d; input tap %d %d' % (n['x'], n['y'], n['x'], n['y']))
+    time.sleep(3)
+
+
+def push_video(seconds=45):
+    path = '/data/data/%s/files/v.mp4' % APP
+    if not getattr(push_video, 'done', False):
+        # A plain film with the seconds counted on it.
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'film.mp4'), 'rb') as f:
+            as_app('mkdir -p files; cat > files/v.mp4', f.read())
+        push_video.done = True
+    return path
+
+
+def special_chat():
+    path = push_video()
+    opened('special:' + path, 4)
+    opened('chat:%d' % SONYA, 5)
+
+
+def protected_copy():
+    """A protected message can be copied and forwarded with the switch on, and not with it off."""
+    seen = {}
+    for on in (True, False):
+        fresh()
+        opened('set:removeCopyRestrictions=%s' % str(on).lower(), 2)
+        special_chat()
+        n = last_text('нельзя копировать')
+        tap(n['x'], n['y'])
+        time.sleep(2)
+        found = save_texts('protected_%s' % ('on' if on else 'off'))
+        shot('protected_%s' % ('on' if on else 'off'))
+        seen[on] = (any(re.search('^(Копировать|Copy)', t) for t in found), any(re.search('^(Переслать|Forward)', t) for t in found))
+    fresh()
+    opened('set:removeCopyRestrictions=true', 2)
+    assert seen[True] == (True, True), 'on: copy, forward = %s' % (seen[True],)
+    assert not any(seen[False]), 'off: copy, forward = %s' % (seen[False],)
+
+
+def protected_forward():
+    """The copy of a protected message really comes to another chat."""
+    fresh()
+    special_chat()
+    n = last_text('нельзя копировать')
+    tap(n['x'], n['y'])
+    time.sleep(2)
+    click('^(Переслать|Forward)$', 6)
+    time.sleep(3)
+    shot('forward_whom')
+    n = find('Избранное|Saved Messages') or dict(x=540, y=500)
+    tap(n['x'], n['y'])
+    time.sleep(5)
+    opened('chat:990000100', 5)
+    last_text('нельзя копировать')
+
+
+def double_taps():
+    names = {1: 'ответ', 2: 'копия', 3: 'пересылка', 4: 'избранное', 5: 'изменение'}
+    wrong = []
+    for action, expect in ((1, 'Ответ|Reply|Отмен|Cancel'), (2, 'скопир|copied'), (3, 'Переслать|Forward|Поделит|Выберите|Кому'), (4, 'Избранн|Saved'), (5, 'Редактирован|Изменен|Edit')):
+        fresh()
+        opened('int:doubleTapAction=%d' % action, 2)
+        opened('chat:%d' % ALICE, 5)
+        n = last_text('Доброе!|Привет, всё отлично') if action == 5 else last_text('адрес')
+        shell('input tap %d %d; input tap %d %d' % (n['x'], n['y'], n['x'], n['y']))
+        time.sleep(1.2)
+        shot('double_tap_%d' % action)
+        time.sleep(1)
+        found = save_texts('double_tap_%d' % action)
+        if not any(re.search(expect, t, re.I) for t in found):
+            wrong.append('%s: %s' % (names[action], found[-14:]))
+    opened('int:doubleTapAction=0', 2)
+    assert not wrong, ' ; '.join(wrong)
+
+
+def lost_media():
+    fresh()
+    special_chat()
+    shot('special')
+    n = last_text('Платное фото')
+    # The lost photo is right above the paid one.
+    photo = [each for each in nodes() if each['box'][3] - each['box'][1] > 250 and each['y'] < n['y'] and 'нельзя' not in each['text'] and each['text']]
+    target = photo[-1] if photo else dict(x=300, y=700)
+    tap(target['x'], target['y'])
+    time.sleep(2)
+    assert wait('не сохранил|Wasn.t Saved', 6), 'no answer to a tap on the lost photo: %s' % texts()[:30]
+
+
+def paid_preview():
+    fresh()
+    special_chat()
+    n = last_text('Платное фото')
+    tap(n['x'], n['y'])
+    time.sleep(3)
+    shot('paid_preview_open')
+    assert wait('Превью фото|Photo preview', 8), str(texts()[:30])
+
+
+def video_seek():
+    fresh()
+    opened('int:videoSeekSeconds=30', 2)
+    special_chat()
+    big = [each for each in nodes() if each['box'][3] - each['box'][1] > 250 and each['cls'] != 'android.widget.FrameLayout']
+    shot('video_chat')
+    tap(300, 1950)
+    time.sleep(5)
+    shot('video_open')
+    tap(540, 1200)
+    time.sleep(1)
+    shell('input tap 980 1200; input tap 980 1200')
+    time.sleep(2)
+    shot('video_seek_right')
+    save_texts('video_seek')
+    back()
+
+
+def round_buttons():
+    fresh()
+    opened('set:roundProfileButtons=true', 2)
+    opened('profile:%d' % ALICE, 6)
+    shot('round_buttons')
+    fresh()
+    opened('set:roundProfileButtons=false', 2)
+    opened('profile:%d' % ALICE, 6)
+    shot('plain_buttons')
+
+
+def springs():
+    fresh()
+    opened('set:springPresses=true', 2)
+    opened('settings', 6)
+    n = last_text('^Конфиденциальность$')
+    process = subprocess.Popen(['adb', 'shell', 'input swipe %d %d %d %d 2500' % (n['x'], n['y'], n['x'], n['y'])])
+    time.sleep(1.2)
+    shot('spring_pressed')
+    process.wait(20)
+    time.sleep(3)
+    fresh()
+    opened('set:springPresses=false', 2)
+
+
+def translate_out():
+    """The own message goes out translated."""
+    fresh()
+    opened('mine:%d:en' % ALICE, 2)
+    opened('chat:%d' % ALICE, 5)
+    typed('dobryj vecher druzja')
+    shot('translate_typed')
+    n = find('^(Отправить|Send)$')
+    tap(n['x'], n['y']) if n else tap(1010, find_field()['y'])
+    time.sleep(0.7)
+    shot('translate_going')
+    time.sleep(4)
+    save_texts('translate_out')
+    last_text('\\[en.*dobryj')
+
+
+def translate_in():
+    """What the other side writes is shown translated."""
+    fresh()
+    opened('theirs:%d:en' % ALICE, 2)
+    opened('chat:%d' % ALICE, 8)
+    save_texts('translate_in')
+    last_text('\\[en')
+
+
+def translate_page():
+    fresh()
+    opened('chat:%d' % ALICE, 5)
+    n = find('Прикрепить|Attach')
+    tap(n['x'], n['y']) if n else tap(900, 2250)
+    time.sleep(3)
+    for _ in range(4):
+        if find('^(Перевод|Translate)$'):
+            break
+        shell('input swipe 900 2240 300 2240 300')
+        time.sleep(1.5)
+    shot('attach_translate')
+    click('^(Перевод|Translate)$', 5)
+    time.sleep(3)
+    last_text('Мои сообщения|My Messages')
+    save_texts('translate_page')
+
+
+def card_gifts():
+    fresh()
+    opened('placed', 2)
+    opened('profile:%d' % ALICE, 6)
+    click('12[.,]3|GRAM', 6)
+    time.sleep(6)
+    shot('card_theirs')
+    fresh()
+    opened('gram', 7)
+    shot('card_own')
+
+
+def bubbles():
+    """A gift near the avatar is pulled and let go."""
+    fresh()
+    opened('profile:%d' % ALICE, 7)
+    shot('bubbles')
+    for name, x, y in (('left', 330, 330), ('right', 760, 330)):
+        shell('input motionevent DOWN %d %d' % (x, y))
+        for i in range(1, 9):
+            shell('input motionevent MOVE %d %d' % (x + (-1 if name == 'left' else 1) * i * 12, y + i * 18))
+        shot('bubble_pull_' + name)
+        shell('input motionevent UP %d %d' % (x + (-96 if name == 'left' else 96), y + 144))
+        time.sleep(0.15)
+        shot('bubble_back_' + name)
+        time.sleep(2)
+
+
+def news_list():
+    fresh()
+    opened('set:newsTabOptIn=true', 3)
+    shot('news_tab')
+    click('^(Новости|News)$', 10)
+    time.sleep(6)
+    save_texts('news_list')
+    last_text('Космос каждый день|Город и люди|Телескоп|парк', 20)
+
+
+def news_older():
+    for i in range(6):
+        shell('input swipe 540 1800 540 500 250')
+        time.sleep(1)
+    time.sleep(2)
+    save_texts('news_older')
+    last_text('Выпуск №')
+
+
+def news_search():
+    for _ in range(5):
+        shell('input swipe 540 600 540 1900 200')
+        time.sleep(0.5)
+    n = find('^(Поиск|Search)$')
+    assert n, 'no search: %s' % texts()[:40]
+    tap(n['x'], n['y'])
+    time.sleep(3)
+    save_texts('news_search')
+
+
+def news_hidden():
+    """The posts of a hidden channel are not in the list."""
+    fresh()
+    opened('hide:-990000600', 2)
+    fresh()
+    click('^(Новости|News)$', 10)
+    time.sleep(6)
+    found = save_texts('news_hidden')
+    assert any('Город' in t or 'парк' in t for t in found), 'no other channel: %s' % found[:30]
+    assert not any('Космос' in t or 'Телескоп' in t for t in found), 'a hidden channel is shown'
+
+
+def news_settings():
+    fresh()
+    opened('set:newsTabOptIn=true', 3)
+    click('^(Новости|News)$', 10)
+    time.sleep(4)
+    n = find('Ещё|Дополнительн|More options|Настройки ленты')
+    if n:
+        tap(n['x'], n['y'])
+        time.sleep(3)
+    save_texts('news_settings')
+    shot('news_settings_menu')
+    fresh()
+    opened('set:newsTabOptIn=false', 3)
+    assert not find('^(Новости|News)$'), 'the tab stays'
+
+
+# The keyboard draws its keys itself: the app tells where they are.
+
+def keys():
+    for _ in range(3):
+        shell('logcat -c')
+        opened('keys', 2.2)
+        lines = [l for l in shell('logcat -d -s AstraGram:I').splitlines() if 'keys\t' in l]
+        if lines:
+            parts = lines[-1].split('keys\t', 1)[1].rstrip().split('\t')
+            return parts[0], {each.rsplit('=', 1)[0]: tuple(map(int, each.rsplit('=', 1)[1].split(','))) for each in parts[1:]}
+    raise AssertionError('no answer about the keys')
+
+
+def press(places, *names):
+    for name in names:
+        x, y = places[name]
+        shell('input tap %d %d' % (x, y))
+        time.sleep(0.15)
+    time.sleep(0.5)
+
+
+def field_text():
+    return find_field()['text']
+
+
+def expect_text(text):
+    found = field_text()
+    assert found == text, 'the field has %r, not %r' % (found, text)
+
+
+def keyboard_chat():
+    fresh()
+    opened('set:customKeyboard=true', 2)
+    opened('chat:990000002', 5)
+    field = find_field()
+    tap(field['x'], field['y'])
+    time.sleep(2)
+    return keys()
+
+
+def letters(places, text):
+    for c in text:
+        press(places, 'SPACE' if c == ' ' else c.upper() if c.upper() in places and c not in places else c)
+        if c != ' ' and c.upper() in places:
+            places.update({k.lower(): v for k, v in places.items() if len(k) == 1})
+
+
+def keyboard_opens():
+    language, places = keyboard_chat()
+    shot('keyboard')
+    assert language.startswith('ru shift'), 'the state is %s' % language
+    assert 'mInputShown=true' not in shell('dumpsys input_method | grep mInputShown'), 'the system keyboard is there too'
+    letters(places, 'привет')
+    shot('keyboard_typed')
+    expect_text('Привет')
+
+
+def keyboard_suggestions():
+    language, places = keys()
+    slots = {k: v for k, v in places.items() if k.startswith('slot')}
+    assert len(slots) >= 2, 'no suggestions: %s' % slots
+    press(places, 'DELETE', 'DELETE')
+    language, places = keys()
+    slots = sorted(k for k in places if k.startswith('slot'))
+    shot('keyboard_slots')
+    word = slots[1].split(':', 1)[1]
+    press(places, slots[1])
+    expect_text(word + ' ')
+    language, places = keys()
+    press(places, 'NUMBERS')
+    language, places = keys()
+    press(places, '!')
+    expect_text(word + '!')
+    press(places, 'SPACE')
+    language, places = keys()
+    assert 'shift' in language, 'no capital after a sentence: ' + language
+
+
+def keyboard_double_space():
+    language, places = keys()
+    letters(places, 'да')
+    x, y = places['SPACE']
+    shell('input tap %d %d; input tap %d %d' % (x, y, x, y))
+    time.sleep(1)
+    assert field_text().endswith('Да. '), repr(field_text())
+
+
+def keyboard_hold():
+    """A held letter gives the letter behind it, held delete clears the field."""
+    language, places = keys()
+    places.update({k.lower(): v for k, v in places.items() if len(k) == 1})
+    x, y = places['е']
+    process = subprocess.Popen(['adb', 'shell', 'input swipe %d %d %d %d 1500' % (x, y, x, y)])
+    time.sleep(1.0)
+    shot('keyboard_hold')
+    process.wait(20)
+    time.sleep(1)
+    assert field_text().lower().endswith('ё'), repr(field_text())
+    x, y = places['DELETE']
+    shell('input swipe %d %d %d %d 4500' % (x, y, x, y))
+    time.sleep(1)
+    left = field_text()
+    assert not left or left in ('Сообщение', 'Message'), 'left: %r' % left
+
+
+def keyboard_language():
+    language, places = keys()
+    press(places, 'LANGUAGE')
+    language, places = keys()
+    shot('keyboard_english')
+    assert language.startswith('en'), language
+    letters(places, 'hello')
+    expect_text('Hello')
+    press(places, 'NUMBERS')
+    language, places = keys()
+    shot('keyboard_numbers')
+    press(places, '1', 'SYMBOLS')
+    language, places = keys()
+    shot('keyboard_symbols')
+    press(places, '€', 'LETTERS')
+    expect_text('Hello1€')
+
+
+def keyboard_emoji():
+    language, places = keys()
+    press(places, 'EMOJI')
+    time.sleep(2)
+    shot('keyboard_emoji')
+    language, _ = keys_or_none()
+    assert language == 'none', 'the keyboard stays over the emoji'
+    field = find_field()
+    tap(field['x'], field['y'])
+    time.sleep(2)
+    language, _ = keys()
+    assert language != 'none', 'the keyboard did not come back from the emoji'
+
+
+def keys_or_none():
+    return keys()
+
+
+def keyboard_send():
+    n = find('^(Отправить|Send)$')
+    tap(n['x'], n['y']) if n else tap(1010, find_field()['y'])
+    time.sleep(3)
+    shot('keyboard_sent')
+    last_text('Hello1€')
+    language, places = keys()
+    assert language != 'none', 'the keyboard closed after sending'
+
+
+def keyboard_back():
+    back()
+    time.sleep(1)
+    language, _ = keys()
+    shot('keyboard_closed')
+    assert language == 'none', 'Back did not close it'
+    assert find_field(), 'Back left the chat'
+
+
+def keyboard_system():
+    language, places = keyboard_chat()
+    x, y = places.get('LANGUAGE') or places['SYSTEM']
+    shell('input swipe %d %d %d %d 1200' % (x, y, x, y))
+    time.sleep(3)
+    shot('keyboard_system')
+    language, _ = keys()
+    assert language == 'none', 'the own keyboard stays'
+    assert 'mInputShown=true' in shell('dumpsys input_method | grep mInputShown'), 'no system keyboard'
+
+
+def keyboard_turned():
+    keyboard_chat()
+    shell('settings put system accelerometer_rotation 0; settings put system user_rotation 1')
+    time.sleep(4)
+    try:
+        field = find_field()
+        tap(field['x'], field['y'])
+        time.sleep(2)
+        language, places = keys()
+        shot('keyboard_landscape')
+        assert language != 'none', 'no keyboard on its side'
+    finally:
+        shell('settings put system user_rotation 0')
+        time.sleep(4)
+
+
+def keyboard_page():
+    fresh()
+    opened('page:185', 5)
+    save_texts('keyboard_page')
+    shot('keyboard_page')
+    last_text('Подсказки')
+    for i in range(3):
+        shell('input swipe 540 1900 540 600 500')
+        time.sleep(1.5)
+        shot('keyboard_themes_%d' % (i + 1))
+    n = find('^(Выбрать|Use)$')
+    assert n, 'no themes: %s' % texts()[:40]
+    tap(n['x'], n['y'])
+    time.sleep(1)
+    shot('keyboard_theme_chosen')
+    assert find('^(Выбрана|In Use)$'), 'not chosen: %s' % texts()[:40]
+    opened('chat:990000002', 5)
+    field = find_field()
+    tap(field['x'], field['y'])
+    time.sleep(2)
+    shot('keyboard_other_theme')
+
+
+def keyboard_languages():
+    fresh()
+    opened('page:185', 5)
+    click('^(Выбранные|Chosen)$', 6)
+    time.sleep(2)
+    shot('keyboard_languages')
+    n = scroll_to('Қазақ')
+    tap(n['x'], n['y'])
+    back(2)
+    _, places = keyboard_chat()
+    press(places, 'LANGUAGE')
+    _, places = keys()
+    press(places, 'LANGUAGE')
+    language, places = keys()
+    shot('keyboard_kazakh')
+    assert language.startswith('kk'), language
+
+
+KEYBOARD = [keyboard_opens, keyboard_suggestions, keyboard_double_space, keyboard_hold, keyboard_language, keyboard_emoji, keyboard_send, keyboard_back, keyboard_system, keyboard_turned, keyboard_page, keyboard_languages]
+PARITY = [protected_copy, protected_forward, double_taps, lost_media, paid_preview, video_seek, round_buttons, springs, translate_out, translate_in, translate_page]
+PARITY2 = [card_gifts, bubbles, news_list, news_older, news_search, news_hidden, news_settings]
+
+
 def fresh():
     shell('am force-stop ' + APP)
     shell('cmd locale set-app-locales %s --user 0 --locales ru-RU' % APP)
@@ -996,6 +1515,9 @@ def run(part):
                     step(each)
             elif part == 'audit':
                 for each in AUDIT + [gift_menu, gift_collections, give_away, gram_by_link, stars_receipt, worn_gift, craft_picker, craft(3, 'craft_failed', 160), craft(4, 'craft_made', 200), hidden_number]:
+                    step(each)
+            elif part in ('parity', 'news', 'keyboard'):
+                for each in dict(parity=PARITY, news=PARITY2, keyboard=KEYBOARD)[part]:
                     step(each)
             elif part == 'gate':
                 for each in GATES:

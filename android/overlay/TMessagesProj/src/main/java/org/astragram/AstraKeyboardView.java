@@ -171,6 +171,7 @@ public class AstraKeyboardView extends View {
 
     /** About to be shown: the settings may be other ones by now. */
     public void prepare() {
+        shownView = new java.lang.ref.WeakReference<>(this);
         cancelTouches();
         AstraKeyboardTheme current = AstraKeyboardTheme.current();
         if (current != theme) {
@@ -574,6 +575,26 @@ public class AstraKeyboardView extends View {
         float x = Math.min(Math.max(dp(2), frame.centerX() - dp(4) - item * (home + .5f)), getWidth() - width - dp(2)), y = Math.max(0, frame.top - dp(54));
         return new RectF(x, y, x + width, y + dp(50));
     }
+
+    /** Where the keys and the suggestions are on the screen, for the walk through the app in the emulator. */
+    static String places() {
+        AstraKeyboardView view = shownView == null ? null : shownView.get();
+        if (view == null || !view.isShown()) {
+            return "none";
+        }
+        int[] at = new int[2];
+        view.getLocationOnScreen(at);
+        StringBuilder result = new StringBuilder(view.language.id + (view.isShift() ? " shift" : "") + (view.capsLocked ? " caps" : ""));
+        for (Key key : view.keys) {
+            result.append('\t').append(key.kind == Kind.CHARACTER ? view.shown(key.text) : key.kind.name()).append('=').append(at[0] + (int) key.frame.centerX()).append(',').append(at[1] + (int) key.frame.centerY());
+        }
+        for (int i = 0; i < view.slots.size(); i++) {
+            result.append("\tslot").append(i).append(':').append(view.slots.get(i)[0]).append('=').append(at[0] + (int) (view.getWidth() * (i + .5f) / 3)).append(',').append(at[1] + (int) (view.barHeight / 2));
+        }
+        return result.toString();
+    }
+
+    private static java.lang.ref.WeakReference<AstraKeyboardView> shownView;
 
     // MARK: touches
 
