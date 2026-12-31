@@ -86,7 +86,7 @@ https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/pla
 O AstraGram oferece as novas versões sozinho; seus dados e o login ficam.
 
 > [!NOTE]
-> A versão para Android é nova: ainda não testamos nós mesmos o login completo com código. Não consegue entrar? Escreva para o [suporte](https://t.me/infoastragram_bot).
+> A versão para Android é nova. Não consegue entrar? Escreva para o [suporte](https://t.me/infoastragram_bot).
 
 O código da versão para Android está na pasta [android](android). A base é o [Telegram para Android](https://github.com/DrKLO/Telegram), sob GPL-2.0, e o APK é compilado no GitHub Actions.
 
