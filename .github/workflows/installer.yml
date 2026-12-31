@@ -12,6 +12,10 @@ on:
         description: 'Publish the version in tauri.conf.json as a release'
         type: boolean
         default: false
+      from_run:
+        description: 'Publish the files of this earlier run on master instead of building again'
+        type: string
+        default: ''
   push:
     paths:
       - 'installer/**'
@@ -26,6 +30,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !inputs.from_run }}
     strategy:
       fail-fast: false
       matrix:
@@ -118,12 +123,14 @@ jobs:
           kill $pid
 
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/master'
+    # Also when GitHub had no Mac for one of the two: the steps stop before the release if a file is missing.
+    if: ${{ !cancelled() && inputs.publish && github.ref == 'refs/heads/master' }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
+      attestations: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -131,18 +138,24 @@ jobs:
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.from_run || github.run_id }}
         run: |
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)
           version=$(jq -r .version installer/tauri.conf.json)
-          gh run download "$GITHUB_RUN_ID" --dir files
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir files
           cd files
           # Fails here, before anything is published, if neither Mac came.
           mv "$(ls AstraGram-Installer-mac-*/*.dmg | head -1)" "AstraGram-Installer-$version-mac.dmg"
           mv AstraGram-Installer-windows/*.exe "AstraGram-Installer-$version-windows-beta.exe"
+          for file in AstraGram-Installer-*.dmg AstraGram-Installer-*.exe; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/master --source-digest "$commit" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/installer.yml"
+          done
           sha256sum AstraGram-Installer-*.dmg AstraGram-Installer-*.exe | tee SHA256SUMS.txt
           {
             cat ../installer/RELEASE.md
             echo
-            echo "Built by GitHub from commit $GITHUB_SHA: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Built by GitHub from commit $commit: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN"
             echo
             echo "To check a file: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`"
             echo '```'
@@ -150,5 +163,5 @@ jobs:
             echo '```'
           } > notes.md
           # Never "latest": the site and the app take the newest AstraGram for the iPhone from there.
-          gh release create "installer-$version" --target "$GITHUB_SHA" --prerelease --latest=false --title "AstraGram Installer $version (Mac, Windows beta)" --notes-file notes.md \
+          gh release create "installer-$version" --target "$commit" --prerelease --latest=false --title "AstraGram Installer $version (Mac, Windows beta)" --notes-file notes.md \
             AstraGram-Installer-*.dmg AstraGram-Installer-*.exe SHA256SUMS.txt
