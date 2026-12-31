@@ -26,8 +26,8 @@ stores or sends. `ui/license.txt` is a copy of `LICENSE`; `licenses.py` writes `
 
 The files people get are built only by GitHub (`.github/workflows/installer.yml`), never on somebody's computer, and GitHub
 signs where each came from. A run started by hand on `master`
-with "publish" releases the version in `tauri.conf.json` with the text of `RELEASE.md`. When GitHub gives it no Mac, re-run its
-failed jobs.
+with "publish" releases the version in `tauri.conf.json` with the text of `RELEASE.md`. One Mac build of
+the two is enough. `from_run` publishes the files of an earlier run on `master` without building again.
 
 `cargo test` runs the tests, `cargo tauri build` makes the `.dmg` or the `.exe` (for Mac add
 `--target universal-apple-darwin`). The page in `ui/` has no build step. On
