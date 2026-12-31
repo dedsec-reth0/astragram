@@ -86,7 +86,7 @@ Necesitas Android 6 o posterior. No hace falta borrar el Telegram normal: AstraG
 AstraGram ofrece solo las versiones nuevas; tus datos y tu sesión se conservan.
 
 > [!NOTE]
-> La versión para Android es nueva: aún no hemos probado nosotros mismos el inicio de sesión completo con código. ¿No puedes entrar? Escribe al [soporte](https://t.me/infoastragram_bot).
+> La versión para Android es nueva. ¿No puedes entrar? Escribe al [soporte](https://t.me/infoastragram_bot).
 
 El código de la versión para Android está en la carpeta [android](android). Se basa en [Telegram para Android](https://github.com/DrKLO/Telegram), bajo GPL-2.0, y el APK se compila en GitHub Actions.
 

@@ -86,7 +86,7 @@ Du brauchst Android 6 oder neuer. Das normale Telegram kann bleiben: AstraGram w
 Neue Versionen bietet AstraGram selbst an, Daten und Anmeldung bleiben erhalten.
 
 > [!NOTE]
-> Die Android-Version ist neu: Eine vollständige Anmeldung mit Code haben wir selbst noch nicht getestet. Klappt die Anmeldung nicht? Schreib dem [Support](https://t.me/infoastragram_bot).
+> Die Android-Version ist neu. Klappt die Anmeldung nicht? Schreib dem [Support](https://t.me/infoastragram_bot).
 
 Der Quellcode der Android-Version liegt im Ordner [android](android). Grundlage ist [Telegram für Android](https://github.com/DrKLO/Telegram) unter GPL-2.0, die APK wird auf GitHub Actions gebaut.
 
