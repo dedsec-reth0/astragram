@@ -47,6 +47,7 @@ public class AstraScreens {
         }
         items.add(UItem.asCheck(122, AstraStrings.astraBadge()).setChecked(AstraConfig.astraBadge));
         items.add(UItem.asButton(184, AstraStrings.screenEffects(), AstraEffects.valueTitle()));
+        items.add(UItem.asButton(185, AstraStrings.keyboardLook(), AstraKeyboardPage.value()));
     }
 
     static void fillChatList(ArrayList<UItem> items) {
@@ -124,6 +125,7 @@ public class AstraScreens {
             case 79: from.presentFragment(new AstraToolPages.HiddenMenus()); break;
             case 212: from.presentFragment(new AstraPins.Page()); break;
             case 184: from.presentFragment(new AstraEffects.Picker()); break;
+            case 185: from.presentFragment(new AstraKeyboardPage()); break;
             case 1022: AstraGiftShop.open(from, 0); break;
             case 1025: from.presentFragment(new org.telegram.ui.Wallet.WalletActivity().own()); break;
             case 81: AstraApiKeysActivity.open(from.getParentActivity()); break;

@@ -3655,7 +3655,7 @@ index 9a471b5..24e4e41 100644
          }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d..eaf6cc4 100644
+index 64cc01d..7f2a572 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -1559,6 +1559,89 @@ public class ChatActivity extends BaseFragment implements
@@ -3885,7 +3885,7 @@ index 64cc01d..eaf6cc4 100644
                          wasManualScroll = true;
                          scrollingChatListView = true;
                      } else if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-+                        if (org.astragram.AstraConfig.hideKeyboardOnScroll && isKeyboardVisible() && chatActivityEnterView != null) {
++                        if (org.astragram.AstraConfig.hideKeyboardOnScroll && chatActivityEnterView != null && (isKeyboardVisible() || chatActivityEnterView.isAstraKeyboardShowing())) {
 +                            chatActivityEnterView.closeKeyboard();
 +                        }
                          pollHintCell = null;
@@ -4470,10 +4470,103 @@ index 46f6f86..fbfa0fd 100644
  
      @Override
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
-index b0057d6..eb5ab2e 100644
+index b0057d6..95259c5 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
-@@ -729,6 +729,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -437,6 +437,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+ 
+     private final static int POPUP_CONTENT_EMOJI_KEYBOARD = 0;
+     private final static int POPUP_CONTENT_BOT_KEYBOARD = 1;
++    private final static int POPUP_CONTENT_ASTRA_KEYBOARD = 2;
+ 
+     private int currentAccount = UserConfig.selectedAccount;
+     private AccountInstance accountInstance = AccountInstance.getInstance(UserConfig.selectedAccount);
+@@ -611,6 +612,84 @@ public class ChatActivityEnterView extends FrameLayout implements
+     private AnimatorSet panelAnimation;
+     public boolean emojiViewVisible;
+     private boolean botKeyboardViewVisible;
++    // [ASTRA] AstraGram's keyboard: a panel in the place of the system's
++    private org.astragram.AstraKeyboardView astraKeyboard;
++    private boolean astraKeyboardVisible, astraSystemKeyboard;
++
++    private boolean wantsAstraKeyboard() {
++        final boolean wanted = parentFragment != null && !astraSystemKeyboard && sendPlainEnabled && !parentFragment.isInBubbleMode() && org.astragram.AstraKeyboardView.isWanted();
++        if (messageEditText != null && messageEditText.getShowSoftInputOnFocus() == wanted) {
++            messageEditText.setShowSoftInputOnFocus(!wanted);
++        }
++        return wanted;
++    }
++
++    public boolean isAstraKeyboardShowing() {
++        return astraKeyboardVisible;
++    }
++
++    /** Shows AstraGram's keyboard where the system's is asked for; false: it is the system's turn. */
++    private boolean openAstraKeyboard() {
++        if (!wantsAstraKeyboard() || messageEditText == null) {
++            return false;
++        }
++        if (delegate != null) {
++            delegate.onKeyboardRequested();
++        }
++        messageEditText.requestFocus();
++        if (!astraKeyboardVisible) {
++            showPopup(1, POPUP_CONTENT_ASTRA_KEYBOARD);
++        }
++        return true;
++    }
++
++    private void createAstraKeyboard() {
++        if (astraKeyboard == null) {
++            astraKeyboard = org.astragram.AstraKeyboardView.create(getContext(), new org.astragram.AstraKeyboardView.Host() {
++                @Override
++                public EditText field() {
++                    return messageEditText;
++                }
++
++                @Override
++                public void openEmoji() {
++                    showPopup(1, POPUP_CONTENT_EMOJI_KEYBOARD);
++                    if (emojiView != null) {
++                        emojiView.onOpen(messageEditText != null && messageEditText.length() > 0, false);
++                    }
++                }
++
++                @Override
++                public void openSystemKeyboard() {
++                    astraSystemKeyboard = true;
++                    wantsAstraKeyboard();
++                    openKeyboardInternal();
++                }
++            });
++            astraKeyboard.setVisibility(GONE);
++            astraKeyboard.setOnHeightChanged(() -> {
++                if (astraKeyboardVisible) {
++                    showPopup(1, POPUP_CONTENT_ASTRA_KEYBOARD);
++                }
++            });
++            if (windowInsetsInAppController == null) {
++                viewParentForEmojiView.addView(astraKeyboard);
++            } else {
++                viewParentForEmojiView.addView(astraKeyboard, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
++            }
++        }
++        astraKeyboard.prepare();
++    }
++
++    /** Another panel takes its place; its height, or -1 if it was not there. */
++    private int dropAstraKeyboard() {
++        if (astraKeyboard == null || astraKeyboard.getVisibility() == GONE) {
++            return -1;
++        }
++        astraKeyboardVisible = false;
++        astraKeyboard.setVisibility(GONE);
++        return astraKeyboard.getMeasuredHeight();
++    }
+     private TimerView recordTimerView;
+     private FrameLayout audioVideoButtonContainer;
+     private boolean audioVideoButtonContainerForbidden;
+@@ -729,6 +808,10 @@ public class ChatActivityEnterView extends FrameLayout implements
      private LinearLayout attachLayout;
      private ViewPropertyAnimator attachButtonAnimator;
      private ImageView attachButton;
@@ -4484,7 +4577,7 @@ index b0057d6..eb5ab2e 100644
      private AiButtonDrawable aiButtonIcon;
      private ImageView aiButton;
      private ImageView richButton;
-@@ -4209,7 +4213,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4209,7 +4292,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              attachButton = new ImageView(context) {
                  @Override
                  public boolean dispatchTouchEvent(MotionEvent event) {
@@ -4493,7 +4586,7 @@ index b0057d6..eb5ab2e 100644
                      return super.dispatchTouchEvent(event);
                  }
  
-@@ -4217,7 +4221,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4217,7 +4300,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                  public void draw(@NonNull Canvas canvas) {
                      // [DICTATION] hidden under the dictation controls whatever the composer's own attach animations
                      // (a transition resetting its alpha showed it over the ■ / send button while listening)
@@ -4502,7 +4595,7 @@ index b0057d6..eb5ab2e 100644
                      if (SystemClock.uptimeMillis() < clipHoldUntil) { // [CLIP-WITH-MIC] the bin's delete: not before its return
                          postInvalidateDelayed(Math.max(1, clipHoldUntil - SystemClock.uptimeMillis()));
                          return;
-@@ -4236,6 +4240,26 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4236,6 +4319,26 @@ public class ChatActivityEnterView extends FrameLayout implements
              attachButton.setImageResource(R.drawable.msg_input_attach2);
              ThemeBind.selectorBackground(attachButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
              messageEditTextContainer.addView(attachButton, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT));
@@ -4529,7 +4622,7 @@ index b0057d6..eb5ab2e 100644
              attachButton.setOnClickListener(v -> {
                  if (adjustPanLayoutHelper != null && adjustPanLayoutHelper.animationInProgress() || attachLayoutPaddingAlpha == 0f) {
                      return;
-@@ -4251,7 +4275,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4251,7 +4354,7 @@ public class ChatActivityEnterView extends FrameLayout implements
          aiButton.setScaleType(ImageView.ScaleType.CENTER);
          ThemeBind.colorFilter(aiButton, Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
          ThemeBind.selectorBackground(aiButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_CIRCLE_20DP, dp(16)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
@@ -4538,7 +4631,7 @@ index b0057d6..eb5ab2e 100644
          aiButton.setContentDescription(getString(R.string.AIEditor));
          ScaleStateListAnimator.apply(aiButton);
          aiButton.setOnClickListener(v -> openAiEditor());
-@@ -4555,6 +4579,13 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4555,6 +4658,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                                      });
                                      return true;
                                  }
@@ -4552,7 +4645,7 @@ index b0057d6..eb5ab2e 100644
                                  delegate.needStartRecordVideo(1, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
                                  sendButton.setEffect(effectId = 0);
                              } else if (dictHoldMode) {
-@@ -4578,6 +4609,17 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4578,6 +4688,17 @@ public class ChatActivityEnterView extends FrameLayout implements
                                      });
                                      return true;
                                  }
@@ -4570,7 +4663,7 @@ index b0057d6..eb5ab2e 100644
                                  if (recordingAudioVideo && isInScheduleMode()) {
                                      AlertsCreator.createScheduleDatePickerDialog(parentActivity, parentFragment.getDialogId(), (notify, scheduleDate, scheduleRepeatPeriod) -> MediaController.getInstance().stopRecording(1, notify, scheduleDate, false, 0), () -> MediaController.getInstance().stopRecording(0, false, 0, false, 0), resourcesProvider);
                                  }
-@@ -4654,7 +4696,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -4654,7 +4775,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              @Override
              protected void dispatchDraw(@NonNull Canvas canvas) {
                  // a live comment has no voice button: the container stays for the send button's logic, with nothing drawn
@@ -4579,7 +4672,7 @@ index b0057d6..eb5ab2e 100644
                      float s = 1;
                      if (expandStickersButton != null) {
                          if (expandStickersButton.getVisibility() == View.VISIBLE) {
-@@ -7001,7 +7043,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -7001,7 +7122,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              }
          });
          senderSelectView.setVisibility(GONE);
@@ -4588,7 +4681,7 @@ index b0057d6..eb5ab2e 100644
      }
  
      private void createBotCommandsMenuButton() {
-@@ -7038,7 +7080,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -7038,7 +7159,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                  botCommandsMenuContainer.dismiss();
              }
          });
@@ -4597,7 +4690,7 @@ index b0057d6..eb5ab2e 100644
          AndroidUtilities.updateViewVisibilityAnimated(botCommandsMenuButton, false, 1f, false);
          botCommandsMenuButton.setExpanded(true, false);
      }
-@@ -7718,6 +7760,18 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -7718,6 +7839,18 @@ public class ChatActivityEnterView extends FrameLayout implements
                  }
              });
          }
@@ -4616,7 +4709,42 @@ index b0057d6..eb5ab2e 100644
          options.setupSelectors();
          if (sendWhenOnlineButton != null) {
              TLRPC.User user = parentFragment == null ? null : parentFragment.getCurrentUser();
-@@ -8527,6 +8581,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -7996,7 +8129,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 canvasButton.setRect(0, 0, getMeasuredWidth(), getMeasuredHeight());
+                 return canvasButton.checkTouchEvent(event);
+             }
+-            if (isPopupShowing() && event.getAction() == MotionEvent.ACTION_DOWN) {
++            if (event.getAction() == MotionEvent.ACTION_DOWN) {
++                wantsAstraKeyboard(); // whether the field itself asks for the system's keyboard
++            }
++            if (isPopupShowing() && !astraKeyboardVisible && event.getAction() == MotionEvent.ACTION_DOWN) {
+                 if (searchingType != 0) {
+                     setSearchingTypeInternal(0, false);
+                     emojiView.closeSearch(false);
+@@ -8016,7 +8152,11 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 return true;
+             }
+             try {
+-                return super.onTouchEvent(event);
++                final boolean handled = super.onTouchEvent(event);
++                if (event.getAction() == MotionEvent.ACTION_UP && !astraKeyboardVisible && !isPopupShowing() && isFocused()) {
++                    openAstraKeyboard();
++                }
++                return handled;
+             } catch (Exception e) {
+                 FileLog.e(e);
+             }
+@@ -8074,6 +8214,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+             if (delegate != null) {
+                 delegate.onTextSelectionChanged(selStart, selEnd);
+             }
++            if (astraKeyboardVisible) {
++                astraKeyboard.contextChanged();
++            }
+             updateFormatButton(true);
+         }
+ 
+@@ -8527,6 +8670,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              private CharSequence prevText;
              private boolean ignorePrevTextChange;
              boolean heightShouldBeChanged;
@@ -4624,7 +4752,7 @@ index b0057d6..eb5ab2e 100644
  
              @Override
              public void beforeTextChanged(CharSequence charSequence, int i, int i2, int i3) {
-@@ -8612,6 +8667,8 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -8612,6 +8756,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                      ignorePrevTextChange = false;
                      return;
                  }
@@ -4633,7 +4761,7 @@ index b0057d6..eb5ab2e 100644
                  if (innerTextChange == 0) {
                      if (nextChangeIsSend) {
                          sendMessage();
-@@ -8670,7 +8727,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -8670,7 +8816,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                  }
                  checkBotMenu();
  
@@ -4642,7 +4770,7 @@ index b0057d6..eb5ab2e 100644
                      captionLimitBulletinShown = true;
                      if (heightShouldBeChanged) {
                          AndroidUtilities.runOnUIThread(() -> showCaptionLimitBulletin(), 300);
-@@ -10981,7 +11038,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -10981,7 +11127,7 @@ public class ChatActivityEnterView extends FrameLayout implements
  
          audioVideoButtonContainer.setAlpha(audioVideoButtonContainerForbidden ? 0.5f : 1.0f);
          audioVideoButtonContainer.invalidate();
@@ -4651,7 +4779,7 @@ index b0057d6..eb5ab2e 100644
              getThemedColor(Theme.key_glass_defaultIcon) : Color.WHITE, PorterDuff.Mode.SRC_IN));
          audioVideoSendButton.invalidate();
          updateFieldHint(false);
-@@ -11767,6 +11824,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11767,6 +11913,9 @@ public class ChatActivityEnterView extends FrameLayout implements
      }
  
      protected boolean sendMessageInternal(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars, boolean allowConfirm) {
@@ -4661,7 +4789,7 @@ index b0057d6..eb5ab2e 100644
          final boolean allowConfirmFinal = allowConfirm && !animatorEphemeralMessageVisibility.getValue();
  
          final Runnable send = () -> {
-@@ -11888,6 +11948,13 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11888,6 +12037,13 @@ public class ChatActivityEnterView extends FrameLayout implements
              if (checkPremiumAnimatedEmoji(currentAccount, dialog_id, parentFragment, null, message)) {
                  return;
              }
@@ -4675,7 +4803,7 @@ index b0057d6..eb5ab2e 100644
              if (processSendingText(message, notify, scheduleDate, scheduleRepeatPeriod, payStars)) {
                  if (delegate.hasForwardingMessages() || (scheduleDate != 0 && !isInScheduleMode()) || isInScheduleMode()) {
                      if (messageEditText != null) {
-@@ -11947,6 +12014,49 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11947,6 +12103,49 @@ public class ChatActivityEnterView extends FrameLayout implements
          }
      }
  
@@ -4725,7 +4853,7 @@ index b0057d6..eb5ab2e 100644
      protected boolean showConfirmAlert(Runnable onConfirmed) {
          return false;
      }
-@@ -13310,6 +13420,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -13310,6 +13509,9 @@ public class ChatActivityEnterView extends FrameLayout implements
          if (dictHold() && recordingAudioVideo) {
              layoutParams.rightMargin = dictCircleMargin(); // [DICT-VOICE] the text stops before the send circle (paused too)
          }
@@ -4735,7 +4863,7 @@ index b0057d6..eb5ab2e 100644
          layoutParams.rightMargin = Math.max(layoutParams.rightMargin, Math.max(0, sendButton.width() - dp(DEFAULT_HEIGHT)));
          if (doneButton != null && doneButton.getVisibility() == VISIBLE) {
              layoutParams.rightMargin = Math.max(layoutParams.rightMargin, Math.max(0, doneButton.width() - dp(DEFAULT_HEIGHT)));
-@@ -14895,7 +15008,37 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -14895,7 +15097,37 @@ public class ChatActivityEnterView extends FrameLayout implements
      }
  
      public ImageView getAttachButton() {
@@ -4774,7 +4902,7 @@ index b0057d6..eb5ab2e 100644
      }
  
      public ImageView getSuggestButton() {
-@@ -15069,7 +15212,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -15069,7 +15301,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              botKeyboardView.updateColors();
          }
          // emojiButton / deleteRichDraftButton / sendOutlineView icon colors are ThemeBind bindings
@@ -4783,7 +4911,7 @@ index b0057d6..eb5ab2e 100644
          if (audioVideoSendButton != null && (!audioVideoColorApplied || audioVideoColor != lastAudioVideoColor)) {
              audioVideoColorApplied = true;
              lastAudioVideoColor = audioVideoColor;
-@@ -15925,6 +16068,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -15925,6 +16157,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              defPeer = delegate.getSendAsPeers().peers.get(0).peer;
          }
          final boolean isVisible = !forceHide && defPeer != null
@@ -4791,7 +4919,25 @@ index b0057d6..eb5ab2e 100644
              && (delegate.getSendAsPeers() == null || delegate.getSendAsPeers().peers.size() > 1)
              && !isEditingMessage() && !isRecordingAudioVideo()
              && (runningAnimationAudio == null || !runningAnimationAudio.isRunning() || vtSendAsBack) // the trash animation plays where the avatar is
-@@ -17009,6 +17153,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -16566,13 +16799,16 @@ public class ChatActivityEnterView extends FrameLayout implements
+     }
+ 
+     public boolean isPopupView(View view) {
+-        return view == botKeyboardView || view == emojiView;
++        return view == botKeyboardView || view == emojiView || view == astraKeyboard && view != null;
+     }
+ 
+     public int getPopupViewHeight(View view) {
+         if (view == botKeyboardView && botKeyboardView != null) {
+             return botKeyboardView.getKeyboardHeight();
+         }
++        if (view == astraKeyboard && astraKeyboard != null) {
++            return astraKeyboard.desiredHeight();
++        }
+         return -1;
+     }
+ 
+@@ -17009,6 +17245,9 @@ public class ChatActivityEnterView extends FrameLayout implements
              }
  
              public void onGifSelected(View view, Object gif, String query, Object parent, boolean notify, int scheduleDate, int scheduleRepeatPeriod, MediaController.PhotoEntry entry, boolean invertMedia) {
@@ -4801,7 +4947,7 @@ index b0057d6..eb5ab2e 100644
                  if (replyingQuote != null && parentFragment != null && replyingQuote.outdated) {
                      parentFragment.showQuoteMessageUpdate();
                      return;
-@@ -17357,6 +17504,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -17357,6 +17596,9 @@ public class ChatActivityEnterView extends FrameLayout implements
      @Override
      public void onStickerSelected(TLRPC.Document sticker, String query, Object parent, MessageObject.SendAnimationData sendAnimationData, boolean clearsInputField, boolean notify, int scheduleDate, int scheduleRepeatPeriod) {
          if (isLiveComment) return;
@@ -4811,7 +4957,169 @@ index b0057d6..eb5ab2e 100644
          if (replyingQuote != null && parentFragment != null && replyingQuote.outdated) {
              parentFragment.showQuoteMessageUpdate();
              return;
-@@ -19368,10 +19518,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -17450,6 +17692,13 @@ public class ChatActivityEnterView extends FrameLayout implements
+             boolean anotherPanelWasVisible = false;
+             boolean samePannelWasVisible = false;
+             int previousHeight = 0;
++            if (contentType != POPUP_CONTENT_ASTRA_KEYBOARD) {
++                final int astraHeight = dropAstraKeyboard();
++                if (astraHeight >= 0) {
++                    anotherPanelWasVisible = true;
++                    previousHeight = astraHeight;
++                }
++            }
+             if (contentType == POPUP_CONTENT_EMOJI_KEYBOARD) {
+                 attachEmojiView();
+                 samePannelWasVisible = emojiViewVisible && emojiView.getVisibility() == View.VISIBLE;
+@@ -17479,6 +17728,31 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 currentView = botKeyboardView;
+                 animatingContentType = POPUP_CONTENT_BOT_KEYBOARD;
+                 MessagesController.getMainSettings(currentAccount).edit().remove("closed_botkeyboard_" + getTopicKeyString()).apply();
++            } else if (contentType == POPUP_CONTENT_ASTRA_KEYBOARD) {
++                if (astraKeyboardVisible) {
++                    previousHeight = astraKeyboard.getMeasuredHeight();
++                } else {
++                    createAstraKeyboard();
++                }
++                if (emojiView != null && emojiView.getVisibility() != GONE) {
++                    viewParentForEmojiView.removeView(emojiView);
++                    emojiView.setVisibility(GONE);
++                    emojiView.setShowing(false);
++                    anotherPanelWasVisible = true;
++                    previousHeight = emojiView.getMeasuredHeight();
++                }
++                emojiViewVisible = false;
++                if (botKeyboardView != null && botKeyboardView.getVisibility() != GONE) {
++                    botKeyboardView.setVisibility(GONE);
++                    anotherPanelWasVisible = true;
++                    previousHeight = botKeyboardView.getMeasuredHeight();
++                }
++                botKeyboardViewVisible = false;
++                astraKeyboardVisible = true;
++                astraKeyboard.setTranslationY(0);
++                astraKeyboard.setVisibility(VISIBLE);
++                currentView = astraKeyboard;
++                animatingContentType = POPUP_CONTENT_ASTRA_KEYBOARD;
+             }
+             currentPopupContentType = contentType;
+ 
+@@ -17498,7 +17772,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+             if (contentType == POPUP_CONTENT_BOT_KEYBOARD) {
+                 currentHeight = Math.min(botKeyboardView.getKeyboardHeight(), currentHeight);
+             }
+-            if (botKeyboardView != null) {
++            if (contentType == POPUP_CONTENT_ASTRA_KEYBOARD) {
++                currentHeight = astraKeyboard.desiredHeight();
++            } else if (botKeyboardView != null) {
+                 botKeyboardView.setPanelHeight(currentHeight);
+             }
+             if (currentView != null) {
+@@ -17671,6 +17947,44 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 }
+                 botKeyboardViewVisible = false;
+             }
++            if (astraKeyboard != null && astraKeyboard.getVisibility() == View.VISIBLE) {
++                astraKeyboardVisible = false;
++                if (smoothKeyboard && !keyboardVisible && !waitingForKeyboardOpen) {
++                    animatingContentType = POPUP_CONTENT_ASTRA_KEYBOARD;
++                    panelAnimation = new AnimatorSet();
++                    if (windowInsetsInAppController != null) {
++                        panelAnimation.playTogether(ObjectAnimator.ofFloat(astraKeyboard.getMeasuredHeight()));
++                    } else {
++                        panelAnimation.playTogether(ObjectAnimator.ofFloat(astraKeyboard, View.TRANSLATION_Y, astraKeyboard.getMeasuredHeight()));
++                    }
++                    panelAnimation.setInterpolator(AdjustPanLayoutHelper.keyboardInterpolator);
++                    panelAnimation.setDuration(AdjustPanLayoutHelper.keyboardDuration);
++                    panelAnimation.addListener(new AnimatorListenerAdapter() {
++                        @Override
++                        public void onAnimationEnd(Animator animation) {
++                            panelAnimation = null;
++                            notificationsLocker.unlock();
++                            if (!astraKeyboardVisible) {
++                                if (show == 0 && !isPopupShowing()) {
++                                    emojiPadding = 0;
++                                }
++                                astraKeyboard.setTranslationY(0);
++                                astraKeyboard.setVisibility(GONE);
++                            }
++                            if (delegate != null) {
++                                delegate.bottomPanelTranslationYChanged(0);
++                            }
++                            requestLayout();
++                        }
++                    });
++                    notificationsLocker.lock();
++                    AndroidUtilities.runOnUIThread(runEmojiPanelAnimation, 50);
++                    requestLayout();
++                } else {
++                    emojiPadding = 0;
++                    astraKeyboard.setVisibility(GONE);
++                }
++            }
+             if (contentType == POPUP_CONTENT_BOT_KEYBOARD && botButtonsMessageObject != null) {
+                 MessagesController.getMainSettings(currentAccount).edit().putInt("closed_botkeyboard_" + getTopicKeyString(), botButtonsMessageObject.getId()).apply();
+             }
+@@ -17893,6 +18207,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+         if (hasBotWebView() && botCommandsMenuIsShowing() || BaseFragment.hasSheets(parentFragment)) {
+             return;
+         }
++        if (openAstraKeyboard()) {
++            return;
++        }
+         showPopup(AndroidUtilities.usingHardwareInput || AndroidUtilities.isInMultiwindow || parentFragment != null && parentFragment.isInBubbleMode() || isPaused ? 0 : 2, POPUP_CONTENT_EMOJI_KEYBOARD);
+         if (delegate != null) {
+             delegate.onKeyboardRequested();
+@@ -17933,6 +18250,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+         if (hasBotWebView() && botCommandsMenuIsShowing() || BaseFragment.hasSheets(parentFragment)) {
+             return;
+         }
++        if (openAstraKeyboard()) {
++            return;
++        }
+         if (delegate != null) {
+             delegate.onKeyboardRequested();
+         }
+@@ -17943,11 +18263,14 @@ public class ChatActivityEnterView extends FrameLayout implements
+     }
+ 
+     public void closeKeyboard() {
++        if (astraKeyboardVisible) {
++            showPopup(0, POPUP_CONTENT_ASTRA_KEYBOARD, true, false);
++        }
+         AndroidUtilities.hideKeyboard(messageEditText);
+     }
+ 
+     public boolean isPopupShowing() {
+-        return emojiViewVisible || botKeyboardViewVisible;
++        return emojiViewVisible || botKeyboardViewVisible || astraKeyboardVisible;
+     }
+ 
+     public boolean canHidePopupByBackButton() {
+@@ -18025,6 +18348,8 @@ public class ChatActivityEnterView extends FrameLayout implements
+             }
+             if (currentPopupContentType == POPUP_CONTENT_BOT_KEYBOARD && !botKeyboardView.isFullSize()) {
+                 newHeight = Math.min(botKeyboardView.getKeyboardHeight(), newHeight);
++            } else if (currentPopupContentType == POPUP_CONTENT_ASTRA_KEYBOARD) {
++                newHeight = astraKeyboard.desiredHeight();
+             }
+ 
+             View currentView = null;
+@@ -18032,8 +18357,13 @@ public class ChatActivityEnterView extends FrameLayout implements
+                 currentView = emojiView;
+             } else if (currentPopupContentType == POPUP_CONTENT_BOT_KEYBOARD) {
+                 currentView = botKeyboardView;
++            } else if (currentPopupContentType == POPUP_CONTENT_ASTRA_KEYBOARD) {
++                currentView = astraKeyboard;
++                if (windowInsetsInAppController != null && !keyboardVisible) {
++                    windowInsetsInAppController.requestInAppKeyboardHeightIncludeNavbar(newHeight);
++                }
+             }
+-            if (botKeyboardView != null) {
++            if (botKeyboardView != null && currentPopupContentType != POPUP_CONTENT_ASTRA_KEYBOARD) {
+                 botKeyboardView.setPanelHeight(newHeight);
+                 if (windowInsetsInAppController != null && newHeight > 0 && currentPopupContentType == POPUP_CONTENT_BOT_KEYBOARD) {
+                     windowInsetsInAppController.requestInAppKeyboardHeightIncludeNavbar(newHeight);
+@@ -19368,10 +19698,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                  ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(10) + (botCommandsMenuButton == null ? 0 : botCommandsMenuButton.getMeasuredWidth());
              }
              if (messageEditText != null) {
@@ -4824,7 +5132,7 @@ index b0057d6..eb5ab2e 100644
              }
          } else if (senderSelectView != null && senderSelectView.getVisibility() == View.VISIBLE) {
              int width = senderSelectView.getLayoutParams().width, height = senderSelectView.getLayoutParams().height;
-@@ -19381,10 +19531,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -19381,10 +19711,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                  ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(7) + width;
              }
              if (messageEditText != null) {
@@ -4837,7 +5145,7 @@ index b0057d6..eb5ab2e 100644
              }
          } else {
              ((MarginLayoutParams) emojiButton.getLayoutParams()).leftMargin = dp(3);
-@@ -19392,10 +19542,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -19392,10 +19722,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                  ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(3);
              }
              if (messageEditText != null) {
@@ -4850,7 +5158,7 @@ index b0057d6..eb5ab2e 100644
              }
          }
          updateBotCommandsMenuContainerTopPadding();
-@@ -19749,6 +19899,14 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -19749,6 +20079,14 @@ public class ChatActivityEnterView extends FrameLayout implements
          ) : 0));
      }
  
