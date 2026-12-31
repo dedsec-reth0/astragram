@@ -361,8 +361,8 @@ public class AstraStrings {
     public static String unhideChat() { return t("Показать чат", "Unhide Chat"); }
     public static String unhideChatConfirm() { return t("Вернуть чат в список и поиск? Уведомления снова будут зависеть от настроек чата.", "Show this chat in the list and search again? Its usual notification settings will apply."); }
     public static String secondPasscode() { return t("Второй код-пароль", "Second Passcode"); }
-    public static String secondPasscodeOn() { return t("вкл", "On"); }
-    public static String secondPasscodeOff() { return t("выкл", "Off"); }
+    public static String secondPasscodeOn() { return t("Вкл.", "On"); }
+    public static String secondPasscodeOff() { return t("Выкл.", "Off"); }
     public static String secondPasscodeNeedsMain() { return t("Сначала включите обычный код-пароль: Настройки → Конфиденциальность → «Код-пароль».", "Turn on the ordinary passcode first: Settings → Privacy and Security → Passcode."); }
     public static String secondPasscodeChange() { return t("Изменить второй код", "Change Second Passcode"); }
     public static String secondPasscodeNote() { return t("Введите его на экране блокировки вместо обычного, и AstraGram откроется без выбранных чатов. Вернуть их может только обычный код.", "Enter it on the lock screen instead of the ordinary one, and AstraGram opens without the chosen chats. Only the ordinary passcode brings them back."); }

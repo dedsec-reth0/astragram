@@ -85,14 +85,14 @@ class AstraStudioChats {
                 case "many": // many:PERSON:COUNT unread messages with numbers from 4000
                     many(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]));
                     return true;
-                case "album":
-                    album(account, Long.parseLong(parts[1]));
+                case "album": // album, kinds and protected are followed by PERSON:MESSAGE, the first number of theirs
+                    album(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]));
                     return true;
                 case "kinds":
-                    kinds(account, Long.parseLong(parts[1]));
+                    kinds(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]));
                     return true;
                 case "protected":
-                    closed(account, Long.parseLong(parts[1]));
+                    closed(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]));
                     return true;
                 case "whole": { // whole:PERSON, nothing of the chat is left on the server
                     long person = Long.parseLong(parts[1]);
@@ -239,13 +239,13 @@ class AstraStudioChats {
         MessagesStorage.getInstance(account).putMessages(messages, false, true, false, 0, 0, 0);
     }
 
-    /** Three photos that came together, 940 to 942. */
-    private static void album(int account, long person) {
+    /** Three photos that came together. */
+    private static void album(int account, long person, int id) {
         for (int i = 0; i < 3; i++) {
-            TLRPC.TL_message message = AstraStudio.message(940 + i, person, person, i == 0 ? "Фото с прогулки" : "", now());
+            TLRPC.TL_message message = AstraStudio.message(id + i, person, person, i == 0 ? "Фото с прогулки" : "", now());
             TLRPC.TL_messageMediaPhoto photo = new TLRPC.TL_messageMediaPhoto();
             photo.photo = new TLRPC.TL_photo();
-            photo.photo.id = 940 + i;
+            photo.photo.id = id + i;
             photo.photo.file_reference = new byte[0];
             photo.photo.date = now();
             photo.photo.sizes.add(AstraStudio.stripped());
@@ -257,15 +257,15 @@ class AstraStudioChats {
             photo.photo.sizes.add(big);
             photo.flags = 1;
             message.media = photo;
-            message.grouped_id = 9400;
+            message.grouped_id = id;
             message.flags |= 1 << 17;
             receive(account, message);
         }
     }
 
-    /** A message with a button that carries data (950) and a service message (951). */
-    private static void kinds(int account, long person) {
-        TLRPC.TL_message message = AstraStudio.message(950, person, person, "Выберите билет", now());
+    /** A message with a button that carries data and a service message. */
+    private static void kinds(int account, long person, int id) {
+        TLRPC.TL_message message = AstraStudio.message(id, person, person, "Выберите билет", now());
         TL_keyboard.TL_inlineButtonTypeCallback callback = new TL_keyboard.TL_inlineButtonTypeCallback();
         callback.data = "ticket_42".getBytes(StandardCharsets.UTF_8);
         TL_keyboard.TL_keyboardInlineButton button = new TL_keyboard.TL_keyboardInlineButton();
@@ -280,7 +280,7 @@ class AstraStudioChats {
         receive(account, message);
 
         TLRPC.TL_messageService service = new TLRPC.TL_messageService();
-        service.id = 951;
+        service.id = id + 1;
         service.date = now();
         service.dialog_id = person;
         service.from_id = new TLRPC.TL_peerUser();
@@ -292,11 +292,11 @@ class AstraStudioChats {
         receive(account, service);
     }
 
-    /** Protected ones and an ordinary one between them: a single emoji (930), a link with a preview (931), ordinary (932), a text (933). */
-    private static void closed(int account, long person) {
+    /** Protected ones and an ordinary one between them: a single emoji, a link with a preview, ordinary, a text. */
+    private static void closed(int account, long person, int id) {
         String[] texts = {"👍", "Афиша: https://example.com/afisha", "Обычное сообщение", "Последнее закрытое"};
         for (int i = 0; i < texts.length; i++) {
-            TLRPC.TL_message message = AstraStudio.message(930 + i, person, person, texts[i], now());
+            TLRPC.TL_message message = AstraStudio.message(id + i, person, person, texts[i], now());
             if (i != 2) {
                 message.noforwards = true;
                 message.flags |= 1 << 26;
@@ -308,7 +308,7 @@ class AstraStudioChats {
                 message.entities.add(url);
                 message.flags |= 128;
                 TLRPC.TL_webPage page = new TLRPC.TL_webPage();
-                page.id = 931;
+                page.id = id;
                 page.url = "https://example.com/afisha";
                 page.display_url = "example.com/afisha";
                 page.type = "photo";
@@ -316,7 +316,7 @@ class AstraStudioChats {
                 page.title = "Концерт в парке";
                 page.description = "Суббота, 19:00";
                 TLRPC.TL_document film = new TLRPC.TL_document();
-                film.id = 931;
+                film.id = id;
                 film.file_reference = new byte[0];
                 film.mime_type = "video/mp4";
                 film.size = 1000;

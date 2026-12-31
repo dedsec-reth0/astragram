@@ -120,7 +120,7 @@ public class AstraLocalBusiness {
             // The server may have some too: `received` puts the ones of this device after them.
             ((TLRPC.TL_messages_getQuickReplies) object).hash = 0;
             int state = ConnectionsManager.getInstance(account).getConnectionState();
-            return state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating ? null : withReplies(account, new TLRPC.TL_messages_quickReplies());
+            return !AstraStudio.isStudio(account) && (state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating) ? null : withReplies(account, new TLRPC.TL_messages_quickReplies());
         }
         if (object instanceof TLRPC.TL_messages_getQuickReplyMessages) {
             if (((TLRPC.TL_messages_getQuickReplyMessages) object).shortcut_id < FIRST_ID) {

@@ -212,6 +212,13 @@ public class AstraLock {
         return dialogId == 0 ? AstraStrings.t("Открыть настройки AstraGram", "Open AstraGram settings") : AstraStrings.t("Открыть защищённый чат", "Open the locked chat");
     }
 
+    /** The list of the hidden chats has asked the owner already. */
+    static void openFromHidden(int account, long dialogId) {
+        if (AstraHiddenChatsActivity.unlocked) {
+            unlocked.add(key(account, dialogId));
+        }
+    }
+
     private static void unlock(BaseFragment fragment) {
         long dialogId = dialogId(fragment);
         if (dialogId == 0 || fragment instanceof AstraDeletedActivity) {

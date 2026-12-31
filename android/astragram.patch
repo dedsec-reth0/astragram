@@ -2134,7 +2134,7 @@ index fa83b58..6d997bf 100644
  
      public static boolean alreadyLogged;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
-index ddf7585..520af68 100644
+index ddf7585..bac8984 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
 @@ -563,7 +563,8 @@ public class NotificationsController extends BaseController implements Notificat
@@ -2411,7 +2411,7 @@ index ddf7585..520af68 100644
  
              String name;
              String chatName;
-@@ -4324,7 +4384,7 @@ public class NotificationsController extends BaseController implements Notificat
+@@ -4324,14 +4384,14 @@ public class NotificationsController extends BaseController implements Notificat
              } else {
                  chatName = UserObject.getUserName(user);
              }
@@ -2420,6 +2420,24 @@ index ddf7585..520af68 100644
              final boolean allowSummary = !"samsung".equalsIgnoreCase(Build.MANUFACTURER);
              if (DialogObject.isEncryptedDialog(dialog_id) || allowSummary && pushDialogs.size() > 1 || passcode) {
                  if (passcode) {
+                     if (chatId != 0) {
+-                        name = LocaleController.getString(R.string.NotificationHiddenChatName);
++                        name = LocaleController.getString(R.string.AppName);
+                     } else {
+-                        name = LocaleController.getString(R.string.NotificationHiddenName);
++                        name = LocaleController.getString(R.string.AppName);
+                     }
+                 } else {
+                     name = LocaleController.getString(R.string.AppName);
+@@ -4341,7 +4401,7 @@ public class NotificationsController extends BaseController implements Notificat
+                 name = chatName;
+             }
+             if (lastMessageObject != null && (lastMessageObject.isReactionPush || lastMessageObject.isStoryReactionPush) && !preferences.getBoolean("EnableReactionsPreview", true)) {
+-                name = LocaleController.getString(R.string.NotificationHiddenName);
++                name = LocaleController.getString(R.string.AppName);
+             }
+ 
+             String detailText;
 @@ -4992,7 +5052,8 @@ public class NotificationsController extends BaseController implements Notificat
          }
  
@@ -2438,6 +2456,41 @@ index ddf7585..520af68 100644
  
              Integer internalId = oldIdsWear.get(dialogKey.dialogId);
              if (dialogKey.story) {
+@@ -5171,15 +5233,15 @@ public class NotificationsController extends BaseController implements Notificat
+             }
+             if (lastMessageObject != null && lastMessageObject.isStoryReactionPush && !preferences.getBoolean("EnableReactionsPreview", true)) {
+                 canReply = false;
+-                name = LocaleController.getString(R.string.NotificationHiddenChatName);
++                name = LocaleController.getString(R.string.AppName);
+                 photoPath = null;
+             }
+ 
+             if (waitingForPasscode) {
+                 if (DialogObject.isChatDialog(dialogId)) {
+-                    name = LocaleController.getString(R.string.NotificationHiddenChatName);
++                    name = LocaleController.getString(R.string.AppName);
+                 } else {
+-                    name = LocaleController.getString(R.string.NotificationHiddenName);
++                    name = LocaleController.getString(R.string.AppName);
+                 }
+                 photoPath = null;
+                 canReply = false;
+@@ -5399,13 +5461,13 @@ public class NotificationsController extends BaseController implements Notificat
+                             if (DialogObject.isChatDialog(dialogId)) {
+                                 if (isChannel) {
+                                     if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O_MR1) {
+-                                        personName = LocaleController.getString(R.string.NotificationHiddenChatName);
++                                        personName = LocaleController.getString(R.string.AppName);
+                                     }
+                                 } else {
+                                     personName = LocaleController.getString(R.string.NotificationHiddenChatUserName);
+                                 }
+                             } else if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O_MR1) {
+-                                personName = LocaleController.getString(R.string.NotificationHiddenName);
++                                personName = LocaleController.getString(R.string.AppName);
+                             }
+                         }
+                     } else {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
 index a32cd26..e39b534 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
@@ -7944,7 +7997,7 @@ index 358e4c4..1429aa9 100644
          GalleryStore.getInstance().addListener(galleryListener);
          NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.cameraInitied);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
-index f1e5a20..74328b4 100644
+index f1e5a20..a7deaf5 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAvatarContainer.java
 @@ -264,7 +264,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
@@ -8027,11 +8080,12 @@ index f1e5a20..74328b4 100644
          if (subtitleTextView != null) {
              subtitleTextView.layout(l, subtitleTop, l + subtitleTextView.getMeasuredWidth(), subtitleTop + subtitleTextView.getTextHeight());
          } else if (animatedSubtitleTextView != null) {
-@@ -954,6 +969,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -954,6 +969,14 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
      }
  
      public void setTitle(CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
-+        if (parentFragment != null && value != null && parentFragment.getChatMode() == 0) {
++        // "Saved Messages" is not a name: no colours and signs of the own profile there.
++        if (parentFragment != null && value != null && parentFragment.getChatMode() == 0 && parentFragment.getDialogId() != UserConfig.getInstance(currentAccount).getClientUserId()) {
 +            value = org.astragram.AstraLooks.name(currentAccount, parentFragment.getDialogId(), value);
 +        }
 +        final int astraStreak = parentFragment != null && value != null && parentFragment.getChatMode() == 0 ? org.astragram.AstraStreaks.shown(currentAccount, parentFragment.getDialogId()) : 0;
@@ -8041,7 +8095,7 @@ index f1e5a20..74328b4 100644
          if (value != null) {
              value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);
          }
-@@ -1106,6 +1128,11 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1106,6 +1129,11 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
          if (parentFragment == null) {
              return;
          }
@@ -8053,7 +8107,7 @@ index f1e5a20..74328b4 100644
          if (parentFragment.getChatMode() == ChatActivity.MODE_EDIT_BUSINESS_LINK) {
              setSubtitle(BusinessLinksController.stripHttps(parentFragment.businessLink.link));
              return;
-@@ -1259,6 +1286,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1259,6 +1287,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                      isOnline[0] = false;
                      newStatus = LocaleController.formatUserStatus(currentAccount, user, isOnline, allowShorterStatus ? statusMadeShorter : null);
                      useOnlineColor = isOnline[0];
@@ -8064,7 +8118,7 @@ index f1e5a20..74328b4 100644
                  }
                  newSubtitle = newStatus;
              } else {
-@@ -1394,7 +1425,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1394,7 +1426,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
          avatarDrawable.setInfo(currentAccount, chat);
          if (avatarImageView != null) {
              avatarImageView.setForUserOrChat(chat, avatarDrawable);
@@ -8073,7 +8127,7 @@ index f1e5a20..74328b4 100644
          }
      }
  
-@@ -1502,7 +1533,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1502,7 +1534,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                  avatarImageView.setAnimatedEmojiDrawable(null);
                  ForumUtilities.setMonoForumAvatar(currentAccount, chat, avatarDrawable, avatarImageView);
              }
@@ -8082,7 +8136,7 @@ index f1e5a20..74328b4 100644
          } else if (chat != null) {
              avatarDrawable.setScaleSize(1f);
              avatarDrawable.setInfo(currentAccount, chat);
-@@ -1510,7 +1541,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1510,7 +1542,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
              if (avatarImageView != null) {
                  avatarImageView.setAnimatedEmojiDrawable(null);
                  avatarImageView.setForUserOrChat(chat, avatarDrawable);
@@ -8091,7 +8145,7 @@ index f1e5a20..74328b4 100644
              }
          }
      }
-@@ -1750,13 +1781,46 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -1750,13 +1782,46 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
      }
  
      private void checkActionBar(boolean animated) {

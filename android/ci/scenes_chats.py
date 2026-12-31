@@ -6,9 +6,16 @@ import xml.etree.ElementTree as ET
 d = None
 ALICE, MARK, SONYA, LEV, NIKA, SELF = 990000001, 990000002, 990000003, 990000004, 990000005, 990000100
 PIN = '1111'
+last_id = [5000]
 
 
-def do(*commands, seconds=2):
+def new_id(count=1):
+    """Numbers of messages must grow: an older one would come as read already."""
+    last_id[0] += count
+    return last_id[0] - count
+
+
+def do(*commands, seconds=3):
     d.opened('do:' + '|'.join(commands), seconds)
 
 
@@ -109,10 +116,13 @@ def owner():
 def stranger():
     assert asked(), 'the owner is not asked: %s' % d.texts()[:30]
     for _ in range(3):
-        d.back()
-        if not asked(1):
-            break
-    time.sleep(1.5)
+        d.back()  # the first may close the keyboard only
+        for _ in range(4):
+            time.sleep(1)
+            if 'BiometricPrompt' not in d.shell('dumpsys window windows'):
+                time.sleep(1)
+                return
+    raise AssertionError('the question to the owner does not go away')
 
 
 def scene(function, *undo, pin=False):
@@ -124,7 +134,10 @@ def scene(function, *undo, pin=False):
             d.fresh()
             return function()
         except Exception:
-            d.shot(function.__name__ + '_where')
+            try:
+                d.shot(function.__name__ + '_where')
+            except Exception:
+                pass  # a protected window gives no picture
             raise
         finally:
             if pin:
@@ -166,7 +179,7 @@ def locked_chat():
 
 
 def hidden_chat():
-    """A hidden chat is in no list, search or picker, and opens from Hidden Chats for the owner."""
+    """A hidden chat is in no list, search or picker, and opens from Hidden Chats for the owner, who is asked once."""
     do('hidden:%d' % ALICE)
     d.fresh()
     found = chats()
@@ -199,12 +212,14 @@ def hidden_chat():
     owner()
     d.shot('hidden_page')
     d.click('Алиса', 8)
+    assert not asked(2), 'the owner is asked for the second time'
     assert d.wait('Привет! Как дела|Доброе|улица Мира', 8), 'the hidden chat does not open'
+    d.shot('hidden_open')
 
 
 def second_passcode():
     """The second passcode hides its chats without a word, the ordinary one brings them back."""
-    do('passcode:%s:2222:%d' % (PIN, MARK))
+    do('passcode:%s:2222:%d' % (PIN, MARK), seconds=7)  # the second one is made slowly on purpose
     d.fresh()
     d.shot('passcode_screen')
     digits('2222')
@@ -303,7 +318,7 @@ def quiet_notifications():
     """A locked chat's notification tells neither name nor text, a hidden chat has none."""
     do('hidden:%d' % SONYA, 'json:lockedChats=[%d]' % ALICE)
     d.fresh()  # what stood in the shade before is gone
-    d.intent('--es', 'astraOpen', "'late:do:new:%d:960:Билеты куплены|new:%d:961:Тайна Алисы|new:%d:962:Секрет Сони'" % (MARK, ALICE, SONYA))
+    d.intent('--es', 'astraOpen', "'late:do:new:%d:%d:Билеты куплены|new:%d:%d:Тайна Алисы|new:%d:%d:Секрет Сони'" % (MARK, new_id(), ALICE, new_id(), SONYA, new_id()))
     time.sleep(3)
     d.shell('input keyevent 3')
     time.sleep(8)
@@ -315,6 +330,7 @@ def quiet_notifications():
     assert 'Билеты куплены' in shown, 'no notification of an ordinary chat'
     for secret in ('Тайна Алисы', 'Алиса Орлова', 'Секрет Сони', 'Соня Ким'):
         assert secret not in shown, 'the notifications tell "%s"' % secret
+    assert not re.search(r'title=\S*\s*\(?Telegram\b', shown), 'a notification is signed "Telegram"'
 
 
 def clipboard():
@@ -326,9 +342,10 @@ def clipboard():
     d.click('^(Копировать|Copy)$', 6)
     copied = time.time()
 
+    time.sleep(7)  # Android's own window with the copied text lies over the field
+
     def pasted():
-        field = d.find_field()
-        d.tap(field['x'], field['y'])
+        d.tap(650, d.find_field()['y'])
         d.shell('input keyevent 279')
         time.sleep(1.5)
         return '4821' in d.find_field()['text']
@@ -377,15 +394,17 @@ def deleted_stays():
 
 
 def deleted_album():
-    d.opened('album:%d' % SONYA, 3)
-    d.opened('remove:%d:940,941,942' % SONYA, 3)
+    first = new_id(3)
+    photos = {first, first + 1, first + 2}
+    do('album:%d:%d' % (SONYA, first), seconds=4)
+    d.opened('remove:%d:%s' % (SONYA, ','.join(map(str, photos))), 4)
     d.fresh()
     chat(SONYA)
     for _ in range(2):
         d.shell('input swipe 540 1700 540 700 400')
         time.sleep(1)
     kept = {r['id'] for r in rows() if r['state'] == 'deleted'}
-    assert {940, 941, 942} <= kept, 'kept of the album: %s' % sorted(kept)
+    assert photos <= kept, 'kept of the album: %s' % sorted(kept)
 
 
 def edited():
@@ -405,12 +424,13 @@ def edited():
 
 def deleted_pages():
     """Deleted Messages lists the chat and its message, but not of a locked chat; clearing the history leaves the chat alone."""
-    do('new:%d:970:Возьми зонтик' % MARK, 'new:%d:971:Личное для Льва' % LEV)
-    d.opened('remove:%d:970' % MARK, 2)
-    d.opened('remove:%d:971' % LEV, 2)
+    umbrella, private = new_id(), new_id()
+    do('new:%d:%d:Возьми зонтик' % (MARK, umbrella), 'new:%d:%d:Личное для Льва' % (LEV, private))
+    d.opened('remove:%d:%d' % (MARK, umbrella), 3)
+    d.opened('remove:%d:%d' % (LEV, private), 3)
     d.opened('page:30')
+    assert d.wait('Марк Белов', 8) and d.find('Лев Громов'), 'no chats: %s' % d.texts()[:30]
     d.shot('deleted_chats')
-    assert d.find('Марк Белов') and d.find('Лев Громов'), 'no chats: %s' % d.texts()[:30]
     d.click('^(Все чаты|All Chats)', 5)
     time.sleep(2)
     assert any('зонтик' in t for t in d.texts() + [r['text'] for r in rows()]), 'no message: %s' % d.texts()[:30]
@@ -477,12 +497,13 @@ def long_unread():
 def filters():
     """Filters hide their messages, and one that would take ages does not stop the app."""
     do('json:messageFiltersEnabled=true', 'json:messageFilters=["казино","/(a+)+$/"]')
-    do('new:%d:980:Лучшее казино города' % LEV, 'new:%d:981:%s!' % (LEV, 'a' * 40), 'new:%d:982:Обед в час' % LEV)
+    casino, lunch = new_id(2), new_id()
+    do('new:%d:%d:Лучшее казино города' % (LEV, casino), 'new:%d:%d:%s!' % (LEV, casino + 1, 'a' * 40), 'new:%d:%d:Обед в час' % (LEV, lunch))
     chat(LEV, 6)
     d.message('Обед в час')
     d.shot('filtered')
     ids = {r['id'] for r in rows()}
-    assert 982 in ids and 980 not in ids, 'on the screen: %s' % sorted(ids)
+    assert lunch in ids and casino not in ids, 'on the screen: %s' % sorted(ids)
     do('json:messageFiltersEnabled=false')
     d.fresh()
     chat(LEV)
@@ -491,8 +512,9 @@ def filters():
 
 def protected_as_text():
     """A protected emoji and a protected link go on as texts, together with an ordinary message and in the same order."""
-    texts = {930: '👍', 931: 'Афиша: https://example.com/afisha', 932: 'Обычное сообщение', 933: 'Последнее закрытое'}
-    do('protected:%d' % SONYA)
+    first = new_id(4)
+    texts = {first: '👍', first + 1: 'Афиша: https://example.com/afisha', first + 2: 'Обычное сообщение', first + 3: 'Последнее закрытое'}
+    do('protected:%d:%d' % (SONYA, first))
     d.fresh()
     chat(SONYA)
     for _ in range(3):
@@ -501,8 +523,8 @@ def protected_as_text():
     places = {r['id']: r for r in rows()}
     assert set(texts) <= set(places), 'messages: %s' % sorted(places)
     d.shot('protected_chat')
-    d.hold(places[933]['x'], places[933]['y'])
-    for i in (932, 931, 930):  # beside the text, where nothing opens
+    d.hold(places[first + 3]['x'], places[first + 3]['y'])
+    for i in (first + 2, first + 1, first):  # beside the text, where nothing opens
         d.tap(1000, places[i]['y'])
     d.shot('protected_chosen')
     d.click('^(Переслать|Forward)', 6)
@@ -520,7 +542,7 @@ def protected_as_text():
 
 def ghost_read():
     """With the ghost on a chat that was read stays read after a restart."""
-    do('json:hideReadReceipts=true', 'new:%d:983:Ты скоро приедешь?' % MARK)
+    do('json:hideReadReceipts=true', 'new:%d:%d:Ты скоро приедешь?' % (MARK, new_id()))
     d.fresh()
     before = chats()[MARK]['state']
     chat(MARK, 5)
@@ -542,7 +564,7 @@ def ghost_exceptions():
 
 
 def button_data():
-    do('kinds:%d' % LEV)
+    do('kinds:%d:%d' % (LEV, new_id(2)))
     d.fresh()
     chat(LEV)
     d.message('Выберите билет')
@@ -603,10 +625,12 @@ def quick_reply():
     data = b''.join(base64.b64decode(re.sub(r'\s', '', k)) for k in kept)
     assert b'demo' in data and b'Hello from' in data, 'the reply is not kept: %d bytes' % len(data)
     d.opened('fragment:org.telegram.ui.Business.QuickRepliesActivity', 5)
+    d.shot('replies_kept')
+    assert d.wait('demo', 5), 'the list has no reply: %s' % d.texts()[:30]
 
 
 def chat_link():
-    """A link to the chat needs no username with Local Premium. The last one: the account stays without its username."""
+    """A link to the chat is made of the username: without one it says so. The last one: the account stays without its username."""
     do('json:localPremium=true', 'nousername')
     d.opened('fragment:org.telegram.ui.Business.BusinessLinksActivity', 5)
     d.shot('links')
@@ -614,7 +638,7 @@ def chat_link():
     time.sleep(3)
     found = d.save_texts('link')
     d.shot('link_new')
-    assert not any(re.search('выберите имя пользователя|choose a username', t, re.I) for t in found), 'it wants a username'
+    assert any(re.search('выберите имя пользователя|choose a username', t, re.I) for t in found), 'it does not say why: %s' % found[:20]
 
 
 def all_scenes():

@@ -236,7 +236,7 @@ public class AstraSettingsActivity extends AstraFragment {
         flag(items, 136, AstraStrings.stripLinkTrackers(), "stripLinkTrackers");
         flag(items, 186, AstraStrings.botWidgets(), "botWidgets");
         flag(items, 137, AstraStrings.clipboardExpire(), "clipboardExpire");
-        flag(items, 138, AstraStrings.t("Не показывать скопированное на экране", "Hide Copied Text on Screen"), "clipboardLocalOnly");
+        flag(items, 138, AstraStrings.t("Не показывать скопированное", "Hide Copied Text"), "clipboardLocalOnly");
         items.add(UItem.asShadow(null));
         button(items, 140, AstraStrings.telegramPrivacy(), "");
         items.add(UItem.asShadow(null));

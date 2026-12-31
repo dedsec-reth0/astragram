@@ -68,6 +68,7 @@ public class AstraHiddenChatsActivity extends AstraPage {
                 } else {
                     arguments.putLong("chat_id", -id);
                 }
+                AstraLock.openFromHidden(currentAccount, id);
                 presentFragment(new ChatActivity(arguments));
             }), () -> AstraUI.confirm(getParentActivity(), AstraStrings.unhideChat(), AstraStrings.unhideChatConfirm(), AstraStrings.unhideChat(), false, () -> {
                 ArrayList<Long> rest = AstraHiddenChats.listed(currentAccount);
@@ -174,13 +175,13 @@ public class AstraHiddenChatsActivity extends AstraPage {
             if (on) {
                 button(AstraStrings.secondPasscodeChange(), this::setUp);
             }
-            footer(AstraStrings.secondPasscodeNote());
+            String rules = "\n\n" + AstraStrings.secondPasscodeRules();
+            footer(AstraStrings.secondPasscodeNote() + (on ? "" : rules));
             if (on) {
                 int count = AstraHiddenChats.secondChats(currentAccount).size();
                 button(AstraStrings.secondPasscodeChats(), count == 0 ? AstraStrings.lockedChatsNone() : "" + count, this::selectChats);
-                footer(AstraStrings.t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too."));
+                footer(AstraStrings.t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too.") + rules);
             }
-            footer(AstraStrings.secondPasscodeRules());
         }
     }
 }

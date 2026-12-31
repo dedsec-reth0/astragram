@@ -104,6 +104,7 @@ public class AstraStudio {
         SharedPreferences.Editor proxy = MessagesController.getGlobalMainSettings().edit();
         proxy.putString("proxy_ip", "127.0.0.1").putInt("proxy_port", 1).putString("proxy_user", "").putString("proxy_pass", "").putString("proxy_secret", "").putBoolean("proxy_enabled", true).commit();
         UserConfig config = UserConfig.getInstance(0);
+        config.loadConfig();
         if (config.isClientActivated()) {
             return;
         }
