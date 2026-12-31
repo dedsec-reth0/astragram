@@ -1485,7 +1485,7 @@ index dbff36f..3008ddb 100644
                  MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitDefault.get()
          );
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-index d667d9c..2fb058b 100644
+index d667d9c..b283726 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 @@ -1719,7 +1719,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
@@ -1558,6 +1558,14 @@ index d667d9c..2fb058b 100644
          int[] params = new int[AnimatedFileInfo.PARAM_NUM_COUNT];
          AnimatedFileNative.getVideoInfo(videoPath, params, videoOffset);
  
+@@ -12335,6 +12348,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+     }
+ 
+     public static class SendMessageParams {
++        public boolean astraReady; // [ASTRA] its caption is as it is to be sent
+         public String message;
+         public String caption;
+         public TLRPC.MessageMedia location;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java b/TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java
 index f0c98d1..f6ad5f8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java
@@ -1571,6 +1579,97 @@ index f0c98d1..f6ad5f8 100644
              archiveHidden = preferences.getBoolean("archiveHidden", false);
              distanceSystemType = preferences.getInt("distanceSystemType", 0);
              keepMedia = preferences.getInt("keep_media", CacheByChatsController.KEEP_MEDIA_ONE_MONTH);
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/TranslateController.java b/TMessagesProj/src/main/java/org/telegram/messenger/TranslateController.java
+index 6e43132..a9a7a89 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/TranslateController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/TranslateController.java
+@@ -94,7 +94,15 @@ public class TranslateController extends BaseController {
+         return isChatTranslateEnabled() && UserConfig.getInstance(currentAccount).isPremium();
+     }
+ 
++    /** [ASTRA] what is being translated in the chat is not waited for: its language changes */
++    public void astraCancel(long dialogId) {
++        cancelTranslations(dialogId);
++    }
++
+     public boolean isFeatureAvailable(long dialogId) {
++        if (org.astragram.AstraTranslate.incoming(dialogId) != null) {
++            return true;
++        }
+         if (!isChatTranslateEnabled()) {
+             return false;
+         }
+@@ -193,7 +201,7 @@ public class TranslateController extends BaseController {
+ 
+     public boolean isDialogTranslatable(long dialogId) {
+         return (
+-            translatableDialogs.contains(dialogId) &&
++            (translatableDialogs.contains(dialogId) || org.astragram.AstraTranslate.incoming(dialogId) != null) &&
+             isFeatureAvailable(dialogId) &&
+             !DialogObject.isEncryptedDialog(dialogId) &&
+             getUserConfig().getClientUserId() != dialogId
+@@ -202,6 +210,9 @@ public class TranslateController extends BaseController {
+     }
+ 
+     public boolean isTranslateDialogHidden(long dialogId) {
++        if (org.astragram.AstraTranslate.incoming(dialogId) != null) {
++            return false;
++        }
+         if (hideTranslateDialogs.contains(dialogId)) {
+             return true;
+         }
+@@ -225,6 +236,9 @@ public class TranslateController extends BaseController {
+     }
+ 
+     public boolean isTranslatingDialog(long dialogId) {
++        if (org.astragram.AstraTranslate.incoming(dialogId) != null) {
++            return true;
++        }
+         return isFeatureAvailable(dialogId) && translatingDialogs.get(dialogId, isChatAutoTranslated(dialogId));
+     }
+ 
+@@ -234,6 +248,9 @@ public class TranslateController extends BaseController {
+ 
+     public boolean toggleTranslatingDialog(long dialogId, boolean value) {
+         boolean currentValue = isTranslatingDialog(dialogId), notified = false;
++        if (!value && org.astragram.AstraTranslate.incoming(dialogId) != null) {
++            org.astragram.AstraTranslate.pickedIncoming(dialogId, null);
++        }
+         if (value && !currentValue) {
+             translatingDialogs.put(dialogId, true);
+             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogTranslate, dialogId, true);
+@@ -354,7 +371,10 @@ public class TranslateController extends BaseController {
+     }
+ 
+     public String getDialogTranslateTo(long dialogId) {
+-        String lang = translateDialogLanguage.get(dialogId);
++        String lang = org.astragram.AstraTranslate.incoming(dialogId);
++        if (lang == null) {
++            lang = translateDialogLanguage.get(dialogId);
++        }
+         if (lang == null) {
+             lang = TranslateAlert2.getToLanguage();
+             if (lang == null || lang.equals(getDialogDetectedLanguage(dialogId))) {
+@@ -373,6 +393,9 @@ public class TranslateController extends BaseController {
+         }
+ 
+         boolean wasTranslating = isTranslatingDialog(dialogId);
++        if (org.astragram.AstraTranslate.incoming(dialogId) != null) {
++            org.astragram.AstraTranslate.pickedIncoming(dialogId, language);
++        }
+ 
+         if (wasTranslating) {
+             AndroidUtilities.runOnUIThread(() -> {
+@@ -436,6 +459,9 @@ public class TranslateController extends BaseController {
+     }
+ 
+     public void setHideTranslateDialog(long dialogId, boolean hide, boolean doNotNotify) {
++        if (hide && org.astragram.AstraTranslate.incoming(dialogId) != null) {
++            org.astragram.AstraTranslate.pickedIncoming(dialogId, null);
++        }
+         TLRPC.TL_messages_togglePeerTranslations req = new TLRPC.TL_messages_togglePeerTranslations();
+         req.peer = getMessagesController().getInputPeer(dialogId);
+         req.disabled = hide;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java b/TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java
 index 3abf799..2046f65 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java
@@ -4358,7 +4457,7 @@ index 46f6f86..fbfa0fd 100644
  
      @Override
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
-index b0057d6..b712a20 100644
+index b0057d6..eb5ab2e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 @@ -729,6 +729,10 @@ public class ChatActivityEnterView extends FrameLayout implements
@@ -4549,7 +4648,71 @@ index b0057d6..b712a20 100644
          final boolean allowConfirmFinal = allowConfirm && !animatorEphemeralMessageVisibility.getValue();
  
          final Runnable send = () -> {
-@@ -13310,6 +13370,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11888,6 +11948,13 @@ public class ChatActivityEnterView extends FrameLayout implements
+             if (checkPremiumAnimatedEmoji(currentAccount, dialog_id, parentFragment, null, message)) {
+                 return;
+             }
++            if (!astraTranslated && astraTranslates(scheduleDate, () -> {
++                astraTranslated = true;
++                sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, payStars, false);
++                astraTranslated = false;
++            })) {
++                return;
++            }
+             if (processSendingText(message, notify, scheduleDate, scheduleRepeatPeriod, payStars)) {
+                 if (delegate.hasForwardingMessages() || (scheduleDate != 0 && !isInScheduleMode()) || isInScheduleMode()) {
+                     if (messageEditText != null) {
+@@ -11947,6 +12014,49 @@ public class ChatActivityEnterView extends FrameLayout implements
+         }
+     }
+ 
++    // [ASTRA] "translate my messages": the text in the field is replaced by its translation, which is then sent
++    private boolean astraTranslated;
++    private android.animation.ObjectAnimator astraTranslating;
++
++    private boolean astraTranslates(int scheduleDate, Runnable send) {
++        if (astraTranslating != null) {
++            return true;
++        }
++        if (scheduleDate != 0 || messageEditText == null || editingMessageObject != null || parentFragment == null || parentFragment.getChatMode() != ChatActivity.MODE_DEFAULT || isStories) {
++            return false;
++        }
++        final long dialog = dialog_id;
++        return org.astragram.AstraTranslate.field(currentAccount, dialog, new org.astragram.AstraTranslate.Field() {
++            @Override
++            public CharSequence text() {
++                return messageEditText == null || dialog_id != dialog || editingMessageObject != null ? null : messageEditText.getTextToUse();
++            }
++
++            @Override
++            public void translating(boolean on) {
++                if (messageEditText == null) {
++                    return;
++                }
++                if (on) {
++                    astraTranslating = android.animation.ObjectAnimator.ofFloat(messageEditText, View.ALPHA, 1f, .35f);
++                    astraTranslating.setDuration(500);
++                    astraTranslating.setRepeatMode(android.animation.ValueAnimator.REVERSE);
++                    astraTranslating.setRepeatCount(android.animation.ValueAnimator.INFINITE);
++                    astraTranslating.start();
++                } else if (astraTranslating != null) {
++                    astraTranslating.cancel();
++                    astraTranslating = null;
++                    messageEditText.setAlpha(1f);
++                }
++            }
++
++            @Override
++            public void replace(TLRPC.TL_textWithEntities text) {
++                setFieldText(applyMessageEntities(text.entities, text.text, messageEditText.getPaint().getFontMetricsInt()), false);
++            }
++        }, send);
++    }
++
+     protected boolean showConfirmAlert(Runnable onConfirmed) {
+         return false;
+     }
+@@ -13310,6 +13420,9 @@ public class ChatActivityEnterView extends FrameLayout implements
          if (dictHold() && recordingAudioVideo) {
              layoutParams.rightMargin = dictCircleMargin(); // [DICT-VOICE] the text stops before the send circle (paused too)
          }
@@ -4559,7 +4722,7 @@ index b0057d6..b712a20 100644
          layoutParams.rightMargin = Math.max(layoutParams.rightMargin, Math.max(0, sendButton.width() - dp(DEFAULT_HEIGHT)));
          if (doneButton != null && doneButton.getVisibility() == VISIBLE) {
              layoutParams.rightMargin = Math.max(layoutParams.rightMargin, Math.max(0, doneButton.width() - dp(DEFAULT_HEIGHT)));
-@@ -14895,7 +14958,37 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -14895,7 +15008,37 @@ public class ChatActivityEnterView extends FrameLayout implements
      }
  
      public ImageView getAttachButton() {
@@ -4598,7 +4761,7 @@ index b0057d6..b712a20 100644
      }
  
      public ImageView getSuggestButton() {
-@@ -15069,7 +15162,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -15069,7 +15212,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              botKeyboardView.updateColors();
          }
          // emojiButton / deleteRichDraftButton / sendOutlineView icon colors are ThemeBind bindings
@@ -4607,7 +4770,7 @@ index b0057d6..b712a20 100644
          if (audioVideoSendButton != null && (!audioVideoColorApplied || audioVideoColor != lastAudioVideoColor)) {
              audioVideoColorApplied = true;
              lastAudioVideoColor = audioVideoColor;
-@@ -15925,6 +16018,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -15925,6 +16068,7 @@ public class ChatActivityEnterView extends FrameLayout implements
              defPeer = delegate.getSendAsPeers().peers.get(0).peer;
          }
          final boolean isVisible = !forceHide && defPeer != null
@@ -4615,7 +4778,7 @@ index b0057d6..b712a20 100644
              && (delegate.getSendAsPeers() == null || delegate.getSendAsPeers().peers.size() > 1)
              && !isEditingMessage() && !isRecordingAudioVideo()
              && (runningAnimationAudio == null || !runningAnimationAudio.isRunning() || vtSendAsBack) // the trash animation plays where the avatar is
-@@ -17009,6 +17103,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -17009,6 +17153,9 @@ public class ChatActivityEnterView extends FrameLayout implements
              }
  
              public void onGifSelected(View view, Object gif, String query, Object parent, boolean notify, int scheduleDate, int scheduleRepeatPeriod, MediaController.PhotoEntry entry, boolean invertMedia) {
@@ -4625,7 +4788,7 @@ index b0057d6..b712a20 100644
                  if (replyingQuote != null && parentFragment != null && replyingQuote.outdated) {
                      parentFragment.showQuoteMessageUpdate();
                      return;
-@@ -17357,6 +17454,9 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -17357,6 +17504,9 @@ public class ChatActivityEnterView extends FrameLayout implements
      @Override
      public void onStickerSelected(TLRPC.Document sticker, String query, Object parent, MessageObject.SendAnimationData sendAnimationData, boolean clearsInputField, boolean notify, int scheduleDate, int scheduleRepeatPeriod) {
          if (isLiveComment) return;
@@ -4635,7 +4798,7 @@ index b0057d6..b712a20 100644
          if (replyingQuote != null && parentFragment != null && replyingQuote.outdated) {
              parentFragment.showQuoteMessageUpdate();
              return;
-@@ -19368,10 +19468,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -19368,10 +19518,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                  ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(10) + (botCommandsMenuButton == null ? 0 : botCommandsMenuButton.getMeasuredWidth());
              }
              if (messageEditText != null) {
@@ -4648,7 +4811,7 @@ index b0057d6..b712a20 100644
              }
          } else if (senderSelectView != null && senderSelectView.getVisibility() == View.VISIBLE) {
              int width = senderSelectView.getLayoutParams().width, height = senderSelectView.getLayoutParams().height;
-@@ -19381,10 +19481,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -19381,10 +19531,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                  ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(7) + width;
              }
              if (messageEditText != null) {
@@ -4661,7 +4824,7 @@ index b0057d6..b712a20 100644
              }
          } else {
              ((MarginLayoutParams) emojiButton.getLayoutParams()).leftMargin = dp(3);
-@@ -19392,10 +19492,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -19392,10 +19542,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                  ((MarginLayoutParams) deleteRichDraftButton.getLayoutParams()).leftMargin = dp(3);
              }
              if (messageEditText != null) {
@@ -4674,7 +4837,7 @@ index b0057d6..b712a20 100644
              }
          }
          updateBotCommandsMenuContainerTopPadding();
-@@ -19749,6 +19849,14 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -19749,6 +19899,14 @@ public class ChatActivityEnterView extends FrameLayout implements
          ) : 0));
      }
  
@@ -4690,19 +4853,21 @@ index b0057d6..b712a20 100644
          final float emojiHidden = dictationButtonsHidden * (1f - dictationEmojiShown); // [DICTATION]
          final float dictScale = emojiHidden > 0f ? lerp(1f, .6f, emojiHidden) : 1f; // ✕ ↔ smiley cross-morph: from 60 %
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
-index 464ba91..780722c 100644
+index 464ba91..4bd7c21 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
-@@ -2706,6 +2706,8 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+@@ -2706,6 +2706,10 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                          showLayout(restrictedLayout = new ChatAttachRestrictedLayout(1, this, getContext(), resourcesProvider));
                      }
                      showLayout(photoLayout);
 +                } else if (num == org.astragram.AstraVideoNote.REQUEST) {
 +                    org.astragram.AstraVideoNote.pick(ChatAttachAlert.this, baseFragment);
++                } else if (num == org.astragram.AstraTranslate.ATTACH) {
++                    org.astragram.AstraTranslate.open(ChatAttachAlert.this, (ChatActivity) baseFragment);
                  } else if (num == LAYOUT_TYPE_MONEY) {
                      if (gramLayout == null && baseFragment instanceof ChatActivity) {
                          final TLRPC.User recipient = ((ChatActivity) baseFragment).getCurrentUser();
-@@ -3417,7 +3419,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+@@ -3417,7 +3421,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                      writeButton.invalidate();
                  }
  
@@ -4711,41 +4876,47 @@ index 464ba91..780722c 100644
                      captionLimitBulletinShown = true;
                      showCaptionLimitBulletin(parentFragment);
                  }
-@@ -8324,6 +8326,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+@@ -8324,6 +8328,8 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
  
          private Context mContext;
          private int galleryButton;
 +        private int astraRoundButton = -1;
++        private int astraTranslateButton = -1;
  
          private int attachBotsStartRow;
          private int attachBotsEndRow;
-@@ -8364,6 +8367,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+@@ -8364,6 +8370,8 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                  return user != null ? org.telegram.messenger.ContactsController.formatName(user.first_name, user.last_name) : "";
              }
              if (position == galleryButton) return getString(R.string.ChatGallery);
 +            if (position == astraRoundButton) return org.astragram.AstraVideoNote.title();
++            if (position == astraTranslateButton) return org.astragram.AstraTranslate.title();
              if (position == moneyButton) return getString(R.string.WalletAttachMoney);
              if (position == documentButton) return getString(R.string.ChatDocument);
              if (position == locationButton) return getString(R.string.ChatLocation);
-@@ -8449,6 +8453,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+@@ -8449,6 +8457,12 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                          attachButton.setTextAndIcon(1, getString(R.string.ChatGallery), GlassTabView.TabAnimation.GALLERY);
                          attachButton.setTag(1);
                          err = !checkPhotoAndCameraPermission(mContext);
 +                    } else if (position == astraRoundButton) {
 +                        attachButton.setTextAndIcon(org.astragram.AstraVideoNote.REQUEST, org.astragram.AstraVideoNote.title(), GlassTabView.TabAnimation.STORIES_SAVED);
 +                        attachButton.setTag(org.astragram.AstraVideoNote.REQUEST);
++                    } else if (position == astraTranslateButton) {
++                        attachButton.setTextAndIcon(org.astragram.AstraTranslate.ATTACH, org.astragram.AstraTranslate.title(), GlassTabView.TabAnimation.ASTRA_TRANSLATE);
++                        attachButton.setTag(org.astragram.AstraTranslate.ATTACH);
                      } else if (position == moneyButton) {
                          attachButton.setTextAndIcon(LAYOUT_TYPE_MONEY, getString(R.string.WalletAttachMoney), GlassTabView.TabAnimation.GRAM);
                          attachButton.setTag(LAYOUT_TYPE_MONEY);
-@@ -8546,6 +8553,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+@@ -8546,6 +8560,8 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
          public void notifyDataSetChanged() {
              buttonsCount = 0;
              galleryButton = -1;
 +            astraRoundButton = -1;
++            astraTranslateButton = -1;
              documentButton = -1;
              moneyButton = -1;
              musicButton = -1;
-@@ -8609,6 +8617,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+@@ -8609,6 +8625,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                  TLRPC.Chat chat = baseFragment instanceof ChatActivity ? ((ChatActivity) baseFragment).getCurrentChat() : null;
                  final boolean paidUser = user != null && ((ChatActivity) baseFragment).getMessagesController().getSendPaidMessagesStars(user.id) > 0;
                  galleryButton = buttonsCount++;
@@ -4755,6 +4926,16 @@ index 464ba91..780722c 100644
                  documentButton = buttonsCount++;
                  if (MessagesController.getInstance(currentAccount).config.walletAvailable.get() && ((ChatActivity) baseFragment).getChatMode() == ChatActivity.MODE_DEFAULT && isMoneyTabRecipient(user)) {
                      moneyButton = buttonsCount++;
+@@ -8621,6 +8640,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+                     richButton = buttonsCount++;
+                 }
+ 
++                if (plainTextEnabled && org.astragram.AstraTranslate.canOpen((ChatActivity) baseFragment)) {
++                    astraTranslateButton = buttonsCount++;
++                }
+                 if (pollsEnabled) {
+                     pollButton = buttonsCount++;
+                 }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
 index 969ef6d..0e30cf4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
@@ -5606,7 +5787,7 @@ index 195416b..9712053 100644
          blurredBackgroundDrawable.setBounds(tmpRect);
          if (drawInputBackground)
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
-index e252496..92f7051 100644
+index e252496..e30db1a 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
 @@ -154,7 +154,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
@@ -5672,6 +5853,14 @@ index e252496..92f7051 100644
          tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
          tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
          tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
+@@ -636,6 +647,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+         REPLIES(R.raw.tab_reply, R.raw.tab_reply_reverse),
+         WALLET(R.raw.tab_wallet, R.raw.tab_wallet_reverse),
+         LINK(TabAnimationType.STATIC, R.drawable.tabs_link_24),
++        ASTRA_TRANSLATE(TabAnimationType.STATIC, R.drawable.msg_translate),
+         ARTICLE(R.raw.tab_article, R.raw.tab_article_reverse),
+         GRAM(R.raw.gram, R.raw.gram_reverse),
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java
 index c973e29..e2813fb 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java

@@ -41,6 +41,9 @@ public class AstraSend {
         if (template) {
             return true;
         }
+        if (AstraTranslate.hold(account, message)) {
+            return false;
+        }
         if (message.message != null && !message.message.isEmpty()) {
             if (!prepareText(account, message, false)) {
                 return false;
@@ -102,7 +105,7 @@ public class AstraSend {
     }
 
     /** ";name" is the text the user saved under that name. */
-    private static String template(String text) {
+    static String template(String text) {
         if (text.length() < 2 || text.charAt(0) != ';' || AstraConfig.messageTemplates.isEmpty()) {
             return text;
         }

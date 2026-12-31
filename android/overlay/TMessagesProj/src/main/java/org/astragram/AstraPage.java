@@ -96,6 +96,12 @@ public abstract class AstraPage extends AstraFragment {
         return item;
     }
 
+    protected UItem radio(CharSequence title, CharSequence value, boolean chosen, Runnable tap) {
+        UItem item = UItem.asRadio(id(title, tap), title, value).setChecked(chosen);
+        items.add(item);
+        return item;
+    }
+
     protected void flag(CharSequence title, String setting) {
         check(title, AstraConfig.getBool(setting), () -> AstraConfig.toggle(setting));
     }

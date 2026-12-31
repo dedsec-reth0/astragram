@@ -229,6 +229,7 @@ public class AstraCopy {
             request.payStars = payStars;
             request.monoForumPeer = monoForumPeer;
             request.suggestionParams = suggestion;
+            request.astraReady = true;
             helper.sendMessage(request);
         }
         if (failed > 0) {
