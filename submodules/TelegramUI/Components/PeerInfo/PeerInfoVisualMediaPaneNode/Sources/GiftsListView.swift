@@ -729,11 +729,11 @@ final class GiftsListView: UIView {
                                             self?.profileGifts.loadMore()
                                         },
                                         profileGiftsContext: self.profileGifts,
-                                        updateSavedToProfile: { [weak self] reference, added in
+                                        updateSavedToProfile: { [weak self] reference, added, completion in
                                             guard let self else {
                                                 return
                                             }
-                                            self.profileGifts.updateStarGiftAddedToProfile(reference: reference, added: added)
+                                            self.profileGifts.updateStarGiftAddedToProfile(reference: reference, added: added, completion: completion)
                                         },
                                         convertToStars: { [weak self] reference in
                                             guard let self else {

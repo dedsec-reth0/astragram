@@ -1127,24 +1127,14 @@ private final class GiftViewSheetContent: CombinedComponent {
                 return
             }
             
-            var isOnchain = false
+            let isOnchain: Bool
             if case let .unique(gift) = arguments.gift, self.onchainProfileDisplayState(gift) != nil {
                 isOnchain = true
-                let profileGiftsContext = controller.profileGiftsContext
-                let _ = (self.context.engine.payments.displayStarGift(peerId: added ? self.context.account.peerId : nil, slug: gift.slug)
-                |> deliverOnMainQueue).startStandalone(completed: {
-                    profileGiftsContext?.reload()
-                })
             } else {
-                guard let reference = arguments.reference else {
+                guard arguments.reference != nil else {
                     return
                 }
-                if let updateSavedToProfile = controller.updateSavedToProfile {
-                    updateSavedToProfile(reference, added)
-                } else {
-                    let _ = (self.context.engine.payments.updateStarGiftAddedToProfile(reference: reference, added: added)
-                    |> deliverOnMainQueue).startStandalone()
-                }
+                isOnchain = false
             }
             
             var animationFile: TelegramMediaFile?
@@ -1164,18 +1154,25 @@ private final class GiftViewSheetContent: CombinedComponent {
             
             let giftsPeerId: EnginePeer.Id?
             let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-            let text: String
+            let successText: String
             
             if case let .peer(peerId, _) = arguments.reference, peerId.namespace == Namespaces.Peer.CloudChannel {
                 giftsPeerId = peerId
-                text = added ? presentationData.strings.Gift_Displayed_ChannelText : presentationData.strings.Gift_Hidden_ChannelText
+                successText = added ? presentationData.strings.Gift_Displayed_ChannelText : presentationData.strings.Gift_Hidden_ChannelText
             } else {
                 giftsPeerId = context.account.peerId
-                text = added ? presentationData.strings.Gift_Displayed_NewText : presentationData.strings.Gift_Hidden_NewText
+                successText = added ? presentationData.strings.Gift_Displayed_NewText : presentationData.strings.Gift_Hidden_NewText
             }
             
-            if let navigationController = controller.navigationController as? NavigationController {
-                Queue.mainQueue().after(0.5) { [navigationController] in
+            let failureText = added ? AstraStrings(presentationData.strings).giftNotShown : AstraStrings(presentationData.strings).giftNotHidden
+            let navigationController = controller.navigationController as? NavigationController
+            let startTime = CACurrentMediaTime()
+            // The toast waits for the server: it can refuse, for one when the gift was deleted.
+            let presentResult: (Bool) -> Void = { success in
+                guard let navigationController else {
+                    return
+                }
+                Queue.mainQueue().after(max(0.0, 0.5 - (CACurrentMediaTime() - startTime))) { [navigationController] in
                     if let lastController = navigationController.viewControllers.last as? ViewController, let animationFile {
                         let resultController = UndoOverlayController(
                             presentationData: presentationData,
@@ -1184,9 +1181,9 @@ private final class GiftViewSheetContent: CombinedComponent {
                                 file: animationFile,
                                 loop: false,
                                 title: nil,
-                                text: text,
+                                text: success ? successText : failureText,
                                 // A gift on the wallet is gone from the profile once hidden: there is nothing to view.
-                                undoText: isOnchain && !added ? nil : presentationData.strings.Gift_Displayed_View,
+                                undoText: !success || (isOnchain && !added) ? nil : presentationData.strings.Gift_Displayed_View,
                                 customAction: nil
                             ),
                             elevatedLayout: !(lastController is ChatController) && !(lastController is PeerInfoScreen),
@@ -1212,6 +1209,30 @@ private final class GiftViewSheetContent: CombinedComponent {
                         )
                         lastController.present(resultController, in: .current)
                     }
+                }
+            }
+            
+            if case let .unique(gift) = arguments.gift, isOnchain {
+                let profileGiftsContext = controller.profileGiftsContext
+                let _ = (self.context.engine.payments.displayStarGift(peerId: added ? self.context.account.peerId : nil, slug: gift.slug)
+                |> deliverOnMainQueue).startStandalone(error: { _ in
+                    presentResult(false)
+                }, completed: {
+                    profileGiftsContext?.reload()
+                    presentResult(true)
+                })
+            } else if let reference = arguments.reference {
+                if let updateSavedToProfile = controller.updateSavedToProfile {
+                    updateSavedToProfile(reference, added, { success in
+                        Queue.mainQueue().async {
+                            presentResult(success)
+                        }
+                    })
+                } else {
+                    let _ = (self.context.engine.payments.updateStarGiftAddedToProfile(reference: reference, added: added)
+                    |> deliverOnMainQueue).startStandalone(next: { success in
+                        presentResult(success)
+                    })
                 }
             }
         }
@@ -7797,7 +7818,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     fileprivate let balanceOverlay = ComponentView<Empty>()
     
     fileprivate let profileGiftsContext: ProfileGiftsContext?
-    fileprivate let updateSavedToProfile: ((StarGiftReference, Bool) -> Void)?
+    fileprivate let updateSavedToProfile: ((StarGiftReference, Bool, @escaping (Bool) -> Void) -> Void)?
     fileprivate let convertToStars: ((StarGiftReference) -> Void)?
     fileprivate let deleteGift: ((StarGiftReference) -> Void)?
     fileprivate var actionsAfterDismiss: [() -> Void] = []
@@ -7843,7 +7864,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         loadMoreSubjects: (() -> Void)? = nil,
         forceDark: Bool = false,
         profileGiftsContext: ProfileGiftsContext? = nil,
-        updateSavedToProfile: ((StarGiftReference, Bool) -> Void)? = nil,
+        updateSavedToProfile: ((StarGiftReference, Bool, @escaping (Bool) -> Void) -> Void)? = nil,
         convertToStars: ((StarGiftReference) -> Void)? = nil,
         deleteGift: ((StarGiftReference) -> Void)? = nil,
         dropOriginalDetails: ((StarGiftReference) -> Signal<Never, DropStarGiftOriginalDetailsError>)? = nil,

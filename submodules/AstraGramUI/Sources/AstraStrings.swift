@@ -359,6 +359,8 @@ public struct AstraStrings {
     public var springPresses: String { t("Пружинящие нажатия", "Springy Presses") }
     public var showOwnVisualMarks: String { t("Пометка ✎ на своих визуальных значениях", "✎ Mark on My Visual Values") }
     public var showOthersVisualMarks: String { t("Пометка AstraGram ✎ у других людей", "AstraGram ✎ Mark on Other People") }
+    public var giftNotShown: String { t("Не получилось показать подарок", "Couldn't show the gift") }
+    public var giftNotHidden: String { t("Не получилось скрыть подарок", "Couldn't hide the gift") }
     public var visualGiftNote: String { t("Подарок AstraGram ✎", "An AstraGram gift ✎") }
     public var showAstraGiftRibbon: String { t("Надпись AstraGram на подарках", "AstraGram Label on Gifts") }
     public var doubleTapAction: String { t("Двойной тап по сообщению", "Double Tap on a Message") }

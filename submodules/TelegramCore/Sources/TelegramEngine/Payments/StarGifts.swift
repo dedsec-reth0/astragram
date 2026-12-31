@@ -1654,9 +1654,8 @@ private func requestStarGiftAddedToProfile(account: Account, reference: StarGift
     }
 }
 
-func _internal_updateStarGiftAddedToProfile(account: Account, reference: StarGiftReference, added: Bool) -> Signal<Never, NoError> {
+func _internal_updateStarGiftAddedToProfile(account: Account, reference: StarGiftReference, added: Bool) -> Signal<Bool, NoError> {
     return requestStarGiftAddedToProfile(account: account, reference: reference, added: added)
-    |> ignoreValues
 }
 
 func _internal_acceptOnchainStarGift(account: Account, messageId: MessageId) -> Signal<Bool, NoError> {
@@ -2433,9 +2432,16 @@ private final class ProfileGiftsContextImpl {
         }))
     }
     
-    func updateStarGiftAddedToProfile(reference: StarGiftReference, added: Bool) {
+    func updateStarGiftAddedToProfile(reference: StarGiftReference, added: Bool, completion: ((Bool) -> Void)?) {
         self.actionDisposable.set(
-            _internal_updateStarGiftAddedToProfile(account: self.account, reference: reference, added: added).startStrict()
+            (_internal_updateStarGiftAddedToProfile(account: self.account, reference: reference, added: added)
+            |> deliverOn(self.queue)).startStrict(next: { [weak self] success in
+                if !success {
+                    // The change below was shown before the server refused it: take the server's list again.
+                    self?.reload()
+                }
+                completion?(success)
+            })
         )
         
         if let index = self.gifts.firstIndex(where: { $0.reference == reference }) {
@@ -2546,6 +2552,7 @@ private final class ProfileGiftsContextImpl {
         var signal = _internal_updateStarGiftsPinnedToTop(account: self.account, peerId: self.peerId, references: effectiveReferences)
         if saveToProfile {
             signal = _internal_updateStarGiftAddedToProfile(account: self.account, reference: reference, added: true)
+            |> ignoreValues
             |> then(signal)
         }
         self.actionDisposable.set(
@@ -2566,7 +2573,7 @@ private final class ProfileGiftsContextImpl {
             }
         }.map { gift in
             if !gift.savedToProfile, let reference = gift.reference {
-                saveSignals.append(_internal_updateStarGiftAddedToProfile(account: self.account, reference: reference, added: true))
+                saveSignals.append(_internal_updateStarGiftAddedToProfile(account: self.account, reference: reference, added: true) |> ignoreValues)
             }
             return gift.withPinnedToTop(true).withSavedToProfile(true)
         }
@@ -3487,9 +3494,10 @@ public final class ProfileGiftsContext {
         }
     }
     
-    public func updateStarGiftAddedToProfile(reference: StarGiftReference, added: Bool) {
+    /// `completion` gets whether the server accepted the change, on an arbitrary queue.
+    public func updateStarGiftAddedToProfile(reference: StarGiftReference, added: Bool, completion: ((Bool) -> Void)? = nil) {
         self.impl.with { impl in
-            impl.updateStarGiftAddedToProfile(reference: reference, added: added)
+            impl.updateStarGiftAddedToProfile(reference: reference, added: added, completion: completion)
         }
     }
     

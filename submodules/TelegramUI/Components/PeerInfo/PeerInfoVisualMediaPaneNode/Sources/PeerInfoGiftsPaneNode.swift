@@ -1538,39 +1538,47 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
                     }
                     if let reference = gift.reference {
                         let added = !gift.savedToProfile
-                        profileGifts.updateStarGiftAddedToProfile(reference: reference, added: added)
+                        profileGifts.updateStarGiftAddedToProfile(reference: reference, added: added, completion: { [weak self] success in
+                            Queue.mainQueue().async {
+                                guard let self else {
+                                    return
+                                }
+                                var animationFile: TelegramMediaFile?
+                                switch gift.gift {
+                                case let .generic(gift):
+                                    animationFile = gift.file
+                                case let .unique(gift):
+                                    for attribute in gift.attributes {
+                                        if case let .model(_, file, _, _) = attribute {
+                                            animationFile = file
+                                            break
+                                        }
+                                    }
+                                }
+                                                
+                                let text: String
+                                if !success {
+                                    let strings = AstraStrings(presentationData.strings)
+                                    text = added ? strings.giftNotShown : strings.giftNotHidden
+                                } else if self.peerId.namespace == Namespaces.Peer.CloudChannel {
+                                    text = added ? presentationData.strings.Gift_Displayed_ChannelText : presentationData.strings.Gift_Hidden_ChannelText
+                                } else {
+                                    text = added ? presentationData.strings.Gift_Displayed_NewText : presentationData.strings.Gift_Hidden_NewText
+                                }
                         
-                        var animationFile: TelegramMediaFile?
-                        switch gift.gift {
-                        case let .generic(gift):
-                            animationFile = gift.file
-                        case let .unique(gift):
-                            for attribute in gift.attributes {
-                                if case let .model(_, file, _, _) = attribute {
-                                    animationFile = file
-                                    break
+                                if let animationFile {
+                                    let resultController = UndoOverlayController(
+                                        presentationData: presentationData,
+                                        content: .sticker(context: self.context, file: animationFile, loop: false, title: nil, text: text, undoText: nil, customAction: nil),
+                                        elevatedLayout: true,
+                                        action: { _ in
+                                            return true
+                                        }
+                                    )
+                                    self.parentController?.present(resultController, in: .window(.root))
                                 }
                             }
-                        }
-                                                
-                        let text: String
-                        if self.peerId.namespace == Namespaces.Peer.CloudChannel {
-                            text = added ? presentationData.strings.Gift_Displayed_ChannelText : presentationData.strings.Gift_Hidden_ChannelText
-                        } else {
-                            text = added ? presentationData.strings.Gift_Displayed_NewText : presentationData.strings.Gift_Hidden_NewText
-                        }
-                        
-                        if let animationFile {
-                            let resultController = UndoOverlayController(
-                                presentationData: presentationData,
-                                content: .sticker(context: context, file: animationFile, loop: false, title: nil, text: text, undoText: nil, customAction: nil),
-                                elevatedLayout: true,
-                                action: { _ in
-                                    return true
-                                }
-                            )
-                            self.parentController?.present(resultController, in: .window(.root))
-                        }
+                        })
                     }
                 })
             })))

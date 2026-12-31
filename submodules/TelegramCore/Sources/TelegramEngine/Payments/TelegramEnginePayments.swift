@@ -180,7 +180,7 @@ public extension TelegramEngine {
             return _internal_deleteStarGift(account: self.account, reference: reference)
         }
         
-        public func updateStarGiftAddedToProfile(reference: StarGiftReference, added: Bool) -> Signal<Never, NoError> {
+        public func updateStarGiftAddedToProfile(reference: StarGiftReference, added: Bool) -> Signal<Bool, NoError> {
             return _internal_updateStarGiftAddedToProfile(account: self.account, reference: reference, added: added)
         }
         

@@ -2572,11 +2572,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                             context: self.context,
                             subject: .profileGift(self.peerId, gift),
                             profileGiftsContext: profileGifts,
-                            updateSavedToProfile: { [weak profileGifts] reference, added in
+                            updateSavedToProfile: { [weak profileGifts] reference, added, completion in
                                 guard let profileGifts else {
                                     return
                                 }
-                                profileGifts.updateStarGiftAddedToProfile(reference: reference, added: added)
+                                profileGifts.updateStarGiftAddedToProfile(reference: reference, added: added, completion: completion)
                             },
                             convertToStars: { [weak profileGifts] reference in
                                 guard let profileGifts else {

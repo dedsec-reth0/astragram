@@ -204,8 +204,8 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
                     context: context,
                     subject: .profileGift(peerId, gift),
                     profileGiftsContext: profileGifts,
-                    updateSavedToProfile: { [weak profileGifts] reference, added in
-                        profileGifts?.updateStarGiftAddedToProfile(reference: reference, added: added)
+                    updateSavedToProfile: { [weak profileGifts] reference, added, completion in
+                        profileGifts?.updateStarGiftAddedToProfile(reference: reference, added: added, completion: completion)
                     },
                     convertToStars: { [weak profileGifts] reference in
                         profileGifts?.convertStarGift(reference: reference)
