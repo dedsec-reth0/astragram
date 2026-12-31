@@ -312,6 +312,25 @@ public struct AstraStrings {
     public var keywordAlerts: String { t("Уведомления по словам", "Keyword Alerts") }
     public var keywordPlaceholder: String { t("слово или фраза", "word or phrase") }
     public var keywordAlertsFooter: String { t("Сообщения с этими словами уведомляют, даже если чат без звука (работает вместе с «Уведомления без push»).", "Messages with these words notify even when the chat is muted (works with Notifications without push).") }
+    public var transferSend: String { t("Перенести на другое устройство", "Transfer to Another Device") }
+    public var transferSendText: String { t("Файл с настройками AstraGram, плагинами, своим номером, балансами и другими своими значениями профиля будет отправлен в ваше «Избранное» в Telegram. Сервер AstraGram его не получит.", "A file with your AstraGram settings, plugins, your own number, balances and the other values you set for your profile goes to your Saved Messages in Telegram. AstraGram's server does not get it.") }
+    public var transferSendAction: String { t("Отправить", "Send") }
+    public var transferCaption: String { t("Настройки и профиль AstraGram с iPhone. Откройте AstraGram на другом устройстве, и оно предложит их забрать.", "AstraGram settings and profile from iPhone. Open AstraGram on the other device and it offers to take them.") }
+    public var transferSent: String { t("Файл в «Избранном». Откройте AstraGram на другом устройстве.", "The file is in Saved Messages. Open AstraGram on your other device.") }
+    public var transferSendFailed: String { t("Не получилось отправить файл", "Couldn't send the file") }
+    public var transferTooLarge: String { t("Файл слишком большой: удалите ненужные плагины и попробуйте ещё раз", "The file is too large: delete plugins you don't need and try again") }
+    public var transferTakeRow: String { t("Забрать с другого устройства", "Get from Another Device") }
+    public var transferLooking: String { t("Ищем файл в «Избранном»…", "Looking in Saved Messages…") }
+    public var transferNone: String { t("В «Избранном» нет файла переноса. Отправьте его с другого устройства и проверьте интернет.", "There is no transfer file in Saved Messages. Send it from your other device and check the connection.") }
+    public var transferFailed: String { t("Не получилось прочитать файл переноса", "Couldn't read the transfer file") }
+    public var transferOwn: String { t("Последний файл переноса отправлен с этого же устройства", "The newest transfer file was sent from this device") }
+    public var transferOfferTitle: String { t("Настройки AstraGram", "AstraGram Settings") }
+    public func transferOfferText(device: String, date: String) -> String {
+        return t("На другом устройстве (\(device), \(date)) вы сохранили настройки и профиль AstraGram. Перенести их сюда? Свои значения и настройки на этом устройстве заменятся.", "You saved AstraGram settings and your profile on another device (\(device), \(date)). Transfer them here? Your own values and settings on this device will be replaced.")
+    }
+    public var transferTake: String { t("Перенести", "Transfer") }
+    public var transferNotNow: String { t("Не сейчас", "Not Now") }
+    public var transferDone: String { t("Перенесено", "Transferred") }
     public var backupExport: String { t("Экспорт настроек AstraGram", "Export AstraGram Settings") }
     public var backupImport: String { t("Импорт настроек AstraGram", "Import AstraGram Settings") }
     public var backupDone: String { t("Настройки восстановлены", "Settings restored") }

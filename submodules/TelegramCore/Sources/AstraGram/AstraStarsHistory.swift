@@ -58,7 +58,7 @@ public struct AstraStarsOperation: Codable, Equatable {
 /// AstraGram: what the AstraGram Stars (`AstraOwnProfileValues.stars`) were spent on. It is kept apart from Telegram's own
 /// list of Star transactions, on this device only, and holds only what really happened in AstraGram.
 public enum AstraStarsHistory {
-    private static let maxOperations = 200
+    static let maxOperations = 200
     private static let cached = Atomic<[PeerId: [AstraStarsOperation]]>(value: [:])
 
     private static func key(_ accountPeerId: PeerId) -> String {
@@ -140,6 +140,11 @@ public enum AstraStarsHistory {
     /// The user typed a new balance.
     public static func noteBalance(from previous: Int64, to balance: Int64, date: Int32, accountPeerId: PeerId) {
         AstraStarsHistory.note(AstraStarsOperation(kind: balance > previous ? .topUp : .reduced, amount: abs(balance - previous), date: date), accountPeerId: accountPeerId)
+    }
+
+    /// The history from another device of the user (`AstraDeviceTransfer`) in place of this one's.
+    static func replace(_ operations: [AstraStarsOperation], accountPeerId: PeerId) {
+        AstraStarsHistory.store(Array(operations.prefix(AstraStarsHistory.maxOperations)), accountPeerId: accountPeerId)
     }
 
     /// The user took every made-up value off.
