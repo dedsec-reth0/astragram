@@ -665,7 +665,7 @@ public class AstraStudio {
                 sheet.show();
                 AndroidUtilities.runOnUIThread(() -> {
                     sheet.openOwnCrafting();
-                    for (int i = 1; i < Integer.parseInt(what.substring(6)); i++) {
+                    for (int i = 1; i < Integer.parseInt(what.substring(6)) && i < gifts.size(); i++) {
                         sheet.addToCraft(gifts.get(i).gift);
                     }
                 }, 1000);

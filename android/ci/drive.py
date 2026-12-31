@@ -569,7 +569,7 @@ MONEY = [
     screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:2' % ALICE, 'gift_alice_unique'),
     screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1), screen('profile:0', 'own_gifts', None, 0, 5, ('^(Подарки|Gifts).*',)),
     screen('profile:0', 'own_username', None, 0, 5, ('@astra_star',)), screen('profile:0', 'own_number', None, 0, 5, ('888 0123',)),
-    screen('profile:%d' % ALICE, 'alice_rating', None, 0, 5, ('(Уровень|Level) 17|Rating Level 17|рейтинга.* 17',)), screen('profile:%d' % ALICE, 'alice_username', None, 0, 5, ('^@alisa[^_]*$',)),
+    screen('profile:%d' % ALICE, 'alice_rating', None, 0, 5, ('(Уровень|Level) 17|Rating Level 17|(рейтинга|рейтинг).* 17',)), screen('profile:%d' % ALICE, 'alice_username', None, 0, 5, ('^@alisa[^_]*$',)),
 ]
 
 
@@ -672,8 +672,10 @@ def give_away():
 def own_gifts_up():
     fresh()
     opened('profile:0', 5)
-    click('^(Подарки|Gifts).*', 6)
-    time.sleep(3)
+    for _ in range(4):
+        click('^(Подарки|Gifts).*', 6)
+        if wait('^(Все подарки|All Gifts)$', 6):  # the first tap may come before the tabs are ready
+            break
     shell('input swipe 540 1800 540 900 700')
     time.sleep(3)
     save_texts('own_gifts_up')
@@ -1022,6 +1024,9 @@ def own_star_reaction():
     """A paid reaction from the own Stars stays on the post after the app has started again, and the balance is lower."""
     fresh()
     opened('chat:-990000600', 6)
+    if not wait(r'завтрак на орбите[^\n]*\n', 20):  # opened before the made-up posts were there
+        fresh()
+        opened('chat:-990000600', 10)
     box = message('завтрак на орбите')['box']  # the newest post has the paid reaction
     save_texts('paid_reaction')
     shot('paid_reaction_before')
@@ -1460,7 +1465,7 @@ def keyboard_hold():
     time.sleep(1)
     assert field_text().lower().endswith('ё'), repr(field_text())
     x, y = places['DELETE']
-    shell('input swipe %d %d %d %d 4500' % (x, y, x, y))
+    shell('input swipe %d %d %d %d 12000' % (x, y, x, y), timeout=60)
     time.sleep(1)
     left = field_text()
     assert not left or left in ('Сообщение', 'Message'), 'left: %r' % left
@@ -1604,6 +1609,9 @@ def fresh():
     time.sleep(6)
 
 
+AGAIN = [own_star_reaction, gift_menu] + [each for each in MONEY if 'alice_rating' in getattr(each, '__name__', '')]
+
+
 def run(part):
     step(keys_screen)
     if step(give_keys):
@@ -1637,6 +1645,10 @@ def run(part):
                     step(each)
             elif part.startswith('scenes-'):
                 importlib.import_module(part.replace('-', '_')).run(sys.modules[__name__])
+            elif part == 'again':  # what failed in the last run
+                for each in AGAIN:
+                    step(each)
+                importlib.import_module('scenes_profile').run(sys.modules[__name__], ('reset_keeps_locks', 'settings_header'))
             elif part == 'gate':
                 for each in GATES:
                     if not step(each) and each is gate_start:

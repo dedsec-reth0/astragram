@@ -319,7 +319,7 @@ def reset_keeps_locks():
     until(lambda: setting('lockedChats') == [LEV] and setting('showMessageSeconds') is True, 'not set up')
     d.opened('page:88', 4)
     d.shot('settings_reset_question')
-    d.click('^(Сбросить|Reset)$')
+    d.click('^(Сбросить|Сброс|Reset)$')
     until(lambda: setting('showMessageSeconds') is False, 'nothing was reset')
     assert setting('lockedChats') == [LEV], 'the reset unlocked a chat'
 
@@ -377,7 +377,7 @@ def settings_header():
     name = d.find('^Тест', found)
     assert name, 'no name: %s' % text[:400]
     for _ in range(3):
-        d.shell(' & '.join(['input tap %d %d' % (name['x'], name['y'])] * 3) + ' & wait')
+        d.shell('; '.join(['input tap %d %d' % (name['x'], name['y'])] * 3))
         if d.wait('^(Свои значения|Your Own Values)$', 5):
             break
     else:
@@ -693,14 +693,14 @@ SCENES = [transfer_round_trip, transfer_hides, transfer_bad_values, transfer_wro
 LIMIT = 30 * 60  # seconds; what is left after them is reported as not run
 
 
-def run(drive):
+def run(drive, only=None):
     global d
     d = drive
     if not d.step(keep):
         return
     end = time.time() + LIMIT
     try:
-        for i, each in enumerate(SCENES):
+        for i, each in enumerate(each for each in SCENES if not only or each.__name__ in only):
             if time.time() > end:
                 left = [scene.__name__ for scene in SCENES[i:]]
 
