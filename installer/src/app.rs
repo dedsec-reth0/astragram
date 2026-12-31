@@ -208,7 +208,7 @@ fn open_link(app: AppHandle, name: String) -> Result<()> {
         "itunes" => "https://apple.co/ms",
         "unlock" => "https://iforgot.apple.com/",
         "channel" => "https://t.me/astragram_news",
-        "code" => "https://github.com/dedsec-reth0/astragram/tree/claude/desktop-installer/installer",
+        "code" => "https://github.com/dedsec-reth0/astragram/tree/master/installer",
         "privacy" => "https://dedsec-reth0.github.io/astragram/privacy/",
         _ => return Err(AppError::new("other", "unknown link")),
     };

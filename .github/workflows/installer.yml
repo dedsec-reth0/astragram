@@ -133,9 +133,11 @@ jobs:
           cd files
           # Fails here, before anything is published, if neither Mac came.
           mv "$(ls AstraGram-Installer-mac-*/*.dmg | head -1)" "AstraGram-Installer-$version-mac.dmg"
-          mv AstraGram-Installer-windows/*.exe "AstraGram-Installer-$version-windows.exe"
+          mv AstraGram-Installer-windows/*.exe "AstraGram-Installer-$version-windows-beta.exe"
           sha256sum AstraGram-Installer-*.dmg AstraGram-Installer-*.exe | tee SHA256SUMS.txt
           {
+            cat ../installer/RELEASE.md
+            echo
             echo "Built by GitHub from commit $GITHUB_SHA: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
             echo "To check a file: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`"
@@ -143,6 +145,6 @@ jobs:
             cat SHA256SUMS.txt
             echo '```'
           } > notes.md
-          # Not "latest": that is the newest AstraGram for the iPhone.
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --title "AstraGram Installer $version" --notes-file notes.md \
+          # Never "latest": the site and the app take the newest AstraGram for the iPhone from there.
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "AstraGram Installer $version (Mac, Windows beta)" --notes-file notes.md \
             AstraGram-Installer-*.dmg AstraGram-Installer-*.exe SHA256SUMS.txt

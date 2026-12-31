@@ -23,10 +23,10 @@ if Apple answers -20970 to that. The tests of the change run with
 The page speaks the site's languages, one file each in `ui/text/`. A new one also goes into `ui/index.html`, `src/words.rs`
 and the `nsis` languages of `tauri.conf.json`. The privacy policy is in the same files: change it with whatever the program
 stores or sends. `ui/license.txt` is a copy of `LICENSE`; `licenses.py` writes `ui/licenses.txt` after a change of libraries.
-The "Source code" link in `src/app.rs` names this branch: point it at `master` once this is merged.
 
 The files people get are built only by GitHub (`.github/workflows/installer.yml`), never on somebody's computer, and GitHub
-signs where each came from. A tag `installer-VERSION` publishes them.
+signs where each came from. A tag `installer-VERSION` publishes them
+with the text of `RELEASE.md`. The tagged commit must not say "[skip ci]", or nothing runs.
 
 `cargo test` runs the tests, `cargo tauri build` makes the `.dmg` or the `.exe` (for Mac add
 `--target universal-apple-darwin`). The page in `ui/` has no build step. On
