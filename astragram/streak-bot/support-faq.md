@@ -203,7 +203,6 @@ AltStore: по его словам, исправлено 30 декабря в Al
 
 ## Есть ли AstraGram для Android, Windows или Mac?
 Слова: android андроид андройд самсунг samsung xiaomi сяоми apk апк windows виндовс mac мак компьютер ноутбук пк айпад ipad
-Боту: полный вход по коду на Android мы сами ещё не проверили, не обещай, что он точно сработает.
 Да, AstraGram есть для Android 6 и новее 🎉 Скачайте APK: https://dedsec-reth0.github.io/astragram/install/#android, откройте его и разрешите установку. Обычный Telegram удалять не нужно. Версия новая: если войти не получится, напишите сюда модель телефона и версию Android.
 Версии для Windows нет. На Mac с Apple Silicon (M1 и новее) он ставится через PlayCover (https://playcover.io): Settings → IPA Sources → + → https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json
 
