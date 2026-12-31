@@ -263,9 +263,11 @@ public class AstraSettingsActivity extends AstraFragment {
         items.add(UItem.asHeader(AstraStrings.lookHeader()));
         flag(items, 223, AstraStrings.iosLook(), "iosLook");
         flag(items, 111, AstraStrings.monochrome(), "monochrome");
+        flag(items, 112, AstraStrings.roundProfileButtons(), "roundProfileButtons");
         flag(items, 113, AstraStrings.profileMusicCapsule(), "musicCapsule");
         flag(items, 114, AstraStrings.contactsTab(), "contactsTab");
         flag(items, 115, AstraStrings.callsTab(), "callsTab");
+        flag(items, 120, AstraStrings.springPresses(), "springPresses");
         AstraScreens.fillLook(items);
         flag(items, 213, AstraStrings.showOwnVisualMarks(), "showOwnVisualMarks");
         flag(items, 214, AstraStrings.showOthersVisualMarks(), "showOthersVisualMarks");

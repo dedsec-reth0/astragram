@@ -85,6 +85,12 @@ public class AstraKeptMedia {
         }
     }
 
+    /** Whether a copy of the message's file is kept apart from the cache. */
+    static boolean has(int account, TLRPC.Message message) {
+        File file = FileLoader.getInstance(account).getPathToMessage(message, false);
+        return file != null && !file.getName().isEmpty() && (new File(directory(), file.getName()).exists() || new File(directory(), file.getName() + ".enc").exists());
+    }
+
     private static void copy(File from, File to) {
         if (to.exists()) {
             return;

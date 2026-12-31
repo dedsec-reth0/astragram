@@ -24,7 +24,7 @@ public class AstraMedia {
     }
 
     /** The message's file, a readable copy when Telegram keeps it encrypted (view-once media); null when missing. */
-    private static File local(MessageObject message) {
+    static File local(MessageObject message) {
         String attach = message.messageOwner.attachPath;
         if (attach != null && !attach.isEmpty()) {
             File file = new File(attach);

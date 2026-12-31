@@ -126,7 +126,7 @@ public class AstraMessageMenu {
     }
 
     private static boolean isProtected(ChatActivity chat, MessageObject message) {
-        return message.messageOwner.noforwards && !AstraConfig.removeCopyRestrictions || chat.getMessagesController().isPeerNoForwards(message.getDialogId());
+        return AstraCopy.blocked(message.messageOwner) || chat.getMessagesController().isPeerNoForwards(message.getDialogId());
     }
 
     private static ArrayList<Row> more(ChatActivity chat, MessageObject message, MessageObject withText, ArrayList<MessageObject> messages) {
