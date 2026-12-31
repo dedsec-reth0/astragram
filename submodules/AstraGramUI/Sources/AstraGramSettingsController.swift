@@ -373,7 +373,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
             20, 21, 22, 23, 24, 27, 216, 25, 28, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 218, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 215, 179, 180, 181, 182, 183, 45, 46, 47, 208,
             60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 79, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
-            80, 81, 82, 85, 204, 86, 105, 106, 90, 91, 92,
+            80, 81, 82, 85, 204, 86, 107, 108, 105, 106, 90, 91, 92,
             130, 139, 195, 217, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
             110, 184, 185, 111, 121, 112, 113, 114, 115, 202, 119, 120, 142, 213, 214, 122, 123, 124, 116, 117, 118, 199, 200
         ]
@@ -546,7 +546,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
-            case .backupExport, .backupImport, .restartApp, .clearBadge, .restoreViewOnce:
+            case .transferSend, .transferTake, .backupExport, .backupImport, .restartApp, .clearBadge, .restoreViewOnce:
                 return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: section, style: .blocks, action: {
                     arguments.openTool(kind)
                 })
@@ -587,6 +587,8 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case bookmarks
     case bulkSave
     case installation
+    case transferSend
+    case transferTake
     case backupExport
     case backupImport
     case restartApp
@@ -890,6 +892,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.button(id: 194, section: .tools, title: strings.bulkSave, label: "", kind: .bulkSave))
     entries.append(.button(id: 192, section: .activity, title: strings.activityStats, label: "", kind: .activityStats))
     entries.append(.footer(id: 193, section: .activity, text: strings.activityStatsFooter))
+    entries.append(.button(id: 107, section: .backup, title: strings.transferSend, label: "", kind: .transferSend))
+    entries.append(.button(id: 108, section: .backup, title: strings.transferTakeRow, label: "", kind: .transferTake))
     entries.append(.button(id: 105, section: .backup, title: strings.backupExport, label: "", kind: .backupExport))
     entries.append(.button(id: 106, section: .backup, title: strings.backupImport, label: "", kind: .backupImport))
 
@@ -1478,6 +1482,10 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     let text = removed ? strings.astraBadgeCleared : strings.astraBadgeNothing
                     presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
                 })
+            case .transferSend:
+                AstraDeviceTransferUI.send(context: context)
+            case .transferTake:
+                AstraDeviceTransferUI.receive(context: context)
             case .backupExport:
                 guard let data = AstraBackup.exportData() else {
                     return

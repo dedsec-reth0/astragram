@@ -353,6 +353,13 @@ public enum AstraHiddenChats {
         }
     }
 
+    /// The same in any account, for lists that do not tell whose chat it is (the settings', the bookmarks).
+    public static func isHiddenByAnyPasscode(_ peerId: Int64) -> Bool {
+        return state.with { value in
+            return value.lists.values.contains(where: { $0.contains(peerId) }) || value.second.values.contains(where: { $0.contains(peerId) })
+        }
+    }
+
     public static func changesByAnyPasscode(accountPeerId: Int64) -> Signal<[Int64], NoError> {
         return AstraHiddenChats.anyPasscodePromise.get()
         |> map { $0[accountPeerId] ?? [] }

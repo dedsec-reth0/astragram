@@ -231,7 +231,7 @@ public enum AstraGramTransfer {
         var waiting: Int64 = 0
     }
 
-    private static let maxOperations = 200
+    static let maxOperations = 200
     private static let maxIncoming = 200
     private static let cached = Atomic<[PeerId: Stored]>(value: [:])
 
@@ -388,6 +388,20 @@ public enum AstraGramTransfer {
             values.wallet = AstraOwnProfile.addingGrams(max(0, (values.wallet ?? 0) - stake), payout)
         })
         AstraOwnProfile.redraw()
+    }
+
+    /// The history from another device of the user (`AstraDeviceTransfer`) in place of this one's; nil: this one's stays.
+    /// With `lastIncomingId` the server's list is forgotten, so that its next answer (`takeIncoming`) is counted from there.
+    static func replace(operations: [AstraGramOperation]?, lastIncomingId: Int64?, accountPeerId: PeerId) {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        if let operations {
+            stored.operations = operations
+        }
+        if let lastIncomingId {
+            stored.lastIncomingId = lastIncomingId
+            stored.incoming = []
+        }
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
     }
 
     /// The user took every made-up value off: the history goes too, what the server already gave stays counted.

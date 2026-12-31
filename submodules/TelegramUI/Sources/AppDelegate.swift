@@ -1576,6 +1576,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             })
         }
+        // AstraGram: settings and a profile the user sent from another device, offered once and not over anything else.
+        let astraOfferTransfer: () -> Void = {
+            Queue.mainQueue().after(6.0, {
+                if let context = astraBotGateContext.with({ $0 }) {
+                    AstraDeviceTransferUI.offerIfNeeded(context: context)
+                }
+            })
+        }
         let _ = (self.sharedContextPromise.get()
         |> mapToSignal { sharedApplicationContext -> Signal<AccountContext?, NoError> in
             return sharedApplicationContext.sharedContext.activeAccountContexts
@@ -1585,9 +1593,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         |> deliverOnMainQueue).start(next: { context in
             let _ = astraBotGateContext.swap(context)
             astraShowBotGate()
+            astraOfferTransfer()
         })
         let _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
             astraShowBotGate()
+            astraOfferTransfer()
         })
 
         // AstraGram: every logged-in account is made known to the AstraGram server (linked silently, then a hello at

@@ -104,6 +104,8 @@ extension AstraStrings {
         case 102: return ru ? "Готовые тексты: напишите ;имя — отправится сохранённый текст." : "Saved texts: type ;name to send the saved text."
         case 103: return ru ? "Уведомления о словах, даже в заглушённых чатах." : "Notifications for words, even in muted chats."
         case 104: return ru ? "Старые закладки AstraGram. Их можно перенести в «Избранное»." : "Your old AstraGram bookmarks. You can move them to Saved Messages."
+        case 107: return ru ? "Отправить настройки и свой профиль AstraGram файлом в своё «Избранное», чтобы забрать их на другом устройстве." : "Send AstraGram settings and your AstraGram profile as a file to your Saved Messages, to take them on another device."
+        case 108: return ru ? "Взять настройки и свой профиль AstraGram из файла, отправленного с другого устройства в «Избранное»." : "Take AstraGram settings and your AstraGram profile from the file another device sent to Saved Messages."
         case 105: return ru ? "Сохранить все настройки AstraGram в файл." : "Save all AstraGram settings to a file."
         case 106: return ru ? "Загрузить настройки AstraGram из файла." : "Load AstraGram settings from a file."
         case 34: return ru ? "Можно копировать и сохранять из чатов и каналов, где это запрещено." : "Copy and save from chats and channels that forbid it."

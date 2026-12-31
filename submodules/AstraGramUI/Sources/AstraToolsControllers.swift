@@ -413,29 +413,56 @@ public func astraBookmarksController(context: AccountContext) -> ViewController 
 
 /// AstraGram settings, templates, keyword alerts, bookmarks and plugins in one JSON file.
 public enum AstraBackup {
+    private static let format = "ayugram-ios-backup"
+
     public static func exportData() -> Data? {
-        var object: [String: Any] = ["format": "ayugram-ios-backup", "version": 1]
+        return try? JSONSerialization.data(withJSONObject: AstraBackup.exportObject(isForTransfer: false), options: [.prettyPrinted, .sortedKeys])
+    }
+
+    /// The backup as an object. A file for the user's other device (`AstraDeviceTransfer`) stays in a chat of theirs: no
+    /// chat hidden with a passcode is named in it.
+    static func exportObject(isForTransfer: Bool) -> [String: Any] {
+        var object: [String: Any] = ["format": AstraBackup.format, "version": 1]
         // The user's own choices: a feature turned off remotely is not saved as turned off by the user.
         if let settingsData = try? JSONEncoder().encode(AstraGramSettings.stored), let settings = try? JSONSerialization.jsonObject(with: settingsData) {
             // The AI key is a secret: it does not leave the device in a file that may be shared.
             if var settingsObject = settings as? [String: Any] {
                 settingsObject["aiApiKey"] = ""
+                if isForTransfer {
+                    for key in ["lockedChats", "ghostExceptions", "onlineAlertPeerIds"] {
+                        if let peerIds = settingsObject[key] as? [NSNumber] {
+                            settingsObject[key] = peerIds.filter { !AstraHiddenChats.isHiddenByAnyPasscode($0.int64Value) }
+                        }
+                    }
+                }
                 object["settings"] = settingsObject
             } else {
                 object["settings"] = settings
             }
         }
         // Bookmarks from a chat locked with Face ID leave in a file only while it is unlocked.
-        if let bookmarksData = try? JSONEncoder().encode(AstraBookmarks.all.filter { AstraChatLock.canShow($0.peerId) }), let bookmarks = try? JSONSerialization.jsonObject(with: bookmarksData) {
+        if let bookmarksData = try? JSONEncoder().encode(AstraBookmarks.all.filter { AstraChatLock.canShow($0.peerId) && !(isForTransfer && AstraHiddenChats.isHiddenByAnyPasscode($0.peerId)) }), let bookmarks = try? JSONSerialization.jsonObject(with: bookmarksData) {
             object["bookmarks"] = bookmarks
         }
         object["plugins"] = AstraPluginManager.shared.exportSources()
-        return try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        return object
     }
 
     /// Restores a backup. Returns false when the data is not an AstraGram backup.
     public static func importData(_ data: Data) -> Bool {
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object["format"] as? String == "ayugram-ios-backup" else {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return false
+        }
+        return AstraBackup.importObject(object)
+    }
+
+    static func isBackup(_ object: [String: Any]) -> Bool {
+        return object["format"] as? String == AstraBackup.format
+    }
+
+    /// The same for a file already read.
+    static func importObject(_ object: [String: Any]) -> Bool {
+        guard AstraBackup.isBackup(object) else {
             return false
         }
         // JSONSerialization raises an Objective-C exception (which `try?` does not catch) for a value that is not an

@@ -30,6 +30,11 @@ public enum AstraGate {
     private static var window: UIWindow?
     private static weak var previousKeyWindow: UIWindow?
 
+    /// Whether the "closed" screen is over the app.
+    static var isClosed: Bool {
+        return AstraGate.window != nil
+    }
+
     private static var closing: Closing? = {
         return UserDefaults.standard.data(forKey: AstraGate.key).flatMap { try? JSONDecoder().decode(Closing.self, from: $0) }
     }()

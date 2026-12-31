@@ -288,6 +288,11 @@ public enum AstraSecurityRuntime {
     /// so a button added to it would never be pressed.
     private static var lockWindows: [UIWindow] = []
 
+    /// Whether the Face ID cover is over the app, or about to be.
+    static var isLocked: Bool {
+        return AstraSecurityRuntime.pendingReauth || !AstraSecurityRuntime.lockWindows.isEmpty
+    }
+
     private static func setLockCoverVisible(_ visible: Bool) {
         guard visible else {
             for window in AstraSecurityRuntime.lockWindows {

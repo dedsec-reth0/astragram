@@ -1261,6 +1261,41 @@ public enum AstraLocalPremium {
         return look
     }
 
+    /// The look from another device of the user (`AstraDeviceTransfer`) in place of the one kept here. Tells what was kept
+    /// here and is not any more.
+    static func replaceLook(_ look: AstraTransferLook, accountPeerId: PeerId) -> (status: Bool, colors: Bool) {
+        var cleared = (status: false, colors: false)
+        if let status = look.status {
+            AstraLocalPremium.setEmojiStatus(PeerEmojiStatus(content: .emoji(fileId: status), expirationDate: look.statusUntil), accountPeerId: accountPeerId)
+        } else {
+            cleared.status = AstraLocalPremium.loadedEmojiStatus(accountPeerId: accountPeerId)?.status != nil
+            UserDefaults.standard.removeObject(forKey: AstraLocalPremium.emojiStatusKey(accountPeerId))
+            let _ = AstraLocalPremium.emojiStatuses.modify { current in
+                var current = current
+                current[accountPeerId] = .some(nil)
+                return current
+            }
+        }
+        var colors: StoredColors?
+        if look.nameColor != nil || look.backgroundEmoji != nil || look.profileColor != nil || look.profileBackgroundEmoji != nil {
+            colors = StoredColors(namePreset: look.nameColor, nameCollectible: nil, backgroundEmojiId: look.backgroundEmoji, profileColor: look.profileColor, profileBackgroundEmojiId: look.profileBackgroundEmoji)
+        } else {
+            cleared.colors = AstraLocalPremium.loadedColors(accountPeerId: accountPeerId) != nil
+        }
+        if let colors, let data = try? JSONEncoder().encode(colors) {
+            UserDefaults.standard.set(data, forKey: AstraLocalPremium.colorsKey(accountPeerId))
+        } else {
+            UserDefaults.standard.removeObject(forKey: AstraLocalPremium.colorsKey(accountPeerId))
+        }
+        let replaced = colors
+        let _ = AstraLocalPremium.colors.modify { current in
+            var current = current
+            current[accountPeerId] = .some(replaced)
+            return current
+        }
+        return cleared
+    }
+
     /// `user` with the emoji status and colors picked on this device, when Local Premium shows it as Premium.
     static func applyingLocal(_ user: TelegramUser) -> TelegramUser {
         var user = AstraLocalPremium.applyingEmojiStatus(user)
