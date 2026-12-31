@@ -982,6 +982,28 @@ def double_tap(n):
     time.sleep(3)
 
 
+def own_star_reaction():
+    """A paid reaction from the own Stars stays on the post after the app has started again, and the balance is lower."""
+    fresh()
+    opened('chat:-990000600', 6)
+    shot('paid_reaction_before')
+    post = [n for n in nodes() if 'Телескоп' in n['text'] or 'звёзд' in n['text'].lower() or 'Космос' in n['text']]
+    save_texts('paid_reaction')
+    cells = [n for n in nodes() if n['cls'] == 'android.view.ViewGroup' and n['text'] and n['box'][3] - n['box'][1] > 120]
+    assert cells, 'no posts: %s' % texts()[:20]
+    box = cells[-1]['box']
+    tap(130, box[3] - 95)
+    time.sleep(1)
+    shot('paid_reaction_tapped')
+    time.sleep(8)
+    fresh()
+    opened('chat:-990000600', 6)
+    shot('paid_reaction_kept')
+    opened('stars', 6)
+    found = save_texts('paid_reaction_stars')
+    assert any(re.search('49.?999|Платная реакция', t) for t in found), 'the balance is the same: %s' % found[:20]
+
+
 def push_video(seconds=45):
     path = '/data/data/%s/files/v.mp4' % APP
     if not getattr(push_video, 'done', False):
@@ -1477,7 +1499,7 @@ def keyboard_languages():
 
 
 KEYBOARD = [keyboard_opens, keyboard_suggestions, keyboard_double_space, keyboard_hold, keyboard_language, keyboard_emoji, keyboard_send, keyboard_back, keyboard_system, keyboard_turned, keyboard_page, keyboard_languages]
-PARITY = [protected_copy, protected_forward, double_taps, lost_media, paid_preview, video_seek, round_buttons, springs, translate_out, translate_in, translate_page]
+PARITY = [own_star_reaction, protected_copy, protected_forward, double_taps, lost_media, paid_preview, video_seek, round_buttons, springs, translate_out, translate_in, translate_page]
 PARITY2 = [card_gifts, bubbles, news_list, news_older, news_search, news_hidden, news_settings]
 
 

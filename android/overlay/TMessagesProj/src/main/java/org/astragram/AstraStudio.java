@@ -184,6 +184,14 @@ public class AstraStudio {
                 post.peer_id = new TLRPC.TL_peerChannel();
                 post.from_id = post.peer_id;
                 post.peer_id.channel_id = channels[channel].id;
+                if (i == NEWS[channel].length + 17) { // the newest has a paid reaction
+                    post.reactions = new TLRPC.TL_messageReactions();
+                    TLRPC.TL_reactionCount paid = new TLRPC.TL_reactionCount();
+                    paid.reaction = new TLRPC.TL_reactionPaid();
+                    paid.count = 5;
+                    post.reactions.results.add(paid);
+                    post.flags |= 1048576;
+                }
                 messages.add(post);
             }
         }
