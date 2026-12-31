@@ -144,7 +144,11 @@ class AstraBotGate extends Dialog {
         setContentView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         Window window = getWindow();
         if (window != null) {
+            AstraUI.fillScreen(window);
             window.setLayout(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+            boolean light = AndroidUtilities.computePerceivedBrightness(Theme.getColor(Theme.key_windowBackgroundWhite)) > .72f;
+            AndroidUtilities.setLightStatusBar(this, light);
+            AndroidUtilities.setLightNavigationBar(this, light);
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Theme.getColor(Theme.key_windowBackgroundWhite)));
         }
     }

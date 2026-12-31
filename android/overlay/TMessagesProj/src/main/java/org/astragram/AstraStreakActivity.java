@@ -125,13 +125,13 @@ public class AstraStreakActivity extends AstraPage {
         int need = AstraStreaks.PER_DAY;
         AstraStreaks.Streak streak = AstraStreaks.get(currentAccount, friend);
         if (streak == null) {
-            header(AstraStrings.t("ОГОНЁК С ", "STREAK WITH ") + name.toUpperCase());
+            header(AstraStrings.t("ОГОНЁК: ", "STREAK WITH ") + name.toUpperCase());
             button(R.drawable.msg_reactions, AstraStrings.t("Начать огонёк", "Start a Streak"), "", this::start);
             footer(AstraStrings.t("Пишите друг другу каждый день хотя бы по " + need + " сообщения — огонёк будет расти, а Серийчик в чате взрослеть. Работает и с теми, у кого нет AstraGram.",
                 "Write at least " + need + " messages to each other every day: the streak grows, and so does the buddy in the chat. It also works with people without AstraGram."));
             return;
         }
-        header(AstraStrings.t("ОГОНЁК С ", "STREAK WITH ") + name.toUpperCase());
+        header(AstraStrings.t("ОГОНЁК: ", "STREAK WITH ") + name.toUpperCase());
         AstraStreaks.State state = streak.state;
         if (state == null) {
             footer(AstraStrings.t("Считаю…", "Counting…"));
@@ -149,7 +149,7 @@ public class AstraStreakActivity extends AstraPage {
                 if (last.canRestore) {
                     button(R.drawable.msg_reset, AstraStrings.t("Вернуть прежний счёт", "Bring Back Earlier Count"), AstraStreaks.daysText(last.before + 1 + whole.count), this::restoreBreak);
                 }
-                note = AstraStrings.t("Огонёк прервался " + AstraStreaks.dayText(last.day) + ": сообщений от вас " + last.mine + ", от " + name + " " + last.theirs + ", а нужно по " + need + ". Один пропущенный день можно вернуть в течение недели.",
+                note = AstraStrings.t("Огонёк прервался " + AstraStreaks.dayText(last.day) + ": сообщений от вас " + last.mine + ", от собеседника " + last.theirs + ", а нужно по " + need + ". Один пропущенный день можно вернуть в течение недели.",
                     "The streak broke on " + AstraStreaks.dayText(last.day) + ": " + last.mine + " messages from you, " + last.theirs + " from " + name + ", " + need + " each are needed. One missed day can be brought back within a week.");
             }
             footer(note);
@@ -178,13 +178,13 @@ public class AstraStreakActivity extends AstraPage {
         }
         if (AstraBot.isAvailable() && !AstraBadges.uses(friend)) {
             header(AstraStrings.t("БОТ ОГОНЬКОВ", "STREAK BOT"));
-            button(AstraStrings.t("Пригласить " + name + " в бота", "Invite " + name + " to the Bot"), this::invite);
+            button(AstraStrings.t("Пригласить в бота", "Invite " + name + " to the Bot"), this::invite);
             if (linked) {
                 button(AstraStrings.t("Отключить бота", "Disconnect Bot"), this::disconnect).red();
             } else {
                 button(AstraStrings.t("Подключить бота", "Connect Bot"), () -> connect(this, null)).accent();
             }
-            footer(AstraStrings.t("У " + name + " нет AstraGram: счёт, напоминания и восстановление — в боте @" + AstraBot.username() + ". Боту уходят только числа.",
+            footer(AstraStrings.t("У собеседника нет AstraGram: счёт, напоминания и восстановление — в боте @" + AstraBot.username() + ". Боту уходят только числа.",
                 name + " doesn't use AstraGram: the count, reminders and restores are in the bot @" + AstraBot.username() + ". The bot gets only numbers."));
         }
         button(AstraStrings.t("Выключить огонёк", "Turn Off Streak"), () -> AstraUI.confirm(getParentActivity(), AstraStrings.t("Выключить огонёк?", "Turn off the streak?"),
@@ -206,8 +206,8 @@ public class AstraStreakActivity extends AstraPage {
         }
         String name = name(currentAccount, friend);
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity())
-            .setTitle(AstraStrings.t("Начать огонёк с " + name + "?", "Start a streak with " + name + "?"))
-            .setMessage(AstraStrings.t("Если у " + name + " обычный Telegram, счёт будет виден в боте @" + AstraBot.username() + ": AstraGram подключит бота с вашей стороны и отправит в чат ссылку на него. Боту уходят только числа, без текстов.",
+            .setTitle(AstraStrings.t("Начать огонёк?", "Start a streak with " + name + "?"))
+            .setMessage(AstraStrings.t("Если у собеседника обычный Telegram, счёт будет виден в боте @" + AstraBot.username() + ": AstraGram подключит бота с вашей стороны и отправит в чат ссылку на него. Боту уходят только числа, без текстов.",
                 "If " + name + " uses plain Telegram, the count is seen in the bot @" + AstraBot.username() + ": AstraGram connects the bot on your side and sends a link to it to the chat. The bot gets only numbers, never texts."))
             .setPositiveButton(AstraStrings.t("Только начать", "Just Start"), (d, which) -> AstraStreaks.set(currentAccount, friend, true))
             .setNegativeButton(AstraStrings.t("Отмена", "Cancel"), null)
@@ -610,7 +610,7 @@ public class AstraStreakActivity extends AstraPage {
         protected void rows() {
             AstraStreaks.Streak streak = AstraStreaks.get(currentAccount, friend);
             AstraStreaks.State state = streak == null ? null : streak.state;
-            items.add(UItem.asCustom(1, layout));
+            items.add(UItem.asCustomShadow(1, layout));
             items.add(UItem.asCustom(2, stageCard));
             footer(null);
             header(AstraStrings.t("Сегодня", "Today"));
@@ -618,7 +618,7 @@ public class AstraStreakActivity extends AstraPage {
             int left = state == null ? AstraStreaks.RESTORES : state.restoresLeft;
             footer(AstraStrings.t("Восстановлений на неделе: " + left + " из " + AstraStreaks.RESTORES, "Restores this week: " + left + " of " + AstraStreaks.RESTORES));
             if (state != null && state.restorableDay != 0) {
-                items.add(UItem.asCustom(4, restore));
+                items.add(UItem.asCustomShadow(4, restore));
             }
             header(AstraStrings.t("Гардероб", "Wardrobe"));
             items.add(UItem.asCustom(5, wardrobe));

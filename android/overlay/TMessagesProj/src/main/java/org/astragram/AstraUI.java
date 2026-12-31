@@ -55,6 +55,17 @@ public class AstraUI {
         }
     }
 
+    /** A dialog keeps off the navigation bar by itself, and the screen under it is seen there: this one covers all of it. */
+    static void fillScreen(android.view.Window window) {
+        AndroidUtilities.enableEdgeToEdge(window);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowManager.LayoutParams params = window.getAttributes();
+            params.setFitInsetsTypes(0);
+            params.setFitInsetsSides(0);
+            window.setAttributes(params);
+        }
+    }
+
     public static void toast(CharSequence text) {
         toast(fragment(), text, R.raw.info);
     }

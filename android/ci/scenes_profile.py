@@ -92,7 +92,7 @@ def clean(*commands):
     put_back()
     d.fresh()
     for each in commands:
-        d.opened(each, 2.5)
+        d.opened(each, 2.2)
 
 
 def ownset(**values):
@@ -126,19 +126,33 @@ def expect(pattern, seconds=12):
     return n
 
 
+def scroll_to(pattern, tries=12):
+    """Like the drive's, but knows the end of a page: its last row stays low on the screen."""
+    before = None
+    for _ in range(tries):
+        found = d.nodes()
+        n, now = d.find(pattern, found), [(each['text'], each['y']) for each in found]
+        if n and (250 < n['y'] < 2200 or now == before and n['y'] < 2340):
+            return n
+        assert now != before, 'the page has no "%s": %s' % (pattern, d.texts()[:50])
+        before = now
+        d.shell('input swipe 540 1700 540 900 500')
+        time.sleep(0.8)
+    raise AssertionError('did not scroll to "%s": %s' % (pattern, d.texts()[:50]))
+
+
 def tap_row(title, tries=12):
-    n = d.scroll_to('^(%s)($|[:\\n])' % title, tries)
+    n = scroll_to('^(%s)($|[:\\n])' % title, tries)
     d.tap(n['x'], n['y'])
 
 
 def fill(text):
     """Types over what the field of a dialog has."""
-    assert d.wait(OK, 8), 'no dialog: %s' % d.texts()[:30]
-    time.sleep(1)
+    ok = expect(OK, 8)
+    time.sleep(0.5)
     d.shell('input keyevent 123 ' + ' '.join(['67'] * 30))
     d.write(text)
-    d.click(OK)
-    time.sleep(1.5)
+    d.tap(ok['x'], ok['y'])  # with a real keyboard connected the dialog does not move
 
 
 def colourful():
@@ -166,13 +180,10 @@ def offer(file, accept=True):
     inside('mkdir -p files; cat > files/transfer-in.json', data)
     assert inside('wc -c < files/transfer-in.json').strip() == str(len(data)), 'the file did not get into the app'
     d.opened('transfer:offer', 3)
-    expect('На другом устройстве|On another device')
+    button = expect('^(Перенести|Transfer)$')
     if accept:
-        d.click('^(Перенести|Transfer)$')
-        time.sleep(0.5)
-        toast = d.find('Перенесено|Transferred|Файл не подошёл|does not fit')
-        time.sleep(2)
-        return toast['text'] if toast else ''
+        d.tap(button['x'], button['y'])
+        time.sleep(1)
 
 
 def made_up(settings=None, **account):
@@ -209,13 +220,12 @@ def transfer_round_trip():
     d.click('^(Не сейчас|Not Now)$')
     time.sleep(1.5)
     assert own().get('rating') == 7, 'refused, and still taken'
-    note = offer(file)
+    offer(file)
     d.shot('transfer_done')
     until(lambda: own() == before, lambda: 'other values: %s, wanted %s' % (own(), before))
     assert entries(history('starsHistory')) == stars, 'another history of stars'
     assert entries(history('gram')) == gram, 'another history of Gram'
     assert setting('showMessageSeconds') is True, 'the setting did not come'
-    return note
 
 
 def transfer_hides():
@@ -258,7 +268,7 @@ def transfer_wrong_files():
     clean()
     before, stars = own(), history('starsHistory')
     file = made_up({'showMessageSeconds': True}, own={'stars': 5}, stars=[])
-    note = offer(dict(file, format='something-else'))
+    offer(dict(file, format='something-else'))
     d.shot('transfer_wrong_format')
     assert own() == before and not setting('showMessageSeconds', False), 'a file of something else was taken'
     offer(dict(file, account=dict(file['account'], id='990000555')))
@@ -267,7 +277,6 @@ def transfer_wrong_files():
     offer(made_up({'exactNumbers': True}))
     until(lambda: setting('exactNumbers') is True, 'the settings did not come')
     assert own() == before and history('starsHistory') == stars, 'a file without values took them away'
-    return note
 
 
 def transfer_keeps_protection():
@@ -292,7 +301,7 @@ def transfer_row():
     """The row in the settings puts the file into Saved Messages."""
     clean('page:1033')
     time.sleep(2)
-    d.scroll_to('Забрать с другого устройства|Take from Another|Get from Another')
+    scroll_to('Забрать с другого устройства|Take from Another|Get from Another')
     d.shot('transfer_rows')
     tap_row('Перенести на другое устройство|Transfer to Another Device', 3)
     time.sleep(1)
@@ -337,6 +346,7 @@ def own_values():
     tap_row('Рейтинг|Rating')
     fill('0')
     d.shot('own_values_refused')
+    time.sleep(1)
     assert own().get('rating') == 42, 'the rating 0 was taken'
     tap_row('Подаренный Premium|Gifted Premium')
     fill('12')
@@ -362,7 +372,6 @@ def settings_header():
     found = d.nodes()
     text = ' | '.join(n['text'] for n in found)
     assert re.search(r'\+888 0123 4567', text) and '@astra_demo' in text, text[:900]
-    assert re.search(r'50[\s,]?000', text), 'no own stars: %s' % text[:900]
     assert '✎' in text, 'the own values have no mark: %s' % text[:900]
     d.shot('settings_own_values')
     name = d.find('^Тест', found)
@@ -370,8 +379,12 @@ def settings_header():
     for _ in range(3):
         d.shell(' & '.join(['input tap %d %d' % (name['x'], name['y'])] * 3) + ' & wait')
         if d.wait('^(Свои значения|Your Own Values)$', 5):
-            return
-    raise AssertionError('three taps opened nothing: %s' % d.texts()[:30])
+            break
+    else:
+        raise AssertionError('three taps opened nothing: %s' % d.texts()[:30])
+    d.shot('settings_three_taps')
+    d.back()
+    scroll_to(r'50[\s,]?000')
 
 
 def earnings_to_wallet():
@@ -392,7 +405,7 @@ def earnings_to_wallet():
 def check_style():
     clean(ownset(checkStyle='crown'), 'profile:0')
     time.sleep(2)
-    n = d.scroll_to('Корона|Crown')
+    n = scroll_to('Корона|Crown')
     d.shot('own_badge_row')
     d.tap(n['x'], n['y'])
     d.click('^(Изменить|Change)$')
@@ -400,7 +413,7 @@ def check_style():
     d.shot('own_badge_styles')
     d.click('Молния|Bolt')
     until(lambda: own().get('checkStyle') == 'bolt', lambda: 'style: %s' % own().get('checkStyle'))
-    d.scroll_to('Молния|Bolt')
+    scroll_to('Молния|Bolt')
 
 
 def rating_badge():
@@ -410,13 +423,14 @@ def rating_badge():
     d.tap(n['x'], n['y'])
     time.sleep(3)
     d.save_texts('own_rating')
-    assert re.search(r'62[\s,.]?711|62[.,]7', ' '.join(d.texts())), 'not the own progress: %s' % d.texts()[:30]
+    # The bar's bubble with 62.7K / 90K is drawn without a text: it is for the picture.
+    expect('(Level|Уровень) 43')
 
 
 def number_price():
     clean(ownset(phonePrice=4100 * NANO), 'profile:0')
     time.sleep(2)
-    n = d.scroll_to(r'\+888 0123 4567')
+    n = scroll_to(r'\+888 0123 4567')
     d.shot('own_number_row')
     d.tap(n['x'], n['y'])
     time.sleep(3)
@@ -479,7 +493,7 @@ def plus_page():
     time.sleep(3)
     d.shot('plus_page')
     for title in ('Готовые виды|Presets', 'Рамка аватарки|Avatar Frame', 'Фон профиля|Profile Background'):
-        d.scroll_to('^(%s)' % title)
+        scroll_to('^(%s)' % title)
     d.shot('plus_page_look')
     tap_row('Фон профиля|Profile Background')
     time.sleep(1.5)
@@ -500,13 +514,16 @@ def own_plus_look():
 
 
 def local_premium():
-    clean()
+    """The switch opens what Premium gives, and goes back."""
+    clean('page:1010')
     was = bool(setting('localPremium', False))
-    d.opened('page:77', 6)
-    d.shot('local_premium_welcome')
+    tap_row('Локальный Premium|Local Premium')
     until(lambda: setting('localPremium') is (not was), 'the switch did nothing')
-    d.save_texts('local_premium')
-    d.opened('page:77', 5)
+    time.sleep(3)
+    d.shot('local_premium_welcome')
+    if not d.find('^(Локальный Premium|Local Premium)$'):
+        d.back()
+    tap_row('Локальный Premium|Local Premium')
     until(lambda: setting('localPremium') is was, 'the switch does not go back')
 
 
@@ -515,43 +532,44 @@ def chat_list_title():
     fill('My chats')
     until(lambda: setting('chatListTitle') == 'My chats', lambda: 'title: %s' % setting('chatListTitle'))
     d.fresh()
-    time.sleep(1)
-    expect('My chats')
+    expect('^My chats$')
 
 
 def monochrome():
+    row = 'Монохромное оформление|Monochrome Look'
     clean('page:1010')
-    time.sleep(2)
+    n = scroll_to('^(%s)' % row)
     before = colourful()
-    d.opened('page:111', 5)
+    d.shot('monochrome_off')
+    d.tap(n['x'], n['y'])
     until(lambda: setting('monochrome') is True, 'the switch did nothing')
-    d.opened('page:1010', 5)
+    d.opened('page:1010', 3)
+    scroll_to('^(%s)' % row)
     after = colourful()
     d.shot('monochrome_settings')
     assert before > 0.001 and after < before / 2, 'colors: %.4f before, %.4f after' % (before, after)
-    d.opened('chat:%d' % ALICE, 5)
+    d.opened('chat:%d' % ALICE, 4)
     return 'colors: %.4f before, %.4f after' % (before, after)
 
 
 def square_avatars():
-    clean('page:176')
+    clean('page:1011')
+    tap_row('Квадратные аватарки[^:\\n]*|Square Avatars[^:\\n]*')
     until(lambda: setting('squareAvatars') is True, 'the switch did nothing')
     d.fresh()
-    time.sleep(1)
     d.shot('square_avatars_chats')
-    d.opened('chat:-990000500', 5)
+    d.opened('chat:-990000500', 4)
 
 
 def calls_tab_under_news():
     """With News in Telegram's look the switch of the calls says why it has no tab."""
     clean('set:newsTabOptIn=true', 'page:1010')
-    time.sleep(2)
-    d.scroll_to('её место заняли|News Has Its Place')
+    scroll_to('на их месте «Новости»|News Has Its Place')
     d.shot('calls_switch_under_news')
-    clean('set:newsTabOptIn=false', 'page:1010')
-    time.sleep(2)
-    d.scroll_to('Вкладка «Звонки»|Calls Tab')
-    assert not d.find('её место заняли|News Has Its Place'), 'the switch speaks of News that is off'
+    d.opened('set:newsTabOptIn=false', 2)
+    d.opened('page:1010', 3)
+    scroll_to('Вкладка «Звонки»|Calls Tab')
+    assert not d.find('на их месте «Новости»|News Has Its Place'), 'the switch speaks of News that is off'
 
 
 # Streaks.
@@ -617,7 +635,7 @@ def streak_pet():
     fill('Iskra')
     expect('Iskra')
     d.shot('pet_named')
-    d.scroll_to('^(Гардероб|Wardrobe)$')
+    scroll_to('^(Гардероб|Wardrobe)$')
     for _ in range(2):
         d.shell('input swipe 540 1700 540 900 500')
         time.sleep(1)
@@ -672,7 +690,7 @@ SCENES = [transfer_round_trip, transfer_hides, transfer_bad_values, transfer_wro
           own_plus_look, plus_page, streak_counts, streak_restored, streak_start_stop, streak_pet,
           local_premium, monochrome, square_avatars, chat_list_title, calls_tab_under_news, keyboard_page_languages, feedback_page, donation]
 
-LIMIT = 23 * 60  # seconds; what is left after them is reported as not run
+LIMIT = 30 * 60  # seconds; what is left after them is reported as not run
 
 
 def run(drive):

@@ -72,7 +72,7 @@ public class AstraStrings {
     public static String showPeerId() { return t("Показывать ID в профиле", "Show ID in Profiles"); }
     public static String hideSponsored() { return t("Скрыть рекламу в каналах", "Hide Sponsored Messages"); }
     public static String hideStoriesInList() { return t("Скрыть истории над чатами", "Hide Stories Above Chats"); }
-    public static String confirmSticker() { return t("Подтверждать отправку стикеров", "Confirm Sending Stickers"); }
+    public static String confirmSticker() { return t("Подтверждать стикеры", "Confirm Stickers"); }
     public static String confirmStickerQuestion() { return t("Отправить стикер?", "Send this sticker?"); }
     public static String confirmGifQuestion() { return t("Отправить GIF?", "Send this GIF?"); }
     public static String send() { return t("Отправить", "Send"); }
@@ -141,7 +141,7 @@ public class AstraStrings {
     public static String streamerMode() { return t("Режим стримера", "Streamer Mode"); }
     public static String privacyFooter() { return t("Позволяет копировать и сохранять из защищённых чатов и делать скриншоты без уведомления. Режим стримера скрывает приложение на записи экрана.", "Copy and save from protected chats and take screenshots without notice. Streamer Mode hides the app from screen recording."); }
     public static String chatsHeader() { return t("ЧАТЫ", "CHATS"); }
-    public static String hideBlocked() { return t("Скрывать сообщения заблокированных", "Hide Messages of Blocked Users"); }
+    public static String hideBlocked() { return t("Скрывать заблокированных", "Hide Blocked Users"); }
     public static String hideSimilarChannels() { return t("Скрывать похожие каналы", "Hide Similar Channels"); }
     public static String hideFolderCounters() { return t("Скрывать счётчики на папках", "Hide Folder Unread Counters"); }
     public static String foldersAtBottom() { return t("Папки внизу", "Folders at the Bottom"); }
@@ -420,13 +420,13 @@ public class AstraStrings {
     public static String serverPremiumCopyProtection() { return t("Запрет пересылки для двоих включает сервер Telegram, для него нужен Telegram Premium", "Telegram's server turns sharing off for both of you, and it takes Telegram Premium"); }
     public static String serverPremiumWallpaper() { return t("Фон поставлен у вас. Для собеседника его ставит сервер Telegram, для этого нужен Telegram Premium", "The wallpaper is set for you. For the other person it is set by Telegram's server, which takes Telegram Premium"); }
     public static String diceStakeTitle() { return t("Ставка на кубик", "Dice Stake"); }
-    public static String diceStakeText() { return t("Поставьте Gram с баланса Money и бросьте кубик. Выигрыш вернётся на тот же баланс.", "Stake Gram from your Money balance and roll the dice. What you win returns to the same balance."); }
+    public static String diceStakeText() { return t("Поставьте Gram с баланса в разделе «Деньги» и бросьте кубик. Выигрыш вернётся на тот же баланс.", "Stake Gram from your Money balance and roll the dice. What you win returns to the same balance."); }
     public static String gramCopyLink() { return t("Скопировать ссылку", "Copy Link"); }
     public static String gramReceiveText() { return t("Откройте профиль по ссылке\nили отсканируйте QR-код.", "Open the profile by the link\nor scan the QR code."); }
     public static String gramInfoTitle() { return t("Gram в AstraGram", "Gram in AstraGram"); }
     public static String gramInfoText() { return t("Баланс в профиле и переводы прямо в чате.", "A balance in your profile and transfers right in the chat."); }
     public static String gramInfoSendTitle() { return t("Переводы друзьям", "Transfers to Friends"); }
-    public static String gramInfoSendText() { return t("Отправляйте Gram из профиля человека или из раздела Money.", "Send Gram from a person's profile or from Money."); }
+    public static String gramInfoSendText() { return t("Отправляйте Gram из профиля человека или из раздела «Деньги».", "Send Gram from a person's profile or from Money."); }
     public static String gramInfoCardTitle() { return t("Карточка в профиле", "A Card in the Profile"); }
     public static String gramInfoCardText() { return t("На ней баланс, до трёх подарков и QR-код со ссылкой на профиль.", "It has the balance, up to three gifts and a QR code with the profile's link."); }
     public static String gramInfoPlayTitle() { return t("Это игровые Gram", "This Is Play Gram"); }
@@ -567,7 +567,7 @@ public class AstraStrings {
     public static String giftNotReady() { return t("Не получилось загрузить подарок. Проверьте интернет и попробуйте ещё раз", "Couldn't load the gift. Check the connection and try again"); }
     public static String cardOperation() { return t("Операция", "Transaction"); }
     public static String cardService() { return t("Сервис", "Service"); }
-    public static String cardOpenMoney() { return t("Открыть Money", "Open Money"); }
+    public static String cardOpenMoney() { return t("Открыть «Деньги»", "Open Money"); }
     public static String cardPlayGram() { return t("Это игровые Gram", "This is play Gram"); }
     public static String cardChange() { return t("Изменить", "Change"); }
     public static String cardOwnCheck() { return t("Показывается рядом с именем в вашем профиле.", "Shown beside the name on your profile."); }

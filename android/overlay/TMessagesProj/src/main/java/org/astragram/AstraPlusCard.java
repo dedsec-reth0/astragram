@@ -113,8 +113,13 @@ class AstraPlusCard extends View {
         text.setTextScaleX(AstraPlusArt.fontWidth(font));
         text.setTextSize(dpf2(24) * AstraPlusArt.fontSize(font));
         text.setColor(isOnDark() ? 0xffffffff : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        CharSequence name = AstraLooks.dressed(user == null ? "AstraGram" : UserObject.getUserName(user), look);
-        name = TextUtils.ellipsize(name, text, width - dp(32), TextUtils.TruncateAt.END);
+        String plain = user == null ? "AstraGram" : UserObject.getUserName(user);
+        CharSequence name = AstraLooks.dressed(plain, look);
+        float over = Layout.getDesiredWidth(name, text) - (width - dp(32));
+        if (over > 0) {
+            plain = TextUtils.ellipsize(plain, text, Math.max(0, text.measureText(plain) - over), TextUtils.TruncateAt.END).toString();
+            name = AstraLooks.dressed(plain, look);
+        }
         float nameWidth = Layout.getDesiredWidth(name, text) / density, avatarY = 24 + AVATAR / 2f;
         AstraPlusArt.Places places = AstraPlusArt.Places.of(layout, w, nameWidth, !"none".equals(gifts));
         float cx = places == null ? w / 2 : places.avatarX, cy = avatarY + (places == null ? 0 : places.avatarY), scale = places == null ? 1 : places.nameScale;
@@ -169,7 +174,7 @@ class AstraPlusCard extends View {
         text.setTypeface(AstraPlusArt.font(font));
         text.setTextScaleX(AstraPlusArt.fontWidth(font));
         text.setTextSize(dpf2(24) * scale * AstraPlusArt.fontSize(font));
-        name = AstraLooks.dressed(name.toString(), look);
+        name = AstraLooks.dressed(plain, look);
         float shownWidth = Layout.getDesiredWidth(name, text);
         StaticLayout line = new StaticLayout(name, text, (int) Math.ceil(shownWidth) + dp(2), Layout.Alignment.ALIGN_NORMAL, 1, 0, false);
         float nameY = places == null ? avatarY + AVATAR / 2f + 31 : avatarY + places.nameY;

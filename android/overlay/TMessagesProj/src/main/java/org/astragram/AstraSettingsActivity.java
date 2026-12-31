@@ -267,7 +267,7 @@ public class AstraSettingsActivity extends AstraFragment {
         flag(items, 113, AstraStrings.profileMusicCapsule(), "musicCapsule");
         flag(items, 114, AstraStrings.contactsTab(), "contactsTab");
         boolean noCalls = !AstraIOS.on() && AstraNews.isShown(currentAccount);
-        flag(items, 115, noCalls ? AstraStrings.t("Вкладка «Звонки» (её место заняли «Новости»)", "Calls Tab (News Has Its Place)") : AstraStrings.callsTab(), "callsTab", !noCalls);
+        flag(items, 115, noCalls ? AstraStrings.t("Звонки: на их месте «Новости»", "Calls Tab (News Has Its Place)") : AstraStrings.callsTab(), "callsTab", !noCalls);
         items.get(items.size() - 1).setChecked(getMessagesController().callsTabShown());
         flag(items, 202, AstraStrings.newsTab(), "newsTabOptIn");
         flag(items, 120, AstraStrings.springPresses(), "springPresses");

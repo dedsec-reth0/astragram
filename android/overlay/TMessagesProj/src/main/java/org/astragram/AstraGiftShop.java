@@ -94,7 +94,7 @@ public class AstraGiftShop {
     public static String info(String name) {
         return name == null
             ? AstraStrings.t("Подарки появятся в вашем профиле. Их видят пользователи AstraGram; в обычном Telegram их нет.", "The gifts show on your profile. AstraGram users see them; the regular Telegram app does not.")
-            : AstraStrings.t("Подарок для " + name + ". Его увидят пользователи AstraGram.", "A gift for " + name + ". AstraGram users will see it.");
+            : AstraStrings.t("Получатель: " + name + ". Подарок увидят пользователи AstraGram.", "A gift for " + name + ". AstraGram users will see it.");
     }
 
     public static String giveToFriend() {
@@ -183,7 +183,7 @@ public class AstraGiftShop {
                     // As Telegram's: the bought gift opens, a given one leads to the chat.
                     AndroidUtilities.runOnUIThread(() -> {
                         if (user != null) {
-                            AstraGiftSheet.toChat(from, user.id, () -> AstraStrings.t("Подарок теперь в профиле " + name, "The gift is on " + name + "'s profile now"));
+                            AstraGiftSheet.toChat(from, user.id, () -> AstraStrings.t("Подарок теперь в профиле. Получатель: " + name, "The gift is on " + name + "'s profile now"));
                             return;
                         }
                         AstraUI.done(from, AstraStrings.t("Подарок теперь в вашем профиле", "The gift is on your profile now"));

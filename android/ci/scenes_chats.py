@@ -172,6 +172,14 @@ def locked_chat():
     assert d.wait('экран закрыт|Locked$', 8), 'no cover: %s' % d.texts()[:30]
     no('Привет! Как дела|Доброе утро|улица Мира', 'on the cover')
     d.shot('locked_cover')
+    raw = d.adb('exec-out', 'screencap')
+    width, height = struct.unpack('<II', raw[:8])
+    pixels = raw[-width * height * 4:]
+
+    def line(y):  # without the middle, where Android's own bar is
+        return {pixels[(y * width + x) * 4:(y * width + x) * 4 + 3] for x in list(range(10, width // 3, 7)) + list(range(width * 2 // 3, width - 10, 7))}
+
+    assert len(line(height - 25)) <= len(line(height - 120)) + 3, 'the chat is seen under the cover, at the bottom'
     d.click('К списку чатов|To the Chat List', 5)
     if asked(2):
         d.back()
@@ -248,15 +256,15 @@ def wrong_codes():
         d.write(code)
         d.shell('input keyevent 66')
 
-    for i in range(3):
-        started = time.time()
-        answer('9999')
-        time.sleep(0.6)
-        if i == 0:
-            d.shot('wrong_code')
-    answer(PIN)
-    in_time = time.time() - started < 6
+    answer('9999')
+    time.sleep(0.6)
+    d.shot('wrong_code')
+    answer('9999')
+    # The wait is five seconds long, so the third wrong one and the right one go in one command.
+    one = 'input tap %d %d; sleep 0.8; input text %s; input keyevent 66'
+    took = d.shell('A=$(date +%s%N); ' + one % (row['x'], row['y'], '9999') + '; B=$(date +%s%N); sleep 0.6; ' + one % (row['x'], row['y'], PIN) + '; C=$(date +%s%N); echo $(( (C - B) / 1000000 ))')
     d.shot('must_wait')
+    in_time = int(re.findall(r'\d+', took)[-1]) < 4800
     if in_time:
         assert top() != 'SecondPasscode', 'the right code is taken during the wait'
     time.sleep(6)
@@ -264,6 +272,7 @@ def wrong_codes():
         answer(PIN)
         time.sleep(2)
         assert top() == 'SecondPasscode', 'the right code is refused after the wait: %s' % d.texts()[:30]
+    return '' if in_time else 'too slow here to see the wait itself'
 
 
 def locked_unknown():
@@ -316,6 +325,10 @@ def streamer():
 
 def quiet_notifications():
     """A locked chat's notification tells neither name nor text, a hidden chat has none."""
+    chat(-990000500)  # an ordinary group where both have written: read, so that their names come from nowhere else
+    for _ in range(2):
+        d.shell('input swipe 540 1600 540 900 400')
+        time.sleep(1)
     do('hidden:%d' % SONYA, 'json:lockedChats=[%d]' % ALICE)
     d.fresh()  # what stood in the shade before is gone
     d.intent('--es', 'astraOpen', "'late:do:new:%d:%d:Билеты куплены|new:%d:%d:Тайна Алисы|new:%d:%d:Секрет Сони'" % (MARK, new_id(), ALICE, new_id(), SONYA, new_id()))
@@ -323,13 +336,16 @@ def quiet_notifications():
     d.shell('input keyevent 3')
     time.sleep(8)
     shown = d.shell('dumpsys notification --noredact').split('mArchive')[0]
+    with open(d.OUT + '/notifications.txt', 'w') as f:
+        f.write(shown)
     d.shell('cmd statusbar expand-notifications')
     time.sleep(2)
     d.shot('notifications')
     d.shell('cmd statusbar collapse')
     assert 'Билеты куплены' in shown, 'no notification of an ordinary chat'
     for secret in ('Тайна Алисы', 'Алиса Орлова', 'Секрет Сони', 'Соня Ким'):
-        assert secret not in shown, 'the notifications tell "%s"' % secret
+        lines = [line.strip()[:200] for line in shown.split('\n') if secret in line]
+        assert not lines, 'the notifications tell "%s": %s' % (secret, lines[:4])
     assert not re.search(r'title=\S*\s*\(?Telegram\b', shown), 'a notification is signed "Telegram"'
 
 

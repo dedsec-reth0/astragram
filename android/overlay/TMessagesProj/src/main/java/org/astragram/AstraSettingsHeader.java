@@ -204,6 +204,7 @@ public class AstraSettingsHeader {
         gifts.setVisibility(isShown ? View.VISIBLE : View.INVISIBLE);
         gifts.setBounds(0, content.getWidth(), 0, false, 0);
         gifts.setExpandCoords(next);
+        gifts.astraFloor = next - top.getHeight() + title.getY();
         float bar = AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight();
         plus.show(list.getPaddingTop() + top.getHeight(), next, Utilities.clamp01((next - bar) / dp(50)));
         frame.invalidate();

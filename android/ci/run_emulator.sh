@@ -14,6 +14,8 @@ for i in 1 2 3 4 5 6; do # the first tries may come before the system is ready
   adb shell cmd locale get-app-locales org.astragram.messenger --user 0 | tee /dev/stderr | grep -q ru && break
   sleep 5
 done
+# Telegram's own Russian texts: the app gets them from Telegram's server, which does not always answer the emulator.
+curl -sfL -m 60 -o /tmp/ru.xml https://translations.telegram.org/ru/android/export; ls -la /tmp/ru.xml; head -c 300 /tmp/ru.xml
 python3 android/ci/drive.py
 CODE=$?
 timeout 90 adb logcat -d > /tmp/logcat.txt

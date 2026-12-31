@@ -368,7 +368,7 @@ public class AstraLock {
                 }
             };
             Window window = dialog.getWindow();
-            AndroidUtilities.enableEdgeToEdge(window);
+            AstraUI.fillScreen(window);
             window.setWindowAnimations(R.style.DialogNoAnimation);
             dialog.setContentView(makeCover(activity), new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);

@@ -321,6 +321,8 @@ def studio():
     for _ in range(3):
         if wait('Новое сообщение', 6):
             break
+        if os.path.exists('/tmp/ru.xml') and b'<resources' in open('/tmp/ru.xml', 'rb').read(2000):
+            as_app('cat > files/astra_ru.xml', open('/tmp/ru.xml', 'rb').read())
         intent('--es', 'astraOpen', 'russian')
         wait('Новое сообщение', 40)
     intent('--es', 'astraOpen', 'values')

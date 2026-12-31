@@ -205,7 +205,10 @@ public class AstraPins {
             for (JSONObject entry : lost) {
                 row(entry, () -> restore(entry));
             }
-            footer(lost.isEmpty() ? AstraStrings.pinHistoryLostEmpty() : AstraStrings.t("Нажмите на запись, чтобы вернуть закрепы.", "Tap an entry to restore its pins."));
+            if (lost.isEmpty()) {
+                button(AstraStrings.pinHistoryLostEmpty(), null).setEnabled(false);
+            }
+            footer(lost.isEmpty() ? null : AstraStrings.t("Нажмите на запись, чтобы вернуть закрепы.", "Tap an entry to restore its pins."));
             button(AstraStrings.pinHistoryCopy(), this::copy);
             footer(AstraStrings.pinHistoryFooter());
             ArrayList<JSONObject> log = entries(key(currentAccount, 0, "log"));
@@ -214,7 +217,7 @@ public class AstraPins {
                 row(entry, null);
             }
             if (log.isEmpty()) {
-                footer(AstraStrings.pinHistoryLogEmpty());
+                button(AstraStrings.pinHistoryLogEmpty(), null).setEnabled(false);
             }
         }
 

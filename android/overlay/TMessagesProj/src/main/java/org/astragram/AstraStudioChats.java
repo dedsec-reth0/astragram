@@ -244,17 +244,7 @@ class AstraStudioChats {
         for (int i = 0; i < 3; i++) {
             TLRPC.TL_message message = AstraStudio.message(id + i, person, person, i == 0 ? "Фото с прогулки" : "", now());
             TLRPC.TL_messageMediaPhoto photo = new TLRPC.TL_messageMediaPhoto();
-            photo.photo = new TLRPC.TL_photo();
-            photo.photo.id = id + i;
-            photo.photo.file_reference = new byte[0];
-            photo.photo.date = now();
-            photo.photo.sizes.add(AstraStudio.stripped());
-            TLRPC.TL_photoSize big = new TLRPC.TL_photoSize();
-            big.type = "x";
-            big.w = 800;
-            big.h = 560;
-            big.size = 100000;
-            photo.photo.sizes.add(big);
+            photo.photo = AstraStudio.photo(id + i, now());
             photo.flags = 1;
             message.media = photo;
             message.grouped_id = id;

@@ -22,7 +22,7 @@ public class AstraScreens {
         items.add(AstraSettingsActivity.root(1020, IconBackgroundColors.GREEN, R.drawable.msg_search, AstraStrings.askChats(), ""));
         items.add(AstraSettingsActivity.root(1021, IconBackgroundColors.ORANGE, R.drawable.msg_reactions, AstraStrings.pageStreaks(), AstraSettingsActivity.count(shownStreaks(account))));
         items.add(AstraSettingsActivity.root(1022, IconBackgroundColors.PURPLE, R.drawable.msg_premium_liststar, AstraStrings.t("Магазин подарков", "Gift Shop"), "⭐️ " + AstraOwn.grouped(AstraOwn.stars(account))));
-        items.add(AstraSettingsActivity.root(1025, IconBackgroundColors.BLUE, R.drawable.menu_cashtag, "Money", AstraOwn.grams(AstraOwn.number(account, "wallet"))));
+        items.add(AstraSettingsActivity.root(1025, IconBackgroundColors.BLUE, R.drawable.menu_cashtag, AstraStrings.t("Деньги", "Money"), AstraOwn.grams(AstraOwn.number(account, "wallet"))));
         items.add(AstraSettingsActivity.root(1024, IconBackgroundColors.CYAN, R.drawable.msg_addbot, AstraStrings.plugins(), AstraSettingsActivity.count(AstraPlugins.enabledCount())));
     }
 

@@ -408,6 +408,26 @@ public class AstraStudio {
         return answer;
     }
 
+    /** As the server sends one: with a data centre and the places of its files, which are asked for and never come. */
+    static TLRPC.TL_photo photo(int id, int date) {
+        TLRPC.TL_photo photo = new TLRPC.TL_photo();
+        photo.id = id;
+        photo.dc_id = 2;
+        photo.file_reference = new byte[0];
+        photo.date = date;
+        photo.sizes.add(stripped());
+        TLRPC.TL_photoSize big = new TLRPC.TL_photoSize();
+        big.type = "x";
+        big.w = 800;
+        big.h = 560;
+        big.size = 100000;
+        big.location = new TLRPC.TL_fileLocationToBeDeprecated();
+        big.location.volume_id = -photo.id;
+        big.location.local_id = 'x';
+        photo.sizes.add(big);
+        return photo;
+    }
+
     /** A small blurred picture, as the server gives before a purchase. */
     static TLRPC.PhotoSize stripped() {
         TLRPC.TL_photoStrippedSize size = new TLRPC.TL_photoStrippedSize();
@@ -428,17 +448,7 @@ public class AstraStudio {
 
         TLRPC.TL_message lost = message(921, person, person, "", now - 4);
         TLRPC.TL_messageMediaPhoto photo = new TLRPC.TL_messageMediaPhoto();
-        photo.photo = new TLRPC.TL_photo();
-        photo.photo.id = 921;
-        photo.photo.file_reference = new byte[0];
-        photo.photo.date = now;
-        photo.photo.sizes.add(stripped());
-        TLRPC.TL_photoSize big = new TLRPC.TL_photoSize();
-        big.type = "x";
-        big.w = 800;
-        big.h = 560;
-        big.size = 100000;
-        photo.photo.sizes.add(big);
+        photo.photo = photo(921, now);
         photo.ttl_seconds = 10;
         photo.flags = 1 | 4;
         lost.media = photo;
@@ -587,6 +597,24 @@ public class AstraStudio {
             if (what.equals("russian")) { // the pictures are in Russian: Telegram's own texts come from its server, later than the first screen
                 org.telegram.messenger.LocaleController locale = org.telegram.messenger.LocaleController.getInstance();
                 org.telegram.messenger.LocaleController.LocaleInfo russian = locale.getLanguageFromDict("ru");
+                java.io.File texts = new java.io.File(ApplicationLoader.applicationContext.getFilesDir(), "astra_ru.xml"); // put there by the emulator's script
+                if (texts.exists()) {
+                    if (russian == null) {
+                        russian = new org.telegram.messenger.LocaleController.LocaleInfo();
+                        russian.name = "Русский";
+                        russian.nameEnglish = "Russian";
+                        russian.shortName = russian.pluralLangCode = "ru";
+                        russian.baseLangCode = "";
+                        russian.pathToFile = "remote";
+                    }
+                    try {
+                        AndroidUtilities.copyFile(texts, russian.getPathToFile());
+                    } catch (Exception e) {
+                        org.telegram.messenger.FileLog.e(e);
+                    }
+                    locale.applyLanguage(russian, true, false, false, false, account, null);
+                    return;
+                }
                 if (russian != null) {
                     locale.applyLanguage(russian, true, false, false, true, account, null);
                 } else if (tries < 20) {

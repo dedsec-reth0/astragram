@@ -692,7 +692,7 @@ class AstraPlusPage extends AstraPage {
 
     @Override
     protected void rows() {
-        items.add(UItem.asCustom(1, top(getContext())));
+        items.add(UItem.asCustomShadow(1, top(getContext())));
         footer(about());
         if (state != null && state.isOnSale) {
             button(R.drawable.msg_gift_premium, AstraStrings.plusGift(), "", () -> AstraPlusGift.pick(this));

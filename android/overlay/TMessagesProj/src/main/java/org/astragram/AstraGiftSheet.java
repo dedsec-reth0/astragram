@@ -603,10 +603,10 @@ public class AstraGiftSheet {
                     }
                     if (anonymous) {
                         // No message goes to the chat.
-                        AstraUI.done(from, AstraStrings.t("Подарок передан " + UserObject.getUserName(user) + " анонимно", "The gift went to " + UserObject.getUserName(user) + " anonymously"));
+                        AstraUI.done(from, AstraStrings.t("Подарок передан анонимно. Получатель: " + UserObject.getUserName(user), "The gift went to " + UserObject.getUserName(user) + " anonymously"));
                         return;
                     }
-                    toChat(from, user.id, () -> AstraStrings.t("Подарок передан " + UserObject.getUserName(user), "The gift went to " + UserObject.getUserName(user)));
+                    toChat(from, user.id, () -> AstraStrings.t("Подарок передан. Получатель: " + UserObject.getUserName(user), "The gift went to " + UserObject.getUserName(user)));
                 });
             });
         };
@@ -673,7 +673,7 @@ public class AstraGiftSheet {
         String name = AstraOwn.userName(account, owner);
         TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
         AstraUI.confirm(from.getParentActivity(), AstraStrings.t("Забрать подарок?", "Take the gift back?"),
-            AstraStrings.t("Подарок исчезнет из профиля " + name + ", а звёзды вернутся вам. Сообщение о подарке останется в чате.", "The gift leaves " + name + "'s profile, and its Stars come back to you. The message about it stays in the chat."),
+            AstraStrings.t("Подарок исчезнет из профиля получателя, а звёзды вернутся вам. Сообщение о подарке останется в чате. Получатель: " + name + ".", "The gift leaves " + name + "'s profile, and its Stars come back to you. The message about it stays in the chat."),
             AstraStrings.t("Забрать", "Take Back"), true, () -> AstraGifts.takeBack(account, owner, entry, (result, answer) -> {
                 if (result == AstraGifts.Result.DONE) {
                     long price = gift == null ? 0 : gift.stars;
