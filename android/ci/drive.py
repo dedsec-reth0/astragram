@@ -673,7 +673,7 @@ def gram_by_link():
     shot('gram_whom')
     typed('https://t.me/alisa_demo')
     # Slow emulators get the letters one by one, long after the command has returned.
-    wait('Алиса', 60)
+    wait('Алиса', 150)
     time.sleep(1)
     save_texts('gram_by_link')
     shot('gram_by_link')

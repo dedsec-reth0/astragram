@@ -393,7 +393,7 @@ public class AstraStudio {
                 AstraGifts.state(account).remove("mine");
                 seed(account);
             }
-            if ((what.startsWith("craft:") || what.startsWith("theme") && !what.startsWith("theme:")) && AstraGiftSheet.craftable(account).size() < 4 && tries < 40) {
+            if ((what.startsWith("craft:") || what.startsWith("theme") && !what.equals("theme:day") && !what.equals("theme:night") && !what.equals("theme:blue")) && AstraGiftSheet.craftable(account).size() < 4 && tries < 40) {
                 AndroidUtilities.runOnUIThread(() -> run(activity, what, tries + 1), 500);
                 return;
             }

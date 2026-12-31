@@ -87,7 +87,7 @@ jobs:
       fail-fast: false
       matrix:
         # [ios] in the commit's message: only the walk through the iPhone look, light and dark
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[ios]') && '["ios-day", "ios-night", "ios-blue"]' || '["ios-day", "ios-night", "ios-blue", "screens", "features", "looks", "money", "audit", "gate", "login"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[ios]') && '["ios-day", "ios-night", "ios-blue"]' || contains(github.event.head_commit.message, '[ios, looks, audit]') && '["ios-day", "ios-night", "ios-blue", "looks", "audit"]' || '["ios-day", "ios-night", "ios-blue", "screens", "features", "looks", "money", "audit", "gate", "login"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

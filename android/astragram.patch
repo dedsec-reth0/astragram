@@ -9971,9 +9971,18 @@ index a5a3118..84fa672 100644
                  actionBar.setSubtitle(formatString("MembersCountZero", R.string.MembersCountZero, LocaleController.formatPluralString("Chats", limit)));
              } else {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java
-index c81a913..9622ac2 100644
+index c81a913..33c5a62 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ViewPagerActivity.java
+@@ -109,7 +109,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
+                 final View fragmentView = fragment.getFragmentView();
+                 AndroidUtilities.removeFromParent(fragmentView);
+                 if (!fragment.hasOwnBackground() && fragmentView.getBackground() == null) {
+-                    ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
++                    ThemeBind.backgroundColor(fragmentView, org.astragram.AstraIOS.list());
+                 }
+ 
+                 container.addView(fragmentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 @@ -159,6 +159,34 @@ public abstract class ViewPagerActivity extends BaseFragment {
          }
      }
