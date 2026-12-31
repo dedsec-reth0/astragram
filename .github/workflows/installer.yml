@@ -163,5 +163,7 @@ jobs:
             echo '```'
           } > notes.md
           # Never "latest": the site and the app take the newest AstraGram for the iPhone from there.
-          gh release create "installer-$version" --target "$commit" --prerelease --latest=false --title "AstraGram Installer $version (Mac, Windows beta)" --notes-file notes.md \
+          # The tag goes on this commit, not on the one the files came from: GitHub refuses (403) a tag on a commit whose
+          # workflows differ from the ones on master. The notes name the commit of the files.
+          gh release create "installer-$version" --target "$GITHUB_SHA" --prerelease --latest=false --title "AstraGram Installer $version (Mac, Windows beta)" --notes-file notes.md \
             AstraGram-Installer-*.dmg AstraGram-Installer-*.exe SHA256SUMS.txt
