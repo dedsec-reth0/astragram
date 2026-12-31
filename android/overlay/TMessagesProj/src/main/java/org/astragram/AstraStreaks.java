@@ -3,6 +3,7 @@ package org.astragram;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.SparseArray;
 
 import org.json.JSONArray;
@@ -88,15 +89,44 @@ public class AstraStreaks {
         final TreeSet<Integer> restores = new TreeSet<>();
         /** Finished days that counted, and whether by a restore. They stay counted whatever happens to the messages. */
         final HashMap<Integer, Boolean> days = new HashMap<>();
+        /** When those days ended here, in seconds: after a flight east their last hours are not counted again. */
+        final HashMap<Integer, Integer> ends = new HashMap<>();
         State state;
         int knownBreak;
         long loadedAt;
         /** What the server had where this device's history has holes. */
         final SparseArray<int[]> fetched = new SparseArray<>();
+        /** {@link #fetched} has everything from this time up to this message; 0 when nothing was fetched to the end. */
+        int coveredTime;
+        int coveredTop;
+        /** A fetch that was cut short: the next one goes on from there. */
+        Fetch unfinished;
+        /** Holes that {@link #fetched} does not cover were left. */
+        boolean hole;
+        /** The history as it was when it was counted, and since when it was read; null when it has to be counted again. */
+        String seen;
+        int seenTime;
+        /** Messages read from the database already. The storage queue only. */
+        SparseArray<int[]> read = new SparseArray<>();
+        /** The same friend counted from {@link #FIRST_DAY}. */
+        Streak whole;
+        boolean busy;
 
         Streak(long friend, int startDay) {
             this.friend = friend;
             this.startDay = startDay;
+        }
+    }
+
+    private static class Fetch {
+        final int time;
+        final int stop;
+        int top;
+        int offset;
+
+        Fetch(int time, int stop) {
+            this.time = time;
+            this.stop = stop;
         }
     }
 
@@ -108,8 +138,11 @@ public class AstraStreaks {
         final HashMap<Long, Integer> events = new HashMap<>();
         /** Starts made before this device heard whether the account already has a streak with them. */
         final HashSet<Long> unconfirmed = new HashSet<>();
+        /** Whose streaks the server listed in this run of the app; null before it answered. */
+        HashSet<Long> shared;
         boolean counting;
         boolean again;
+        boolean counted;
         boolean syncing;
         boolean force;
         long lastSync;
@@ -125,8 +158,9 @@ public class AstraStreaks {
 
     public static final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
     private static final HashMap<Integer, Account> accounts = new HashMap<>();
-    /** user_friend to what is shown beside the name; read while drawing. */
+    /** user_friend to what is shown beside the name, with {@link #MISSED} while a day waits to be restored; read while drawing. */
     private static volatile HashMap<String, Integer> shown = new HashMap<>();
+    private static final int MISSED = 1 << 30;
     private static boolean started;
 
     private static SharedPreferences prefs() {
@@ -164,6 +198,13 @@ public class AstraStreaks {
                             streak.days.put(Integer.parseInt(day), days.getInt(day) != 0);
                         }
                     }
+                    JSONObject ends = item.optJSONObject("ends");
+                    if (ends != null) {
+                        for (Iterator<String> d = ends.keys(); d.hasNext(); ) {
+                            String day = d.next();
+                            streak.ends.put(Integer.parseInt(day), ends.getInt(day));
+                        }
+                    }
                     a.streaks.put(streak.friend, streak);
                 }
             }
@@ -191,7 +232,11 @@ public class AstraStreaks {
                 for (Map.Entry<Integer, Boolean> day : streak.days.entrySet()) {
                     days.put("" + day.getKey(), day.getValue() ? 1 : 0);
                 }
-                streaks.put("" + streak.friend, new JSONObject().put("start", streak.startDay).put("restores", new JSONArray(streak.restores)).put("days", days));
+                JSONObject ends = new JSONObject();
+                for (Map.Entry<Integer, Integer> end : streak.ends.entrySet()) {
+                    ends.put("" + end.getKey(), end.getValue());
+                }
+                streaks.put("" + streak.friend, new JSONObject().put("start", streak.startDay).put("restores", new JSONArray(streak.restores)).put("days", days).put("ends", ends));
             }
             JSONObject events = new JSONObject();
             for (Map.Entry<Long, Integer> event : a.events.entrySet()) {
@@ -207,6 +252,21 @@ public class AstraStreaks {
 
     static int day(int timestamp) {
         return (int) Math.floorDiv(timestamp + TimeZone.getDefault().getOffset(timestamp * 1000L) / 1000L, 86400L);
+    }
+
+    /** The moment a day ends in the current time zone, in seconds. */
+    private static int end(int day) {
+        long end = (day + 1) * 86400L;
+        TimeZone zone = TimeZone.getDefault();
+        long guess = end - zone.getOffset(end * 1000) / 1000;
+        return (int) (end - zone.getOffset(guess * 1000) / 1000);
+    }
+
+    /** The day a message counts for: a finished day keeps what was written before it ended, whatever the clock says now. */
+    private static int countedDay(int timestamp, HashMap<Integer, Integer> ends) {
+        int day = day(timestamp);
+        Integer end = ends.get(day - 1);
+        return end != null && timestamp < end ? day - 1 : day;
     }
 
     static int today() {
@@ -333,7 +393,9 @@ public class AstraStreaks {
         final HashMap<Integer, Boolean> newDays = new HashMap<>();
         int knownBreak;
         boolean hole;
-        int from;
+        int holeEnd;
+        int fromTime;
+        String seen;
     }
 
     /** date, 0 mine / 1 theirs, the day it restores. */
@@ -344,9 +406,77 @@ public class AstraStreaks {
         return new int[]{message.date, MessageObject.isOut(message) ? 0 : 1, restoredDay(message.message)};
     }
 
+    /**
+     * Changes whenever a count could: a message came, went or was kept as deleted, a hole was made or filled, the day or
+     * the time zone changed. Two index reads instead of the messages themselves. On the storage's own thread.
+     */
+    private static String signature(int account, long friend, int fromTime) throws Exception {
+        StringBuilder result = new StringBuilder().append(today()).append(' ').append(TimeZone.getDefault().getID()).append(' ').append(AstraDeleted.keptIds(account, friend).size());
+        for (String query : new String[]{
+            "SELECT count(*), max(mid), sum(mid) FROM messages_v2 WHERE uid = " + friend + " AND date >= " + fromTime + " AND mid > 0",
+            "SELECT count(*), max(end), sum(end - start) FROM messages_holes WHERE uid = " + friend}) {
+            SQLiteCursor cursor = MessagesStorage.getInstance(account).getDatabase().queryFinalized(query);
+            if (cursor.next()) {
+                result.append(' ').append(cursor.longValue(0)).append(' ').append(cursor.longValue(1)).append(' ').append(cursor.longValue(2));
+            }
+            cursor.dispose();
+        }
+        return result.toString();
+    }
+
+    /** The messages since {@code fromTime} over {@code messages}. Each one is deserialized once. On the storage's own thread. */
+    private static void read(int account, Streak streak, int fromTime, SparseArray<int[]> messages) throws Exception {
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        HashSet<Integer> kept = AstraDeleted.keptIds(account, streak.friend);
+        SparseArray<int[]> known = new SparseArray<>();
+        ArrayList<Integer> missing = new ArrayList<>();
+        SQLiteCursor cursor = storage.getDatabase().queryFinalized("SELECT mid FROM messages_v2 WHERE uid = " + streak.friend + " AND mid > 0 AND send_state = 0 AND date >= " + fromTime);
+        while (cursor.next()) {
+            int mid = cursor.intValue(0);
+            int[] entry = streak.read.get(mid);
+            if (kept.contains(mid)) {
+                messages.remove(mid);
+            } else if (entry == null || entry.length != 0 && entry[2] != 0) { // the words that restore a day can be edited away
+                missing.add(mid);
+            } else {
+                known.put(mid, entry);
+            }
+        }
+        cursor.dispose();
+        long self = UserConfig.getInstance(account).getClientUserId();
+        for (int from = 0; from < missing.size(); from += 500) {
+            cursor = storage.getDatabase().queryFinalized("SELECT mid, data FROM messages_v2 WHERE uid = " + streak.friend + " AND mid IN (" + TextUtils.join(",", missing.subList(from, Math.min(missing.size(), from + 500))) + ")");
+            while (cursor.next()) {
+                NativeByteBuffer data = cursor.byteBufferValue(1);
+                if (data == null) {
+                    continue;
+                }
+                TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                if (message != null) {
+                    message.readAttachPath(data, self);
+                }
+                data.reuse();
+                if (message != null) {
+                    int[] entry = entry(message);
+                    known.put(cursor.intValue(0), entry == null ? new int[0] : entry);
+                }
+            }
+            cursor.dispose();
+        }
+        streak.read = known;
+        for (int i = 0; i < known.size(); i++) {
+            if (known.valueAt(i).length == 0) {
+                messages.remove(known.keyAt(i));
+            } else {
+                messages.put(known.keyAt(i), known.valueAt(i));
+            }
+        }
+    }
+
     /** On the storage's own thread. The copies are the streak's data as it was on the main thread. */
-    private static Result count(int account, long friend, int start, HashSet<Integer> restores, HashMap<Integer, Boolean> days, int knownBreak, SparseArray<int[]> fetched) throws Exception {
+    private static Result count(int account, Streak streak, int start, HashSet<Integer> restores, HashMap<Integer, Boolean> days, HashMap<Integer, Integer> ends, int knownBreak, SparseArray<int[]> fetched, int coveredTime, int coveredTop) throws Exception {
         Result result = new Result();
+        long friend = streak.friend;
         int today = today();
         boolean settled = knownBreak >= today - RECENT_DAYS;
         if (!settled) {
@@ -357,45 +487,29 @@ public class AstraStreaks {
             settled = day < start || day == knownBreak;
         }
         int from = settled ? Math.max(start, today - RECENT_DAYS) : start;
-        result.from = from;
         int fromTime = (from - 2) * 86400;
+        result.fromTime = fromTime;
+        result.seen = signature(account, friend, fromTime);
         SparseArray<int[]> messages = new SparseArray<>();
         for (int i = 0; i < fetched.size(); i++) {
             messages.put(fetched.keyAt(i), fetched.valueAt(i));
         }
+        read(account, streak, fromTime, messages);
         MessagesStorage storage = MessagesStorage.getInstance(account);
-        SQLiteCursor cursor = storage.getDatabase().queryFinalized("SELECT mid, data, out FROM messages_v2 WHERE uid = " + friend + " AND mid > 0 AND send_state = 0 AND date >= " + fromTime);
-        long self = UserConfig.getInstance(account).getClientUserId();
-        while (cursor.next()) {
-            NativeByteBuffer data = cursor.byteBufferValue(1);
-            if (data == null) {
-                continue;
-            }
-            TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
-            if (message != null) {
-                message.readAttachPath(data, self);
-            }
-            data.reuse();
-            int mid = cursor.intValue(0);
-            if (message == null) {
-                continue;
-            }
-            int[] entry = AstraDeleted.deletedAt(account, friend, mid) != 0 ? null : entry(message);
-            if (entry == null) {
-                messages.remove(mid);
-            } else {
-                messages.put(mid, entry);
-            }
-        }
-        cursor.dispose();
         int floor = 1;
-        cursor = storage.getDatabase().queryFinalized("SELECT max(mid) FROM messages_v2 WHERE uid = " + friend + " AND mid > 0 AND date < " + fromTime);
+        SQLiteCursor cursor = storage.getDatabase().queryFinalized("SELECT max(mid) FROM messages_v2 WHERE uid = " + friend + " AND mid > 0 AND date < " + fromTime);
         if (cursor.next()) {
             floor = Math.max(1, cursor.intValue(0));
         }
         cursor.dispose();
-        cursor = storage.getDatabase().queryFinalized("SELECT count(*) FROM messages_holes WHERE uid = " + friend + " AND end > " + floor);
-        result.hole = cursor.next() && cursor.intValue(0) > 0;
+        if (coveredTop != 0 && coveredTime <= fromTime) {
+            floor = Math.max(floor, coveredTop);
+        }
+        cursor = storage.getDatabase().queryFinalized("SELECT max(end) FROM messages_holes WHERE uid = " + friend + " AND end > " + floor);
+        if (cursor.next()) {
+            result.holeEnd = cursor.intValue(0);
+        }
+        result.hole = result.holeEnd > floor;
         cursor.dispose();
 
         SparseArray<int[]> counts = new SparseArray<>();
@@ -419,7 +533,7 @@ public class AstraStreaks {
                 if (entry[2] >= day - LATE_DAYS - 1 && entry[2] <= day - 1 && entry[2] >= start) {
                     asked.add(entry[2]);
                 }
-            } else if (day >= from) {
+            } else if ((day = countedDay(entry[0], ends)) >= from) {
                 int[] c = counts.get(day);
                 if (c == null) {
                     counts.put(day, c = new int[2]);
@@ -464,14 +578,49 @@ public class AstraStreaks {
         return result;
     }
 
+    /** Counts every streak anew. */
     private static void recount(Account a) {
+        for (Streak streak : a.streaks.values()) {
+            streak.seen = null;
+        }
+        check(a);
+    }
+
+    /** Counts the streaks whose history changed since they were counted, and tells the server when it is time to. */
+    private static void check(Account a) {
         if (a.counting) {
             a.again = true;
             return;
         }
         a.counting = true;
         a.again = false;
-        next(a, new ArrayList<>(a.streaks.keySet()));
+        ArrayList<Streak> streaks = new ArrayList<>(a.streaks.values());
+        String[] seen = new String[streaks.size()];
+        int[] times = new int[seen.length];
+        for (int i = 0; i < seen.length; i++) {
+            Streak streak = streaks.get(i);
+            seen[i] = streak.hole && due(streak) ? null : streak.seen;
+            times[i] = streak.seenTime;
+        }
+        MessagesStorage.getInstance(a.account).getStorageQueue().postRunnable(() -> {
+            ArrayList<Long> left = new ArrayList<>();
+            for (int i = 0; i < seen.length; i++) {
+                boolean same = false;
+                try {
+                    same = seen[i] != null && seen[i].equals(signature(a.account, streaks.get(i).friend, times[i]));
+                } catch (Throwable e) {
+                    FileLog.e(e);
+                }
+                if (!same) {
+                    left.add(streaks.get(i).friend);
+                }
+            }
+            AndroidUtilities.runOnUIThread(() -> next(a, left));
+        });
+    }
+
+    private static boolean due(Streak streak) {
+        return streak.loadedAt == 0 || SystemClock.elapsedRealtime() - streak.loadedAt > 5 * 60000;
     }
 
     private static void next(Account a, ArrayList<Long> left) {
@@ -480,10 +629,13 @@ public class AstraStreaks {
         }
         if (left.isEmpty()) {
             a.counting = false;
-            changed(a);
+            if (a.counted) {
+                a.counted = false;
+                changed(a);
+            }
             sync(a);
             if (a.again) {
-                recount(a);
+                check(a);
             }
             return;
         }
@@ -494,37 +646,49 @@ public class AstraStreaks {
         }
         HashSet<Integer> restores = new HashSet<>(streak.restores);
         HashMap<Integer, Boolean> days = new HashMap<>(streak.days);
+        HashMap<Integer, Integer> ends = new HashMap<>(streak.ends);
         SparseArray<int[]> fetched = streak.fetched.clone();
         int start = streak.startDay;
         int knownBreak = streak.knownBreak;
+        int coveredTime = streak.coveredTime;
+        int coveredTop = streak.coveredTop;
         MessagesStorage.getInstance(a.account).getStorageQueue().postRunnable(() -> {
             Result result = null;
             try {
-                result = count(a.account, streak.friend, start, restores, days, knownBreak, fetched);
+                result = count(a.account, streak, start, restores, days, ends, knownBreak, fetched, coveredTime, coveredTop);
             } catch (Throwable e) {
                 FileLog.e(e);
             }
             final Result counted = result;
             AndroidUtilities.runOnUIThread(() -> {
+                streak.seen = null;
                 if (counted == null || a.streaks.get(streak.friend) != streak || streak.startDay != start) {
                     next(a, left);
                     return;
                 }
-                boolean due = streak.loadedAt == 0 || SystemClock.elapsedRealtime() - streak.loadedAt > 5 * 60000;
-                if (counted.hole && due) {
+                a.counted = true;
+                streak.hole = counted.hole;
+                if (counted.hole && due(streak)) {
                     counted.state.loading = true;
                     streak.state = counted.state;
-                    fetch(a, streak, (counted.from - 2) * 86400, 0, 0, () -> {
+                    fetch(a, streak, counted, () -> {
                         streak.loadedAt = SystemClock.elapsedRealtime();
                         left.add(streak.friend);
                         next(a, left);
                     });
                     return;
                 }
+                if (!a.again) { // something may have changed since this count began
+                    streak.seen = counted.seen;
+                    streak.seenTime = counted.fromTime;
+                }
                 streak.state = counted.state;
                 streak.knownBreak = counted.knownBreak;
                 if (!counted.newDays.isEmpty()) {
                     streak.days.putAll(counted.newDays);
+                    for (int day : counted.newDays.keySet()) {
+                        streak.ends.put(day, end(day));
+                    }
                     save(a);
                 }
                 next(a, left);
@@ -532,12 +696,27 @@ public class AstraStreaks {
         });
     }
 
-    /** The history this device does not have, newest first, back to {@code fromTime}. */
-    private static void fetch(Account a, Streak streak, int fromTime, int offset, int page, Runnable done) {
+    /**
+     * The history this device does not have, newest first, back to the time the count needs or to what was fetched
+     * before. It stays for as long as the app runs, so a hole that remains in the database is not fetched again.
+     */
+    private static void fetch(Account a, Streak streak, Result counted, Runnable done) {
+        Fetch fetch = streak.unfinished;
+        if (fetch == null || fetch.time > counted.fromTime) {
+            boolean covered = streak.coveredTop != 0 && streak.coveredTime <= counted.fromTime;
+            streak.unfinished = fetch = new Fetch(counted.fromTime, covered ? streak.coveredTop : 0);
+        }
+        if (fetch.offset == 0) {
+            fetch.top = Math.max(fetch.top, counted.holeEnd);
+        }
+        fetch(a, streak, fetch, 0, done);
+    }
+
+    private static void fetch(Account a, Streak streak, Fetch fetch, int page, Runnable done) {
         TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
         req.peer = MessagesController.getInstance(a.account).getInputPeer(streak.friend);
         req.limit = 100;
-        req.offset_id = offset;
+        req.offset_id = fetch.offset;
         ConnectionsManager.getInstance(a.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (!(response instanceof TLRPC.messages_Messages)) {
                 done.run();
@@ -547,16 +726,27 @@ public class AstraStreaks {
             boolean reached = false;
             for (TLRPC.Message message : ((TLRPC.messages_Messages) response).messages) {
                 last = last == 0 ? message.id : Math.min(last, message.id);
-                reached |= message.date < fromTime;
+                fetch.top = Math.max(fetch.top, message.id);
+                reached |= message.date < fetch.time || message.id <= fetch.stop;
                 int[] entry = entry(message);
-                if (entry != null && message.date >= fromTime) {
+                if (entry != null && message.date >= fetch.time) {
                     streak.fetched.put(message.id, entry);
                 }
             }
-            if (last == 0 || reached || page >= 200) {
+            if (last == 0 || reached) {
+                if (fetch.stop == 0) {
+                    streak.coveredTime = fetch.time;
+                }
+                streak.coveredTop = Math.max(streak.coveredTop, fetch.top);
+                streak.unfinished = null;
+                done.run();
+                return;
+            }
+            fetch.offset = last;
+            if (page >= 200) {
                 done.run();
             } else {
-                fetch(a, streak, fromTime, last, page + 1, done);
+                fetch(a, streak, fetch, page + 1, done);
             }
         }));
     }
@@ -570,7 +760,7 @@ public class AstraStreaks {
         }
         for (Streak streak : a.streaks.values()) {
             if (streak.state != null && streak.state.shown() > 0) {
-                values.put(a.user + "_" + streak.friend, streak.state.shown());
+                values.put(a.user + "_" + streak.friend, streak.state.shown() | (streak.state.restorableDay != 0 ? MISSED : 0));
             }
         }
         boolean redraw = !values.equals(shown);
@@ -595,7 +785,17 @@ public class AstraStreaks {
             if (a == null || a.streaks.isEmpty()) {
                 return;
             }
-            if (id == NotificationCenter.didReceiveNewMessages && a.streaks.containsKey((Long) args[0]) || id == NotificationCenter.messageReceivedByServer || id == NotificationCenter.messagesDeleted) {
+            boolean ours;
+            if (id == NotificationCenter.messagesDeleted) {
+                ours = args[1] instanceof Long && (Long) args[1] == 0 && !(args.length > 2 && args[2] instanceof Boolean && (Boolean) args[2]);
+                if (ours) {
+                    forget(a, (ArrayList<Integer>) args[0]);
+                }
+            } else {
+                Object dialog = args[id == NotificationCenter.messageReceivedByServer ? 3 : 0];
+                ours = dialog instanceof Long && a.streaks.containsKey((Long) dialog);
+            }
+            if (ours) {
                 AndroidUtilities.cancelRunOnUIThread(refreshSoon);
                 AndroidUtilities.runOnUIThread(refreshSoon, 1500);
             }
@@ -605,8 +805,27 @@ public class AstraStreaks {
             center.addObserver(delegate, NotificationCenter.didReceiveNewMessages);
             center.addObserver(delegate, NotificationCenter.messageReceivedByServer);
             center.addObserver(delegate, NotificationCenter.messagesDeleted);
+            center.addObserver(delegate, NotificationCenter.astraMessagesChanged);
         }
-        tick.run();
+        refresh();
+        AndroidUtilities.runOnUIThread(tick, 60000);
+    }
+
+    /** Deleted messages leave what the server had given: the database does not know them. */
+    private static void forget(Account a, ArrayList<Integer> ids) {
+        for (Streak streak : a.streaks.values()) {
+            for (Streak each : new Streak[]{streak, streak.whole}) {
+                if (each == null || each.fetched.size() == 0) {
+                    continue;
+                }
+                for (int id : ids) {
+                    if (each.fetched.indexOfKey(id) >= 0) {
+                        each.fetched.remove(id);
+                        each.seen = null;
+                    }
+                }
+            }
+        }
     }
 
     private static final Runnable refreshSoon = AstraStreaks::refresh;
@@ -614,7 +833,9 @@ public class AstraStreaks {
     private static final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            refresh();
+            if (!ApplicationLoader.mainInterfacePaused) {
+                refresh();
+            }
             AndroidUtilities.runOnUIThread(this, 60000);
         }
     };
@@ -626,19 +847,40 @@ public class AstraStreaks {
                 if (a.streaks.isEmpty()) {
                     sync(a);
                 } else {
-                    recount(a);
+                    check(a);
                 }
             }
         }
     }
 
-    /** The number beside a name, 0 without one. Any thread. */
-    public static int shown(int account, long dialogId) {
+    private static int value(int account, long dialogId) {
         if (dialogId <= 0 || shown.isEmpty()) {
             return 0;
         }
         Integer value = shown.get(UserConfig.getInstance(account).getClientUserId() + "_" + dialogId);
         return value == null ? 0 : value;
+    }
+
+    /** The number beside a name, 0 without one. Any thread. */
+    public static int shown(int account, long dialogId) {
+        return value(account, dialogId) & ~MISSED;
+    }
+
+    /** What stands after the name in the chat list, null for nothing: orange while it burns, {@code plain} when a day was missed. */
+    public static CharSequence label(int account, long dialogId, int plain) {
+        int value = value(account, dialogId);
+        if (value == 0) {
+            return null;
+        }
+        android.text.SpannableString label = new android.text.SpannableString(" 🔥" + (value & ~MISSED));
+        label.setSpan(new android.text.style.ForegroundColorSpan((value & MISSED) != 0 ? plain : 0xFFFF7A1A), 0, label.length(), 0);
+        return label;
+    }
+
+    /** Whether the server's list has the streak, as far as this device knows. */
+    static boolean isSaved(int account, long friend) {
+        Account a = of(account);
+        return !a.events.containsKey(friend) && (a.shared == null || a.shared.contains(friend));
     }
 
     static Streak get(int account, long friend) {
@@ -660,22 +902,32 @@ public class AstraStreaks {
         Account a = of(account);
         Streak streak = a.streaks.get(friend);
         if (streak != null) {
-            Streak copy = new Streak(friend, FIRST_DAY);
+            Streak copy = streak.whole;
+            if (copy == null || copy.busy) {
+                streak.whole = copy = new Streak(friend, FIRST_DAY);
+            }
+            copy.busy = true;
+            copy.restores.clear();
             copy.restores.addAll(streak.restores);
+            copy.ends.putAll(streak.ends);
             whole(a, copy, true, callback);
         }
     }
 
     private static void whole(Account a, Streak streak, boolean load, StateCallback callback) {
         HashSet<Integer> restores = new HashSet<>(streak.restores);
+        HashMap<Integer, Integer> ends = new HashMap<>(streak.ends);
         SparseArray<int[]> fetched = streak.fetched.clone();
+        int coveredTime = streak.coveredTime;
+        int coveredTop = streak.coveredTop;
         MessagesStorage.getInstance(a.account).getStorageQueue().postRunnable(() -> {
             try {
-                Result result = count(a.account, streak.friend, FIRST_DAY, restores, new HashMap<>(), 0, fetched);
+                Result result = count(a.account, streak, FIRST_DAY, restores, new HashMap<>(), ends, 0, fetched, coveredTime, coveredTop);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (result.hole && load) {
-                        fetch(a, streak, (FIRST_DAY - 2) * 86400, 0, 0, () -> whole(a, streak, false, callback));
+                        fetch(a, streak, result, () -> whole(a, streak, false, callback));
                     } else {
+                        streak.busy = false;
                         callback.run(result.state);
                     }
                 });
@@ -844,6 +1096,9 @@ public class AstraStreaks {
                 a.lastSync = 0;
                 recount(a);
             }
+            for (Runnable listener : listeners) { // the page shows whether the streak is saved
+                listener.run();
+            }
         });
     }
 
@@ -868,6 +1123,7 @@ public class AstraStreaks {
             stopped.add(off.optLong(i));
         }
         if (list != null) {
+            a.shared = new HashSet<>(shared.keySet());
             for (long friend : new ArrayList<>(a.unconfirmed)) {
                 if (shared.containsKey(friend)) {
                     a.events.remove(friend);

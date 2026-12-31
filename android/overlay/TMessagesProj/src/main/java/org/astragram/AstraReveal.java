@@ -185,6 +185,8 @@ public class AstraReveal {
     private final int account;
     private final long dialog;
     private boolean shown;
+    private static final ConcurrentHashMap<String, Boolean> revealed = new ConcurrentHashMap<>();
+    private int newestTime;
     private HashSet<Integer> hidden = new HashSet<>();
     private ArrayList<Event> events = new ArrayList<>();
     private final ArrayList<MessageObject> rows = new ArrayList<>();
@@ -193,6 +195,23 @@ public class AstraReveal {
         this.chat = chat;
         this.account = chat.getCurrentAccount();
         this.dialog = dialog;
+    }
+
+    /** Edited messages show their earlier text while the chat is turned over. */
+    static boolean isRevealed(int account, long dialog) {
+        return !revealed.isEmpty() && revealed.containsKey(account + "_" + dialog);
+    }
+
+    private void setShown(boolean value) {
+        shown = value;
+        if (value) {
+            revealed.put(account + "_" + dialog, true);
+        } else {
+            revealed.remove(account + "_" + dialog);
+        }
+        if (!AstraConfig.showPreviousText) {
+            chat.astraRelayout(dialog, hidden);
+        }
     }
 
     public boolean isShown() {
@@ -225,7 +244,7 @@ public class AstraReveal {
                     "Nothing is hidden here yet. Deleted and edited messages, reactions taken back and former names will appear here as they happen."));
                 return;
             }
-            shown = true;
+            setShown(true);
             show();
             scroll();
         });
@@ -236,8 +255,8 @@ public class AstraReveal {
         if (!shown) {
             return false;
         }
-        shown = false;
         remove();
+        setShown(false);
         redraw();
         return true;
     }
@@ -277,7 +296,16 @@ public class AstraReveal {
                 }
             }
             HashSet<Integer> ids = AstraDeleted.hiddenIds(account, dialog);
+            String where = " WHERE user = " + user + " AND dialog = " + dialog + " AND mid = " + newest(ids);
+            int time = 0;
+            try (Cursor cursor = db.rawQuery("SELECT date FROM deleted" + where + " UNION ALL SELECT MIN(date) FROM edits" + where, null)) {
+                while (time == 0 && cursor.moveToNext()) {
+                    time = cursor.getInt(0);
+                }
+            }
+            final int finalTime = time;
             AndroidUtilities.runOnUIThread(() -> {
+                newestTime = finalTime;
                 events = result;
                 hidden = ids;
                 done.run();
@@ -368,26 +396,73 @@ public class AstraReveal {
         chat.astraReload();
     }
 
+    private static int newest(HashSet<Integer> ids) {
+        int result = 0;
+        for (int id : ids) {
+            result = Math.max(result, id);
+        }
+        return result;
+    }
+
     /** Goes to the newest hidden thing when nothing hidden is on screen. */
     private void scroll() {
-        if (chat.getChatListView() == null || !rows.isEmpty()) {
+        View list = chat.getChatListView();
+        if (list == null) {
             return;
         }
+        int min = Integer.MAX_VALUE, max = 0;
         for (int i = 0; i < chat.getChatListView().getChildCount(); i++) {
             View child = chat.getChatListView().getChildAt(i);
-            if (child instanceof ChatMessageCell && hidden.contains(((ChatMessageCell) child).getMessageObject().getId())) {
+            MessageObject message = child instanceof ChatMessageCell ? ((ChatMessageCell) child).getMessageObject() : null;
+            if (message == null || message.getId() == 0) {
+                continue;
+            }
+            if (hidden.contains(message.getId())) {
                 return;
             }
+            min = Math.min(min, message.messageOwner.date);
+            max = Math.max(max, message.messageOwner.date);
         }
-        int newest = 0;
-        for (int id : hidden) {
-            newest = Math.max(newest, id);
+        boolean atEnd = chat.astraEndLoaded() && !list.canScrollVertically(1);
+        int newestEvent = 0;
+        ArrayList<Integer> times = new ArrayList<>();
+        for (Event each : events) {
+            times.add(each.time);
         }
-        if (newest != 0) {
+        if (unsentTime != 0) {
+            times.add(unsentTime);
+        }
+        for (int time : times) {
+            if (time >= min && (time <= max || atEnd)) {
+                return;
+            }
+            newestEvent = Math.max(newestEvent, time);
+        }
+        int newest = newest(hidden);
+        if (newest != 0 && newestTime >= newestEvent) {
             chat.scrollToMessageId(newest, 0, false, 0, true, 0);
-        } else if (!events.isEmpty()) {
-            chat.jumpToDate(events.get(events.size() - 1).time);
+        } else if (newestEvent != 0) {
+            scrollToEvent(newestEvent);
         }
+    }
+
+    private void scrollToEvent(int time) {
+        for (MessageObject row : rows) {
+            int index = row.messageOwner.date == time ? chat.messages.indexOf(row) : -1;
+            if (index < 0) {
+                continue;
+            }
+            // Its row has no id to go to: the message beside it has.
+            for (int step = 1; index - step >= 0 || index + step < chat.messages.size(); step++) {
+                for (int near : new int[]{index + step, index - step}) {
+                    if (near >= 0 && near < chat.messages.size() && !chat.messages.get(near).isDateObject && chat.messages.get(near).getId() != 0) {
+                        chat.scrollToMessageId(chat.messages.get(near).getId(), 0, false, 0, true, 0);
+                        return;
+                    }
+                }
+            }
+        }
+        chat.jumpToDate(time);
     }
 
     /** Telegram's own work with the list must not meet the rows added to it. */
@@ -491,5 +566,6 @@ public class AstraReveal {
     public void destroy() {
         reset();
         shown = false;
+        revealed.remove(account + "_" + dialog);
     }
 }

@@ -68,12 +68,58 @@ public class AstraOwnReactions {
         if (kept == null) {
             return;
         }
-        if (message.reactions == null) {
-            message.reactions = new TLRPC.TL_messageReactions();
-            message.flags |= 1048576;
+        TLRPC.TL_messageReactions reactions = local(message.reactions);
+        MessageObject.addPaidReactions(account, reactions, count(kept), Long.parseLong(kept.split(" ")[1]), true);
+        reactions.astraOwn = count(kept);
+        message.reactions = reactions;
+        message.flags |= 1048576;
+    }
+
+    /** The server's reactions to put this device's own among: another queue may be saving the object itself. */
+    static TLRPC.TL_messageReactions local(TLRPC.TL_messageReactions from) {
+        if (from == null) {
+            from = new TLRPC.TL_messageReactions();
         }
-        MessageObject.addPaidReactions(account, message.reactions, count(kept), Long.parseLong(kept.split(" ")[1]), true);
-        message.reactions.astraOwn = count(kept);
+        TLRPC.TL_messageReactions result = copy(from);
+        if (result.astraServer == null) {
+            result.astraServer = from;
+        }
+        return result;
+    }
+
+    public static TLRPC.TL_messageReactions copy(TLRPC.TL_messageReactions from) {
+        if (from == null) {
+            return null;
+        }
+        TLRPC.TL_messageReactions result = new TLRPC.TL_messageReactions();
+        result.flags = from.flags;
+        result.min = from.min;
+        result.can_see_list = from.can_see_list;
+        result.reactions_as_tags = from.reactions_as_tags;
+        result.recent_reactions = new ArrayList<>(from.recent_reactions);
+        result.astraOwn = from.astraOwn;
+        result.astraServer = from.astraServer;
+        for (TLRPC.ReactionCount each : new ArrayList<>(from.results)) {
+            TLRPC.TL_reactionCount count = new TLRPC.TL_reactionCount();
+            count.flags = each.flags;
+            count.chosen = each.chosen;
+            count.chosen_order = each.chosen_order;
+            count.lastDrawnPosition = each.lastDrawnPosition;
+            count.reaction = each.reaction;
+            count.count = each.count;
+            result.results.add(count);
+        }
+        for (TLRPC.MessageReactor each : new ArrayList<>(from.top_reactors)) {
+            TLRPC.TL_messageReactor reactor = new TLRPC.TL_messageReactor();
+            reactor.flags = each.flags;
+            reactor.top = each.top;
+            reactor.my = each.my;
+            reactor.anonymous = each.anonymous;
+            reactor.peer_id = each.peer_id;
+            reactor.count = each.count;
+            result.top_reactors.add(reactor);
+        }
+        return result;
     }
 
     /** The reactions as the storage gets them. */

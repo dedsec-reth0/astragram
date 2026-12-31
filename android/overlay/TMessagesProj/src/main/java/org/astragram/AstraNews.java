@@ -52,6 +52,12 @@ public class AstraNews {
     }
 
     private static final HashMap<Integer, HashMap<Long, Channel>> loaded = new HashMap<>();
+    /** Nobody has asked for posts for a while: they leave the memory and are asked for again. */
+    private static final Runnable forget = loaded::clear;
+
+    static void onLogout(int account) {
+        AndroidUtilities.runOnUIThread(() -> loaded.remove(account));
+    }
 
     /** The tab made of the user's channels. Where the server offers its own News (real Premium), those stay as they are. */
     public static boolean isLocal(int account) {
@@ -168,6 +174,8 @@ public class AstraNews {
                 loaded.put(account, known = new HashMap<>());
             }
             channels = known;
+            AndroidUtilities.cancelRunOnUIThread(forget);
+            AndroidUtilities.runOnUIThread(forget, 10 * 60000);
         }
 
         void start() {

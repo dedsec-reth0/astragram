@@ -65,19 +65,28 @@ public class AstraMedia {
     }
 
     public static void file(MessageObject message, FileCallback callback) {
+        file(message, 120000, callback);
+    }
+
+    static void file(MessageObject message, long timeout, FileCallback callback) {
         Utilities.globalQueue.postRunnable(() -> {
-            File file = local(message);
+            File here = local(message);
+            if (here == null) {
+                AstraKeptMedia.restore(message.currentAccount, message.messageOwner, (long[]) null);
+                here = local(message);
+            }
+            final File file = here;
             AndroidUtilities.runOnUIThread(() -> {
                 if (file != null) {
                     callback.run(file);
                 } else {
-                    load(message, callback);
+                    load(message, timeout, callback);
                 }
             });
         });
     }
 
-    private static void load(MessageObject message, FileCallback callback) {
+    private static void load(MessageObject message, long wait, FileCallback callback) {
         int account = message.currentAccount;
         String name = message.getFileName();
         if (name == null || name.isEmpty()) {
@@ -108,7 +117,7 @@ public class AstraMedia {
         };
         center.addObserver(observer[0], NotificationCenter.fileLoaded);
         center.addObserver(observer[0], NotificationCenter.fileLoadFailed);
-        AndroidUtilities.runOnUIThread(timeout[0], 120000);
+        AndroidUtilities.runOnUIThread(timeout[0], wait);
         TLRPC.Document document = message.getDocument();
         if (document != null) {
             FileLoader.getInstance(account).loadFile(document, message, FileLoader.PRIORITY_HIGH, message.shouldEncryptPhotoOrVideo() ? 2 : 0);

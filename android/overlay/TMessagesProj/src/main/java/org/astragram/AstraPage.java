@@ -114,6 +114,9 @@ public abstract class AstraPage extends AstraFragment {
     protected void onClick(UItem item, View view, int position, float x, float y) {
         Runnable tap = taps.get(item.id);
         if (tap != null && item.enabled) {
+            if (view instanceof org.telegram.ui.Cells.TextCheckCell) {
+                AstraUI.haptic(view);
+            }
             tap.run();
         }
     }

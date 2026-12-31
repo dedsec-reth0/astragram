@@ -1,6 +1,12 @@
 package org.astragram;
 
+import androidx.core.content.pm.ShortcutManagerCompat;
+
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -69,8 +75,44 @@ public class AstraNotifications {
         return false;
     }
 
+    /** A mention or a pin: with the setting on, it notifies in a muted chat too, without a sound. */
+    public static boolean isQuiet(MessageObject message) {
+        return AstraConfig.quietMentionsAndPins && message != null && message.messageOwner != null && !message.isOutOwner()
+            && (message.messageOwner.mentioned || message.messageOwner.action instanceof org.telegram.tgnet.TLRPC.TL_messageActionPinMessage);
+    }
+
     /** Whether a notification may name neither the chat nor the text. */
     public static boolean conceals(int account, long dialogId) {
         return AstraLock.isLocked(account, dialogId);
+    }
+
+    /** Whether the system learns nothing of the chat: the shortcut carries its name, and a bubble opens it without asking. */
+    public static boolean hasNoShortcut(int account, long dialogId) {
+        return conceals(account, dialogId) || AstraHiddenChats.isHiddenByAny(account, dialogId);
+    }
+
+    /** Takes back what the system learned of the chats before they were hidden or locked. */
+    static void removeShortcuts() {
+        ArrayList<String> ids = new ArrayList<>();
+        for (long id : AstraConfig.lockedChats) {
+            ids.add("ndid_" + id);
+        }
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            if (UserConfig.getInstance(account).isClientActivated()) {
+                for (long id : AstraHiddenChats.allHidden(account)) {
+                    ids.add("ndid_" + id);
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                ShortcutManagerCompat.removeLongLivedShortcuts(ApplicationLoader.applicationContext, ids);
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        });
     }
 }

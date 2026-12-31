@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
+import android.util.LruCache;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -108,7 +109,7 @@ class AstraKeyboardTheme {
 
     private static ArrayList<AstraKeyboardTheme> installed() {
         if (installed == null) {
-            installed = parseFile(prefs().getString("installed", "[]"));
+            installed = parseThemes(prefs().getString("installed", "[]"));
         }
         return installed;
     }
@@ -162,10 +163,11 @@ class AstraKeyboardTheme {
 
     /** One theme, a list of them, or {"themes": […]}. */
     static ArrayList<AstraKeyboardTheme> parseFile(String text) {
+        return text == null || text.length() > MAX_FILE ? new ArrayList<>() : parseThemes(text);
+    }
+
+    private static ArrayList<AstraKeyboardTheme> parseThemes(String text) {
         ArrayList<AstraKeyboardTheme> result = new ArrayList<>();
-        if (text == null || text.length() > MAX_FILE) {
-            return result;
-        }
         try {
             JSONArray list;
             if (text.trim().startsWith("[")) {
@@ -195,33 +197,54 @@ class AstraKeyboardTheme {
         void run(Bitmap image);
     }
 
-    private static final HashMap<String, Bitmap> images = new HashMap<>();
+    private static final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap image) {
+            return image.getAllocationByteCount();
+        }
+    };
+    private static final HashMap<String, ArrayList<ImageCallback>> waiting = new HashMap<>();
 
-    /** The picture under the keys, kept in memory and in the cache after the first download. */
-    void loadImage(ImageCallback callback) {
-        Bitmap known = images.get(backgroundImage);
+    /** The picture under the keys, in the cache after the first download; {@code small} is for the list of themes. */
+    void loadImage(boolean small, ImageCallback callback) {
+        String key = (small ? "small " : "") + backgroundImage;
+        Bitmap known = images.get(key);
         if (known != null || !backgroundImage.startsWith("https://")) {
             callback.run(known);
             return;
         }
+        ArrayList<ImageCallback> others = waiting.get(key);
+        if (others != null) {
+            others.add(callback);
+            return;
+        }
+        waiting.put(key, others = new ArrayList<>());
+        others.add(callback);
         File file = new File(AndroidUtilities.getCacheDir(), "astra-keyboard-" + Utilities.MD5(backgroundImage) + ".img");
         AstraHttp.executor.execute(() -> {
             if (file.exists()) {
-                decode(file, callback);
+                decode(file, key, small);
             } else {
-                AstraHttp.download(backgroundImage, file, null, result -> AstraHttp.executor.execute(() -> decode(file, callback)));
+                AstraHttp.download(backgroundImage, file, MAX_IMAGE, null, result -> AstraHttp.executor.execute(() -> decode(file, key, small)));
             }
         });
     }
 
-    private void decode(File file, ImageCallback callback) {
+    private static void decode(File file, String key, boolean small) {
         Bitmap image = null;
         try {
             if (file.exists() && file.length() < MAX_IMAGE) {
                 BitmapFactory.Options options = new BitmapFactory.Options();
                 options.inJustDecodeBounds = true;
                 BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-                options.inSampleSize = Math.max(1, Integer.highestOneBit(Math.max(1, Math.max(options.outWidth, options.outHeight) / 1440)));
+                int sample = Math.max(1, Integer.highestOneBit(Math.max(1, Math.max(options.outWidth, options.outHeight) / 1440)));
+                // No more pixels than the keys cover: the picture fills them and is cut.
+                int x = AndroidUtilities.displaySize.x, y = AndroidUtilities.displaySize.y;
+                int width = small ? Math.min(x, y) : Math.max(x, y), height = AndroidUtilities.dp(small ? 190 : 400);
+                while (width > 0 && options.outWidth / (sample * 2) >= width && options.outHeight / (sample * 2) >= height) {
+                    sample *= 2;
+                }
+                options.inSampleSize = sample;
                 options.inJustDecodeBounds = false;
                 image = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
             }
@@ -234,9 +257,12 @@ class AstraKeyboardTheme {
         Bitmap result = image;
         AndroidUtilities.runOnUIThread(() -> {
             if (result != null) {
-                images.put(backgroundImage, result);
+                images.put(key, result);
             }
-            callback.run(result);
+            ArrayList<ImageCallback> callbacks = waiting.remove(key);
+            for (int i = 0; callbacks != null && i < callbacks.size(); i++) {
+                callbacks.get(i).run(result);
+            }
         });
     }
 

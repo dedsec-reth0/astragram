@@ -38,6 +38,9 @@ public class AstraStudio {
         {"В центре открыли новый парк у реки.", "Маршрут на выходные: пять кофеен за один час пешком.", "Фонари на набережной включат в 18:30."}
     };
 
+    /** The emulator always reports a real keyboard, a phone does not: a walk that needs the keyboards on the screen sets this. */
+    public static boolean touch;
+
     private static boolean isDebug(Activity activity) {
         // Android Studio's emulator too, so that the release build can be looked at the same way.
         return (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 || "ranchu".equals(android.os.Build.HARDWARE);
@@ -454,7 +457,7 @@ public class AstraStudio {
         messages.add(paid);
 
         if (!video.isEmpty()) {
-            TLRPC.TL_message film = message(923, person, person, "", now - 2);
+            TLRPC.TL_message film = message(923, person, SELF, "", now - 2); // the path of a received one is not kept
             TLRPC.TL_messageMediaDocument document = new TLRPC.TL_messageMediaDocument();
             document.flags = 1;
             document.document = new TLRPC.TL_document();
@@ -481,6 +484,34 @@ public class AstraStudio {
             update.message = message;
             update(account, update);
         }
+    }
+
+    /** The made-up account has no server to translate its messages: the answer names the language, as in AstraTranslate. */
+    static boolean translate(int account, org.telegram.tgnet.TLObject object, org.telegram.tgnet.RequestDelegate onComplete, org.telegram.tgnet.RequestDelegateTimestamp onCompleteTimestamp) {
+        if (!(object instanceof TLRPC.TL_messages_translateText) || !isStudio(account)) {
+            return false;
+        }
+        TLRPC.TL_messages_translateText request = (TLRPC.TL_messages_translateText) object;
+        ArrayList<Integer> ids = new ArrayList<>(request.id);
+        long dialog = request.peer == null ? 0 : org.telegram.messenger.DialogObject.getPeerDialogId(request.peer);
+        Utilities.globalQueue.postRunnable(() -> {
+            ArrayList<String> texts = new ArrayList<>();
+            for (TLRPC.TL_textWithEntities text : request.text) {
+                texts.add(text.text);
+            }
+            for (int id : ids) {
+                TLRPC.Message message = MessagesStorage.getInstance(account).getMessage(dialog, id);
+                texts.add(message == null ? "" : message.message);
+            }
+            TLRPC.TL_messages_translateResult result = new TLRPC.TL_messages_translateResult();
+            for (String text : texts) {
+                TLRPC.TL_textWithEntities translated = new TLRPC.TL_textWithEntities();
+                translated.text = "[" + request.to_lang + "] " + text;
+                result.result.add(translated);
+            }
+            AstraGhost.answer(onComplete, onCompleteTimestamp, result, null);
+        });
+        return true;
     }
 
     private static void update(int account, TLRPC.Update update) {
@@ -733,6 +764,10 @@ public class AstraStudio {
             } else if (what.startsWith("set:")) {
                 String[] pair = what.substring(4).split("=");
                 AstraConfig.set(pair[0], pair[1].equals("true"));
+                AstraScreens.callsTabChanged(); // as the switches of the settings do
+            } else if (what.equals("touch")) {
+                touch = true;
+                AndroidUtilities.usingHardwareInput = false;
             } else if (what.startsWith("page:")) {
                 AstraSettingsActivity settings = new AstraSettingsActivity();
                 settings.openLater(Integer.parseInt(what.substring(5)));

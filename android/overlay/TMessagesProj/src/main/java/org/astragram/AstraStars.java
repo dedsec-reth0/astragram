@@ -2,6 +2,8 @@ package org.astragram;
 
 import android.content.Context;
 
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Stars.StarsController;
@@ -12,6 +14,24 @@ public class AstraStars extends StarsIntroActivity {
     @Override
     protected StarsController stars() {
         return AstraStarsController.of(currentAccount);
+    }
+
+    private static long real(int account) {
+        return Math.max(0, StarsController.getInstance(account).getBalance().amount);
+    }
+
+    public static String mark(int account) {
+        return AstraEarnings.ownsStars(account) ? AstraOwn.mark(account, AstraOwn.user(account)) : "";
+    }
+
+    /** Under the balance: Telegram's own one too, when there is any. */
+    public static CharSequence caption(int account) {
+        long real = real(account);
+        return LocaleController.getString(R.string.YourStarsBalance) + (real > 0 ? AstraStrings.t(" · в Telegram ", " · on Telegram ") + AstraOwn.grouped(real) : "");
+    }
+
+    public static void explain(BaseFragment from) {
+        AstraEarnings.explain(from, AstraOwn.grouped(real(from.getCurrentAccount())) + " ⭐️", new StarsIntroActivity());
     }
 
     /** Telegram's sheet with the packs. */

@@ -15,6 +15,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
@@ -34,7 +35,7 @@ public class AstraLostMedia {
     private static final long PRESENT = 10 * 60 * 1000L;
     private static final int MAX = 1000;
 
-    private static final HashMap<Integer, LinkedHashSet<String>> lost = new HashMap<>();
+    private static final HashMap<Long, LinkedHashSet<String>> lost = new HashMap<>();
     private static final HashMap<String, Long> present = new HashMap<>();
     private static final HashSet<String> asking = new HashSet<>();
     private static final java.util.Set<View> waiting = Collections.newSetFromMap(new WeakHashMap<>());
@@ -52,7 +53,8 @@ public class AstraLostMedia {
     }
 
     private static LinkedHashSet<String> lost(int account) {
-        LinkedHashSet<String> set = lost.get(account);
+        long user = UserConfig.getInstance(account).getClientUserId();
+        LinkedHashSet<String> set = lost.get(user);
         if (set == null) {
             set = new LinkedHashSet<>();
             for (String key : prefs().getString("lost" + AstraBot.userId(account), "").split(",")) {
@@ -60,7 +62,7 @@ public class AstraLostMedia {
                     set.add(key);
                 }
             }
-            lost.put(account, set);
+            lost.put(user, set);
         }
         return set;
     }
@@ -82,7 +84,7 @@ public class AstraLostMedia {
         }
         int account = message.currentAccount;
         String key = key(message);
-        String asked = account + "_" + key;
+        String asked = UserConfig.getInstance(account).getClientUserId() + "_" + key;
         Long date = present.get(asked);
         if (lost(account).contains(key) || date != null && Math.abs(System.currentTimeMillis() - date) < PRESENT) {
             return;
@@ -129,6 +131,11 @@ public class AstraLostMedia {
             return media.photo == null || media.photo instanceof TLRPC.TL_photoEmpty;
         }
         return media instanceof TLRPC.TL_messageMediaDocument && (media.document == null || media.document instanceof TLRPC.TL_documentEmpty);
+    }
+
+    static void onLogout(int account) {
+        lost.remove(UserConfig.getInstance(account).getClientUserId());
+        prefs().edit().remove("lost" + AstraBot.userId(account)).apply();
     }
 
     static void note(int account, String key) {
@@ -197,13 +204,13 @@ public class AstraLostMedia {
         } else if (message.isVoice()) {
             title = AstraStrings.t("Голосовое не сохранилось", "Voice Message Wasn't Saved");
         } else if (message.isVideo()) {
-            title = AstraStrings.t("Видео не сохранилось", "Video Wasn't Saved");
+            title = AstraRemoteConfig.text("lostMedia.video.title", AstraStrings.t("Видео не сохранилось", "Video Wasn't Saved"));
         } else {
-            title = AstraStrings.t("Фото не сохранилось", "Photo Wasn't Saved");
+            title = AstraRemoteConfig.text("lostMedia.photo.title", AstraStrings.t("Фото не сохранилось", "Photo Wasn't Saved"));
         }
-        AstraUI.message(context, title, AstraStrings.t(
+        AstraUI.message(context, title, AstraRemoteConfig.text(message.isRoundVideo() || message.isVoice() ? "lostMedia.once.text" : "lostMedia.text", AstraStrings.t(
             "Это сообщение уже открывали, а после просмотра Telegram удаляет файл со своего сервера. На этом устройстве копии тоже нет. Вернуть файл нельзя.\n\nНовые одноразовые медиа AstraGram хранит отдельно от кэша.",
-            "This message was already opened, and Telegram deletes the file from its server after that. There is no copy on this device either. The file can't be recovered.\n\nAstraGram keeps new view-once media apart from the cache."));
+            "This message was already opened, and Telegram deletes the file from its server after that. There is no copy on this device either. The file can't be recovered.\n\nAstraGram keeps new view-once media apart from the cache.")));
         return true;
     }
 }

@@ -1,16 +1,23 @@
 package org.astragram;
 
+import android.os.SystemClock;
 import android.text.TextUtils;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ChatActivity;
+import org.telegram.ui.Components.BulletinFactory;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -55,9 +62,13 @@ public class AstraSend {
             message.notify = false;
         }
         AstraActivityStats.noteSent(account);
-        if (message.scheduleDate == 0 && message.ttl == 0 && message.payStars == 0 && message.stars == 0 && message.monoForumPeer == 0 && message.ephemeralReceiverBotId == 0
-                && message.replyToStoryItem == null && message.sendingStory == null && message.suggestionParams == null && message.game == null && message.invoice == null && message.dice_stake == 0
+        if (message.scheduleDate == 0 && message.payStars == 0 && message.stars == 0 && message.monoForumPeer == 0 && message.ephemeralReceiverBotId == 0
+                && message.replyToStoryItem == null && message.sendingStory == null && message.suggestionParams == null && message.game == null && message.invoice == null && (message.dice_stake == 0 || AstraDice.isOwn(account))
                 && canSchedule(account, message.peer)) {
+            if (message.ttl != 0) {
+                notice(() -> AstraStrings.t("Одноразовое отправлено сразу: отложить его Telegram не даёт. Вы могли на мгновение появиться «в сети»", "View-once media was sent at once: Telegram does not let it be scheduled. You may have appeared online for a moment"), 5000);
+                return true;
+            }
             int delay = delay(message.document, message.photo, message.path, message.videoEditedInfo);
             String album = message.params == null ? null : message.params.get("groupId");
             if (TextUtils.isEmpty(album) || "0".equals(album)) {
@@ -72,9 +83,37 @@ public class AstraSend {
                     message.scheduleDate = time;
                 }
             }
+            message.astraScheduled = true;
             AstraNotifications.noteScheduled(account, message.peer, message.scheduleDate);
+            noticeDelay(message.scheduleDate - now(account));
         }
         return true;
+    }
+
+    private static long lastNotice;
+
+    /** The message does not appear in the chat for some seconds: says when it will. */
+    private static void noticeDelay(int seconds) {
+        notice(() -> AstraStrings.t("Сообщение отправится через ", "The message will be sent in ") + seconds + " " + AstraUI.plural(seconds, "секунду", "секунды", "секунд", "second", "seconds"), 3000);
+    }
+
+    /** One for several messages sent at once. */
+    private static void notice(java.util.function.Supplier<String> text, int duration) {
+        AndroidUtilities.runOnUIThread(() -> {
+            long time = SystemClock.elapsedRealtime();
+            BaseFragment fragment = AstraUI.fragment();
+            if (lastNotice != 0 && time - lastNotice < 1000 || fragment == null || fragment.getParentActivity() == null) {
+                return;
+            }
+            lastNotice = time;
+            BulletinFactory.of(fragment).createSimpleBulletin(R.raw.info, text.get(), 4, duration).show();
+        }, 150);
+    }
+
+    /** What is written there is kept for later (quick replies, greetings, links), not sent. */
+    static boolean isTemplate(ChatActivity chat) {
+        int mode = chat.getChatMode();
+        return mode == ChatActivity.MODE_QUICK_REPLIES || mode == ChatActivity.MODE_EDIT_BUSINESS_LINK || mode == ChatActivity.MODE_WELCOME_MESSAGES;
     }
 
     private static boolean prepareText(int account, SendMessagesHelper.SendMessageParams message, boolean caption) {
@@ -83,7 +122,7 @@ public class AstraSend {
             return true;
         }
         String changed = template(text);
-        AstraPlugins.Outgoing outgoing = DialogObject.isEncryptedDialog(message.peer) ? null : AstraPlugins.outgoing(changed, AstraMessageDetails.botApiId(account, message.peer));
+        AstraPlugins.Outgoing outgoing = AstraPlugins.outgoing(changed, AstraMessageDetails.botApiId(account, message.peer));
         if (outgoing != null) {
             if (outgoing.text == null) {
                 return caption;
@@ -92,9 +131,7 @@ public class AstraSend {
         }
         if (!changed.equals(text)) {
             // The entities are positions in the text that was.
-            if (message.entities != null) {
-                message.entities = new ArrayList<>();
-            }
+            message.entities = preserved(message.entities, text, changed);
             if (caption) {
                 message.caption = changed;
             } else {
@@ -102,6 +139,53 @@ public class AstraSend {
             }
         }
         return true;
+    }
+
+    /**
+     * The entities that still hold after `old` became `text`: those wholly before or wholly after the changed part (the
+     * latter moved along with it). One that touches the change is dropped, as its text is no longer the same.
+     */
+    static ArrayList<TLRPC.MessageEntity> preserved(ArrayList<TLRPC.MessageEntity> entities, String old, String text) {
+        if (entities == null) {
+            return null;
+        }
+        int shorter = Math.min(old.length(), text.length());
+        int prefix = 0;
+        while (prefix < shorter && old.charAt(prefix) == text.charAt(prefix)) {
+            prefix++;
+        }
+        // Not between the halves of an emoji.
+        if (prefix > 0 && Character.isHighSurrogate(old.charAt(prefix - 1))) {
+            prefix--;
+        }
+        int suffix = 0;
+        while (suffix < shorter - prefix && old.charAt(old.length() - 1 - suffix) == text.charAt(text.length() - 1 - suffix)) {
+            suffix++;
+        }
+        if (suffix > 0 && Character.isLowSurrogate(old.charAt(old.length() - suffix))) {
+            suffix--;
+        }
+        int shift = text.length() - old.length();
+        ArrayList<TLRPC.MessageEntity> result = new ArrayList<>();
+        for (TLRPC.MessageEntity each : entities) {
+            if (each.length <= 0 || each.offset < 0 || each.offset + each.length > old.length()) {
+                continue;
+            }
+            if (each.offset + each.length <= prefix) {
+                result.add(each);
+            } else if (each.offset >= old.length() - suffix) {
+                // The list may be another chat's too: the same text goes to several at once.
+                SerializedData data = new SerializedData(each.getObjectSize());
+                each.serializeToStream(data);
+                SerializedData copy = new SerializedData(data.toByteArray());
+                TLRPC.MessageEntity moved = TLRPC.MessageEntity.TLdeserialize(copy, copy.readInt32(false), false);
+                if (moved != null) {
+                    moved.offset += shift;
+                    result.add(moved);
+                }
+            }
+        }
+        return result;
     }
 
     /** ";name" is the text the user saved under that name. */
@@ -132,6 +216,7 @@ public class AstraSend {
         }
         int time = now(account) + DELAY;
         AstraNotifications.noteScheduled(account, dialogId, time);
+        noticeDelay(DELAY);
         return time;
     }
 

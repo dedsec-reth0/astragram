@@ -64,6 +64,9 @@ class AstraAskReader {
 
     void stop() {
         run++;
+        if (running && total == 0) {
+            total = -1; // nothing was counted yet
+        }
         running = false;
         left.clear();
         changed.run();

@@ -20,7 +20,16 @@ public class AstraShortcuts {
     private static Boolean ghost;
     private static Boolean dedsec;
 
+    /** Only the shortcuts made here carry it: another app must not switch ghost mode off by the same action. */
+    private static String token() {
+        return AstraConfig.prefs().getString("shortcutToken", "");
+    }
+
     static void start() {
+        if (token().isEmpty()) {
+            AstraConfig.prefs().edit().putString("shortcutToken", java.util.UUID.randomUUID().toString()).apply();
+            Utilities.globalQueue.postRunnable(AstraShortcuts::push);
+        }
         AstraConfig.addListener(() -> {
             if (ghost == null || ghost != AstraConfig.isGhostModeFullyEnabled() || dedsec != AstraConfig.dedsecSilence) {
                 Utilities.globalQueue.postRunnable(AstraShortcuts::push);
@@ -47,7 +56,7 @@ public class AstraShortcuts {
             .setLongLabel(title)
             .setIcon(IconCompat.createWithResource(context, icon))
             .setRank(rank)
-            .setIntent(new Intent(context, LaunchActivity.class).setAction(action))
+            .setIntent(new Intent(context, LaunchActivity.class).setAction(action).putExtra("astraToken", token()))
             .build());
     }
 
@@ -58,16 +67,22 @@ public class AstraShortcuts {
     /** The app was opened by one of them. */
     public static boolean handle(Intent intent) {
         String action = intent.getAction();
+        if (!GHOST.equals(action) && !DEDSEC.equals(action)) {
+            return false;
+        }
+        String token = token();
+        if (token.isEmpty() || !token.equals(intent.getStringExtra("astraToken"))) {
+            intent.setAction(null);
+            return true;
+        }
         if (GHOST.equals(action)) {
             boolean enabled = !AstraConfig.isGhostModeFullyEnabled();
             AstraConfig.setGhostMode(enabled);
             toast(enabled ? AstraStrings.t("Режим призрака включён", "Ghost mode is on") : AstraStrings.t("Режим призрака выключен", "Ghost mode is off"));
-        } else if (DEDSEC.equals(action)) {
+        } else {
             boolean enabled = AstraConfig.toggle("dedsecSilence");
             AstraDedsecSilence.sync();
             toast(enabled ? AstraStrings.shortcutDedsecSubtitleOn() : AstraStrings.t("Звук групп и каналов вернулся", "Groups and channels are unmuted"));
-        } else {
-            return false;
         }
         intent.setAction(null);
         return true;

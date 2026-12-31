@@ -99,6 +99,40 @@ public class AstraTranslate {
         return get("mine" + dialogId);
     }
 
+    private static android.graphics.Path sparkles;
+    private static android.graphics.Paint sparklesPaint;
+
+    /** Stars by the arrow of the send button whose circle is `button`: messages go out translated. */
+    public static void drawSparkles(android.graphics.Canvas canvas, android.graphics.RectF button, int color) {
+        if (sparkles == null) {
+            sparkles = new android.graphics.Path();
+            star(-7.5f, -8f, 3.4f);
+            star(-11.5f, -3f, 1.9f);
+            sparkles.addCircle(AndroidUtilities.dpf2(8.4f), AndroidUtilities.dpf2(7.9f), AndroidUtilities.dpf2(.9f), android.graphics.Path.Direction.CW);
+            sparklesPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        }
+        sparklesPaint.setColor(color);
+        canvas.save();
+        canvas.translate(button.right - button.height() / 2, button.centerY());
+        canvas.drawPath(sparkles, sparklesPaint);
+        canvas.restore();
+    }
+
+    private static void star(float x, float y, float radius) {
+        for (int i = 0; i < 8; i++) {
+            double angle = i * Math.PI / 4 - Math.PI / 2;
+            float length = i % 2 == 0 ? radius : radius * .28f;
+            float pointX = AndroidUtilities.dpf2(x + (float) Math.cos(angle) * length);
+            float pointY = AndroidUtilities.dpf2(y + (float) Math.sin(angle) * length);
+            if (i == 0) {
+                sparkles.moveTo(pointX, pointY);
+            } else {
+                sparkles.lineTo(pointX, pointY);
+            }
+        }
+        sparkles.close();
+    }
+
     static void setOutgoing(long dialogId, String language) {
         put("mine" + dialogId, language);
     }

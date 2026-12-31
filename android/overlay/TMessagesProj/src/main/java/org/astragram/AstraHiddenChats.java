@@ -1,15 +1,27 @@
 package org.astragram;
 
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.ChatsWidgetProvider;
+import org.telegram.messenger.ContactsController;
+import org.telegram.messenger.ContactsWidgetProvider;
+import org.telegram.messenger.DialogObject;
+import org.telegram.messenger.FeedWidgetProvider;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stories;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -30,8 +42,8 @@ import javax.crypto.spec.PBEKeySpec;
 public class AstraHiddenChats {
     private static HashMap<String, ArrayList<Long>> lists;
     private static volatile boolean secondActive;
-    /** Account number -> what is hidden there now. */
-    private static final HashMap<Integer, HashSet<Long>> hidden = new HashMap<>();
+    /** User id of the account -> what is hidden there now. */
+    private static final HashMap<Long, HashSet<Long>> hidden = new HashMap<>();
 
     private static SharedPreferences prefs() {
         return ApplicationLoader.applicationContext.getSharedPreferences("astra_hidden", Context.MODE_PRIVATE);
@@ -74,8 +86,12 @@ public class AstraHiddenChats {
         prefs().edit().putString(key(account, list), android.text.TextUtils.join(",", ids)).commit();
     }
 
+    /** Grows with every change of what is hidden. */
+    public static volatile int version;
+
     private static synchronized void changed() {
         hidden.clear();
+        version++;
         AndroidUtilities.runOnUIThread(() -> {
             for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
                 if (UserConfig.getInstance(account).isClientActivated()) {
@@ -84,25 +100,140 @@ public class AstraHiddenChats {
                     int number = account;
                     hints.hints.removeIf(peer -> isHidden(number, org.telegram.messenger.DialogObject.getPeerDialogId(peer.peer)));
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.dialogsNeedReload);
-                    org.telegram.messenger.NotificationsController.getInstance(account).showNotifications();
+                    NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.storiesUpdated);
+                    ContactsController.getInstance(account).astraRebuildSections();
+                    // The counters pass over hidden chats as they go, so everything is counted anew only here, when the hidden chats change.
+                    MessagesStorage storage = MessagesStorage.getInstance(account);
+                    storage.getStorageQueue().postRunnable(() -> storage.resetAllUnreadCounters(false));
+                    storage.loadUnreadMessages();
                 }
+            }
+            closedChanged();
+        });
+    }
+
+    /** The home screen and the launcher's shortcuts show other chats after a chat was hidden or locked. */
+    static void closedChanged() {
+        AndroidUtilities.runOnUIThread(() -> {
+            org.telegram.messenger.MediaDataController.getInstance(UserConfig.selectedAccount).buildShortcuts();
+            AstraNotifications.removeShortcuts();
+            try {
+                Context context = ApplicationLoader.applicationContext;
+                AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                if (manager == null) {
+                    return;
+                }
+                for (Class<?> widget : new Class<?>[]{ChatsWidgetProvider.class, ContactsWidgetProvider.class, FeedWidgetProvider.class}) {
+                    manager.notifyAppWidgetViewDataChanged(manager.getAppWidgetIds(new ComponentName(context, widget)), R.id.list_view);
+                }
+            } catch (Throwable e) {
+                FileLog.e(e);
             }
         });
     }
 
-    public static synchronized boolean isHidden(int account, long dialogId) {
-        HashSet<Long> ids = hidden.get(account);
+    private static HashSet<Long> hiddenNow(int account) {
+        long owner = UserConfig.getInstance(account).getClientUserId();
+        HashSet<Long> ids = hidden.get(owner);
         if (ids == null) {
-            if (UserConfig.getInstance(account).getClientUserId() == 0) {
-                return false;
+            if (owner == 0) {
+                return new HashSet<>();
             }
             ids = new HashSet<>(list(account, "hidden"));
             if (secondActive) {
                 ids.addAll(list(account, "second"));
             }
-            hidden.put(account, ids);
+            hidden.put(owner, ids);
         }
+        return ids;
+    }
+
+    public static synchronized boolean isHidden(int account, long dialogId) {
+        HashSet<Long> ids = hiddenNow(account);
         return !ids.isEmpty() && ids.contains(dialogId);
+    }
+
+    private static synchronized boolean hidesAnything(int account) {
+        return !hiddenNow(account).isEmpty();
+    }
+
+    /** Hidden after one of the passcodes. The home screen is seen without any, so nothing of such a chat may be there. */
+    public static synchronized boolean isHiddenByAny(int account, long dialogId) {
+        return isHidden(account, dialogId) || list(account, "second").contains(dialogId);
+    }
+
+    /** What {@link #isHiddenByAny} hides. */
+    static synchronized ArrayList<Long> allHidden(int account) {
+        ArrayList<Long> ids = new ArrayList<>(list(account, "hidden"));
+        ids.addAll(list(account, "second"));
+        return ids;
+    }
+
+    // Lists of Telegram without the hidden chats. While nothing is hidden these are Telegram's own lists.
+
+    public static ArrayList<TLRPC.Dialog> dialogs(int account) {
+        ArrayList<TLRPC.Dialog> all = MessagesController.getInstance(account).getAllDialogs();
+        if (!hidesAnything(account)) {
+            return all;
+        }
+        ArrayList<TLRPC.Dialog> result = new ArrayList<>(all);
+        result.removeIf(dialog -> dialog == null || isHidden(account, dialog.id));
+        return result;
+    }
+
+    public static ArrayList<TLRPC.TL_contact> contacts(int account) {
+        ArrayList<TLRPC.TL_contact> all = ContactsController.getInstance(account).contacts;
+        if (all == null || !hidesAnything(account)) {
+            return all;
+        }
+        ArrayList<TLRPC.TL_contact> result = new ArrayList<>(all);
+        result.removeIf(contact -> contact == null || isHidden(account, contact.user_id));
+        return result;
+    }
+
+    public static ArrayList<TL_stories.PeerStories> stories(int account, ArrayList<TL_stories.PeerStories> all) {
+        if (all == null || !hidesAnything(account)) {
+            return all;
+        }
+        ArrayList<TL_stories.PeerStories> result = new ArrayList<>(all);
+        result.removeIf(stories -> isHidden(account, DialogObject.getPeerDialogId(stories.peer)));
+        return result;
+    }
+
+    // Lists that keep a concealed chat but must not name it.
+
+    public static ArrayList<Long> withoutConcealed(int account, ArrayList<Long> ids) {
+        if (!isSecondActive() || shownCount(account, ids) == ids.size()) {
+            return ids;
+        }
+        ArrayList<Long> result = new ArrayList<>(ids);
+        result.removeIf(id -> isConcealed(account, id));
+        return result;
+    }
+
+    public static ArrayList<Long> concealedLast(int account, ArrayList<Long> ids) {
+        ArrayList<Long> result = withoutConcealed(account, ids);
+        if (result != ids) {
+            for (Long id : ids) {
+                if (isConcealed(account, id)) {
+                    result.add(id);
+                }
+            }
+        }
+        return result;
+    }
+
+    public static int shownCount(int account, ArrayList<Long> ids) {
+        if (!isSecondActive()) {
+            return ids.size();
+        }
+        int count = 0;
+        for (Long id : ids) {
+            if (!isConcealed(account, id)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public static boolean hides(int account, Object peer) {
@@ -113,7 +244,7 @@ public class AstraHiddenChats {
     }
 
     /** Hidden so that not even the owner's fingerprint opens it: the second passcode is in use. */
-    static synchronized boolean isConcealed(int account, long dialogId) {
+    public static synchronized boolean isConcealed(int account, long dialogId) {
         return isHidden(account, dialogId) && secondActive && !list(account, "added").contains(dialogId);
     }
 
@@ -156,6 +287,7 @@ public class AstraHiddenChats {
             ArrayList<Long> locked = new ArrayList<>(AstraConfig.lockedChats);
             locked.add(to);
             AstraConfig.set("lockedChats", locked);
+            closedChanged();
         }
         if (any) {
             changed();
@@ -216,22 +348,49 @@ public class AstraHiddenChats {
         changed();
     }
 
-    /** The lock screen got a code that is not the main one. True when it is the second: the app opens without its chats. */
-    public static boolean open(String code) {
+    /** While the second passcode is not in use, a fingerprint would show its chats. Once it is, a fingerprint shows no more than it does. */
+    public static boolean blocksFingerprint() {
+        return hasSecondPasscode() && !isSecondActive();
+    }
+
+    /** The passcode settings opened with the second code change that one. Each try counts as one at the lock screen: a refusal gives the main code away. */
+    public static boolean changeSecondPasscode(String code) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now > SharedConfig.lastUptimeMillis) {
+            SharedConfig.passcodeRetryInMs = Math.max(0, SharedConfig.passcodeRetryInMs - (now - SharedConfig.lastUptimeMillis));
+        }
+        SharedConfig.lastUptimeMillis = now;
+        if (SharedConfig.passcodeRetryInMs > 0) {
+            return false;
+        }
+        SharedConfig.increaseBadPasscodeTries();
+        return !SharedConfig.checkPasscode(code) && setSecondPasscode(code);
+    }
+
+    /** The lock screen got a code that is not the main one: is it the second? The answer takes a moment and comes on the main thread. */
+    public static void checkSecond(String code, Utilities.Callback<Boolean> done) {
+        Utilities.globalQueue.postRunnable(() -> {
+            boolean accepted = isSecondPasscode(code);
+            AndroidUtilities.runOnUIThread(() -> done.run(accepted));
+        });
+    }
+
+    /** The lock screen got the second code: the app opens without its chats. */
+    public static void openedWithSecond() {
+        setSecondActive(true);
+    }
+
+    public static boolean isSecondPasscode(String code) {
         String hash = prefs().getString("secondHash", null);
         if (hash == null) {
             return false;
         }
         try {
-            if (!hash.equals(derive(code, Utilities.hexToBytes(prefs().getString("secondSalt", ""))))) {
-                return false;
-            }
+            return hash.equals(derive(code, Utilities.hexToBytes(prefs().getString("secondSalt", ""))));
         } catch (Exception e) {
             FileLog.e(e);
             return false;
         }
-        setSecondActive(true);
-        return true;
     }
 
     /** The lock screen got the main code. */

@@ -89,7 +89,7 @@ public class AstraKeyboardView extends View {
     private AstraKeyboardData language;
     private boolean shifted, capsLocked;
     private long lastShiftTap, lastSpace;
-    private boolean landscape, bar;
+    private boolean landscape, builtLandscape, bar;
     private final ArrayList<ArrayList<Key>> rows = new ArrayList<>();
     private final ArrayList<Key> keys = new ArrayList<>();
     private int layoutWidth, layoutHeight;
@@ -158,15 +158,31 @@ public class AstraKeyboardView extends View {
         typeface = theme.typeface();
         gradient = null;
         image = null;
+        if (host != null) {
+            loadImage();
+        }
+        invalidate();
+    }
+
+    private void loadImage() {
+        AstraKeyboardTheme theme = this.theme;
         if (!theme.backgroundImage.isEmpty()) {
-            theme.loadImage(result -> {
-                if (this.theme == theme) {
+            theme.loadImage(host == null, result -> {
+                if (this.theme == theme && (host != null || isAttachedToWindow())) {
                     image = result;
                     invalidate();
                 }
             });
         }
-        invalidate();
+    }
+
+    /** In the list of themes only the pictures on the screen are in memory. */
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (host == null) {
+            loadImage();
+        }
     }
 
     /** About to be shown: the settings may be other ones by now. */
@@ -180,6 +196,7 @@ public class AstraKeyboardView extends View {
         if (!languages().contains(language.id)) {
             language = AstraKeyboardData.language(languages().get(0));
         }
+        AstraKeyboardData.forgetWords(languages());
         language.loadWords(this::updateSuggestions);
         bar = AstraConfig.keyboardSuggestions;
         landscape = AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y;
@@ -223,6 +240,7 @@ public class AstraKeyboardView extends View {
     }
 
     private void rebuild() {
+        builtLandscape = landscape;
         rows.clear();
         Key globe = new Key(languages().size() > 1 ? Kind.LANGUAGE : Kind.SYSTEM, null);
         // With the strip, the globe is under the keys and the emoji key takes its place.
@@ -582,6 +600,7 @@ public class AstraKeyboardView extends View {
         if (view == null || !view.isShown()) {
             return "none";
         }
+        view.place();
         int[] at = new int[2];
         view.getLocationOnScreen(at);
         StringBuilder result = new StringBuilder(view.language.id + (view.isShift() ? " shift" : "") + (view.capsLocked ? " caps" : ""));
@@ -812,8 +831,24 @@ public class AstraKeyboardView extends View {
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (host == null) {
+            return;
+        }
+        landscape = AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y;
+        if (landscape != builtLandscape) { // turned while it is on screen: other keys, with the strip or without it
+            cancelTouches();
+            rebuild();
+        }
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         cancelTouches(); // nothing keeps repeating, the delete key above all
+        if (host == null) {
+            image = null;
+        }
         super.onDetachedFromWindow();
     }
 
@@ -859,9 +894,8 @@ public class AstraKeyboardView extends View {
                 a = b = content.length();
             }
             int start = Math.max(0, Math.min(a, b) - back), end = Math.max(a, b);
+            Selection.setSelection(content, end); // moves with the text, also past what is added in answer to it (a calculated result)
             content.replace(start, end, value);
-            content = field.getText();
-            Selection.setSelection(content, Math.min(content.length(), start + value.length()));
         } catch (Exception e) {
             FileLog.e(e);
         }

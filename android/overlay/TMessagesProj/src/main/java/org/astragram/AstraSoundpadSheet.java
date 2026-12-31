@@ -2,9 +2,13 @@ package org.astragram;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -12,6 +16,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.voip.VoIPService;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BottomSheet;
@@ -25,6 +30,8 @@ public class AstraSoundpadSheet extends BottomSheet {
     private final TextView hint;
     private final HashMap<String, FrameLayout> buttons = new HashMap<>();
     private String playing;
+    private long playingSince;
+    private long playingFor;
     private boolean muted;
     private final Runnable finished = () -> setPlaying(null, 0);
     private final Runnable watch = new Runnable() {
@@ -32,6 +39,7 @@ public class AstraSoundpadSheet extends BottomSheet {
         public void run() {
             VoIPService service = VoIPService.getSharedInstance();
             if (service == null) {
+                AstraSoundpad.stop();
                 dismiss();
                 return;
             }
@@ -106,25 +114,42 @@ public class AstraSoundpadSheet extends BottomSheet {
             // A muted call sends nothing: the user alone would hear the rest.
             AstraSoundpad.stop();
             setPlaying(null, 0);
-            hint.setText(AstraStrings.soundpadMuted());
-            hint.setTextColor(0xffff9f0a);
-        } else {
-            hint.setText(AstraSoundpad.sounds().get(0).isOwn() ? AstraStrings.soundpadHint() : AstraStrings.soundpadHintOwn());
-            hint.setTextColor(0x99ffffff);
         }
+        updateHint();
         for (FrameLayout button : buttons.values()) {
             button.setAlpha(muted ? 0.4f : 1f);
         }
     }
 
+    private void updateHint() {
+        hint.setText(muted ? AstraStrings.soundpadMuted() : AstraSoundpad.sounds().get(0).isOwn() ? AstraStrings.soundpadHint() : AstraStrings.soundpadHintOwn());
+        hint.setTextColor(muted ? 0xffff9f0a : 0x99ffffff);
+    }
+
     private void setPlaying(String key, double duration) {
         AndroidUtilities.cancelRunOnUIThread(finished);
         playing = key;
-        for (HashMap.Entry<String, FrameLayout> entry : buttons.entrySet()) {
-            ((GradientDrawable) entry.getValue().getBackground()).setColor(entry.getKey().equals(key) ? 0x55ffffff : 0x1affffff);
-        }
+        playingSince = SystemClock.elapsedRealtime();
+        playingFor = (long) (duration * 1000);
+        showProgress();
         if (key != null) {
-            AndroidUtilities.runOnUIThread(finished, (long) (duration * 1000));
+            AndroidUtilities.runOnUIThread(finished, playingFor);
+        }
+    }
+
+    /** The button of the sound that plays fills up to its end. */
+    private void showProgress() {
+        for (HashMap.Entry<String, FrameLayout> entry : buttons.entrySet()) {
+            View progress = entry.getValue().getChildAt(0);
+            progress.animate().cancel();
+            long passed = SystemClock.elapsedRealtime() - playingSince;
+            boolean shown = entry.getKey().equals(playing) && passed < playingFor;
+            progress.setVisibility(shown ? View.VISIBLE : View.INVISIBLE);
+            if (shown) {
+                progress.setPivotX(0);
+                progress.setScaleX((float) passed / playingFor);
+                progress.animate().scaleX(1f).setDuration(playingFor - passed).setInterpolator(new LinearInterpolator()).start();
+            }
         }
     }
 
@@ -145,6 +170,11 @@ public class AstraSoundpadSheet extends BottomSheet {
             background.setCornerRadius(AndroidUtilities.dp(20));
             background.setColor(0x1affffff);
             button.setBackground(background);
+            button.setClipToOutline(true);
+            View progress = new View(getContext());
+            progress.setBackgroundColor(0x40ffffff);
+            progress.setVisibility(View.INVISIBLE);
+            button.addView(progress, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             button.setContentDescription(sound.name.isEmpty() ? sound.emoji : sound.name);
             TextView emoji = text(getContext(), 32, 0xffffffff);
             emoji.setText(sound.emoji);
@@ -165,18 +195,34 @@ public class AstraSoundpadSheet extends BottomSheet {
             buttons.put(sound.key(), button);
             column++;
         }
+        showProgress();
     }
 
     private void tap(AstraSoundpad.Sound sound) {
         if (muted) {
             return;
         }
+        if (AstraConfig.hapticFeedback) {
+            grid.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        }
         if (sound.key().equals(playing)) {
             AstraSoundpad.stop();
             setPlaying(null, 0);
             return;
         }
-        AstraSoundpad.play(sound, started -> setPlaying(started ? sound.key() : null, sound.duration));
+        AstraSoundpad.play(sound, started -> {
+            setPlaying(started ? sound.key() : null, sound.duration);
+            if (started || muted) {
+                updateHint();
+                return;
+            }
+            hint.setText(AstraStrings.t("Не получилось включить этот звук.", "Could not play this sound."));
+            hint.setTextColor(0xffff9f0a);
+            if (AstraConfig.hapticFeedback) {
+                BotWebViewVibrationEffect.NOTIFICATION_WARNING.vibrate();
+            }
+            AndroidUtilities.runOnUIThread(this::updateHint, 3000);
+        });
     }
 
     private void edit(AstraSoundpad.Sound sound) {

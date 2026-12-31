@@ -102,8 +102,10 @@ class AstraKeyboardPage extends AstraPage {
     }
 
     private void addFromLink() {
-        AstraUI.input(getContext(), AstraStrings.t("Тема по ссылке", "Theme from Link"), AstraStrings.t("Ссылка на файл темы (.json): из магазина, с сайта или от друга.", "A link to a theme file (.json): from the store, a site or a friend."), "https://…", "", text -> {
-            String link = text.trim();
+        String copied = AstraClipboard.read();
+        copied = copied == null ? "" : copied.trim();
+        AstraUI.input(getContext(), AstraStrings.t("Тема по ссылке", "Theme from Link"), AstraStrings.t("Ссылка на файл темы (.json): из магазина, с сайта или от друга.", "A link to a theme file (.json): from the store, a site or a friend."), "https://…", copied.startsWith("http") && copied.length() < 2048 && copied.indexOf('\n') < 0 ? copied : "", text -> {
+            String link = text.trim().replaceFirst("^(?i:http)://", "https://");
             if (!link.startsWith("https://")) {
                 AstraUI.toast(this, AstraStrings.t("Нужна ссылка, которая начинается с https://", "The link has to start with https://"));
                 return;
@@ -134,7 +136,7 @@ class AstraKeyboardPage extends AstraPage {
         protected void rows() {
             for (AstraKeyboardData language : AstraKeyboardData.ALL) {
                 int place = AstraConfig.keyboardLanguages.indexOf(language.id);
-                check(language.name, place >= 0, () -> {
+                UItem row = check(language.name, place >= 0, () -> {
                     ArrayList<String> list = new ArrayList<>(AstraConfig.keyboardLanguages);
                     if (!list.remove(language.id)) {
                         list.add(language.id);
@@ -146,6 +148,9 @@ class AstraKeyboardPage extends AstraPage {
                     AstraConfig.keyboardLanguages = list;
                     AstraConfig.save();
                 });
+                if (place >= 0) {
+                    row.text = (place + 1) + ". " + language.name;
+                }
             }
             footer(AstraStrings.t("Глобус переключает языки в том порядке, в котором вы их включили.", "The globe goes through the languages in the order you turned them on."));
         }

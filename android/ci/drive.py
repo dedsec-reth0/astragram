@@ -2,7 +2,7 @@
 """Drives AstraGram in the emulator with an account of Telegram's test servers (core.telegram.org/api/auth#test-accounts:
 the number is 99966XYYYY and the code is the digit X five times). Every step is a function; a failed one is reported and
 the next goes on, so that one run shows as much as possible."""
-import os, random, re, subprocess, sys, time, traceback
+import os, random, re, struct, subprocess, sys, time, traceback
 import xml.etree.ElementTree as ET
 
 APP = 'org.astragram.messenger'
@@ -440,7 +440,35 @@ def double_bottom():
 
 
 def find_field():
-    return [n for n in nodes() if n['cls'].endswith('EditText')][-1]
+    """The message field: the highest one, as the emoji under it have a field of their own."""
+    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
+    assert fields, 'no field: %s' % texts()[:30]
+    return min(fields, key=lambda n: n['y'])
+
+
+def send():
+    # The button's view is much wider than the round button at its right end.
+    tap(1010, find_field()['y'])
+
+
+def message(pattern, tries=8):
+    """A message of the open chat, scrolled to where it can be tapped: a chat opens at the first unread one, and the last ones
+    are under the field then. A message's text goes on with its time on a new line, unlike the field's or a reply's."""
+    row = pattern + r'[^\n]*\n'
+    before = None
+    for _ in range(tries):
+        found = nodes()
+        low = min([n['box'][1] for n in found if n['cls'].endswith('EditText') and n['y'] > 1000] or [2150])
+        rows = [n for n in found if re.search(row, n['text'], re.I)]
+        if rows and 300 < rows[-1]['y'] < low - 40 and (rows[-1]['box'][3] <= low or rows[-1]['y'] == before):
+            return rows[-1]
+        before = rows[-1]['y'] if rows else None
+        if rows and rows[-1]['y'] <= 300:
+            shell('input swipe 540 900 540 1500 500')
+        else:
+            shell('input swipe 540 1600 540 900 500')
+        time.sleep(1.5)
+    raise AssertionError('no message "%s": %s' % (pattern, texts()[:40]))
 
 
 def attach_menu():
@@ -986,18 +1014,16 @@ def own_star_reaction():
     """A paid reaction from the own Stars stays on the post after the app has started again, and the balance is lower."""
     fresh()
     opened('chat:-990000600', 6)
-    shot('paid_reaction_before')
-    post = [n for n in nodes() if 'Телескоп' in n['text'] or 'звёзд' in n['text'].lower() or 'Космос' in n['text']]
+    box = message('завтрак на орбите')['box']  # the newest post has the paid reaction
     save_texts('paid_reaction')
-    cells = [n for n in nodes() if n['cls'] == 'android.view.ViewGroup' and n['text'] and n['box'][3] - n['box'][1] > 120]
-    assert cells, 'no posts: %s' % texts()[:20]
-    box = cells[-1]['box']
+    shot('paid_reaction_before')
     tap(130, box[3] - 95)
     time.sleep(1)
     shot('paid_reaction_tapped')
     time.sleep(8)
     fresh()
     opened('chat:-990000600', 6)
+    message('завтрак на орбите')
     shot('paid_reaction_kept')
     opened('stars', 6)
     found = save_texts('paid_reaction_stars')
@@ -1027,7 +1053,7 @@ def protected_copy():
         fresh()
         opened('set:removeCopyRestrictions=%s' % str(on).lower(), 2)
         special_chat()
-        n = last_text('нельзя копировать')
+        n = message('нельзя копировать')
         tap(n['x'], n['y'])
         time.sleep(2)
         found = save_texts('protected_%s' % ('on' if on else 'off'))
@@ -1043,7 +1069,7 @@ def protected_forward():
     """The copy of a protected message really comes to another chat."""
     fresh()
     special_chat()
-    n = last_text('нельзя копировать')
+    n = message('нельзя копировать')
     tap(n['x'], n['y'])
     time.sleep(2)
     click('^(Переслать|Forward)$', 6)
@@ -1057,20 +1083,56 @@ def protected_forward():
 
 
 def double_taps():
-    names = {1: 'ответ', 2: 'копия', 3: 'пересылка', 4: 'избранное', 5: 'изменение'}
+    """A note at the bottom is gone before the screen can be read: what was copied is pasted, what was saved is looked for."""
     wrong = []
-    for action, expect in ((1, 'Ответ|Reply|Отмен|Cancel'), (2, 'скопир|copied'), (3, 'Переслать|Forward|Поделит|Выберите|Кому'), (4, 'Избранн|Saved'), (5, 'Редактирован|Изменен|Edit')):
+
+    def tapped(action, pattern):
         fresh()
         opened('int:doubleTapAction=%d' % action, 2)
         opened('chat:%d' % ALICE, 5)
-        n = last_text('Доброе!|Привет, всё отлично') if action == 5 else last_text('адрес')
+        n = message(pattern)
         shell('input tap %d %d; input tap %d %d' % (n['x'], n['y'], n['x'], n['y']))
         time.sleep(1.2)
         shot('double_tap_%d' % action)
         time.sleep(1)
-        found = save_texts('double_tap_%d' % action)
-        if not any(re.search(expect, t, re.I) for t in found):
-            wrong.append('%s: %s' % (names[action], found[-14:]))
+        return save_texts('double_tap_%d' % action)
+
+    found = tapped(1, 'адрес')
+    if not any(re.search('^(Ответ|Reply to)', t) for t in found):
+        wrong.append('ответ: %s' % found[-14:])
+    n = find('Отменить ответ|Cancel reply')
+    if n:
+        tap(n['x'], n['y'])  # or it stays as a draft
+
+    tapped(2, 'адрес')
+    time.sleep(8)  # the system's own preview of what was copied is over the field
+    field = find_field()
+    tap(field['x'], field['y'])
+    shell('input keyevent 279')
+    time.sleep(1)
+    text = find_field()['text']
+    shot('double_tap_2_pasted')
+    if 'улица Мира' not in text:
+        wrong.append('копия: %r' % text)
+    shell('input keyevent 123 ' + ' '.join(['67'] * 60))
+    time.sleep(1)
+
+    found = tapped(3, 'адрес')
+    if not any(re.search('Переслать|Forward|Поделит|Выберите|Кому', t) for t in found):
+        wrong.append('пересылка: %s' % found[-14:])
+
+    tapped(4, 'адрес')
+    opened('chat:990000100', 5)
+    shot('double_tap_4_saved')
+    if not wait('адрес', 8):
+        wrong.append('избранное: %s' % texts()[:14])
+
+    # Only a message of the last two days can be edited, an older one is replied to.
+    found = tapped(5, 'Спасибо, записал')
+    text = find_field()['text']
+    if not any(re.search('Редактирован|Изменен|Edit', t) for t in found) or 'Спасибо, записал' not in text:
+        wrong.append('изменение: %r %s' % (text, found[-14:]))
+    fresh()
     opened('int:doubleTapAction=0', 2)
     assert not wrong, ' ; '.join(wrong)
 
@@ -1079,11 +1141,8 @@ def lost_media():
     fresh()
     special_chat()
     shot('special')
-    n = last_text('Платное фото')
-    # The lost photo is right above the paid one.
-    photo = [each for each in nodes() if each['box'][3] - each['box'][1] > 250 and each['y'] < n['y'] and 'нельзя' not in each['text'] and each['text']]
-    target = photo[-1] if photo else dict(x=300, y=700)
-    tap(target['x'], target['y'])
+    n = message('^(Self-Destructing Photo|Самоуничтожающееся фото)')
+    tap(300, n['y'])
     time.sleep(2)
     assert wait('не сохранил|Wasn.t Saved', 6), 'no answer to a tap on the lost photo: %s' % texts()[:30]
 
@@ -1091,28 +1150,39 @@ def lost_media():
 def paid_preview():
     fresh()
     special_chat()
-    n = last_text('Платное фото')
-    tap(n['x'], n['y'])
+    n = message('Платное фото')
+    # Beside the price, which is in the middle: a tap on that one pays.
+    tap(150, n['box'][1] + (n['box'][3] - n['box'][1]) // 4)
     time.sleep(3)
     shot('paid_preview_open')
     assert wait('Превью фото|Photo preview', 8), str(texts()[:30])
+
+
+def assert_film():
+    """The coloured film is in the middle of the screen, not the black of a player that waits."""
+    raw = adb('exec-out', 'screencap')
+    width, height = struct.unpack('<II', raw[:8])
+    pixels = raw[-width * height * 4:]
+    seen = [max(pixels[(y * width + x) * 4:(y * width + x) * 4 + 3]) > 60 for y in range(int(height * .42), int(height * .58), 20) for x in range(0, width, 20)]
+    assert sum(seen) > len(seen) / 2, 'no film: %d of %d points are not black' % (sum(seen), len(seen))
 
 
 def video_seek():
     fresh()
     opened('int:videoSeekSeconds=30', 2)
     special_chat()
-    big = [each for each in nodes() if each['box'][3] - each['box'][1] > 250 and each['cls'] != 'android.widget.FrameLayout']
+    n = message('^(Video|Видео)')
     shot('video_chat')
-    tap(300, 1950)
+    tap(667, n['y'])
     time.sleep(5)
     shot('video_open')
+    assert_film()
     tap(540, 1200)
     time.sleep(1)
     shell('input tap 980 1200; input tap 980 1200')
     time.sleep(2)
-    shot('video_seek_right')
-    save_texts('video_seek')
+    shot('video_seek_right')  # the film has its seconds on it; a playing one gives no texts
+    assert_film()
     back()
 
 
@@ -1148,13 +1218,12 @@ def translate_out():
     opened('chat:%d' % ALICE, 5)
     typed('dobryj vecher druzja')
     shot('translate_typed')
-    n = find('^(Отправить|Send)$')
-    tap(n['x'], n['y']) if n else tap(1010, find_field()['y'])
+    send()
     time.sleep(0.7)
     shot('translate_going')
     time.sleep(4)
     save_texts('translate_out')
-    last_text('\\[en.*dobryj')
+    last_text(r'\[en[^\n]*dobryj[^\n]*\n')
 
 
 def translate_in():
@@ -1163,7 +1232,7 @@ def translate_in():
     opened('theirs:%d:en' % ALICE, 2)
     opened('chat:%d' % ALICE, 8)
     save_texts('translate_in')
-    last_text('\\[en')
+    last_text(r'\[en\][^\n]*\n')
 
 
 def translate_page():
@@ -1228,7 +1297,7 @@ def news_older():
         time.sleep(1)
     time.sleep(2)
     save_texts('news_older')
-    last_text('Выпуск №')
+    last_text(r'Выпуск №[1-9]\.')
 
 
 def news_search():
@@ -1259,12 +1328,11 @@ def news_settings():
     opened('set:newsTabOptIn=true', 3)
     click('^(Новости|News)$', 10)
     time.sleep(4)
-    n = find('Ещё|Дополнительн|More options|Настройки ленты')
-    if n:
-        tap(n['x'], n['y'])
-        time.sleep(3)
+    click('News Settings|Настройки новостей', 5)
+    time.sleep(3)
     save_texts('news_settings')
     shot('news_settings_menu')
+    last_text('archived channels|архив', 5)
     fresh()
     opened('set:newsTabOptIn=false', 3)
     assert not find('^(Новости|News)$'), 'the tab stays'
@@ -1300,8 +1368,15 @@ def expect_text(text):
     assert found == text, 'the field has %r, not %r' % (found, text)
 
 
+def on_screen_keyboards():
+    """The emulator has a keyboard of a computer, and neither the app nor the system shows its own keyboard then."""
+    shell('settings put secure show_ime_with_hard_keyboard 1')
+    opened('touch', 2)
+
+
 def keyboard_chat():
     fresh()
+    on_screen_keyboards()
     opened('set:customKeyboard=true', 2)
     opened('chat:990000002', 5)
     field = find_field()
@@ -1328,13 +1403,13 @@ def keyboard_opens():
 
 
 def keyboard_suggestions():
+    # A whole word has nothing to go on with, a part of it has.
     language, places = keys()
-    slots = {k: v for k, v in places.items() if k.startswith('slot')}
-    assert len(slots) >= 2, 'no suggestions: %s' % slots
     press(places, 'DELETE', 'DELETE')
     language, places = keys()
     slots = sorted(k for k in places if k.startswith('slot'))
     shot('keyboard_slots')
+    assert len(slots) >= 2, 'no suggestions: %s' % slots
     word = slots[1].split(':', 1)[1]
     press(places, slots[1])
     expect_text(word + ' ')
@@ -1412,11 +1487,10 @@ def keys_or_none():
 
 
 def keyboard_send():
-    n = find('^(Отправить|Send)$')
-    tap(n['x'], n['y']) if n else tap(1010, find_field()['y'])
+    send()
     time.sleep(3)
     shot('keyboard_sent')
-    last_text('Hello1€')
+    last_text(r'Hello1€[^\n]*\n')
     language, places = keys()
     assert language != 'none', 'the keyboard closed after sending'
 
@@ -1467,17 +1541,20 @@ def keyboard_page():
         shell('input swipe 540 1900 540 600 500')
         time.sleep(1.5)
         shot('keyboard_themes_%d' % (i + 1))
-    n = find('^(Выбрать|Use)$')
-    assert n, 'no themes: %s' % texts()[:40]
-    tap(n['x'], n['y'])
+    # The first one can be under the header.
+    themes = [n for n in nodes() if re.search('^(Выбрать|Use)$', n['text']) and 400 < n['y'] < 2100]
+    assert themes, 'no themes: %s' % texts()[:40]
+    tap(themes[0]['x'], themes[0]['y'])
     time.sleep(1)
     shot('keyboard_theme_chosen')
-    assert find('^(Выбрана|In Use)$'), 'not chosen: %s' % texts()[:40]
+    assert any(re.search('^(Выбрана|In Use)$', n['text']) and abs(n['y'] - themes[0]['y']) < 40 for n in nodes()), 'not chosen: %s' % texts()[:40]
+    on_screen_keyboards()
     opened('chat:990000002', 5)
     field = find_field()
     tap(field['x'], field['y'])
     time.sleep(2)
     shot('keyboard_other_theme')
+    assert keys()[0] != 'none', 'no keyboard with the other theme'
 
 
 def keyboard_languages():
@@ -1489,11 +1566,12 @@ def keyboard_languages():
     n = scroll_to('Қазақ')
     tap(n['x'], n['y'])
     back(2)
-    _, places = keyboard_chat()
-    press(places, 'LANGUAGE')
-    _, places = keys()
-    press(places, 'LANGUAGE')
-    language, places = keys()
+    language, places = keyboard_chat()
+    for _ in range(3):  # it opens in the language used last
+        if language.startswith('kk'):
+            break
+        press(places, 'LANGUAGE')
+        language, places = keys()
     shot('keyboard_kazakh')
     assert language.startswith('kk'), language
 

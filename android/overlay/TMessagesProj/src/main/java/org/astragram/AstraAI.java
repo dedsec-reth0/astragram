@@ -6,6 +6,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_aicompose;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -72,7 +76,7 @@ public class AstraAI {
     }
 
     public static boolean hasOwnKey() {
-        return !AstraConfig.aiApiKey.trim().isEmpty() && host(AstraConfig.aiEndpoint) != null;
+        return !AstraConfig.aiKey().trim().isEmpty() && host(AstraConfig.aiEndpoint) != null;
     }
 
     private static String host(String endpoint) {
@@ -113,7 +117,7 @@ public class AstraAI {
             AstraStrings.t("Отправлять", "Send"), false, () -> {
                 AstraConfig.set("aiConsentEndpoint", host);
                 proceed.run();
-            });
+            }, () -> callback.run(null, AstraStrings.t("Текст не отправлен.", "The text was not sent.")));
     }
 
     public static void complete(String system, String user, Callback callback) {
@@ -130,6 +134,48 @@ public class AstraAI {
                 }
             });
         }));
+    }
+
+    /**
+     * Telegram's AI editor rewrites a text a few times a day without Premium; after that our AI does what the user asks by
+     * hand. `done` gets null when it was declined or failed. False: Telegram's own notice stands, as for a translation or
+     * a style of the server's, whose prompt is not known here.
+     */
+    public static boolean composeInstead(int account, TLRPC.TL_messages_composeMessageWithAI request, TLRPC.TL_error error, Utilities.Callback<TLRPC.TL_composedMessageWithAI> done) {
+        if (error == null || !"AICOMPOSE_FLOOD_PREMIUM".equalsIgnoreCase(error.text) || UserConfig.getInstance(account).isRealPremium()
+                || request.translate_to_lang != null || request.text == null || request.text.text == null || request.text.text.trim().isEmpty()) {
+            return false;
+        }
+        String ending = "Keep the text's meaning and language. Reply with the resulting text only.";
+        StringBuilder task = new StringBuilder();
+        if (request.proofread) {
+            task.append("Fix grammar, spelling and punctuation in the text, changing nothing else. ");
+        } else {
+            if (request.tone instanceof TL_aicompose.inputAiComposeToneSingleUse) {
+                task.append("Rewrite the text as this instruction says: ").append(((TL_aicompose.inputAiComposeToneSingleUse) request.tone).custom_prompt).append("\n");
+            } else if (request.tone instanceof TL_aicompose.inputAiComposeToneDefault) {
+                task.append("Rewrite the text in this style: ").append(((TL_aicompose.inputAiComposeToneDefault) request.tone).tone).append(".\n");
+            } else if (request.tone != null) {
+                return false;
+            }
+            if (request.emojify) {
+                task.append("Add a few fitting emoji.\n");
+            }
+            if (task.length() == 0) {
+                return false;
+            }
+        }
+        complete(task + ending, request.text.text, (text, failure) -> AndroidUtilities.runOnUIThread(() -> {
+            if (text == null || text.isEmpty()) {
+                done.run(null);
+                return;
+            }
+            TLRPC.TL_composedMessageWithAI result = new TLRPC.TL_composedMessageWithAI();
+            result.result_text = new TLRPC.TL_textWithEntities();
+            result.result_text.text = text;
+            done.run(result);
+        }));
+        return true;
     }
 
     private static boolean isRefusal(String answer, String source) {

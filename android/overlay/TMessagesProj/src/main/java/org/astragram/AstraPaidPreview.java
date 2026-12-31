@@ -35,7 +35,8 @@ import java.util.ArrayList;
  * sparkles. Only that preview: the original comes after the payment, as always.
  */
 public class AstraPaidPreview {
-    private static final int SIDE = 720;
+    /** In a chat, where up to ten are made at once while it scrolls, and opened. */
+    private static final int CHAT_SIDE = 360, SIDE = 720;
     private static final LruCache<TLRPC.PhotoSize, Bitmap> cache = new LruCache<TLRPC.PhotoSize, Bitmap>(16 * 1024) {
         @Override
         protected int sizeOf(TLRPC.PhotoSize key, Bitmap value) {
@@ -45,6 +46,10 @@ public class AstraPaidPreview {
 
     /** The preview itself, null when the media has none or the chat hides it for another reason. */
     public static Bitmap bitmap(TLRPC.MessageExtendedMedia media, MessageObject message) {
+        return bitmap(media, message, CHAT_SIDE);
+    }
+
+    private static Bitmap bitmap(TLRPC.MessageExtendedMedia media, MessageObject message, int side) {
         if (!(media instanceof TLRPC.TL_messageExtendedMediaPreview) || message == null || message.isRepostPreview || AstraRemoteConfig.isOff("paidPreview")) {
             return null;
         }
@@ -55,21 +60,23 @@ public class AstraPaidPreview {
         if (!(size instanceof TLRPC.TL_photoStrippedSize) || size.bytes == null || size.bytes.length < 3) {
             return null;
         }
-        Bitmap result = cache.get(size);
+        Bitmap result = side == CHAT_SIDE ? cache.get(size) : null;
         if (result == null) {
             Bitmap small = ImageLoader.getStrippedPhotoBitmap(size.bytes, "");
             if (small == null || small.getWidth() < 2) {
                 return null;
             }
             // By halves: one step from 40 pixels to 720 shows the pixels.
-            float scale = (float) SIDE / Math.max(small.getWidth(), small.getHeight());
+            float scale = (float) side / Math.max(small.getWidth(), small.getHeight());
             result = small;
             while (scale > 1) {
                 float step = Math.min(2, scale);
                 result = Bitmap.createScaledBitmap(result, Math.max(1, Math.round(result.getWidth() * step)), Math.max(1, Math.round(result.getHeight() * step)), true);
                 scale /= step;
             }
-            cache.put(size, result);
+            if (side == CHAT_SIDE) {
+                cache.put(size, result);
+            }
         }
         return result;
     }
@@ -134,7 +141,7 @@ public class AstraPaidPreview {
         }
 
         private void showItem() {
-            picture.set(bitmap(items.get(index), message), items.get(index));
+            picture.set(bitmap(items.get(index), message, SIDE), items.get(index));
             String title = title(items.get(index));
             if (items.size() > 1) {
                 title += "   ·   " + (index + 1) + " / " + items.size();

@@ -81,7 +81,7 @@ public class AstraSettingsActivity extends AstraFragment {
         }
     }
 
-    private void update() {
+    void update() {
         if (listView != null && listView.adapter != null) {
             listView.adapter.update(true);
         }
@@ -190,7 +190,7 @@ public class AstraSettingsActivity extends AstraFragment {
         flag(items, 17, AstraStrings.markReadAfterReaction(), "markReadAfterReaction", AstraConfig.hideReadReceipts);
         flag(items, 18, AstraStrings.sendViaSchedule(), "sendViaSchedule", AstraConfig.hideOnlineStatus);
         items.add(UItem.asShadow(AstraStrings.sendViaScheduleFooter()));
-        button(items, 187, AstraStrings.ghostExceptions(), count(AstraConfig.ghostExceptions.size()));
+        button(items, 187, AstraStrings.ghostExceptions(), countShown(AstraConfig.ghostExceptions));
         button(items, 188, AstraStrings.ghostSchedule(), AstraConfig.ghostScheduleEnabled ? AstraUI.minutes(AstraConfig.ghostScheduleStart) + "–" + AstraUI.minutes(AstraConfig.ghostScheduleEnd) : AstraStrings.valueOff());
         items.add(UItem.asShadow(AstraStrings.t("В чатах-исключениях прочтение и «печатает» отправляются как обычно.", "In exception chats, read receipts and typing are sent as usual.")));
     }
@@ -266,7 +266,9 @@ public class AstraSettingsActivity extends AstraFragment {
         flag(items, 112, AstraStrings.roundProfileButtons(), "roundProfileButtons");
         flag(items, 113, AstraStrings.profileMusicCapsule(), "musicCapsule");
         flag(items, 114, AstraStrings.contactsTab(), "contactsTab");
-        flag(items, 115, AstraStrings.callsTab(), "callsTab");
+        boolean noCalls = !AstraIOS.on() && AstraNews.isShown(currentAccount);
+        flag(items, 115, noCalls ? AstraStrings.t("Вкладка «Звонки» (её место заняли «Новости»)", "Calls Tab (News Has Its Place)") : AstraStrings.callsTab(), "callsTab", !noCalls);
+        items.get(items.size() - 1).setChecked(getMessagesController().callsTabShown());
         flag(items, 202, AstraStrings.newsTab(), "newsTabOptIn");
         flag(items, 120, AstraStrings.springPresses(), "springPresses");
         AstraScreens.fillLook(items);
@@ -363,7 +365,7 @@ public class AstraSettingsActivity extends AstraFragment {
             "AstraGram keeps its own connection to Telegram in the background, with a silent notification in the shade. If your phone puts apps to sleep, allow AstraGram to run in the background without restrictions.")));
         button(items, 7003, AstraStrings.t("Работа в фоне без ограничений", "Unrestricted Background Work"), AstraBackground.isUnrestricted() ? AstraStrings.valueOn() : AstraStrings.valueOff());
         items.add(UItem.asShadow(null));
-        button(items, 190, AstraStrings.onlineAlerts(), count(AstraConfig.onlineAlertPeerIds.size()));
+        button(items, 190, AstraStrings.onlineAlerts(), countShown(AstraConfig.onlineAlertPeerIds));
         items.add(UItem.asShadow(AstraStrings.onlineAlertsFooter()));
     }
 
@@ -381,6 +383,9 @@ public class AstraSettingsActivity extends AstraFragment {
         flag(items, 82, AstraStrings.checkForUpdates(), "checkForUpdates");
         button(items, 85, AstraStrings.checkUpdatesNow(), "");
         items.add(UItem.asShadow(null));
+        button(items, 107, AstraStrings.t("Перенести на другое устройство", "Transfer to Another Device"), "");
+        button(items, 108, AstraStrings.t("Забрать с другого устройства", "Get from Another Device"), "");
+        items.add(UItem.asShadow(AstraStrings.t("Настройки, свой номер, балансы и другие свои значения. Файл проходит только через ваши «Избранные».", "Settings, your own number, balances and other values. The file goes only through your Saved Messages.")));
         button(items, 105, AstraStrings.backupExport(), "");
         button(items, 106, AstraStrings.backupImport(), "");
         items.add(UItem.asShadow(AstraStrings.t("Файл подходит и для AstraGram на iPhone.", "The file also works in AstraGram on iPhone.")));
@@ -436,6 +441,7 @@ public class AstraSettingsActivity extends AstraFragment {
         switch (item.id) {
             case 1:
                 AstraConfig.setGhostMode(!AstraConfig.isGhostModeFullyEnabled());
+                AstraUI.haptic(view);
                 break;
             case 1000: presentFragment(new AstraSettingsActivity(Page.GHOST)); break;
             case 1001: presentFragment(new AstraSettingsActivity(Page.HISTORY)); break;
@@ -457,13 +463,13 @@ public class AstraSettingsActivity extends AstraFragment {
             }
             case 1038: Browser.openUrl(getParentActivity(), AstraLinks.NEWS_CHANNEL); break;
             case 187:
-                pickChats(AstraStrings.ghostExceptions(), AstraConfig.ghostExceptions, ids -> AstraConfig.set("ghostExceptions", ids));
+                pickChats(AstraStrings.ghostExceptions(), AstraConfig.ghostExceptions, false, ids -> AstraConfig.set("ghostExceptions", ids));
                 break;
             case 188: chooseSchedule(); break;
-            case 30: presentFragment(new AstraDeletedActivity(0)); break;
+            case 30: presentFragment(new AstraDeletedChatsPage()); break;
             case 32:
                 AstraUI.confirm(getParentActivity(), AstraStrings.clearHistory(), AstraStrings.clearHistoryConfirm(), AstraStrings.clearChatHistory(), true, () ->
-                    AstraDeleted.clear(currentAccount, 0, 0, () -> {
+                    AstraDeleted.clearAll(currentAccount, () -> {
                         loadStatistics();
                         AstraUI.done(this, AstraStrings.clearHistoryDone());
                     }));
@@ -490,14 +496,17 @@ public class AstraSettingsActivity extends AstraFragment {
             }
             case 173:
                 AstraUI.input(getParentActivity(), AstraStrings.chatListTitle(), AstraStrings.chatListTitleHint(), AstraStrings.chatListTitleDefault(), AstraConfig.chatListTitle,
-                    text -> AstraConfig.set("chatListTitle", text.length() > 32 ? text.substring(0, 32) : text));
+                    text -> {
+                        AstraConfig.set("chatListTitle", text.length() > 32 ? text.substring(0, 32) : text);
+                        AstraScreens.redrawChats();
+                    });
                 break;
             case 209:
                 AstraUI.choose(getParentActivity(), AstraStrings.voiceEffect(), voiceEffectNames(), AstraConfig.voiceEffect, index -> AstraConfig.set("voiceEffect", index));
                 break;
             case 7003: AstraBackground.requestUnrestricted(getParentActivity()); break;
             case 190:
-                pickChats(AstraStrings.onlineAlerts(), AstraConfig.onlineAlertPeerIds, ids -> {
+                pickChats(AstraStrings.onlineAlerts(), AstraConfig.onlineAlertPeerIds, true, ids -> {
                     ArrayList<Long> people = new ArrayList<>();
                     for (Long id : ids) {
                         if (id > 0 && id != getUserConfig().getClientUserId()) {
@@ -510,6 +519,8 @@ public class AstraSettingsActivity extends AstraFragment {
             case 192: AstraUI.showText(this, AstraStrings.activityStats(), AstraActivityStats.text(currentAccount)); break;
             case 70: presentFragment(new LanguageSelectActivity()); break;
             case 105: exportBackup(); break;
+            case 107: AstraTransfer.send(this); break;
+            case 108: AstraTransfer.take(this); break;
             case 106:
                 try {
                     startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_IMPORT);
@@ -639,13 +650,45 @@ public class AstraSettingsActivity extends AstraFragment {
         void run(ArrayList<Long> ids);
     }
 
-    private void pickChats(String title, ArrayList<Long> current, IdsCallback callback) {
-        pickChats(this, title, current, callback);
+    private String countShown(ArrayList<Long> ids) {
+        int count = 0;
+        for (Long id : ids) {
+            count += AstraHiddenChats.isConcealed(currentAccount, id) ? 0 : 1;
+        }
+        return count(count);
+    }
+
+    /** The concealed chats among the current ones are not shown, but they stay. */
+    private void pickChats(String title, ArrayList<Long> current, boolean onlyPeople, IdsCallback callback) {
+        ArrayList<Long> shown = new ArrayList<>(), kept = new ArrayList<>();
+        for (Long id : current) {
+            (AstraHiddenChats.isConcealed(currentAccount, id) ? kept : shown).add(id);
+        }
+        picker(title, shown, onlyPeople, true, false, ids -> {
+            for (Long id : kept) {
+                if (!ids.contains(id)) {
+                    ids.add(id);
+                }
+            }
+            callback.run(ids);
+        }, this);
     }
 
     static void pickChats(org.telegram.ui.ActionBar.BaseFragment from, String title, ArrayList<Long> current, IdsCallback callback) {
+        pickChats(from, title, current, false, callback);
+    }
+
+    static void pickChats(org.telegram.ui.ActionBar.BaseFragment from, String title, ArrayList<Long> current, boolean showsHidden, IdsCallback callback) {
+        picker(title, current, false, false, showsHidden, callback, from);
+    }
+
+    private static void picker(String title, ArrayList<Long> current, boolean onlyPeople, boolean noChannels, boolean showsHidden, IdsCallback callback, org.telegram.ui.ActionBar.BaseFragment from) {
         UsersSelectActivity activity = new UsersSelectActivity(true, new ArrayList<>(current), 0);
+        activity.astraShowsHidden = showsHidden;
         activity.astraTitle = title;
+        activity.astraOnlyPeople = onlyPeople;
+        activity.astraPeopleAndGroups = noChannels;
+        activity.allowSelf = !onlyPeople && !noChannels;
         activity.noChatTypes = true;
         activity.setDelegate((ids, types) -> callback.run(new ArrayList<>(ids)));
         from.presentFragment(activity);
@@ -671,19 +714,29 @@ public class AstraSettingsActivity extends AstraFragment {
         if (requestCode != REQUEST_IMPORT || data == null || data.getData() == null) {
             return;
         }
-        boolean ok = false;
+        boolean ok = false, bookmarks = false;
         try (InputStream input = getParentActivity().getContentResolver().openInputStream(data.getData())) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] buffer = new byte[16384];
             int read;
-            while ((read = input.read(buffer)) > 0 && bytes.size() < 4 * 1024 * 1024) {
+            while ((read = input.read(buffer)) > 0) {
                 bytes.write(buffer, 0, read);
+                if (bytes.size() > 32 * 1024 * 1024) {
+                    AstraUI.toast(this, AstraStrings.t("Файл слишком большой: копия AstraGram занимает меньше 32 МБ.", "The file is too large: an AstraGram backup is under 32 MB."));
+                    return;
+                }
             }
-            ok = AstraBackup.importFrom(new JSONObject(new String(bytes.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)));
+            JSONObject json = new JSONObject(new String(bytes.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            ok = AstraBackup.importFrom(json);
+            bookmarks = ok && json.optJSONArray("bookmarks") != null && json.optJSONArray("bookmarks").length() > 0;
         } catch (Throwable e) {
             FileLog.e(e);
         }
         AstraScreens.settingsReplaced();
+        if (bookmarks) {
+            AstraUI.message(getParentActivity(), AstraStrings.backupDone(), AstraStrings.t("Закладки из копии не перенесены: на Android их нет, сообщения можно хранить в «Избранном».", "The backup's bookmarks were not brought over: there are none on Android, messages can be kept in Saved Messages."));
+            return;
+        }
         AstraUI.toast(this, ok ? AstraStrings.backupDone() : AstraStrings.backupInvalid());
     }
 }

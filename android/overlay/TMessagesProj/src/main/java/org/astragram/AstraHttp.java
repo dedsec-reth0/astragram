@@ -109,6 +109,11 @@ public class AstraHttp {
 
     /** Downloads to {@code target} through a temporary file; the callback gets null when it failed. */
     public static void download(String url, File target, Progress progress, FileCallback callback) {
+        download(url, target, Long.MAX_VALUE, progress, callback);
+    }
+
+    /** The same for an address from a stranger: nothing longer than {@code limit} bytes reaches the disk. */
+    static void download(String url, File target, long limit, Progress progress, FileCallback callback) {
         executor.execute(() -> {
             File result = null;
             File temp = new File(target.getPath() + ".part");
@@ -123,8 +128,11 @@ public class AstraHttp {
                             int read;
                             long shown = 0;
                             while ((read = input.read(buffer)) > 0) {
-                                output.write(buffer, 0, read);
                                 loaded += read;
+                                if (loaded > limit) {
+                                    throw new java.io.IOException("too long");
+                                }
+                                output.write(buffer, 0, read);
                                 if (progress != null && loaded - shown > 200000) {
                                     shown = loaded;
                                     final long value = loaded;

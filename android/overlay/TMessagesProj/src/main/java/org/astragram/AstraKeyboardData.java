@@ -229,6 +229,17 @@ class AstraKeyboardData {
         });
     }
 
+    /** The words of languages that are not chosen any more leave the memory. */
+    static void forgetWords(java.util.List<String> chosen) {
+        for (AstraKeyboardData each : ALL) {
+            if (each.words != null && !chosen.contains(each.id)) {
+                each.words = each.lower = null;
+                each.known = null;
+                each.loading = false;
+            }
+        }
+    }
+
     /** Whether the list says nothing against the word. */
     boolean knows(String word) {
         return words == null || words.length == 0 || known.contains(word.toLowerCase(Locale.ROOT));

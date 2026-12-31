@@ -212,8 +212,48 @@ public class AstraWallet extends GramWallet {
         if (item.gift != null) {
             AstraGiftSheet.open(from, UserConfig.getInstance(account).getClientUserId(), item.address);
         } else {
-            AstraMoney.askPrice(from, AstraStrings.ownProfilePhonePrice(), AstraOwn.values(account).optLong("phonePrice"), price -> AstraOwn.set(account, "phonePrice", price));
+            AstraMoney.openPhone(from);
         }
+    }
+
+    /** One of the own collectibles. */
+    private static class Item extends TL_wallet.nftItem {
+        private long price;
+    }
+
+    /** The price a person set for their own gift, in nanograms; 0 for none and for Telegram's own collectibles. */
+    public static long price(TL_wallet.nftItem item) {
+        return item instanceof Item ? ((Item) item).price : 0;
+    }
+
+    /** What the gift's own menu has, under Telegram's rows for the card. */
+    public static void addOptions(org.telegram.ui.Components.ItemOptions menu, BaseFragment from, TL_wallet.nftItem item) {
+        int account = from.getCurrentAccount();
+        long self = UserConfig.getInstance(account).getClientUserId();
+        AstraGifts.Entry entry = AstraGifts.find(account, self, item.address);
+        AstraGifts.Saved saved = entry == null ? null : AstraGifts.saved(account, self, entry);
+        if (saved != null) {
+            menu.addGap();
+            AstraGiftSheet.addOptions(menu, from, saved, null, () -> {}, changed -> {});
+        }
+    }
+
+    /** The name on the card of play Gram, which tells it from Telegram's. */
+    public static String holder(int account, TLRPC.User user) {
+        String name = "ASTRAGRAM · " + UserObject.getUserName(user).toUpperCase(java.util.Locale.ROOT);
+        return user == null || UserObject.isUserSelf(user) ? name : name + AstraOwn.mark(account, user.id);
+    }
+
+    /** The profile's link where Telegram's card has an address; null without a username. */
+    public static String cardLink(int account) {
+        String link = profileLink(account);
+        return link == null ? null : link.replace("https://", "");
+    }
+
+    /** Who sees the own card. */
+    public static String cardNote(int account) {
+        return AstraOwn.values(account).optBoolean("isWalletPrivate") ? AstraStrings.t("Ваш баланс Gram видите только вы", "Only you see your Gram balance")
+            : AstraStrings.t("Ваш баланс Gram видят пользователи AstraGram", "AstraGram users see your Gram balance");
     }
 
     private class Transactions extends TransactionsList {
@@ -245,6 +285,10 @@ public class AstraWallet extends GramWallet {
             if (operation.optBoolean("dice")) {
                 TL_wallet.walletTransactionPeerAddress peer = new TL_wallet.walletTransactionPeerAddress();
                 peer.domain = sent ? AstraStrings.t("Ставка на кубик", "Dice Stake") : AstraStrings.t("Выигрыш в кубик", "Dice Winnings");
+                result.peer = peer;
+            } else if (operation.optBoolean("withdrawal")) {
+                TL_wallet.walletTransactionPeerAddress peer = new TL_wallet.walletTransactionPeerAddress();
+                peer.domain = AstraStrings.t("Вывод дохода", "Income Withdrawal");
                 result.peer = peer;
             } else if (user == 0) {
                 TL_wallet.walletTransactionPeerOnramp peer = new TL_wallet.walletTransactionPeerOnramp();
@@ -300,13 +344,18 @@ public class AstraWallet extends GramWallet {
             long self = UserConfig.getInstance(currentAccount).getClientUserId();
             String phone = AstraOwn.values(currentAccount).optString("phone");
             if (!phone.isEmpty()) {
-                collectibles.add(item("phone", phone));
+                Item item = item("phone", phone);
+                long price = AstraOwn.number(currentAccount, "phonePrice");
+                item.description = price > 0 ? AstraOwn.grams(price) + " TON" : AstraStrings.ownProfilePhone();
+                collectibles.add(item);
             }
+            JSONObject prices = AstraOwn.values(currentAccount).optJSONObject("giftPrices");
             for (AstraGifts.Entry entry : AstraGifts.entries(currentAccount, self)) {
                 if (entry.look == null) {
                     continue;
                 }
-                TL_wallet.nftItem item = item(entry.ref(), AstraGiftSheet.title(currentAccount, entry));
+                Item item = item(entry.ref(), AstraGiftSheet.title(currentAccount, entry));
+                item.price = prices == null ? 0 : prices.optLong(entry.ref());
                 item.gift = AstraGifts.unique(currentAccount, entry.gift, entry.look, self);
                 if (item.gift != null) {
                     collectibles.add(item);
@@ -315,8 +364,8 @@ public class AstraWallet extends GramWallet {
             notifyUpdate();
         }
 
-        private TL_wallet.nftItem item(String address, String name) {
-            TL_wallet.nftItem item = new TL_wallet.nftItem();
+        private Item item(String address, String name) {
+            Item item = new Item();
             item.address = address;
             item.owner_address = "";
             item.index = "";

@@ -153,7 +153,7 @@ public class AstraStrings {
     public static String confirmMessageSend() { return t("Подтверждать отправку сообщений", "Confirm Sending Messages"); }
     public static String unhideMessages() { return t("Показать скрытые сообщения", "Show Hidden Messages"); }
     public static String plugins() { return t("Плагины", "Plugins"); }
-    public static String unhideMessagesDone() { return t("Скрытые сообщения снова видны (откройте чат заново)", "Hidden messages are visible again (reopen the chat)"); }
+    public static String unhideMessagesDone() { return t("Скрытые сообщения снова видны", "Hidden messages are visible again"); }
     public static String pluginsFooter() { return t("Плагины на JavaScript меняют сообщения и добавляют команды. Плагины из магазина проверены. Из файла ставьте только те, которым доверяете.", "JavaScript plugins change messages and add commands. The store's plugins are checked. From a file, install only ones you trust."); }
     public static String pluginsInstall() { return t("Установить из файла", "Install from File"); }
     public static String pluginsInstallFromClipboard() { return t("Установить из буфера обмена", "Install from Clipboard"); }
@@ -371,6 +371,8 @@ public class AstraStrings {
     public static String secondPasscodeRules() { return t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, отпечаток не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду отпечаток работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает сам телефон.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, the fingerprint does not open AstraGram, as it would show every chat. After the second passcode is entered, the fingerprint works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: the phone displays it."); }
     public static String secondPasscodeSame() { return t("Второй код совпадает с обычным. Придумайте другой.", "The second passcode is the same as the ordinary one. Choose another."); }
     public static String secondPasscodeFailed() { return t("Не получилось сохранить. Попробуйте ещё раз.", "Could not save. Please try again."); }
+    public static String secondPasscodeWentOff() { return t("Второй код-пароль выключен", "Second Passcode Is Off"); }
+    public static String secondPasscodeWentOffText() { return t("Он должен быть того же вида, что и основной. Задайте его заново: AstraGram → Безопасность → «Второй код-пароль».", "It has to be of the same kind as the main one. Set it again in AstraGram → Security → Second Passcode."); }
     public static String secondPasscodeTurnOff() { return t("Выключить второй код", "Turn Off Second Passcode"); }
     public static String secondPasscodeTurnOffText() { return t("Список скрываемых чатов очистится во всех аккаунтах. Сами чаты останутся.", "The list of chats to hide is cleared in every account. The chats themselves stay."); }
     public static String hiddenChatsEdit() { return t("Изменить список", "Edit list"); }
@@ -723,7 +725,7 @@ public class AstraStrings {
             case 106: return t("Загрузить настройки AstraGram из файла.", "Load AstraGram settings from a file.");
             case 34: return t("Можно копировать и сохранять из чатов и каналов, где это запрещено.", "Copy and save from chats and channels that forbid it.");
             case 35: return t("Разрешает скриншоты в секретных чатах и там, где они запрещены.", "Allows screenshots in secret chats and wherever they are blocked.");
-            case 36: return t("Содержимое AstraGram не попадает в запись экрана и трансляции.", "AstraGram's content stays out of screen recordings and broadcasts.");
+            case 36: return t("Содержимое AstraGram не попадает на снимки, в запись экрана и трансляции.", "AstraGram's content stays out of screenshots, screen recordings and broadcasts.");
             case 139: return t("Проверяет настройки аккаунта: пароль, сессии, кто видит номер.", "Checks your account: password, sessions, who sees your number.");
             case 134: return t("Выбранные чаты открываются только по отпечатку или коду.", "Chosen chats open only with a fingerprint or passcode.");
             case 133: return t("Настройки AstraGram открываются только по отпечатку или коду.", "AstraGram settings open only with a fingerprint or passcode.");
@@ -731,14 +733,14 @@ public class AstraStrings {
             case 132: return t("Запрещает сторонние клавиатуры — они могут читать то, что вы пишете.", "Blocks third-party keyboards, which could read what you type.");
             case 135: return t("Предупреждает перед открытием подозрительных ссылок.", "Warns before opening suspicious links.");
             case 136: return t("Убирает из ссылок метки слежки (utm, fbclid и подобные).", "Removes tracking tags (utm, fbclid and similar) from links.");
-            case 137: return t("Скопированное из AstraGram стирается из буфера через минуту.", "What you copy from AstraGram is cleared from the clipboard after a minute.");
+            case 137: return t("Скопированное из AstraGram стирается из буфера через минуту, а если приложение свёрнуто — когда вы в него вернётесь. Скопированное в других приложениях остаётся.", "What you copy from AstraGram is cleared from the clipboard after a minute, or, if the app is in the background, when you return to it. What was copied in other apps stays.");
             case 138: return t("Android не показывает скопированное во всплывающем окне буфера.", "Android does not show copied text in the clipboard pop-up.");
             case 111: return t("Чёрно-белое оформление приложения.", "A black and white look for the app.");
             case 121: return t("Однотонный фон в чатах вместо обоев.", "A plain chat background instead of wallpaper.");
             case 112: return t("Круглые кнопки действий в профиле.", "Round action buttons in profiles.");
             case 113: return t("Музыка в профиле — капсулой с эффектами под ритм.", "Profile music as a capsule with beat effects.");
             case 114: return t("Вкладка «Контакты» внизу экрана.", "A Contacts tab at the bottom.");
-            case 115: return t("Вкладка «Звонки» внизу экрана.", "A Calls tab at the bottom.");
+            case 115: return t("Вкладка «Звонки» внизу экрана, во всех аккаунтах. В обычном оформлении её место занимает вкладка «Новости», когда та включена.", "A Calls tab at the bottom, for all accounts. In the usual look the News tab takes its place while it is on.");
             case 202: return t("Публикации из ваших каналов в одной ленте. Скрытые и заблокированные чаты исключены.", "Posts from your channels in one feed. Hidden and locked chats are excluded.");
             case 119: return t("Материал стеклянных панелей: как в Telegram, прозрачный или матовый.", "Glass panel material: Telegram's, clear or matte.");
             case 120: return t("Кнопки пружинят при нажатии.", "Buttons spring when pressed.");

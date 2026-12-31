@@ -148,7 +148,7 @@ class AstraAskPage extends AstraPage {
         } else if (reader.done < reader.total) {
             read = AstraStrings.t("Продолжить, осталось " + (reader.total - reader.done), "Continue, " + (reader.total - reader.done) + " left");
         } else {
-            read = reader.readBefore > 0 ? AstraStrings.askReadAll() : AstraStrings.askRead();
+            read = reader.readBefore > 0 || reader.total >= 0 ? AstraStrings.askReadAll() : AstraStrings.askRead();
         }
         items.add(UItem.asButton(2, read, ""));
         if (reader.readBefore > 0 && !reader.running) {

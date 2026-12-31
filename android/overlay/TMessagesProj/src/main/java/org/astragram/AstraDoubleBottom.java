@@ -145,6 +145,27 @@ public class AstraDoubleBottom {
         return result.toString();
     }
 
+    /** The same with the formatting kept, for the clipboard: pasted elsewhere, the hidden text would go along unnoticed. */
+    public static CharSequence visible(CharSequence text) {
+        if (text == null || secret(text.toString()) == null) {
+            return text;
+        }
+        if (!(text instanceof android.text.Spanned)) {
+            return visible(text.toString());
+        }
+        android.text.SpannableStringBuilder result = new android.text.SpannableStringBuilder(text);
+        for (int i = 0; i < result.length(); ) {
+            int point = Character.codePointAt(result, i);
+            int length = Character.charCount(point);
+            if (point < FIRST || point > FIRST + LAST) {
+                i += length;
+            } else {
+                result.delete(i, i + length);
+            }
+        }
+        return result;
+    }
+
     private static void scramble(byte[] bytes, int salt) {
         int state = salt * 0x01000193 ^ 0x811C9DC5;
         for (int i = 0; i < bytes.length; i++) {
@@ -169,10 +190,10 @@ public class AstraDoubleBottom {
 
     // The screens.
 
-    /** A plain text on its way to a usual chat can hide another one. */
+    /** A plain text on its way to a chat can hide another one. */
     public static boolean canHide(BaseFragment chat, CharSequence text) {
         return chat instanceof org.telegram.ui.ChatActivity && !TextUtils.isEmpty(text) && !TextUtils.isEmpty(text.toString().trim())
-            && !((org.telegram.ui.ChatActivity) chat).isSecretChat() && secret(text.toString()) == null;
+            && !AstraSend.isTemplate((org.telegram.ui.ChatActivity) chat) && secret(text.toString()) == null;
     }
 
     /** Asks for the text to hide inside `cover` and gives back what to put after it. With Plus only. */
@@ -203,20 +224,22 @@ public class AstraDoubleBottom {
         });
     }
 
-    static void show(BaseFragment fragment, MessageObject message) {
+    static void show(BaseFragment fragment, MessageObject message, boolean canCopy) {
         String secret = secret(message.messageOwner.message);
         if (secret == null || fragment.getParentActivity() == null) {
             return;
         }
-        if (secret.length() > 400) {
+        if (secret.length() > 400 && canCopy) {
             fragment.presentFragment(new AstraTextActivity(AstraStrings.doubleBottom(), secret));
             return;
         }
-        fragment.showDialog(new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
+        AlertDialog.Builder dialog = new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
             .setTitle(AstraStrings.doubleBottom())
             .setMessage(secret)
-            .setPositiveButton(LocaleController.getString(R.string.OK), null)
-            .setNegativeButton(LocaleController.getString(R.string.Copy), (dialog, which) -> AstraUI.copy(fragment, secret))
-            .create());
+            .setPositiveButton(LocaleController.getString(R.string.OK), null);
+        if (canCopy) {
+            dialog.setNegativeButton(LocaleController.getString(R.string.Copy), (d, which) -> AstraUI.copy(fragment, secret));
+        }
+        fragment.showDialog(dialog.create());
     }
 }

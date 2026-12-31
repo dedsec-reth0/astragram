@@ -21,7 +21,7 @@ public class AstraRemoteConfig {
         "newsTabOptIn", "galleryVideoNoteButton", "quietMentionsAndPins", "backgroundNotifications", "keepAliveInBackground",
         "musicCapsule", "foldersAtBottom", "onDeviceTranscription", "showObservedActivity", "inlineCalculator",
         "springPresses", "wideMessages", "channelBadge", "showAstraGiftRibbon", "showAppStoreRestricted"));
-    private static final Set<String> FEATURES = new HashSet<>(Arrays.asList("bulkSave", "slangTranslation", "paidPreview"));
+    private static final Set<String> FEATURES = new HashSet<>(Arrays.asList("bulkSave", "slangTranslation", "paidPreview", "lostMedia"));
 
     public static class Notice {
         public String id;
@@ -143,6 +143,8 @@ public class AstraRemoteConfig {
                 off = null;
                 AstraConfig.applyRemote();
                 AstraConfig.notifyChanged();
+                AstraScreens.callsTabChanged(); // the tabs are among what it can turn off
+                AstraPrompts.checkNotice();
             }
         });
     }

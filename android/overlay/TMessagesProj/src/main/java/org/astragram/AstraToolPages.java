@@ -166,7 +166,7 @@ class AstraToolPages {
                 }
                 AstraConfig.set("aiEndpoint", text);
             }));
-            String key = AstraConfig.aiApiKey;
+            String key = AstraConfig.aiKey();
             button(AstraStrings.aiKey(), key.isEmpty() ? "" : "••••" + key.substring(Math.max(0, key.length() - 4)), () ->
                 AstraUI.input(getParentActivity(), AstraStrings.aiKey(), null, "sk-…", key, text -> AstraConfig.set("aiApiKey", text)));
             button(AstraStrings.aiModel(), AstraConfig.aiModel, () -> AstraUI.input(getParentActivity(), AstraStrings.aiModel(), null, "gpt-4o-mini", AstraConfig.aiModel, text -> AstraConfig.set("aiModel", text)));

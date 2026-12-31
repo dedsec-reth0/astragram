@@ -27,11 +27,76 @@ public class AstraLook {
         return org.telegram.messenger.ApplicationLoader.applicationContext.getSharedPreferences("astra_activity", android.content.Context.MODE_PRIVATE);
     }
 
-    public static void noteActivity(int account, long user, int date) {
-        String key = UserConfig.getInstance(account).getClientUserId() + "_" + user;
-        if (user > 0 && date - activity().getInt(key, 0) > 20) {
-            activity().edit().putInt(key, date).apply();
+    private static final int ACTIVITY_DAYS = 31;
+    private static final java.util.concurrent.ConcurrentHashMap<String, Integer> activity = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.HashSet<String> unsaved = new java.util.HashSet<>();
+    private static final Runnable saveActivity = AstraLook::saveActivity;
+    private static volatile boolean activityRead;
+
+    private static java.util.concurrent.ConcurrentHashMap<String, Integer> times() {
+        if (!activityRead) {
+            synchronized (unsaved) {
+                if (!activityRead) {
+                    int old = (int) (System.currentTimeMillis() / 1000) - ACTIVITY_DAYS * 86400;
+                    for (java.util.Map.Entry<String, ?> entry : activity().getAll().entrySet()) {
+                        if (entry.getValue() instanceof Integer && (Integer) entry.getValue() > old) {
+                            activity.put(entry.getKey(), (Integer) entry.getValue());
+                        } else {
+                            unsaved.add(entry.getKey()); // absent from the map: removed with the next save
+                        }
+                    }
+                    activityRead = true;
+                }
+            }
         }
+        return activity;
+    }
+
+    public static void noteActivity(int account, long user, int date) {
+        if (!AstraConfig.showObservedActivity || user <= 0) {
+            return;
+        }
+        String key = UserConfig.getInstance(account).getClientUserId() + "_" + user;
+        Integer known = times().get(key);
+        if (known != null && date - known <= 20) {
+            return;
+        }
+        activity.put(key, date);
+        synchronized (unsaved) {
+            unsaved.add(key);
+        }
+        if (!savePending) {
+            savePending = true;
+            org.telegram.messenger.Utilities.globalQueue.postRunnable(saveActivity, 60000);
+        }
+    }
+
+    private static volatile boolean savePending;
+
+    /** The file holds everybody and is written whole, so once a minute at most and when the app is left. */
+    private static void saveActivity() {
+        savePending = false;
+        android.content.SharedPreferences.Editor editor = activity().edit();
+        synchronized (unsaved) {
+            if (unsaved.isEmpty()) {
+                return;
+            }
+            for (String key : unsaved) {
+                Integer date = activity.get(key);
+                if (date == null) {
+                    editor.remove(key);
+                } else {
+                    editor.putInt(key, date);
+                }
+            }
+            unsaved.clear();
+        }
+        editor.commit();
+    }
+
+    static void onPause() {
+        org.telegram.messenger.Utilities.globalQueue.cancelRunnable(saveActivity);
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(saveActivity);
     }
 
     /** What the chat's header says instead of "last seen recently", null when nothing was noticed. */
@@ -39,11 +104,16 @@ public class AstraLook {
         if (!AstraConfig.showObservedActivity || user == null || user.bot || user.status == null || user.status.expires >= 0) {
             return null;
         }
-        int date = activity().getInt(UserConfig.getInstance(account).getClientUserId() + "_" + user.id, 0);
-        if (date == 0) {
+        Integer noted = times().get(UserConfig.getInstance(account).getClientUserId() + "_" + user.id);
+        int date = noted == null ? 0 : noted;
+        int now = org.telegram.tgnet.ConnectionsManager.getInstance(account).getCurrentTime();
+        // Something older than what "recently", "within a week" and "within a month" mean says nothing new.
+        int status = user.status.expires;
+        int days = status == -100 || status == -1000 ? 3 : status == -101 || status == -1001 ? 7 : status == -102 || status == -1002 ? 30 : 0;
+        if (date <= 0 || date > now || now - date >= days * 86400) {
             return null;
         }
-        String passed = lastSeen(org.telegram.tgnet.ConnectionsManager.getInstance(account).getCurrentTime(), date);
+        String passed = lastSeen(now, date);
         return passed != null ? passed : org.telegram.messenger.LocaleController.formatDateOnline(date, null);
     }
 
@@ -68,6 +138,16 @@ public class AstraLook {
         return AstraConfig.squareAvatars ? Math.round(radius * 0.56f) : radius;
     }
 
+    /** The ring or the gap around an avatar, in its shape. */
+    public static void drawAvatarShape(android.graphics.Canvas canvas, float x, float y, float radius, android.graphics.Paint paint) {
+        if (AstraConfig.squareAvatars) {
+            AndroidUtilities.rectTmp.set(x - radius, y - radius, x + radius, y + radius);
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, radius * 0.56f, radius * 0.56f, paint);
+        } else {
+            canvas.drawCircle(x, y, radius, paint);
+        }
+    }
+
     // Colors.
 
     /** Every color of the theme without its hue. */
@@ -88,11 +168,23 @@ public class AstraLook {
         }
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
             TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
-            if (self != null && self.emoji_status == status) {
+            if (self != null && (isSame(self.emoji_status, status) || isSame(AstraLooks.status(self), status))) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** An update can bring the same status in another object. */
+    private static boolean isSame(TLRPC.EmojiStatus one, TLRPC.EmojiStatus other) {
+        if (one == other) {
+            return true;
+        }
+        if (one instanceof TLRPC.TL_emojiStatus && other instanceof TLRPC.TL_emojiStatus) {
+            return ((TLRPC.TL_emojiStatus) one).document_id == ((TLRPC.TL_emojiStatus) other).document_id;
+        }
+        return one instanceof TLRPC.TL_emojiStatusCollectible && other instanceof TLRPC.TL_emojiStatusCollectible
+            && ((TLRPC.TL_emojiStatusCollectible) one).collectible_id == ((TLRPC.TL_emojiStatusCollectible) other).collectible_id;
     }
 
     /** ◆ before the name of a channel that writes to a group. */
@@ -107,7 +199,7 @@ public class AstraLook {
 
     public static String exactNumber(int number) {
         String digits = Integer.toString(number);
-        if (number < 10000 && number > -10000) {
+        if (number < 1000 && number > -1000) {
             return digits;
         }
         StringBuilder result = new StringBuilder(digits);
@@ -141,7 +233,7 @@ public class AstraLook {
                 || message.isDateObject || message.type != MessageObject.TYPE_ACTION_WALLPAPER && !(message.messageOwner instanceof TLRPC.TL_messageService)) {
             return text;
         }
-        return new SpannableStringBuilder(text).append(" · ").append(LocaleController.getInstance().getFormatterDay().format(message.messageOwner.date * 1000L));
+        return new SpannableStringBuilder(text).append(" · ").append(AstraMarks.formatter().format(message.messageOwner.date * 1000L));
     }
 
     // Text.
@@ -321,17 +413,19 @@ public class AstraLook {
         new AlertDialog.Builder(context)
             .setTitle("AstraGram")
             .setMessage(question)
-            .setPositiveButton(LocaleController.getString(org.telegram.messenger.R.string.Send), (dialog, which) -> {
-                confirmed = true;
-                try {
-                    send.run();
-                } finally {
-                    confirmed = false;
-                }
-            })
+            .setPositiveButton(LocaleController.getString(org.telegram.messenger.R.string.Send), (dialog, which) -> withoutAsking(send))
             .setNegativeButton(LocaleController.getString(org.telegram.messenger.R.string.Cancel), null)
             .show();
         return true;
+    }
+
+    public static void withoutAsking(Runnable send) {
+        confirmed = true;
+        try {
+            send.run();
+        } finally {
+            confirmed = false;
+        }
     }
 
     public static boolean asksToSendText(android.content.Context context, Runnable send) {
@@ -376,16 +470,16 @@ public class AstraLook {
     public static String rowText(int account, int row, TLRPC.User user, TLRPC.Chat chat) {
         switch (row) {
             case ROW_ID:
-                if (!AstraConfig.showPeerId) {
+                if (!AstraConfig.showPeerId || user != null && user.self) {
                     return null;
                 }
                 return user != null ? "" + user.id : chat != null ? "" + AstraMessageDetails.botApiId(account, -chat.id) : null;
             case ROW_REGISTERED:
-                return AstraConfig.showRegistrationDate && user != null && !user.bot ? registered(account, user) : null;
+                return AstraConfig.showRegistrationDate && user != null && !user.self ? registered(account, user) : null;
             case ROW_STREAK:
                 return user != null && !user.bot && !user.self && !user.support && !user.deleted ? AstraStreaks.summary(account, user.id) : null;
             default: {
-                if (!AstraConfig.showDataCenter) {
+                if (!AstraConfig.showDataCenter || user != null && user.self) {
                     return null;
                 }
                 int center = user != null && user.photo != null ? user.photo.dc_id : chat != null && chat.photo != null ? chat.photo.dc_id : 0;

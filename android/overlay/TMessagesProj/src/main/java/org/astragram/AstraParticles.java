@@ -83,6 +83,18 @@ class AstraParticles {
         return result;
     }
 
+    /** One piece of an effect, for its row in a menu. */
+    static Bitmap sample(int effect) {
+        switch (effect) {
+            case SAKURA: return picture(PETAL, 0xff9ebb);
+            case LEAVES: return picture(LEAF, 0xe5622a);
+            case STARS: return picture(SPARKLE, 0xf2b93b);
+            case HEARTS: return picture(HEART, 0xff4f81);
+            case FIREFLIES: return picture(GLOW, 0xe8b62e);
+            default: return picture(CRYSTAL, 0x6cb4f5);
+        }
+    }
+
     private static void drawShape(Canvas canvas, int shape, int color) {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(color);

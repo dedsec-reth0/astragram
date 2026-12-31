@@ -116,6 +116,15 @@ public class AstraCopy {
         return result;
     }
 
+    /** Messages that only this device has, a quick reply of Local Premium: the server gets them as new ones. */
+    static void send(int account, ArrayList<MessageObject> messages, long peer) {
+        ArrayList<Copy> copies = new ArrayList<>();
+        for (MessageObject message : messages) {
+            copies.add(new Copy(message));
+        }
+        load(account, copies, 0, () -> send(account, copies, peer, false, true, AstraSend.forwardDate(account, peer, 0, 0, 0), 0, null, 0, 0, null));
+    }
+
     /** Loads the files one after another, then runs `done`. */
     private static void load(int account, ArrayList<Copy> copies, int index, Runnable done) {
         if (index == copies.size()) {

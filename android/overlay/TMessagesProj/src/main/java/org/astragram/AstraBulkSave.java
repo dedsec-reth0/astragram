@@ -11,6 +11,7 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -27,6 +28,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LineProgressView;
@@ -68,6 +70,20 @@ class AstraBulkSave extends AstraPage {
         return AstraStrings.bulkSave();
     }
 
+    @Override
+    public View createView(Context context) {
+        super.createView(context);
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override
+            public void onItemClick(int id) {
+                if (id == -1 && onBackPressed(true)) {
+                    finishFragment();
+                }
+            }
+        });
+        return fragmentView;
+    }
+
     private boolean isProtected() {
         return DialogObject.isEncryptedDialog(dialog) || MessagesController.getInstance(currentAccount).isPeerNoForwards(dialog) || AstraAskSearch.isExcluded(currentAccount, dialog);
     }
@@ -76,6 +92,25 @@ class AstraBulkSave extends AstraPage {
     public void onFragmentDestroy() {
         running = false;
         super.onFragmentDestroy();
+    }
+
+    @Override
+    public boolean onBackPressed(boolean invoked) {
+        if (!running) {
+            return super.onBackPressed(invoked);
+        }
+        if (invoked) {
+            AstraUI.confirm(getParentActivity(), AstraStrings.t("Прервать сохранение?", "Stop saving?"), AstraStrings.t("Уже сохранённые файлы останутся.", "The files already saved stay."), AstraStrings.t("Прервать", "Stop"), true, () -> {
+                running = false;
+                finishFragment();
+            });
+        }
+        return false;
+    }
+
+    @Override
+    public boolean isSwipeBackEnabled(MotionEvent event) {
+        return !running && super.isSwipeBackEnabled(event);
     }
 
     @Override
@@ -178,6 +213,13 @@ class AstraBulkSave extends AstraPage {
         }
     }
 
+    @Override
+    public void onRequestPermissionsResultFragment(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == 4 && !running && !finished && folder == null && grantResults != null && grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            start();
+        }
+    }
+
     private void start() {
         if (folder == null && Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29 && getParentActivity().checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             getParentActivity().requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4);
@@ -253,7 +295,7 @@ class AstraBulkSave extends AstraPage {
             status = now;
             update();
         }
-        AstraMedia.file(message, file -> {
+        AstraMedia.file(message, 600000, file -> { // a long video takes its time
             if (!running) {
                 return;
             }

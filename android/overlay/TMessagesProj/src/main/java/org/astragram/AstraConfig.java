@@ -223,6 +223,63 @@ public class AstraConfig {
             FileLog.e(e);
         }
         applyRemote();
+        if (!aiApiKey.isEmpty() || prefs().contains(AI_KEY)) {
+            org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                String key = aiKey();
+                if (!key.isEmpty() && !key.equals(sealedAiKey)) {
+                    // Written by an older version, or while the Keystore did not work.
+                    save();
+                } else {
+                    notifyChanged();
+                }
+            });
+        }
+    }
+
+    // The AI key is kept apart from the other settings, encrypted. Where the Keystore does not work it stays among them.
+
+    private static final String AI_KEY = "aiKeySealed";
+    /** The key that the encrypted copy in the preferences holds; null while none was read or written. */
+    private static String sealedAiKey;
+    private static boolean aiKeyRead;
+    private static boolean keystoreFailed;
+
+    /** The AI key. The Keystore is too slow for the launch, so {@link #aiApiKey} is empty until the first call. */
+    public static synchronized String aiKey() {
+        if (!aiKeyRead) {
+            aiKeyRead = true;
+            String sealed = aiApiKey.isEmpty() ? prefs().getString(AI_KEY, null) : null;
+            String key = sealed == null ? null : AstraSecret.open(sealed);
+            if (key != null) {
+                aiApiKey = sealedAiKey = key;
+            }
+        }
+        return aiApiKey;
+    }
+
+    private static void storeAiKey(JSONObject settings, SharedPreferences.Editor editor) throws org.json.JSONException {
+        String key = aiApiKey;
+        if (key.equals(sealedAiKey)) {
+            return;
+        }
+        if (key.isEmpty()) {
+            // Without a key read before, the copy stays: it may be one that the Keystore could not open this time.
+            if (sealedAiKey != null) {
+                editor.remove(AI_KEY);
+                sealedAiKey = null;
+            }
+            return;
+        }
+        String sealed = keystoreFailed ? null : AstraSecret.seal(key);
+        if (sealed != null) {
+            editor.putString(AI_KEY, sealed);
+            sealedAiKey = key;
+        } else {
+            keystoreFailed = true;
+            settings.put("aiApiKey", key);
+            editor.remove(AI_KEY);
+            sealedAiKey = null;
+        }
     }
 
     private static void apply(JSONObject object) {
@@ -257,11 +314,12 @@ public class AstraConfig {
         }
     }
 
-    public static synchronized JSONObject toJson(boolean withSecrets) {
+    /** Every setting but the AI key. */
+    public static synchronized JSONObject toJson() {
         JSONObject object = new JSONObject();
         for (HashMap.Entry<String, Field> entry : fields.entrySet()) {
             String name = entry.getKey();
-            if (!withSecrets && "aiApiKey".equals(name)) {
+            if ("aiApiKey".equals(name)) {
                 continue;
             }
             try {
@@ -277,9 +335,15 @@ public class AstraConfig {
         return object;
     }
 
-    public static void save() {
-        String json = toJson(true).toString();
-        prefs().edit().putString("settings", json).apply();
+    public static synchronized void save() {
+        JSONObject settings = toJson();
+        SharedPreferences.Editor editor = prefs().edit();
+        try {
+            storeAiKey(settings, editor);
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+        editor.putString("settings", settings.toString()).apply();
         notifyChanged();
     }
 
@@ -332,19 +396,27 @@ public class AstraConfig {
         return value;
     }
 
-    /** Back to the defaults. The AI key stays: it is not a preference but an access key the user would have to find again. */
+    /** What a reset leaves: the AI key, which the user would have to find again, and what protects the chats. */
+    private static final java.util.List<String> KEPT = java.util.Arrays.asList("aiApiKey", "lockedChats", "biometricForAstraGram", "serverConnection");
+
+    /** Back to the defaults. */
     public static synchronized void reset() {
         for (HashMap.Entry<String, Field> entry : fields.entrySet()) {
-            if ("aiApiKey".equals(entry.getKey())) {
+            boolean kept = KEPT.contains(entry.getKey());
+            if (kept && !chosen.containsKey(entry.getKey())) {
                 continue;
             }
             try {
+                if (kept) {
+                    entry.getValue().set(null, chosen.get(entry.getKey()));
+                    continue;
+                }
                 entry.getValue().set(null, copy(defaults.get(entry.getKey())));
             } catch (Throwable e) {
                 FileLog.e(e);
             }
         }
-        chosen.clear();
+        chosen.keySet().retainAll(KEPT);
         applyRemote();
         save();
     }

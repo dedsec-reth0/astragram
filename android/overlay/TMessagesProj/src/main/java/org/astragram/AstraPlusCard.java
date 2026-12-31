@@ -90,6 +90,7 @@ class AstraPlusCard extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         float width = getWidth(), density = dpf2(1), w = width / density;
+        boolean isStill = AstraPlusArt.isStill();
         clip.rewind();
         rect.set(0, 0, width, getHeight());
         clip.addRoundRect(rect, dp(16), dp(16), Path.Direction.CW);
@@ -124,7 +125,9 @@ class AstraPlusCard extends View {
             String frame = AstraPlusArt.string(look, "frame");
             if (frame != null) {
                 ring.draw(canvas, frame, cx * density, cy * density, AVATAR / 2f * density, 1);
-                postInvalidateOnAnimation();
+                if (!isStill) {
+                    postInvalidateOnAnimation();
+                }
             }
         }
 
@@ -134,14 +137,16 @@ class AstraPlusCard extends View {
                 float[] place = AstraPlusArt.gift(gifts, places, i, 4, w);
                 float x, y, radius;
                 if (place == null) {
-                    double angle = 2 * Math.PI * (i / 4.0 + SystemClock.elapsedRealtime() % 26000 / 26000.0);
+                    double angle = 2 * Math.PI * (i / 4.0 + (isStill ? 0 : SystemClock.elapsedRealtime() % 26000 / 26000.0));
                     x = cx + (float) Math.cos(angle) * 84;
                     y = cy + 4 + (float) Math.sin(angle) * 32;
                     radius = 14 + 4 * (float) Math.sin(angle);
                     if (Math.sin(angle) < 0 && Math.hypot(x - cx, y - cy) < 48 && (places == null || !places.isAvatarHidden)) {
                         continue;
                     }
-                    postInvalidateOnAnimation();
+                    if (!isStill) {
+                        postInvalidateOnAnimation();
+                    }
                 } else {
                     x = place[0];
                     y = avatarY + place[1];

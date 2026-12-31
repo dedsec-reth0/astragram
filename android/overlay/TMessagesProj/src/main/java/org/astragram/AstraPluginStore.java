@@ -102,7 +102,20 @@ class AstraPluginStore {
         }
     }
 
+    /** `minBuild` counts the iPhone's builds, which go together with the version: 1.0.134 is 103917. */
+    private static boolean isTooNew(JSONObject json) {
+        JSONObject android = json.optJSONObject("android");
+        if (android != null) {
+            return android.optInt("minBuild", 0) > AstraVersion.CODE;
+        }
+        int minimum = json.optInt("minBuild", 0);
+        return minimum > 0 && minimum > 103783 + org.telegram.messenger.Utilities.parseInt(AstraVersion.NAME.substring(AstraVersion.NAME.lastIndexOf('.') + 1));
+    }
+
     private static Item item(JSONObject json) throws Exception {
+        if (isTooNew(json)) {
+            return null;
+        }
         String source = json.getString("source");
         AstraPlugins.Info info = AstraPlugins.info(source);
         if (info == null || source.getBytes(StandardCharsets.UTF_8).length > MAX_SOURCE || !info.hash.equals(json.getString("sha256"))
@@ -169,7 +182,7 @@ class AstraPluginStore {
         AstraHttp.get(URL, null, (code, body) -> AstraHttp.executor.execute(() -> {
             Catalog fresh = code == 200 ? parse(body) : null;
             if (fresh == null) {
-                finish.run(false);
+                finish.run(code == 404); // nothing is published
                 return;
             }
             prefs().edit().putLong("lastFetch", now).apply();

@@ -48,6 +48,28 @@ public class AstraCard {
         return places(account).contains("touched") ? read(account) : null;
     }
 
+    /** Puts the gifts on the own card as they lie on the account's other device, unless they were moved here. */
+    static void restore(int account, JSONArray card) {
+        SharedPreferences places = places(account);
+        if (card == null || card.length() == 0 || places.contains("touched")) {
+            return;
+        }
+        SharedPreferences.Editor editor = places.edit();
+        for (int i = 0; i < card.length() && i < LIMIT; i++) {
+            JSONObject gift = card.optJSONObject(i);
+            if (gift == null || gift.optString("ref").isEmpty()) {
+                continue;
+            }
+            JSONObject place = AstraBot.json("x", gift.optDouble("x", 0.5), "y", gift.optDouble("y", 0.67), "r", Math.toDegrees(gift.optDouble("angle", 0)), "s", gift.optDouble("scale", 0.75));
+            editor.putString(gift.optString("ref"), place.toString());
+            if (gift.optBoolean("color")) {
+                editor.putString("style", gift.optString("ref"));
+            }
+        }
+        // Left untouched: until the gifts are moved here the server keeps the other device's card.
+        editor.apply();
+    }
+
     private static JSONArray read(int account) {
         JSONArray result = new JSONArray();
         SharedPreferences places = places(account);

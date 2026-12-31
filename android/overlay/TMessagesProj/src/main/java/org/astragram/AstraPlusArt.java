@@ -3,17 +3,20 @@ package org.astragram;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
+import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.SharedConfig;
 
 /** The colours, frames, fonts and places AstraGram Plus dresses a profile with. The words are the server's. */
 class AstraPlusArt {
@@ -36,6 +39,11 @@ class AstraPlusArt {
         {null, null, null, null, null}, {"none", "none", null, null, "type"}, {"none", null, null, null, null}, {"left", "row", null, null, null},
         {"right", "row", null, null, null}, {"none", "one", null, "book", "up"}, {"none", "none", "left", "poster", "drop"}
     };
+
+    /** Animations are switched off, in the app or in the system: everything stands. */
+    static boolean isStill() {
+        return !SharedConfig.animationsEnabled() || Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled();
+    }
 
     static String nameTitle(int i) {
         return AstraStrings.t(new String[]{"Золото", "Конфета", "Море", "Огонь", "Мята", "Радуга"}[i], new String[]{"Gold", "Candy", "Sea", "Fire", "Mint", "Rainbow"}[i]);
@@ -247,7 +255,7 @@ class AstraPlusArt {
                 paint.setStyle(Paint.Style.STROKE);
             }
             float period = comet ? 2600 : 9000;
-            matrix.setRotate(360 * (SystemClock.elapsedRealtime() % (long) period) / period);
+            matrix.setRotate(isStill() ? 0 : 360 * (SystemClock.elapsedRealtime() % (long) period) / period);
             matrix.postTranslate(cx, cy);
             paint.getShader().setLocalMatrix(matrix);
             paint.setStrokeWidth(dpf2(LINE));
@@ -336,6 +344,9 @@ class AstraPlusArt {
 
     /** Draws `text` as far as it has come; false when the entrance is over. `width` is the text's, px. */
     static boolean entrance(Canvas canvas, String entrance, long passed, float width, float height, CharSequence text, int color, Runnable draw) {
+        if (isStill()) {
+            return false;
+        }
         if ("up".equals(entrance) || "drop".equals(entrance)) {
             boolean up = "up".equals(entrance);
             double t = passed / 1000.0, stiffness = up ? 140 : 210, damping = up ? 18 : 11;

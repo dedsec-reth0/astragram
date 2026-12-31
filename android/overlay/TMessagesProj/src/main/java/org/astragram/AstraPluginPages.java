@@ -1,11 +1,19 @@
 package org.astragram;
 
+import android.content.Context;
 import android.content.Intent;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ChatActivity;
+import org.telegram.ui.Components.CombinedDrawable;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -48,6 +56,79 @@ public class AstraPluginPages {
         }
         AstraUI.confirm(from.getParentActivity(), AstraStrings.pluginInstallTitle(), warning, AstraStrings.pluginInstallConfirm(), false, () ->
             AstraPlugins.install(source, true, result -> installDone(from, result)));
+    }
+
+    // The list over the message field.
+
+    /** Not where texts are kept for later: a command would be kept as text. */
+    public static boolean worksIn(ChatActivity chat) {
+        return chat != null && !AstraSend.isTemplate(chat);
+    }
+
+    /** ".plugin" alone, sent. */
+    public static boolean opens(ChatActivity chat, CharSequence text) {
+        if (text == null || text.length() < 7 || !worksIn(chat)) {
+            return false;
+        }
+        String command = text.toString().trim();
+        return command.equalsIgnoreCase(".plugin") || command.equalsIgnoreCase(".plugins");
+    }
+
+    public static boolean isHint(Object row) {
+        return row instanceof String && ((String) row).startsWith(".");
+    }
+
+    /** What to put in the field for a row; that of the store opens it. */
+    public static String picked(BaseFragment from, String row) {
+        if (!".plugins".equals(row)) {
+            return row + " ";
+        }
+        AndroidUtilities.runOnUIThread(() -> from.presentFragment(new Store()));
+        return "";
+    }
+
+    public static String hintText(String row) {
+        return ".plugins".equals(row) ? AstraStrings.pluginStore() : row;
+    }
+
+    /** Whose command it is, for a screen reader. */
+    public static String hintOwner(String row) {
+        AstraPlugins.Info plugin = AstraPlugins.owner(row);
+        return plugin == null ? "AstraGram" : plugin.title();
+    }
+
+    /** The picture by a row: of the plugin's category in the store. */
+    public static Drawable hintIcon(Context context, String row) {
+        AstraPlugins.Info plugin = AstraPlugins.owner(row);
+        int color = 0xff00c7be;
+        int icon = R.drawable.msg_addbot;
+        switch (plugin == null ? "" : plugin.get("category")) {
+            case "text":
+                color = 0xff0a84ff;
+                icon = R.drawable.msg_text_outlined;
+                break;
+            case "tools":
+                color = 0xffff9500;
+                icon = R.drawable.menu_premium_tools;
+                break;
+            case "privacy":
+                color = 0xff34c759;
+                icon = R.drawable.menu_privacy;
+                break;
+            case "filters":
+                color = 0xffff453a;
+                icon = R.drawable.menu_tag_filter;
+                break;
+            case "fun":
+                color = 0xffaf52de;
+                icon = R.drawable.msg_emoji_activities;
+                break;
+        }
+        Drawable picture = context.getResources().getDrawable(icon).mutate();
+        picture.setColorFilter(new PorterDuffColorFilter(0xffffffff, PorterDuff.Mode.SRC_IN));
+        CombinedDrawable result = new CombinedDrawable(Theme.createCircleDrawable(AndroidUtilities.dp(28), color), picture);
+        result.setIconSize(AndroidUtilities.dp(18), AndroidUtilities.dp(18));
+        return result;
     }
 
     public static class Installed extends AstraPage {
@@ -178,7 +259,7 @@ public class AstraPluginPages {
             }
             text.append("\n\n").append(AstraStrings.t("Выхода в интернет у него нет.", "It cannot go online."));
             AstraUI.confirm(getParentActivity(), AstraStrings.pluginInstallTitle(), text, AstraStrings.pluginInstallConfirm(), false, () ->
-                AstraPlugins.install(item.source, true, result -> installDone(this, result)));
+                AstraPlugins.install(item.source, installed == null || installed.enabled, result -> installDone(this, result)));
         }
 
         @Override
@@ -189,7 +270,9 @@ public class AstraPluginPages {
                 return;
             }
             footer(item.info.description());
-            AstraPlugins.Info installed = AstraPlugins.installed(id);
+            AstraPlugins.Info own = AstraPlugins.installed(id);
+            // One under the same id from another author is another plugin: this one can only be put in its place.
+            AstraPlugins.Info installed = own != null && own.get("author").equals(item.info.get("author")) ? own : null;
             boolean current = installed != null && installed.hash.equals(item.info.hash);
             if (installed == null) {
                 button(R.drawable.msg_download, AstraStrings.pluginInstallConfirm(), "", () -> install(item)).accent();
