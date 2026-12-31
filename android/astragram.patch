@@ -1794,9 +1794,30 @@ index b787c2f..ece0b78 100644
          }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
-index 6295e10..ec9cb99 100644
+index 6295e10..9f5e4e4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java
+@@ -450,9 +450,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+         @Override
+         protected void onDraw(@NonNull Canvas canvas) {
+             if (fragmentPanTranslationOffset != 0) {
+-                int color = Theme.getColor(Theme.key_windowBackgroundWhite);
++                int color = Theme.getColor(org.astragram.AstraIOS.list());
+                 if (backgroundColor != color) {
+-                    backgroundPaint.setColor(backgroundColor = Theme.getColor(Theme.key_windowBackgroundWhite));
++                    backgroundPaint.setColor(backgroundColor = Theme.getColor(org.astragram.AstraIOS.list()));
+                 }
+                 canvas.drawRect(0, getMeasuredHeight() - fragmentPanTranslationOffset - 3, getMeasuredWidth(), getMeasuredHeight(), backgroundPaint);
+             }
+@@ -1505,7 +1505,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+         lastFragment.setTitleOverlayTextIfActionBarAttached(titleOverlayText, titleOverlayTextId, overlayAction);
+         lastFragment.attachSheets(containerViewBack);
+         if (!lastFragment.hasOwnBackground && fragmentView.getBackground() == null) {
+-            ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
++            ThemeBind.backgroundColor(fragmentView, org.astragram.AstraIOS.list());
+         }
+         lastFragment.onResume();
+         if (themeAnimatorSet != null) {
 @@ -1840,6 +1840,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
          containerViewBack.setAlpha(1.0f);
          containerViewBack.setScaleX(1.0f);
@@ -1859,6 +1880,51 @@ index 6295e10..ec9cb99 100644
          if (fragment == null || checkTransitionAnimation() || delegate != null && check && !delegate.needPresentFragment(this, params) || !fragment.onFragmentCreate()) {
              return false;
          }
+@@ -2188,7 +2208,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+ 
+         currentActionBar = fragment.actionBar;
+         if (!fragment.hasOwnBackground && fragmentView.getBackground() == null) {
+-            ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
++            ThemeBind.backgroundColor(fragmentView, org.astragram.AstraIOS.list());
+         }
+ 
+         LayoutContainer temp = containerView;
+@@ -2516,7 +2536,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+             }
+         }
+         if (!fragment.hasOwnBackground && fragmentView.getBackground() == null) {
+-            ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
++            ThemeBind.backgroundColor(fragmentView, org.astragram.AstraIOS.list());
+         }
+         containerView.addView(fragmentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+         containerView.setShouldHandleBottomInsets(fragment.getEdgeToEdgeSupportMode());
+@@ -2551,7 +2571,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+             }
+         }
+         if (!fragment.hasOwnBackground && fragmentView.getBackground() == null) {
+-            ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
++            ThemeBind.backgroundColor(fragmentView, org.astragram.AstraIOS.list());
+         }
+         containerView.addView(fragmentView, Utilities.clamp(position, containerView.getChildCount(), 0), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+         containerView.setShouldHandleBottomInsets(fragment.getEdgeToEdgeSupportMode());
+@@ -2744,7 +2764,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+             }
+             currentActionBar = previousFragment.actionBar;
+             if (!previousFragment.hasOwnBackground && fragmentView.getBackground() == null) {
+-                ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
++                ThemeBind.backgroundColor(fragmentView, org.astragram.AstraIOS.list());
+             }
+ 
+             if (needAnimation) {
+@@ -2915,7 +2935,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
+         previousFragment.onBecomeFullyVisible();
+         currentActionBar = previousFragment.actionBar;
+         if (!previousFragment.hasOwnBackground && fragmentView.getBackground() == null) {
+-            ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
++            ThemeBind.backgroundColor(fragmentView, org.astragram.AstraIOS.list());
+         }
+     }
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java
 index 173d8c0..f9789b3 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java

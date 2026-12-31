@@ -964,6 +964,7 @@ def ios_tour(theme):
 
 def fresh():
     shell('am force-stop ' + APP)
+    shell('cmd locale set-app-locales %s --user 0 --locales ru-RU' % APP)
     intent('--ez', 'astraStudio', 'true')
     time.sleep(6)
 
