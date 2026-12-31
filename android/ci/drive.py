@@ -139,7 +139,7 @@ def back(times=1):
 
 
 def write(text):
-    shell("input text '%s'" % text.replace(' ', '%s'))
+    shell("input text '%s'" % text.replace(' ', '%s'), 300)
     time.sleep(0.6)
 
 
@@ -317,6 +317,12 @@ def studio():
         intent('--ez', 'astraStudio', 'true')
         time.sleep(14)
         assert wait('Новое сообщение|New Message', 20), str(texts())
+    # Telegram's own Russian texts come from its server, and not always with the first start.
+    for _ in range(3):
+        if wait('Новое сообщение', 6):
+            break
+        intent('--es', 'astraOpen', 'russian')
+        wait('Новое сообщение', 40)
     intent('--es', 'astraOpen', 'values')
     time.sleep(3)
 
@@ -418,7 +424,7 @@ def dot_commands():
     opened('chat:990000002')
     typed('.')
     save_texts('dot')
-    assert find('plugins|Плагины'), str(texts()[:40])
+    assert wait('plugin|плагин', 10), str(texts()[-20:])
 
 
 def calculator():

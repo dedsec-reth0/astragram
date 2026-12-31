@@ -80,6 +80,7 @@ def keep():
     d.shell('am force-stop ' + d.APP)
     inside('rm -rf files/astra_keep; mkdir -p files/astra_keep; cp shared_prefs/astra*.xml files/astra_keep/')
     assert 'astragram_own.xml' in inside('ls files/astra_keep'), 'nothing was kept aside'
+    d.fresh()
 
 
 def put_back():

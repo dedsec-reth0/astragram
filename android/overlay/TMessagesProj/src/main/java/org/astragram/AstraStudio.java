@@ -583,6 +583,17 @@ public class AstraStudio {
             if (AstraStudioChats.run(last, account, what)) {
                 return;
             }
+            if (what.equals("russian")) { // the pictures are in Russian: Telegram's own texts come from its server, later than the first screen
+                org.telegram.messenger.LocaleController locale = org.telegram.messenger.LocaleController.getInstance();
+                org.telegram.messenger.LocaleController.LocaleInfo russian = locale.getLanguageFromDict("ru");
+                if (russian != null) {
+                    locale.applyLanguage(russian, true, false, false, true, account, null);
+                } else if (tries < 20) {
+                    locale.loadRemoteLanguages(account, false);
+                    AndroidUtilities.runOnUIThread(() -> run(activity, what, tries + 1), 1500);
+                }
+                return;
+            }
             if (what.startsWith("craft:") && tries == 0) {
                 AstraGifts.state(account).remove("mine");
                 seed(account);

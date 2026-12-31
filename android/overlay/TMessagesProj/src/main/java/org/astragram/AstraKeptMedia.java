@@ -230,7 +230,7 @@ public class AstraKeptMedia {
         int cache = message.media.ttl_seconds != 0 ? 1 : 0;
         if (photo != null) {
             TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, AndroidUtilities.getPhotoSize());
-            if (size != null) {
+            if (size != null && size.location != null) {
                 FileLoader.getInstance(account).loadFile(ImageLocation.getForPhoto(size, photo), object, "jpg", priority, cache);
             }
         } else if (document != null) {
