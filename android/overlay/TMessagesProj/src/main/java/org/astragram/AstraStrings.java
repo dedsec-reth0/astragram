@@ -257,6 +257,8 @@ public class AstraStrings {
     public static String contactsTab() { return t("Вкладка «Контакты»", "Contacts Tab"); }
     public static String callsTab() { return t("Вкладка «Звонки»", "Calls Tab"); }
     public static String newsTab() { return t("Вкладка «Новости»", "News Tab"); }
+    public static String iosLook() { return t("Оформление как на iPhone", "iPhone Look"); }
+    public static String iosLookRestart() { return t("Оформление сменится, когда приложение запустится заново.", "The look changes when the app starts again."); }
     public static String monochrome() { return t("Монохромное оформление", "Monochrome Look"); }
     public static String lookFooter() { return t("Монохром оставляет только чёрный, белый и серые. Значок AstraGram виден у тех, у кого он тоже включён. Часть изменений применяется после перезапуска.", "Monochrome keeps only black, white and grays. The AstraGram badge is seen by people who have it on too. Some changes apply after a restart."); }
     public static String restartApp() { return t("Перезапустить AstraGram", "Restart AstraGram"); }
@@ -753,6 +755,7 @@ public class AstraStrings {
             case 194: return t("Сохраняет сразу много фото, видео и файлов из выбранного чата.", "Saves many photos, videos and files from a chosen chat at once.");
             case 195: return t("Чаты, которых не видно в списке, поиске и уведомлениях. Открываются по отпечатку или коду устройства.", "Chats left out of the list, search and notifications. They open with a fingerprint or the device passcode.");
             case 217: return t("Код, который открывает AstraGram без выбранных чатов.", "A code that opens AstraGram without the chosen chats.");
+            case 223: return t("Панели, строки, пузыри, шрифт и цвета как в AstraGram для iPhone. Применяется после перезапуска приложения.", "Bars, rows, bubbles, the font and colors as in AstraGram for iPhone. Applied after the app restarts.");
             case 218: return t("Маленькая точка у времени сообщения, внутри которого спрятан другой текст. Видна только в AstraGram. Без неё прочитать можно так же: удерживайте сообщение.", "A small dot by the time of a message with another text hidden inside. It shows only in AstraGram. Without it you can still read the text: hold the message.");
             case 204: return t("Как установить AstraGram и продлить подпись, чтобы приложение не перестало открываться.", "How to install AstraGram and refresh its signature so the app keeps opening.");
             case 206: return t("Кнопка в меню вложений: отправляет видео из галереи как кружок.", "A button in the attachment menu that sends a video from the gallery as a round video message.");

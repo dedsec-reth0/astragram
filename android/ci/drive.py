@@ -673,7 +673,7 @@ def gram_by_link():
     shot('gram_whom')
     typed('https://t.me/alisa_demo')
     # Slow emulators get the letters one by one, long after the command has returned.
-    wait('Алиса', 60)
+    wait('Алиса', 150)
     time.sleep(1)
     save_texts('gram_by_link')
     shot('gram_by_link')
@@ -892,8 +892,79 @@ def look(name, json):
     return body
 
 
+def ios_look():
+    """The iPhone look is off until it is chosen: here it is chosen past the settings."""
+    opened('look:ios', 4)
+
+
+def ios_switch():
+    """The same through the settings: the switch, the question, the app's own restart."""
+    fresh()
+    wait('Новое сообщение|New Message', 20)
+    time.sleep(2)
+    shot('look_android')
+    opened('page:1010', 5)
+    n = scroll_to('Оформление как на iPhone|iPhone Look')
+    assert n, 'no switch: %s' % texts()[:40]
+    shot('look_switch')
+    tap(n['x'], n['y'])
+    time.sleep(2)
+    shot('look_question')
+    click('^(ОК|OK)$', 6)
+    time.sleep(8)
+    fresh()
+    shot('look_ios')
+
+
+def ios_tour(theme):
+    """The main screens one after another in one theme."""
+    def go(name, action, seconds=2):
+        def body():
+            action()
+            time.sleep(seconds)
+            save_texts('%s_%s' % (theme, name))
+            shot('%s_%s' % (theme, name))
+        body.__name__ = '%s_%s' % (theme, name)
+        return step(body)
+
+    fresh()
+    go('chats_changed', lambda: opened('theme:' + theme, 4))
+    fresh()
+    go('chats', lambda: None)
+    go('chats_menu', lambda: click('Ещё|Дополнительн|More options', 5))
+    back()
+    go('search', lambda: click('^(Поиск|Search)$', 5), 3)
+    fresh()
+    go('contacts', lambda: click('^(Контакты|Contacts)$', 5), 3)
+    go('settings', lambda: click('^(Настройки|Settings)$', 5), 3)
+    go('settings_down', lambda: shell('input swipe 540 1700 540 700 400'))
+    go('chat', lambda: opened('chat:%d' % ALICE))
+    go('chat_typed', lambda: typed('hello'))
+    back()
+    back()
+    opened('chat:%d' % ALICE)
+    go('chat_more', lambda: click('Ещё|Дополнительн|More options', 5))
+    go('alert', lambda: click('^(Очистить историю|Clear History|Удалить чат|Delete chat)$', 5))
+    fresh()
+    go('message_menu', message_menu)
+    fresh()
+    go('attach', attach_menu)
+    fresh()
+    go('group', lambda: opened('chat:-990000500'))
+    go('profile', lambda: opened('profile:%d' % ALICE))
+    fresh()
+    opened('chat:%d' % ALICE)
+    go('profile_from_chat', lambda: tap(540, 200), 4)
+    fresh()
+    go('own_profile', lambda: opened('profile:0'))
+    go('page', lambda: opened('page:1010'))
+    fresh()
+    go('chat_hold', lambda: hold(540, 700), 2)
+
+
 def fresh():
     shell('am force-stop ' + APP)
+    shell('cmd locale set-app-locales %s --user 0 --locales ru-RU' % APP)
     intent('--ez', 'astraStudio', 'true')
     time.sleep(6)
 
@@ -907,7 +978,11 @@ def run(part):
                 for page in ONLINE:
                     show(*page, restart=False)
         elif step(studio):
-            if part == 'screens':
+            if part.startswith('ios-'):
+                theme = part[4:]
+                if step(ios_switch if theme == 'day' else ios_look):
+                    ios_tour(theme)
+            elif part == 'screens':
                 for page in PAGES:
                     show(*page)
             elif part == 'features':

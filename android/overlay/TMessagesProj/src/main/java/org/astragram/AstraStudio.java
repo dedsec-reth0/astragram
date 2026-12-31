@@ -120,6 +120,15 @@ public class AstraStudio {
         chats.add(group);
         storage.putUsersAndChats(users, chats, false, true);
         MessagesController.getInstance(0).putUsers(users, false);
+        for (int i = 1; i < users.size(); i++) { // the people can be called
+            TLRPC.TL_userFull full = new TLRPC.TL_userFull();
+            full.id = users.get(i).id;
+            full.user = users.get(i);
+            full.settings = new TLRPC.TL_peerSettings();
+            full.notify_settings = new TLRPC.TL_peerNotifySettings();
+            full.phone_calls_available = full.video_calls_available = true;
+            storage.updateUserInfo(full, false);
+        }
         MessagesController.getInstance(0).putChats(chats, false);
 
         int now = (int) (System.currentTimeMillis() / 1000);
@@ -384,8 +393,15 @@ public class AstraStudio {
                 AstraGifts.state(account).remove("mine");
                 seed(account);
             }
-            if ((what.startsWith("craft:") || what.startsWith("theme")) && AstraGiftSheet.craftable(account).size() < 4 && tries < 40) {
+            if ((what.startsWith("craft:") || what.startsWith("theme") && !what.equals("theme:day") && !what.equals("theme:night") && !what.equals("theme:blue")) && AstraGiftSheet.craftable(account).size() < 4 && tries < 40) {
                 AndroidUtilities.runOnUIThread(() -> run(activity, what, tries + 1), 500);
+                return;
+            }
+            if (what.equals("theme:day") || what.equals("theme:night") || what.equals("theme:blue")) {
+                org.telegram.ui.ActionBar.Theme.ThemeInfo theme = org.telegram.ui.ActionBar.Theme.getTheme(what.equals("theme:day") ? "Blue" : what.equals("theme:night") ? "Night" : "Dark Blue");
+                org.telegram.ui.ActionBar.Theme.selectedAutoNightType = org.telegram.ui.ActionBar.Theme.AUTO_NIGHT_TYPE_NONE;
+                org.telegram.ui.ActionBar.Theme.saveAutoNightThemeConfig();
+                org.telegram.ui.ActionBar.Theme.applyTheme(theme); // kept for the next starts
                 return;
             }
             if (what.startsWith("chat:")) {
@@ -395,6 +411,9 @@ public class AstraStudio {
                 last.presentFragment(ProfileActivity.of(person == 0 ? UserConfig.getInstance(account).getClientUserId() : person));
             } else if (what.equals("settings")) {
                 AstraScreens.openSettings(last);
+            } else if (what.equals("look:ios") || what.equals("look:android")) {
+                AstraConfig.iosLook = what.equals("look:ios");
+                AstraConfig.save(); // the next start of the app has the look
             } else if (what.equals("values")) {
                 AstraOwn.set(account, "stars", 50000L, "wallet", 25_500_000_000L, "isChecked", true, "rating", 42L, "tag", "demo", "usernames", new JSONArray().put("astra_star"), "phone", "+888 0123 4567");
                 seed(account);

@@ -17,3 +17,4 @@ if [ -s "$HERE/astragram.patch" ]; then
   git -C "$DIR" apply --whitespace=nowarn "$HERE/astragram.patch"
 fi
 if [ -d "$HERE/overlay" ]; then cp -R "$HERE/overlay/." "$DIR/"; fi
+bash "$HERE/font.sh" on "$DIR"

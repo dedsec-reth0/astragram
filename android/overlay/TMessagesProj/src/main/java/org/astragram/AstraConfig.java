@@ -63,6 +63,7 @@ public class AstraConfig {
     public static volatile boolean contactsTab = true;
     public static volatile boolean callsTab = true;
     public static volatile boolean newsTabOptIn = false;
+    public static volatile boolean iosLook = false;
     public static volatile boolean monochrome = false;
     public static volatile boolean hideInAppSwitcher = false;
     public static volatile boolean blockThirdPartyKeyboards = false;
@@ -200,6 +201,12 @@ public class AstraConfig {
 
     public static SharedPreferences prefs() {
         return ApplicationLoader.applicationContext.getSharedPreferences("astragram", Context.MODE_PRIVATE);
+    }
+
+    /** Reads the settings if that has not been done; false while the app itself has not started. */
+    public static boolean ready() {
+        load();
+        return loaded;
     }
 
     private static synchronized void load() {

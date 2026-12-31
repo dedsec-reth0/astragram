@@ -170,6 +170,14 @@ public class AstraScreens {
                 NotificationCenter.getInstance(from.getCurrentAccount()).postNotificationName(NotificationCenter.currentUserPremiumStatusChanged);
                 redrawChats();
                 break;
+            case "iosLook":
+                new org.telegram.ui.ActionBar.AlertDialog.Builder(from.getParentActivity(), from.getResourceProvider())
+                    .setTitle(AstraStrings.iosLook())
+                    .setMessage(AstraStrings.iosLookRestart())
+                    .setPositiveButton(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.OK), (dialog, which) -> AstraGram.restart(from.getParentActivity()))
+                    .setNegativeButton(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.Cancel), null)
+                    .show();
+                break;
             case "backgroundNotifications":
                 org.telegram.messenger.ApplicationLoader.startPushService();
                 break;
