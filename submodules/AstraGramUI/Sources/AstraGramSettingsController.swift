@@ -1485,7 +1485,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             case .transferSend:
                 AstraDeviceTransferUI.send(context: context)
             case .transferTake:
-                AstraDeviceTransferUI.take(context: context)
+                AstraDeviceTransferUI.receive(context: context)
             case .backupExport:
                 guard let data = AstraBackup.exportData() else {
                     return

@@ -181,7 +181,7 @@ public enum AstraDeviceTransferUI {
     private static var isLookingUp = false
 
     /// "Get from Another Device".
-    static func take(context: AccountContext) {
+    static func receive(context: AccountContext) {
         guard !AstraDeviceTransferUI.isLookingUp else {
             return
         }
