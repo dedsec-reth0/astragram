@@ -124,9 +124,10 @@ class AstraSecurityCheck {
         boolean rooted = isRooted();
         report.add(!rooted, rooted ? t("Найдены признаки root: другие программы могут читать данные приложения.", "Signs of root: other software may read the app's data.") : t("Признаков root нет.", "No signs of root."));
         report.add(AstraConfig.hideInAppSwitcher, AstraConfig.hideInAppSwitcher ? t("Экран скрыт в списке недавних приложений.", "The screen is hidden in recent apps.") : t("Экран виден в списке недавних приложений.", "The screen is visible in recent apps."));
+        report.add(true, AstraConfig.botWidgets ? t("Интерактивные сообщения ботов работают в отдельном изолированном процессе. Их можно выключить.", "Interactive bot messages run in a separate isolated process. They can be turned off.") : t("Интерактивные сообщения ботов выключены: код ботов на телефоне не запускается.", "Interactive bot messages are off: no bot code runs on the phone."));
         report.add(AstraConfig.warnSuspiciousLinks, AstraConfig.warnSuspiciousLinks ? t("Подозрительные ссылки открываются с предупреждением.", "Suspicious links open with a warning.") : t("Предупреждение о подозрительных ссылках выключено.", "The warning about suspicious links is off."));
         report.add(AstraConfig.stripLinkTrackers, AstraConfig.stripLinkTrackers ? t("Трекеры из ссылок убираются.", "Trackers are removed from links.") : t("Трекеры из ссылок не убираются.", "Trackers are not removed from links."));
-        report.add(AstraConfig.clipboardExpire, AstraConfig.clipboardExpire ? t("Скопированное очищается через две минуты.", "What is copied is cleared in two minutes.") : t("Скопированное остаётся в буфере обмена.", "What is copied stays on the clipboard."));
+        report.add(AstraConfig.clipboardExpire, AstraConfig.clipboardExpire ? t("Скопированное очищается через минуту.", "What is copied is cleared in a minute.") : t("Скопированное остаётся в буфере обмена.", "What is copied stays on the clipboard."));
         int locked = 0;
         for (long id : AstraConfig.lockedChats) {
             locked += AstraHiddenChats.isConcealed(account, id) ? 0 : 1;

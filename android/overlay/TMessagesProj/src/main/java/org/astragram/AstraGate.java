@@ -41,10 +41,19 @@ public class AstraGate extends Dialog {
 
     private static AstraGate shown;
     private static Activity shownIn;
+    private static String shownText;
     private static long lastRefresh;
+    /** An app that stays open learns of the closing too. */
+    private static final Runnable timer = () -> {
+        if (!org.telegram.messenger.ApplicationLoader.mainInterfacePaused) {
+            check();
+        }
+    };
 
     /** From LaunchActivity.onResume, and after an account logs in or is switched. Main thread. */
     public static void check() {
+        AndroidUtilities.cancelRunOnUIThread(timer);
+        AndroidUtilities.runOnUIThread(timer, 15 * 60 * 1000L);
         update();
         long now = System.currentTimeMillis();
         // A closed app asks every time, so it opens as soon as it may.
@@ -126,7 +135,8 @@ public class AstraGate extends Dialog {
     private static void update() {
         Activity activity = LaunchActivity.instance;
         boolean closed = isClosed();
-        if (shown != null && (!closed || shownIn != activity || !shown.isShowing())) {
+        String text = AstraConfig.prefs().getString(KEY, "");
+        if (shown != null && (!closed || shownIn != activity || !shown.isShowing() || !text.equals(shownText))) {
             try {
                 shown.dismiss();
             } catch (Throwable ignore) {
@@ -140,6 +150,7 @@ public class AstraGate extends Dialog {
         AndroidUtilities.hideKeyboard(activity.getCurrentFocus());
         shown = new AstraGate(activity, closing());
         shownIn = activity;
+        shownText = text;
         shown.show();
     }
 
@@ -191,6 +202,7 @@ public class AstraGate extends Dialog {
         setContentView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         Window window = getWindow();
         if (window != null) {
+            AstraUI.fillScreen(window);
             window.setLayout(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR);

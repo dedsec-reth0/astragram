@@ -21,14 +21,21 @@ class AstraToolPages {
             gesture(AstraStrings.t("Удерживать аватарку в списке чатов", "Hold an avatar in the chat list"), AstraStrings.t("Просмотр чата без отметки о прочтении.", "Look into a chat without reading it."));
             gesture(AstraStrings.t("Удерживать кнопку «Назад»", "Hold the back button"), AstraStrings.t("Список открытых перед этим чатов.", "The chats opened before this one."));
             gesture(AstraStrings.t("Удерживать вкладку «Профиль»", "Hold the Profile tab"), AstraStrings.t("Быстрая смена аккаунта.", "Switch accounts."));
-            gesture(AstraStrings.t("Два раза нажать на версию внизу настроек", "Tap the version below the settings twice"), AstraStrings.t("Меню разработчиков Telegram.", "Telegram's debug menu."));
+            gesture(AstraStrings.t("Два раза нажать на версию внизу настроек", "Tap the version below the settings twice"), AstraStrings.t("Меню разработчиков Telegram.", "Telegram's debug menu."), false);
+            footer(null);
             button(AstraStrings.hiddenMenuDebug(), () -> presentFragment(new org.telegram.ui.DebugSettingsActivity()));
             footer(AstraStrings.t("Это меню сделано для разработчиков, на английском, и некоторые кнопки удаляют данные.", "This menu is made for developers, and some of its buttons delete data."));
         }
 
         private void gesture(String title, String text) {
-            header(title);
-            footer(text);
+            gesture(title, text, true);
+        }
+
+        private void gesture(String title, String text, boolean divider) {
+            org.telegram.ui.Cells.TextDetailSettingsCell cell = new org.telegram.ui.Cells.TextDetailSettingsCell(getContext());
+            cell.setMultilineDetail(true);
+            cell.setTextAndValue(title, text, divider);
+            items.add(org.telegram.ui.Components.UItem.asCustom(title.hashCode() & 0x0fffffff, cell));
         }
     }
 
@@ -166,7 +173,7 @@ class AstraToolPages {
                 }
                 AstraConfig.set("aiEndpoint", text);
             }));
-            String key = AstraConfig.aiApiKey;
+            String key = AstraConfig.aiKey();
             button(AstraStrings.aiKey(), key.isEmpty() ? "" : "••••" + key.substring(Math.max(0, key.length() - 4)), () ->
                 AstraUI.input(getParentActivity(), AstraStrings.aiKey(), null, "sk-…", key, text -> AstraConfig.set("aiApiKey", text)));
             button(AstraStrings.aiModel(), AstraConfig.aiModel, () -> AstraUI.input(getParentActivity(), AstraStrings.aiModel(), null, "gpt-4o-mini", AstraConfig.aiModel, text -> AstraConfig.set("aiModel", text)));

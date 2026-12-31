@@ -7,6 +7,8 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -25,6 +27,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.SeekBarView;
 import org.telegram.ui.Components.Paint.ColorPickerBottomSheet;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
@@ -78,6 +81,8 @@ class AstraPlusPage extends AstraPage {
             request(new JSONObject(), (state, object, status) -> {
                 if (state != null) {
                     accept(state);
+                } else if (this.state == null) {
+                    AstraUI.toast(this, AstraStrings.plusFailed());
                 }
             });
         }
@@ -92,13 +97,23 @@ class AstraPlusPage extends AstraPage {
     }
 
     private void accept(AstraPlus.State next) {
-        boolean bought = next.isActive && (state == null || !state.isActive);
-        boolean wasShown = state != null;
+        boolean isFirst = state == null, wasActive = isActive();
         state = next;
-        if (next.isActive && bought && !wasShown && next.look().length() > 0 && ownMedia == null) {
-            draft = next.look();
-        } else if (bought && wasShown) {
+        JSONObject worn = next.look();
+        if (isFirst && ownMedia == null) {
+            // What the account really wears, also after Plus has ended; the showcase only for one that never had a look.
+            if (next.isActive || worn.length() > 0) {
+                draft = worn;
+            }
+        } else if (next.isActive && !wasActive) {
             // What was tried on before is worn now.
+            if (worn.has("number")) {
+                try {
+                    draft.put("number", worn.get("number"));
+                } catch (JSONException e) {
+                    FileLog.e(e);
+                }
+            }
             save();
             upload();
         }
@@ -121,7 +136,9 @@ class AstraPlusPage extends AstraPage {
         } catch (JSONException e) {
             FileLog.e(e);
         }
-        update();
+        if (!isGone) {
+            update();
+        }
     }
 
     private void change(Change change) {
@@ -187,11 +204,14 @@ class AstraPlusPage extends AstraPage {
         } catch (JSONException e) {
             FileLog.e(e);
         }
-        request(body, (next, object, status) -> {
+        // Also after the screen is closed: the last change made on it must get to the server.
+        AstraPlus.request(currentAccount, body, (next, object, status) -> {
             isSaving = false;
             if (isSaveWaiting) {
                 isSaveWaiting = false;
                 save();
+            } else if (isGone) {
+                return;
             } else if (next != null) {
                 accept(next);
             } else {
@@ -252,37 +272,69 @@ class AstraPlusPage extends AstraPage {
             return;
         }
         isUploading = true;
+        String sent = place(media);
         AstraPlusMedia.upload(currentAccount, media, (object, status) -> {
-            if (isGone) {
-                return;
-            }
             isUploading = false;
-            JSONObject shown = draft.optJSONObject("media");
-            boolean isWanted = shown != null && shown.optString("id").equals(media.optString("id"));
-            if (ownMedia == media) {
+            if (ownMedia != null && isSame(ownMedia, media)) {
                 ownMedia = null;
             }
+            JSONObject shown = draft.optJSONObject("media");
+            boolean isWanted = shown != null && isSame(shown, media), isMoved = false;
             AstraPlus.State next = AstraPlus.State.of(object);
             JSONObject uploaded = next == null ? null : next.look().optJSONObject("media");
             if (uploaded != null) {
                 AstraPlusMedia.rename(media, uploaded);
-                if (isWanted) {
-                    tryOn(look -> look.put("media", uploaded));
-                    AstraUI.done(this, AstraStrings.plusMediaDone());
-                }
                 AstraPlus.apply(currentAccount, next);
-                accept(next);
-            } else if (isWanted) {
-                draft = state.look();
+                if (isWanted) {
+                    // Moved while it was on its way.
+                    isMoved = !place(shown).equals(sent);
+                    for (int i = 0; isMoved && i < PLACE.length; i++) {
+                        try {
+                            uploaded.put(PLACE[i], shown.optInt(PLACE[i], THOUSAND[i]));
+                        } catch (JSONException e) {
+                            FileLog.e(e);
+                        }
+                    }
+                    tryOn(look -> look.put("media", uploaded));
+                }
+                if (isGone) {
+                    state = next;
+                } else {
+                    if (isWanted) {
+                        AstraUI.done(this, AstraStrings.plusMediaDone());
+                    }
+                    accept(next);
+                }
+            } else if (isWanted && !isGone) {
+                // Only the background goes back to what others see; the rest of what was chosen stays.
+                JSONObject worn = state.look();
+                tryOn(look -> {
+                    for (String key : new String[]{"media", "background", "tint"}) {
+                        if (worn.has(key)) {
+                            look.put(key, worn.get(key));
+                        } else {
+                            look.remove(key);
+                        }
+                    }
+                });
                 AstraUI.toast(this, status == 429 ? AstraStrings.plusMediaLimit() : AstraStrings.plusFailed());
-                update();
             }
             if (ownMedia != null) {
                 upload();
-            } else if (!isWanted) {
+            } else if (uploaded != null && (!isWanted || isMoved)) {
                 save();
             }
         });
+    }
+
+    private static final String[] PLACE = {"zoom", "x", "y"};
+
+    private static String place(JSONObject media) {
+        return media.optInt("zoom", THOUSAND[0]) + "," + media.optInt("x", THOUSAND[1]) + "," + media.optInt("y", THOUSAND[2]);
+    }
+
+    private static boolean isSame(JSONObject media, JSONObject other) {
+        return media.optString("id").equals(other.optString("id"));
     }
 
     /** The part of the background that shows, moved and pinched with the fingers. */
@@ -292,20 +344,37 @@ class AstraPlusPage extends AstraPage {
             return;
         }
         Dialog dialog = new Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        CropView view = new CropView(context, media);
-        FrameLayout layout = new FrameLayout(context);
+        SeekBarView slider = new SeekBarView(context);
+        CropView view = new CropView(context, media, slider);
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
         layout.setFitsSystemWindows(true);
-        layout.setBackgroundColor(0xff101014);
-        LinearLayout column = new LinearLayout(context);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.addView(view, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 330));
+        layout.setBackgroundColor(0xff000000);
+        TextView title = new TextView(context);
+        title.setText(AstraStrings.plusMediaCrop());
+        title.setTextColor(0xffffffff);
+        title.setTextSize(17);
+        title.setTypeface(AndroidUtilities.bold());
+        title.setGravity(Gravity.CENTER);
+        layout.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+        FrameLayout stage = new FrameLayout(context);
+        stage.addView(view, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        layout.addView(stage, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
         TextView hint = new TextView(context);
         hint.setText(AstraStrings.plusMediaCropHint());
-        hint.setTextColor(0xb3ffffff);
+        hint.setTextColor(0x99ffffff);
+        hint.setTextSize(14);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(dp(24), dp(16), dp(24), 0);
-        column.addView(hint);
-        layout.addView(column, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        layout.addView(hint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 20, 16, 20, 10));
+        slider.setColors(0x4dffffff, 0xffffffff);
+        slider.setReportChanges(true);
+        layout.addView(slider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 38, 20, 0, 20, 12));
+        LinearLayout buttons = new LinearLayout(context);
+        ButtonWithCounterView cancel = new ButtonWithCounterView(context, false, null);
+        cancel.setText(LocaleController.getString(R.string.Cancel), false);
+        cancel.setTextColor(0xffffffff);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        buttons.addView(cancel, LayoutHelper.createLinear(0, 48, 1f, 0, 0, 6, 0));
         ButtonWithCounterView button = new ButtonWithCounterView(context, null);
         button.setText(LocaleController.getString(R.string.Done), false);
         button.setOnClickListener(v -> {
@@ -317,33 +386,102 @@ class AstraPlusPage extends AstraPage {
             dialog.dismiss();
             done.run();
         });
-        layout.addView(button, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM, 16, 0, 16, 16));
+        buttons.addView(button, LayoutHelper.createLinear(0, 48, 1f, 6, 0, 0, 0));
+        layout.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 16));
         dialog.setContentView(layout);
         dialog.show();
     }
 
+    /** The background in the shape of the own profile, with the place of its avatar. */
     private static class CropView extends View {
+        private static final float MAX_ZOOM = 4;
         private final AstraPlusScene scene = new AstraPlusScene(this);
         private final ScaleGestureDetector pinch;
+        private final SeekBarView slider;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         float zoom, x, y;
-        private float lastX, lastY;
+        private float lastX, lastY, focusX, focusY, shownScale = 1;
         private long lastTap;
-        private boolean moved;
+        private boolean moved, isJump, isReady;
 
-        CropView(Context context, JSONObject media) {
+        CropView(Context context, JSONObject media, SeekBarView slider) {
             super(context);
+            this.slider = slider;
             zoom = media.optInt("zoom", THOUSAND[0]) / 1000f;
             x = media.optInt("x", THOUSAND[1]) / 1000f;
             y = media.optInt("y", THOUSAND[2]) / 1000f;
             scene.set(AstraBot.json("media", media), false);
             pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 @Override
+                public boolean onScaleBegin(ScaleGestureDetector detector) {
+                    focusX = detector.getFocusX();
+                    focusY = detector.getFocusY();
+                    moved = true;
+                    return true;
+                }
+
+                @Override
                 public boolean onScale(ScaleGestureDetector detector) {
-                    zoom = Math.max(Math.max(0.2f, scene.minZoom(getWidth(), getHeight())), Math.min(4, zoom * detector.getScaleFactor()));
-                    scene.crop(zoom, x, y);
+                    float wasX = focusX, wasY = focusY;
+                    focusX = detector.getFocusX();
+                    focusY = detector.getFocusY();
+                    change(zoom * detector.getScaleFactor(), wasX, wasY, focusX - wasX, focusY - wasY, true);
                     return true;
                 }
             });
+            slider.setDelegate(new SeekBarView.SeekBarViewDelegate() {
+                @Override
+                public void onSeekBarDrag(boolean stop, float progress) {
+                    // Every step makes the picture larger by the same part of itself.
+                    float min = minZoom();
+                    change(min * (float) Math.pow(MAX_ZOOM / min, progress), getWidth() / 2f, getHeight() / 2f, 0, 0, false);
+                }
+
+                @Override
+                public CharSequence getContentDescription() {
+                    return AstraStrings.plusMediaCropZoom();
+                }
+            });
+        }
+
+        private float minZoom() {
+            return Math.max(0.01f, scene.minZoom(getWidth(), getHeight()));
+        }
+
+        private float scale(float zoom) {
+            return Math.max(getWidth() / (float) scene.contentWidth(), getHeight() / (float) scene.contentHeight()) * zoom;
+        }
+
+        /** Zooms with the point under the anchor staying there, and moves by the offset. */
+        private void change(float next, float anchorX, float anchorY, float offsetX, float offsetY, boolean movesSlider) {
+            if (scene.contentWidth() <= 0 || scene.contentHeight() <= 0 || getWidth() == 0) {
+                return;
+            }
+            float before = scale(zoom);
+            zoom = Math.max(minZoom(), Math.min(MAX_ZOOM, next));
+            float after = scale(zoom), ratio = after / before;
+            float left = (getWidth() - scene.contentWidth() * before) * x, top = (getHeight() - scene.contentHeight() * before) * y;
+            x = position(anchorX - (anchorX - left) * ratio + offsetX, getWidth() - scene.contentWidth() * after, x);
+            y = position(anchorY - (anchorY - top) * ratio + offsetY, getHeight() - scene.contentHeight() * after, y);
+            scene.crop(zoom, x, y);
+            if (movesSlider) {
+                float min = minZoom();
+                slider.setProgress(min >= MAX_ZOOM ? 0 : (float) (Math.log(zoom / min) / Math.log(MAX_ZOOM / min)));
+            }
+        }
+
+        /** As long as the space: any position is the same. */
+        private static float position(float start, float free, float current) {
+            return Math.abs(free) < 0.5f ? current : Math.max(0, Math.min(1, start / free));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            float width = MeasureSpec.getSize(widthMeasureSpec), height = MeasureSpec.getSize(heightMeasureSpec);
+            boolean isKnown = AstraPlusProfile.shownWidth > 0 && AstraPlusProfile.shownHeight > 0;
+            float profileWidth = isKnown ? AstraPlusProfile.shownWidth : width, profileHeight = isKnown ? AstraPlusProfile.shownHeight : width * 0.95f;
+            shownScale = Math.min(width / Math.max(1, profileWidth), height / Math.max(1, profileHeight));
+            setMeasuredDimension((int) (profileWidth * shownScale), (int) (profileHeight * shownScale));
         }
 
         @Override
@@ -362,20 +500,22 @@ class AstraPlusPage extends AstraPage {
         public boolean onTouchEvent(MotionEvent event) {
             pinch.onTouchEvent(event);
             float px = event.getX(), py = event.getY();
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                moved = false;
-            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1 && !pinch.isInProgress() && scene.contentWidth() > 0) {
-                float scale = Math.max(getWidth() / (float) scene.contentWidth(), getHeight() / (float) scene.contentHeight()) * zoom;
-                float freeX = getWidth() - scene.contentWidth() * scale, freeY = getHeight() - scene.contentHeight() * scale;
-                moved |= Math.hypot(px - lastX, py - lastY) > dp(2);
-                x = Math.abs(freeX) < 1 ? x : Math.max(0, Math.min(1, x + (px - lastX) / freeX));
-                y = Math.abs(freeY) < 1 ? y : Math.max(0, Math.min(1, y + (py - lastY) / freeY));
-                scene.crop(zoom, x, y);
-            } else if (event.getActionMasked() == MotionEvent.ACTION_UP && !moved) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                moved = isJump = false;
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+                // The finger that stays is somewhere else.
+                isJump = true;
+            } else if (action == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1) {
+                if (!isJump) {
+                    moved |= Math.hypot(px - lastX, py - lastY) > dp(2);
+                    change(zoom, 0, 0, px - lastX, py - lastY, false);
+                }
+                isJump = false;
+            } else if (action == MotionEvent.ACTION_UP && !moved) {
                 if (event.getEventTime() - lastTap < 300) {
-                    zoom = 1;
                     x = y = 0.5f;
-                    scene.crop(zoom, x, y);
+                    change(1, getWidth() / 2f, getHeight() / 2f, 0, 0, true);
                 }
                 lastTap = event.getEventTime();
             }
@@ -386,7 +526,25 @@ class AstraPlusPage extends AstraPage {
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (!isReady && scene.contentWidth() > 0) {
+                isReady = true;
+                post(() -> change(zoom, 0, 0, 0, 0, true));
+            }
+            canvas.save();
+            canvas.clipRect(0, 0, getWidth(), getHeight());
             scene.draw(canvas, getWidth(), getHeight(), 1, false);
+            float radius = AstraPlusProfile.shownRadius * shownScale;
+            if (AstraPlusProfile.shownWidth > 0 && radius > 1) {
+                float cx = AstraPlusProfile.shownX * shownScale, cy = AstraPlusProfile.shownY * shownScale;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0x59000000);
+                canvas.drawCircle(cx, cy, radius, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1));
+                paint.setColor(0x80ffffff);
+                canvas.drawCircle(cx, cy, radius, paint);
+            }
+            canvas.restore();
         }
     }
 
@@ -534,7 +692,7 @@ class AstraPlusPage extends AstraPage {
 
     @Override
     protected void rows() {
-        items.add(UItem.asCustom(1, top(getContext())));
+        items.add(UItem.asCustomShadow(1, top(getContext())));
         footer(about());
         if (state != null && state.isOnSale) {
             button(R.drawable.msg_gift_premium, AstraStrings.plusGift(), "", () -> AstraPlusGift.pick(this));
@@ -582,9 +740,9 @@ class AstraPlusPage extends AstraPage {
             }
         }));
         nameRow();
-        presetRow("frame", AstraStrings.plusFrame(), AstraPlusArt.FRAMES, AstraPlusArt::frameTitle);
+        presetRow("frame", AstraStrings.plusFrame(), AstraPlusArt.FRAMES, AstraPlusArt::frameTitle, i -> AstraPlusSample.ring(AstraPlusArt.FRAME_COLORS[i]));
         backgroundRow();
-        presetRow("effect", AstraStrings.plusEffect(), AstraParticles.NAMES, i -> AstraParticles.title(AstraParticles.SNOW + i));
+        presetRow("effect", AstraStrings.plusEffect(), AstraParticles.NAMES, i -> AstraParticles.title(AstraParticles.SNOW + i), i -> AstraPlusSample.effect(AstraParticles.SNOW + i));
         long number = draft.optLong("number");
         button(AstraStrings.plusNumber(), number > 0 ? "№" + number : AstraStrings.plusNone(), this::pickNumber);
         footer(AstraStrings.plusMediaHint() + "\n\n" + AstraStrings.plusNumberHint());
@@ -618,14 +776,20 @@ class AstraPlusPage extends AstraPage {
         String of(int index);
     }
 
-    private void presetRow(String key, String title, String[] words, Title titles) {
+    private interface Sample {
+        Drawable of(int index);
+    }
+
+    private void presetRow(String key, String title, String[] words, Title titles, Sample sample) {
         String[] names = new String[words.length + 1];
         names[0] = AstraStrings.plusNone();
+        Drawable[] samples = new Drawable[names.length];
         for (int i = 0; i < words.length; i++) {
             names[i + 1] = titles.of(i);
+            samples[i + 1] = sample.of(i);
         }
         int selected = AstraPlusArt.index(words, AstraPlusArt.string(draft, key)) + 1;
-        button(title, names[selected], () -> AstraUI.choose(getParentActivity(), title, names, selected, index -> change(look -> {
+        button(title, names[selected], () -> AstraUI.choose(getParentActivity(), title, names, samples, selected, index -> change(look -> {
             if (index == 0) {
                 look.remove(key);
             } else {
@@ -639,12 +803,17 @@ class AstraPlusPage extends AstraPage {
         JSONArray name = draft.optJSONArray("name");
         String[] names = new String[count + 2];
         names[0] = AstraStrings.plusNone();
+        Drawable[] samples = new Drawable[names.length];
         for (int i = 0; i < count; i++) {
             names[i + 1] = AstraPlusArt.nameTitle(i);
+            samples[i + 1] = AstraPlusSample.circle(AstraPlusArt.NAME_COLORS[i]);
+        }
+        if (name != null && name.length() > 1 && index < 0) {
+            samples[count + 1] = AstraPlusSample.circle(name.optInt(0), name.optInt(1));
         }
         names[count + 1] = AstraStrings.plusOwnColor();
         int selected = name == null ? 0 : index < 0 ? count + 1 : index + 1;
-        button(AstraStrings.plusName(), selected > count ? AstraStrings.plusOwnColors() : names[selected], () -> AstraUI.choose(getParentActivity(), AstraStrings.plusName(), names, selected, picked -> {
+        button(AstraStrings.plusName(), selected > count ? AstraStrings.plusOwnColors() : names[selected], () -> AstraUI.choose(getParentActivity(), AstraStrings.plusName(), names, samples, selected, picked -> {
             if (picked > count) {
                 pickColor(name == null ? 0xff6fb5 : name.optInt(0), color -> tryOn(look -> look.put("name", AstraPlusArt.ownName(color))));
             } else {
@@ -670,9 +839,19 @@ class AstraPlusPage extends AstraPage {
         if (media != null) {
             names.add(AstraStrings.plusMediaCrop());
         }
+        Drawable[] samples = new Drawable[names.size()];
+        if (media != null) {
+            samples[1] = AstraPlusSample.circle(media.optInt("color"));
+        } else if (hasTint && !isBlack) {
+            samples[2] = AstraPlusSample.circle(draft.optInt("tint"));
+        }
+        samples[3] = AstraPlusSample.circle(0);
+        for (int i = 0; i < AstraPlusArt.BACKGROUNDS.length; i++) {
+            samples[4 + i] = AstraPlusSample.circle(AstraPlusArt.BACKGROUND_COLORS[i]);
+        }
         int selected = media != null ? 1 : isBlack ? 3 : hasTint ? 2 : preset < 0 ? 0 : 4 + preset;
         String value = media != null ? "photo".equals(media.optString("kind")) ? AstraStrings.plusMediaPhoto() : AstraStrings.plusMediaVideo() : names.get(selected);
-        button(AstraStrings.plusBackground(), value, () -> AstraUI.choose(getParentActivity(), AstraStrings.plusBackground(), names.toArray(new String[0]), selected, picked -> {
+        button(AstraStrings.plusBackground(), value, () -> AstraUI.choose(getParentActivity(), AstraStrings.plusBackground(), names.toArray(new String[0]), samples, selected, picked -> {
             if (picked == 1) {
                 pickMedia();
             } else if (picked == 2) {

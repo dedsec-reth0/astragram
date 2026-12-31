@@ -11,15 +11,24 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.Emoji;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -197,6 +206,42 @@ public class AstraStreakPet {
         private int mood = WAITING;
         private Look look = new Look();
         private long hopAt;
+        /** In a chat it moves smoothly for a while after something happened to it, then with half the frames. */
+        boolean calmsDown;
+        /** Drawn at the top of a view that is higher than wide, with room for something under it. */
+        boolean atTop;
+        private long livelyUntil;
+
+        /** Made once for all pets: the drawing has its own coordinates, so they fit every size. */
+        private static final Shader[] GLOWS = new Shader[STAGE_COLORS.length], BODIES = new Shader[STAGE_COLORS.length], EYES = new Shader[2];
+
+        private static Shader glow(int stage) {
+            if (GLOWS[stage] == null) {
+                int[] colors = STAGE_COLORS[stage];
+                GLOWS[stage] = new RadialGradient(50, 54, 58, new int[]{colors[1], colors[1] & 0xFFFFFF}, new float[]{0.5f, 1}, Shader.TileMode.CLAMP);
+            }
+            return GLOWS[stage];
+        }
+
+        private static Shader body(int stage) {
+            if (BODIES[stage] == null) {
+                BODIES[stage] = new RadialGradient(50, 58, 44, STAGE_COLORS[stage], new float[]{0.08f, 0.58f, 1}, Shader.TileMode.CLAMP);
+            }
+            return BODIES[stage];
+        }
+
+        private static Shader eye(int x) {
+            int i = x < 50 ? 0 : 1;
+            if (EYES[i] == null) {
+                EYES[i] = new RadialGradient(x, 46.7f, 6, 0xFF8A4A22, 0xFF3B1A0C, Shader.TileMode.CLAMP);
+            }
+            return EYES[i];
+        }
+
+        private void liven() {
+            livelyUntil = SystemClock.uptimeMillis() + 10000;
+            invalidate();
+        }
 
         PetView(Context context) {
             super(context);
@@ -208,6 +253,9 @@ public class AstraStreakPet {
         }
 
         void update(int days, int mood, Look look) {
+            if (this.stage != stage(days) || this.mood != mood) {
+                liven();
+            }
             this.stage = stage(days);
             this.mood = mood;
             this.look = look;
@@ -216,7 +264,7 @@ public class AstraStreakPet {
 
         void hop() {
             hopAt = SystemClock.uptimeMillis();
-            invalidate();
+            liven();
         }
 
         private void quad(Canvas canvas, int color, float width, float x1, float y1, float cx, float cy, float x2, float y2) {
@@ -262,7 +310,7 @@ public class AstraStreakPet {
                 hop = -side * 0.18f * (float) Math.abs(Math.sin(since * Math.PI * 1.5)) * (1 - since * 0.6f);
             }
             canvas.save();
-            canvas.translate(getWidth() / 2f - 50 * unit, (getHeight() + side) / 2f - 104 * unit + hop);
+            canvas.translate(getWidth() / 2f - 50 * unit, (atTop ? side : (getHeight() + side) / 2f) - 104 * unit + hop);
             canvas.scale(unit, unit);
             canvas.rotate(still ? 0 : 2.3f * (float) Math.sin(time * Math.PI / 1.7), 50, 104);
             canvas.scale(1, still ? 1 : 1.005f + 0.035f * (float) Math.sin(time * Math.PI / 1.1), 50, 104);
@@ -284,7 +332,7 @@ public class AstraStreakPet {
             quad(canvas, colors[2], 6, 82, 58, 90, 66 + wave, 89, 75 + wave);
             // The glow, then the body: a round belly with three tongues of flame.
             float glow = still ? 0.35f : 0.32f + 0.08f * (float) Math.sin(time * 4.8);
-            fill.setShader(new RadialGradient(50, 54, 58, new int[]{colors[1], colors[1] & 0xFFFFFF}, new float[]{0.5f, 1}, Shader.TileMode.CLAMP));
+            fill.setShader(glow(stage));
             fill.setAlpha((int) (255 * glow));
             canvas.drawCircle(50, 54, 58, fill);
             fill.setAlpha(255);
@@ -299,7 +347,7 @@ public class AstraStreakPet {
             path.cubicTo(27, 27, 29, 30, 31, 33);
             path.cubicTo(33, 22, 42, 14, 50, 4);
             path.close();
-            fill.setShader(new RadialGradient(50, 58, 44, colors, new float[]{0.08f, 0.58f, 1}, Shader.TileMode.CLAMP));
+            fill.setShader(body(stage));
             canvas.drawPath(path, fill);
             fill.setShader(null);
             path.rewind();
@@ -325,7 +373,7 @@ public class AstraStreakPet {
                 canvas.scale(1, !still && blink > 3.3f && blink < 3.55f ? Math.max(0.1f, Math.abs(blink - 3.42f) / 0.13f) : 1, 50, 45);
                 for (int x = 38; x <= 62; x += 24) {
                     oval(canvas, 0xFFFFFFFF, x, 45, 14.4f, 16.4f);
-                    fill.setShader(new RadialGradient(x, 46.7f, 6, 0xFF8A4A22, 0xFF3B1A0C, Shader.TileMode.CLAMP));
+                    fill.setShader(eye(x));
                     rect.set(x - 5.4f, 40, x + 5.4f, 52.4f);
                     canvas.drawOval(rect, fill);
                     oval(canvas, 0xFF1D0C05, x, 46.6f, 5.6f, 6.4f);
@@ -366,14 +414,14 @@ public class AstraStreakPet {
             }
             canvas.restore();
             if (!still && isAttachedToWindow() && isShown()) {
-                postInvalidateDelayed(33);
+                postInvalidateDelayed(calmsDown && SystemClock.uptimeMillis() > livelyUntil ? 66 : 33);
             }
         }
 
         @Override
         protected void onVisibilityChanged(View changedView, int visibility) {
             super.onVisibilityChanged(changedView, visibility);
-            invalidate();
+            liven();
         }
     }
 
@@ -382,6 +430,16 @@ public class AstraStreakPet {
         private final BaseFragment fragment;
         private final long friend;
         private final Runnable reload = this::reload;
+        private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint number = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF pillRect = new RectF();
+        private final SpringAnimation flyX = new SpringAnimation(this, DynamicAnimation.X), flyY = new SpringAnimation(this, DynamicAnimation.Y);
+        private final SpringAnimation growX = new SpringAnimation(this, DynamicAnimation.SCALE_X), growY = new SpringAnimation(this, DynamicAnimation.SCALE_Y);
+        private final Runnable appear = this::appear;
+        private VelocityTracker velocity;
+        private StaticLayout badge;
+        private float badgeWidth;
+        private boolean appeared;
         private float downX, downY, startX, startY;
         private boolean dragging;
 
@@ -396,7 +454,67 @@ public class AstraStreakPet {
             super(fragment.getParentActivity());
             this.fragment = fragment;
             this.friend = friend;
+            calmsDown = true;
+            atTop = true;
+            pill.setColor(0x8C000000);
+            number.setColor(0xFFFFFFFF);
+            number.setTextSize(AndroidUtilities.dp(12));
+            number.setTypeface(AndroidUtilities.bold());
+            for (SpringAnimation animation : new SpringAnimation[]{flyX, flyY, growX, growY}) {
+                animation.setSpring(new SpringForce().setStiffness(380).setDampingRatio(0.7f));
+            }
             setContentDescription(AstraStrings.t("Серийчик", "Streak Buddy"));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (badge != null) {
+                float width = Math.max(AndroidUtilities.dp(30), badgeWidth + AndroidUtilities.dp(12)), top = getWidth() - AndroidUtilities.dp(4);
+                pillRect.set((getWidth() - width) / 2, top, (getWidth() + width) / 2, top + AndroidUtilities.dp(18));
+                canvas.drawRoundRect(pillRect, AndroidUtilities.dp(9), AndroidUtilities.dp(9), pill);
+                canvas.save();
+                canvas.translate((getWidth() - badgeWidth) / 2, pillRect.centerY() - badge.getHeight() / 2f);
+                badge.draw(canvas);
+                canvas.restore();
+            }
+        }
+
+        private void appear() {
+            animate().alpha(1).setDuration(200).start();
+            grow(1);
+        }
+
+        private void grow(float scale) {
+            if (AstraLook.reducesMotion()) {
+                setScaleX(scale);
+                setScaleY(scale);
+                return;
+            }
+            growX.animateToFinalPosition(scale);
+            growY.animateToFinalPosition(scale);
+        }
+
+        /** It goes a little further where it was thrown, and stays there. */
+        private void drop(ViewGroup parent) {
+            dragging = false;
+            float x = getX(), y = getY();
+            if (velocity != null) {
+                velocity.computeCurrentVelocity(1000);
+                x += velocity.getXVelocity() * 0.08f;
+                y += velocity.getYVelocity() * 0.08f;
+            }
+            x = clampX(parent, x);
+            y = clampY(parent, y);
+            prefs().edit().putFloat("x", x / Math.max(1, parent.getWidth() - getWidth())).putFloat("y", y / Math.max(1, parent.getHeight() - getHeight())).apply();
+            grow(1);
+            if (AstraLook.reducesMotion()) {
+                setX(x);
+                setY(y);
+            } else {
+                flyX.animateToFinalPosition(x);
+                flyY.animateToFinalPosition(y);
+            }
         }
 
         @Override
@@ -410,6 +528,13 @@ public class AstraStreakPet {
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             AstraStreaks.listeners.remove(reload);
+            AndroidUtilities.cancelRunOnUIThread(appear);
+            for (SpringAnimation animation : new SpringAnimation[]{flyX, flyY, growX, growY}) {
+                animation.cancel();
+            }
+            setScaleX(1);
+            setScaleY(1);
+            setAlpha(1);
         }
 
         private void reload() {
@@ -425,17 +550,34 @@ public class AstraStreakPet {
                 saveLook(fragment.getCurrentAccount(), friend, look);
             }
             update(days, mood(streak.state), look);
+            String text = streak.state == null ? null : "🔥" + days;
+            badge = text == null ? null : new StaticLayout(Emoji.replaceEmoji(text, number.getFontMetricsInt(), false), number, AndroidUtilities.dp(100), Layout.Alignment.ALIGN_NORMAL, 1, 0, false);
+            badgeWidth = badge == null ? 0 : badge.getLineWidth(0);
+            setContentDescription(AstraStrings.t("Серийчик", "Streak Buddy") + (text == null ? "" : ", 🔥 " + days));
+            if (!appeared) {
+                appeared = true;
+                if (!AstraLook.reducesMotion()) {
+                    setScaleX(0.2f);
+                    setScaleY(0.2f);
+                    setAlpha(0);
+                    AndroidUtilities.runOnUIThread(appear, 150);
+                }
+            }
         }
 
         private void place() {
             ViewGroup parent = (ViewGroup) getParent();
-            if (parent == null || parent.getWidth() == 0 || getWidth() == 0 || dragging) {
+            if (parent == null || parent.getWidth() == 0 || getWidth() == 0 || dragging || flyX.isRunning() || flyY.isRunning()) {
                 return;
             }
             float x = prefs().getFloat("x", 1f);
             float y = prefs().getFloat("y", 0.62f);
-            setTranslationX(x * (parent.getWidth() - getWidth()) - getLeft());
+            setTranslationX(clampX(parent, x * (parent.getWidth() - getWidth())) - getLeft());
             setTranslationY(clampY(parent, y * (parent.getHeight() - getHeight())) - getTop());
+        }
+
+        private float clampX(ViewGroup parent, float x) {
+            return Math.max(AndroidUtilities.dp(6), Math.min(parent.getWidth() - getWidth() - AndroidUtilities.dp(6), x));
         }
 
         private float clampY(ViewGroup parent, float y) {
@@ -454,8 +596,22 @@ public class AstraStreakPet {
             if (parent == null) {
                 return false;
             }
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (velocity != null) {
+                    velocity.recycle();
+                }
+                velocity = VelocityTracker.obtain();
+            }
+            if (velocity != null) {
+                MotionEvent raw = MotionEvent.obtain(event); // the view moves with the finger
+                raw.setLocation(event.getRawX(), event.getRawY());
+                velocity.addMovement(raw);
+                raw.recycle();
+            }
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    flyX.cancel();
+                    flyY.cancel();
                     downX = event.getRawX();
                     downY = event.getRawY();
                     startX = getX();
@@ -467,17 +623,17 @@ public class AstraStreakPet {
                     float dy = event.getRawY() - downY;
                     if (!dragging && Math.hypot(dx, dy) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
                         dragging = true;
+                        grow(1.12f);
                     }
                     if (dragging) {
-                        setX(Math.max(0, Math.min(parent.getWidth() - getWidth(), startX + dx)));
+                        setX(clampX(parent, startX + dx));
                         setY(clampY(parent, startY + dy));
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     if (dragging) {
-                        dragging = false;
-                        prefs().edit().putFloat("x", getX() / Math.max(1, parent.getWidth() - getWidth())).putFloat("y", getY() / Math.max(1, parent.getHeight() - getHeight())).apply();
+                        drop(parent);
                     } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                         performClick();
                     }
@@ -490,6 +646,7 @@ public class AstraStreakPet {
         public boolean performClick() {
             super.performClick();
             hop();
+            AstraUI.haptic(this);
             fragment.presentFragment(new AstraStreakActivity.Pet(friend));
             return true;
         }

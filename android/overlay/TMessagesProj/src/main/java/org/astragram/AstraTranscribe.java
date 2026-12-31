@@ -25,12 +25,15 @@ class AstraTranscribe {
                 return;
             }
             AndroidUtilities.runOnUIThread(stop);
-            if (done) {
+            // Telegram's server answers with the text here; without a transcription id it is an error.
+            String answer = args.length > 2 && args[2] instanceof String ? Long.valueOf(0).equals(args[1]) ? null : (String) args[2]
+                : done ? message.messageOwner.voiceTranscription : null;
+            if (answer != null) {
                 // It was read for the search: in the chat it stays folded.
                 message.messageOwner.voiceTranscriptionOpen = false;
                 MessagesStorage.getInstance(account).updateMessageVoiceTranscriptionOpen(message.getDialogId(), message.getId(), message.messageOwner);
             }
-            ready.run(done ? message.messageOwner.voiceTranscription : null);
+            ready.run(answer);
         };
         center.addObserver(observer[0], NotificationCenter.voiceTranscriptionUpdate);
         if (!TranscribeButton.transcribe(message)) {

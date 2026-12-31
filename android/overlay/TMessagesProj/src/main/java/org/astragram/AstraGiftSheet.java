@@ -62,7 +62,7 @@ public class AstraGiftSheet {
         }
         for (AstraGifts.Entry entry : AstraGifts.entries(from.getCurrentAccount(), owner)) {
             TL_stars.TL_starGiftUnique gift = entry.look == null ? null : AstraGifts.unique(from.getCurrentAccount(), entry.gift, entry.look, owner);
-            if (gift != null && gift.id == id) {
+            if (gift != null ? gift.id == id : AstraGifts.savedId(entry) == id) {
                 open(from, owner, entry.ref());
                 return true;
             }
@@ -75,7 +75,7 @@ public class AstraGiftSheet {
         StarsController.GiftsList list = StarsController.getInstance(account).getProfileGiftsList(owner);
         for (int i = 0; list != null && i < list.gifts.size(); i++) {
             TL_stars.StarGift gift = list.gifts.get(i).gift;
-            if (gift != null && gift.id == id) {
+            if (gift != null && (gift.id == id || list.gifts.get(i) instanceof AstraGifts.Saved && list.gifts.get(i).saved_id == id)) {
                 return LocaleController.getString(R.string.Gift2Gift) + ", " + gift.title + (gift instanceof TL_stars.TL_starGiftUnique ? " #" + ((TL_stars.TL_starGiftUnique) gift).num : "");
             }
         }
@@ -358,7 +358,7 @@ public class AstraGiftSheet {
                     changed.run(0);
                 })));
         }
-        if (entry.look == null) {
+        if (entry.look == null || sheet == null) {
             options.add(worn ? R.drawable.menu_takeoff : R.drawable.menu_wear, worn ? AstraStrings.t("Снять", "Take Off") : LocaleController.getString(R.string.Gift2Wear), () -> wear(from, saved, () -> changed.run(0)));
         }
         if (entry.look != null) {
@@ -384,6 +384,9 @@ public class AstraGiftSheet {
                 dismiss.run();
                 connected(from, () -> number(from, entry));
             });
+            if (sheet == null) {
+                options.add(R.drawable.menu_edit_price, AstraStrings.ownProfileGiftPrice(), () -> askPrice(from, saved));
+            }
         }
         addShare(options, from, saved, sheet);
         options.add(entry.hidden ? R.drawable.menu_show_on_profile : R.drawable.menu_hide_from_profile, LocaleController.getString(entry.hidden ? R.string.Gift2ShowOnProfile : R.string.Gift2HideFromProfile), () -> toggleShow(from, saved, () -> changed.run(0)));
@@ -591,14 +594,19 @@ public class AstraGiftSheet {
                 org.telegram.ui.Components.BulletinFactory.of(sheet[0].container, from.getResourceProvider()).createSimpleBulletin(R.raw.error, AstraStrings.t("Подарок AstraGram можно передать только человеку", "An AstraGram gift can only go to a person")).show();
                 return;
             }
-            askTransfer(from, context, gift, user, text -> {
+            askTransfer(from, context, gift, user, (text, anonymous) -> {
                 sheet[0].dismiss();
-                AstraGifts.transfer(account, entry, user.id, text, false, (result, answer) -> {
+                AstraGifts.transfer(account, entry, user.id, text, anonymous, (result, answer) -> {
                     if (result != AstraGifts.Result.DONE) {
                         said(from, result, null);
                         return;
                     }
-                    toChat(from, user.id, () -> AstraStrings.t("Подарок передан " + UserObject.getUserName(user), "The gift went to " + UserObject.getUserName(user)));
+                    if (anonymous) {
+                        // No message goes to the chat.
+                        AstraUI.done(from, AstraStrings.t("Подарок передан анонимно. Получатель: " + UserObject.getUserName(user), "The gift went to " + UserObject.getUserName(user) + " anonymously"));
+                        return;
+                    }
+                    toChat(from, user.id, () -> AstraStrings.t("Подарок передан. Получатель: " + UserObject.getUserName(user), "The gift went to " + UserObject.getUserName(user)));
                 });
             });
         };
@@ -606,7 +614,7 @@ public class AstraGiftSheet {
         sheet[0].show();
     }
 
-    private static void askTransfer(BaseFragment from, android.content.Context context, TL_stars.StarGift gift, org.telegram.tgnet.TLRPC.User user, Utilities.Callback<String> done) {
+    private static void askTransfer(BaseFragment from, android.content.Context context, TL_stars.StarGift gift, org.telegram.tgnet.TLRPC.User user, Utilities.Callback2<String, Boolean> done) {
         Theme.ResourcesProvider colors = from.getResourceProvider();
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -628,7 +636,11 @@ public class AstraGiftSheet {
             .setView(layout)
             .setPositiveButton(LocaleController.getString(R.string.Gift2TransferDo), (dialog, which) -> {
                 AndroidUtilities.hideKeyboard(field);
-                done.run(field.getText().toString().trim());
+                done.run(field.getText().toString().trim(), false);
+            })
+            .setNeutralButton(AstraStrings.t("Анонимно", "Anonymously"), (dialog, which) -> {
+                AndroidUtilities.hideKeyboard(field);
+                done.run(field.getText().toString().trim(), true);
             })
             .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
             .show();
@@ -661,7 +673,7 @@ public class AstraGiftSheet {
         String name = AstraOwn.userName(account, owner);
         TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
         AstraUI.confirm(from.getParentActivity(), AstraStrings.t("Забрать подарок?", "Take the gift back?"),
-            AstraStrings.t("Подарок исчезнет из профиля " + name + ", а звёзды вернутся вам. Сообщение о подарке останется в чате.", "The gift leaves " + name + "'s profile, and its Stars come back to you. The message about it stays in the chat."),
+            AstraStrings.t("Подарок исчезнет из профиля получателя, а звёзды вернутся вам. Сообщение о подарке останется в чате. Получатель: " + name + ".", "The gift leaves " + name + "'s profile, and its Stars come back to you. The message about it stays in the chat."),
             AstraStrings.t("Забрать", "Take Back"), true, () -> AstraGifts.takeBack(account, owner, entry, (result, answer) -> {
                 if (result == AstraGifts.Result.DONE) {
                     long price = gift == null ? 0 : gift.stars;

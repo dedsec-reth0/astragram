@@ -23,6 +23,7 @@ public class AstraHiddenChatsActivity extends AstraPage {
         AstraLock.authenticate(AstraStrings.hiddenChatsReason(), true, ok -> {
             if (ok) {
                 unlocked = true;
+                AstraLock.applyRecents(from.getParentActivity());
                 from.presentFragment(new AstraHiddenChatsActivity());
             }
         });
@@ -47,7 +48,7 @@ public class AstraHiddenChatsActivity extends AstraPage {
             return;
         }
         ArrayList<Long> ids = AstraHiddenChats.listed(currentAccount);
-        button(R.drawable.msg_edit, AstraStrings.hiddenChatsEdit(), "", () -> AstraSettingsActivity.pickChats(this, AstraStrings.hiddenChats(), ids, picked -> {
+        button(R.drawable.msg_edit, AstraStrings.hiddenChatsEdit(), "", () -> AstraSettingsActivity.pickChats(this, AstraStrings.hiddenChats(), ids, true, picked -> {
             picked.remove(getUserConfig().getClientUserId());
             AstraHiddenChats.set(currentAccount, picked);
             update();
@@ -67,6 +68,7 @@ public class AstraHiddenChatsActivity extends AstraPage {
                 } else {
                     arguments.putLong("chat_id", -id);
                 }
+                AstraLock.openFromHidden(currentAccount, id);
                 presentFragment(new ChatActivity(arguments));
             }), () -> AstraUI.confirm(getParentActivity(), AstraStrings.unhideChat(), AstraStrings.unhideChatConfirm(), AstraStrings.unhideChat(), false, () -> {
                 ArrayList<Long> rest = AstraHiddenChats.listed(currentAccount);
@@ -85,6 +87,7 @@ public class AstraHiddenChatsActivity extends AstraPage {
             if (ok) {
                 AstraSettingsActivity.pickChats(from, AstraStrings.t("Чаты под замком", "Locked Chats"), AstraConfig.lockedChats, ids -> {
                     AstraConfig.set("lockedChats", ids);
+                    AstraHiddenChats.closedChanged();
                     AstraScreens.redrawChats();
                 });
             }
@@ -97,7 +100,11 @@ public class AstraHiddenChatsActivity extends AstraPage {
             return;
         }
         AstraUI.input(from.getParentActivity(), AstraStrings.secondPasscode(), AstraStrings.t("Введите обычный код-пароль.", "Enter the ordinary passcode."), "", "", SecondPasscode.inputType(), 0, code -> {
-            if (SharedConfig.passcodeRetryInMs > 0 || !SharedConfig.checkPasscode(code)) {
+            if (AstraHiddenChats.mustWait()) {
+                AstraUI.toast(from, AstraStrings.t("Слишком много попыток. Подождите полминуты.", "Too many tries. Wait half a minute."));
+                return;
+            }
+            if (!SharedConfig.checkPasscode(code)) {
                 SharedConfig.increaseBadPasscodeTries();
                 AstraUI.toast(from, AstraStrings.t("Код неверный", "Wrong passcode"));
                 return;
@@ -168,14 +175,13 @@ public class AstraHiddenChatsActivity extends AstraPage {
             if (on) {
                 button(AstraStrings.secondPasscodeChange(), this::setUp);
             }
-            footer(AstraStrings.secondPasscodeNote());
+            String rules = "\n\n" + AstraStrings.secondPasscodeRules();
+            footer(AstraStrings.secondPasscodeNote() + (on ? "" : rules));
             if (on) {
                 int count = AstraHiddenChats.secondChats(currentAccount).size();
                 button(AstraStrings.secondPasscodeChats(), count == 0 ? AstraStrings.lockedChatsNone() : "" + count, this::selectChats);
-                footer(AstraStrings.t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too."));
+                footer(AstraStrings.t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too.") + rules);
             }
-            footer(AstraStrings.t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках.\n\nПока второй код включён, отпечаток не открывает AstraGram: иначе он показал бы все чаты.",
-                "With the second passcode the Hidden Chats are gone too, and this row is not in the settings.\n\nWhile the second passcode is on, a fingerprint does not open AstraGram: it would show every chat."));
         }
     }
 }

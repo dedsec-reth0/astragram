@@ -40,7 +40,8 @@ public abstract class AstraPage extends AstraFragment {
     }
 
     protected void update() {
-        if (listView != null && listView.adapter != null) {
+        // A late answer must not build the rows of a page that is closed.
+        if (listView != null && listView.adapter != null && getContext() != null) {
             listView.adapter.update(true);
         }
     }
@@ -96,6 +97,12 @@ public abstract class AstraPage extends AstraFragment {
         return item;
     }
 
+    protected UItem radio(CharSequence title, CharSequence value, boolean chosen, Runnable tap) {
+        UItem item = UItem.asRadio(id(title, tap), title, value).setChecked(chosen);
+        items.add(item);
+        return item;
+    }
+
     protected void flag(CharSequence title, String setting) {
         check(title, AstraConfig.getBool(setting), () -> AstraConfig.toggle(setting));
     }
@@ -108,6 +115,9 @@ public abstract class AstraPage extends AstraFragment {
     protected void onClick(UItem item, View view, int position, float x, float y) {
         Runnable tap = taps.get(item.id);
         if (tap != null && item.enabled) {
+            if (view instanceof org.telegram.ui.Cells.TextCheckCell) {
+                AstraUI.haptic(view);
+            }
             tap.run();
         }
     }

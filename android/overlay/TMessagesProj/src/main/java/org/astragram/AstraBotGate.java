@@ -21,6 +21,7 @@ import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.RLottieImageView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.LaunchActivity;
 
@@ -30,9 +31,15 @@ import org.telegram.ui.LaunchActivity;
  */
 class AstraBotGate extends Dialog {
     private static AstraBotGate shown;
+    /** In this run of the app: one question at a launch is enough. */
+    static boolean wasShown;
 
     static boolean isDone(long userId) {
         return AstraBot.prefs().getBoolean("gate" + userId, false);
+    }
+
+    static boolean isOpen() {
+        return shown != null && shown.isShowing();
     }
 
     static void done(long userId) {
@@ -62,8 +69,13 @@ class AstraBotGate extends Dialog {
             done(user);
             return;
         }
+        if (AstraPrompts.isLocked()) {
+            AstraPrompts.add("bot", () -> showIfNeeded(UserConfig.selectedAccount));
+            return;
+        }
         shown = new AstraBotGate(activity, account);
         shown.show();
+        wasShown = true;
     }
 
     private final int account;
@@ -83,8 +95,11 @@ class AstraBotGate extends Dialog {
         layout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         layout.setPadding(AndroidUtilities.dp(16), AndroidUtilities.statusBarHeight, AndroidUtilities.dp(16), AndroidUtilities.dp(16) + AndroidUtilities.navigationBarHeight);
         layout.addView(new View(context), LayoutHelper.createLinear(0, 0, 1f));
-        ImageView icon = new ImageView(context);
-        icon.setImageResource(R.drawable.astra_icon);
+        RLottieImageView icon = new RLottieImageView(context);
+        icon.setScaleType(ImageView.ScaleType.CENTER);
+        icon.setAutoRepeat(true);
+        icon.setAnimation(R.raw.astra_hand_wave, 120, 120);
+        icon.playAnimation();
         layout.addView(icon, LayoutHelper.createLinear(120, 120));
         TextView title = text(context, 26, Theme.key_windowBackgroundWhiteBlackText, AstraStrings.t("Включите бота AstraGram", "Turn On the AstraGram Bot"));
         title.setTypeface(AndroidUtilities.bold());
@@ -121,10 +136,19 @@ class AstraBotGate extends Dialog {
         later = link(context, layout, AstraStrings.t("Позже", "Later"), this::dismiss);
         later.setVisibility(View.GONE);
         link(context, layout, AstraStrings.t("Не подключать", "Don't Connect"), this::refuse);
-        setContentView(layout, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // A turned phone is too low for all of it.
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        scroll.addView(layout, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         Window window = getWindow();
         if (window != null) {
+            AstraUI.fillScreen(window);
             window.setLayout(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+            boolean light = AndroidUtilities.computePerceivedBrightness(Theme.getColor(Theme.key_windowBackgroundWhite)) > .72f;
+            AndroidUtilities.setLightStatusBar(this, light);
+            AndroidUtilities.setLightNavigationBar(this, light);
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Theme.getColor(Theme.key_windowBackgroundWhite)));
         }
     }
@@ -188,6 +212,7 @@ class AstraBotGate extends Dialog {
             AstraBot.register(account);
             setWorking(false);
             button.setText(AstraStrings.t("Готово ✓", "Done ✓"));
+            button.setBackground(Theme.AdaptiveRipple.filledRect(Theme.getColor(Theme.key_color_green), 12));
             AndroidUtilities.runOnUIThread(this::dismiss, 800);
         });
     }

@@ -5,11 +5,14 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Paint;
 import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
 
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -60,8 +63,7 @@ public class AstraOnlineAlerts {
             if (user == null || user.status == null || user.self) {
                 continue;
             }
-            Integer privacy = controller.onlinePrivacy.get(id);
-            boolean online = user.status.expires > now || privacy != null && privacy > now;
+            boolean online = user.status.expires > now;
             Boolean was = wasOnline.put(account + "_" + id, online);
             // The first value seen for someone only records the state.
             if (was == null || was || !online) {
@@ -74,6 +76,24 @@ public class AstraOnlineAlerts {
                 show(account, user);
             }
         }
+    }
+
+    /** The photo as a circle, null while it is not on this device. */
+    private static Bitmap photo(int account, TLRPC.User user) {
+        if (user.photo == null || user.photo.photo_small == null) {
+            return null;
+        }
+        java.io.File file = FileLoader.getInstance(account).getPathToAttach(user.photo.photo_small, true);
+        Bitmap source = file != null && file.exists() ? android.graphics.BitmapFactory.decodeFile(file.getPath()) : null;
+        if (source == null) {
+            return null;
+        }
+        int size = Math.min(source.getWidth(), source.getHeight());
+        Bitmap result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setShader(new android.graphics.BitmapShader(source, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP));
+        new android.graphics.Canvas(result).drawCircle(size / 2f, size / 2f, size / 2f, paint);
+        return result;
     }
 
     private static void show(int account, TLRPC.User user) {
@@ -95,6 +115,7 @@ public class AstraOnlineAlerts {
                 .setContentText(hidden ? AstraStrings.onlineAlertHiddenBody() : AstraStrings.onlineAlertBody())
                 .setContentIntent(PendingIntent.getActivity(context, (int) user.id, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true)
+                .setLargeIcon(hidden ? null : photo(account, user))
                 .build());
         } catch (Throwable e) {
             FileLog.e(e);

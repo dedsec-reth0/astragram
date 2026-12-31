@@ -74,6 +74,13 @@ public class AstraGiftCatalog {
         } else if (source == null || source.isEmpty()) {
             return null;
         }
+        // Messages with a gift's card ask from other threads than the main one.
+        synchronized (caches) {
+            return gifts(account, source);
+        }
+    }
+
+    private static ArrayList<TL_stars.StarGift> gifts(int account, ArrayList<TL_stars.StarGift> source) {
         if (caches[account] == null || sizes[account] != source.size()) {
             caches[account] = new LongSparseArray<>();
             sizes[account] = source.size();
@@ -108,10 +115,15 @@ public class AstraGiftCatalog {
     }
 
     static TL_stars.StarGift gift(int account, long id) {
-        if (caches[account] == null || caches[account].size() == 0) {
-            gifts(account);
+        synchronized (caches) {
+            if (caches[account] != null && caches[account].size() != 0) {
+                return caches[account].get(id);
+            }
         }
-        return caches[account] == null ? null : caches[account].get(id);
+        gifts(account);
+        synchronized (caches) {
+            return caches[account] == null ? null : caches[account].get(id);
+        }
     }
 
     private static TL_stars.StarGift named(TL_stars.StarGift gift) {
@@ -149,7 +161,7 @@ public class AstraGiftCatalog {
         return copy;
     }
 
-    private static boolean hasNoUniqueVersions(TL_stars.StarGift gift) {
+    static boolean hasNoUniqueVersions(TL_stars.StarGift gift) {
         if (gift.upgrade_stars > 0) {
             return false;
         }

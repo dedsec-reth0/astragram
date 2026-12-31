@@ -30,17 +30,20 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /** The photos and silent clips behind Plus profiles: made small enough to send, sent, and kept by the server's ids. */
 class AstraPlusMedia {
     private static final int MAX_FILES = 60, MAX_BYTES = 8 * 1024 * 1024, MAX_PHOTO = 1280, MAX_VIDEO = 960, MAX_MS = 10_000;
-    private static final HashSet<String> loading = new HashSet<>();
+    /** The files on their way and who waits for them. */
+    private static final HashMap<String, ArrayList<FileCallback>> loading = new HashMap<>();
 
     interface FileCallback {
+        /** null: it could not be got now. */
         void run(File file);
     }
 
@@ -63,25 +66,43 @@ class AstraPlusMedia {
         return new File(folder(), media.optString("id") + ("photo".equals(media.optString("kind")) ? ".jpg" : ".mp4"));
     }
 
-    /** The file, downloaded first when it is not here. Nothing comes when that fails: the profile's colour stays. */
+    /** The file, downloaded first when it is not here. Until it comes the profile's colour stays. */
     static void load(JSONObject media, FileCallback callback) {
         if (!isValid(media)) {
+            callback.run(null);
             return;
         }
         File file = file(media);
-        if (file.exists()) {
+        if (file.length() > 0) {
             file.setLastModified(System.currentTimeMillis());
             callback.run(file);
             return;
         }
-        if (!AstraBot.isAvailable() || !loading.add(file.getName())) {
+        reload(media, callback);
+    }
+
+    /** Downloads the file, over the one that is here if there is one. */
+    static void reload(JSONObject media, FileCallback callback) {
+        if (!AstraBot.isAvailable()) {
+            callback.run(null);
             return;
         }
+        File file = file(media);
+        ArrayList<FileCallback> waiting = loading.get(file.getName());
+        if (waiting != null) {
+            waiting.add(callback);
+            return;
+        }
+        ArrayList<FileCallback> callbacks = new ArrayList<>();
+        callbacks.add(callback);
+        loading.put(file.getName(), callbacks);
         AstraHttp.download(AstraBot.server() + "/plus/media/" + media.optString("id"), file, null, result -> {
             loading.remove(file.getName());
             if (result != null) {
                 trim();
-                callback.run(result);
+            }
+            for (FileCallback each : callbacks) {
+                each.run(result);
             }
         });
     }
@@ -111,9 +132,12 @@ class AstraPlusMedia {
 
     // Making.
 
+    /** Encoding takes up to a minute and a half: the queue that others share does not wait for it. */
+    private static final org.telegram.messenger.DispatchQueue making = new org.telegram.messenger.DispatchQueue("astraClip");
+
     /** Of something from the gallery. */
     static void make(Uri uri, MediaCallback callback) {
-        Utilities.globalQueue.postRunnable(() -> {
+        making.postRunnable(() -> {
             JSONObject media = null;
             File source = new File(folder(), "source.tmp");
             try {
@@ -358,7 +382,7 @@ class AstraPlusMedia {
                     connection.setRequestMethod("POST");
                     connection.setDoOutput(true);
                     connection.setConnectTimeout(20000);
-                    connection.setReadTimeout(60000);
+                    connection.setReadTimeout(120000);
                     connection.setFixedLengthStreamingMode(file.length());
                     connection.setRequestProperty("User-Agent", "AstraGram-Android");
                     connection.setRequestProperty("Authorization", "Bearer " + token);

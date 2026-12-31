@@ -55,10 +55,16 @@ public class AstraPins {
 
     private static ArrayList<Long> pinned(int account, int folder) {
         ArrayList<Long> result = new ArrayList<>();
-        for (TLRPC.Dialog dialog : MessagesController.getInstance(account).getDialogs(folder)) {
-            if (dialog.pinned && !(dialog instanceof TLRPC.TL_dialogFolder) && !DialogObject.isFolderDialogId(dialog.id)) {
-                result.add(dialog.id);
+        // Of all chats, hidden ones too: hiding a pinned chat does not unpin it.
+        ArrayList<TLRPC.Dialog> pinned = new ArrayList<>();
+        for (TLRPC.Dialog dialog : MessagesController.getInstance(account).getAllDialogs()) {
+            if (dialog.pinned && dialog.folder_id == folder && !(dialog instanceof TLRPC.TL_dialogFolder) && !DialogObject.isFolderDialogId(dialog.id)) {
+                pinned.add(dialog);
             }
+        }
+        java.util.Collections.sort(pinned, (one, two) -> Integer.compare(two.pinnedNum, one.pinnedNum));
+        for (TLRPC.Dialog dialog : pinned) {
+            result.add(dialog.id);
         }
         return result;
     }
@@ -82,7 +88,7 @@ public class AstraPins {
             return;
         }
         for (int folder = 0; folder < 2; folder++) {
-            if (!UserConfig.getInstance(account).isPinnedDialogsLoaded(folder) || MessagesController.getInstance(account).getDialogs(folder).isEmpty()) {
+            if (!UserConfig.getInstance(account).isPinnedDialogsLoaded(folder) || MessagesController.getInstance(account).getAllDialogs().isEmpty()) {
                 continue;
             }
             ArrayList<Long> after = pinned(account, folder);
@@ -199,7 +205,10 @@ public class AstraPins {
             for (JSONObject entry : lost) {
                 row(entry, () -> restore(entry));
             }
-            footer(lost.isEmpty() ? AstraStrings.pinHistoryLostEmpty() : AstraStrings.t("Нажмите на запись, чтобы вернуть закрепы.", "Tap an entry to restore its pins."));
+            if (lost.isEmpty()) {
+                button(AstraStrings.pinHistoryLostEmpty(), null).setEnabled(false);
+            }
+            footer(lost.isEmpty() ? null : AstraStrings.t("Нажмите на запись, чтобы вернуть закрепы.", "Tap an entry to restore its pins."));
             button(AstraStrings.pinHistoryCopy(), this::copy);
             footer(AstraStrings.pinHistoryFooter());
             ArrayList<JSONObject> log = entries(key(currentAccount, 0, "log"));
@@ -208,7 +217,7 @@ public class AstraPins {
                 row(entry, null);
             }
             if (log.isEmpty()) {
-                footer(AstraStrings.pinHistoryLogEmpty());
+                button(AstraStrings.pinHistoryLogEmpty(), null).setEnabled(false);
             }
         }
 
@@ -229,7 +238,7 @@ public class AstraPins {
         }
 
         private boolean isClosed(long id) {
-            return AstraHiddenChats.isConcealed(currentAccount, id) || AstraConfig.lockedChats.contains(id);
+            return AstraHiddenChats.isHidden(currentAccount, id) || AstraConfig.lockedChats.contains(id);
         }
 
         private void restore(JSONObject entry) {

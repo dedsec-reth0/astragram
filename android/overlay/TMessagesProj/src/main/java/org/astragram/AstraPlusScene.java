@@ -11,10 +11,13 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.media.MediaMetadataRetriever;
 import android.os.SystemClock;
 import android.view.View;
 
 import org.json.JSONObject;
+import org.telegram.messenger.FileLog;
+import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
@@ -25,10 +28,16 @@ import java.io.File;
 
 /** What stands behind a profile with Plus besides its colours: a photo or a silent clip, and an effect drifting over them. */
 class AstraPlusScene {
+    private static final long[] RETRIES = {3000, 10000, 30000, 60000};
     private final View view;
+    /** A clip runs and redraws only for an image receiver that is on the screen. */
+    private final ImageReceiver receiver;
     private String mediaId;
     private boolean isPhoto;
-    private Bitmap photo, backdrop;
+    /** The photo, or the first frame of the clip: it stands in until the clip runs and where animations are off. */
+    private Bitmap picture, backdrop;
+    private int tries;
+    private boolean askedAgain;
     private AnimatedFileDrawable clip;
     private float zoom, x, y;
     private int effect;
@@ -45,6 +54,8 @@ class AstraPlusScene {
 
     AstraPlusScene(View view) {
         this.view = view;
+        receiver = new ImageReceiver(view);
+        receiver.setInvalidateAll(true);
         fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
     }
 
@@ -74,53 +85,106 @@ class AstraPlusScene {
             clear();
             mediaId = id;
             isPhoto = "photo".equals(media.optString("kind"));
+            waiting = media;
+            tries = 0;
+            askedAgain = false;
             if (attached) {
-                load(media);
-            } else {
-                waiting = media;
+                load();
             }
         }
         view.invalidate();
     }
 
+    /** What is not here yet, or a clip that was let go with its screen. */
     private JSONObject waiting;
+    private final Runnable retry = this::load;
 
     void attach() {
         attached = true;
-        if (waiting != null) {
-            load(waiting);
-        }
+        receiver.onAttachedToWindow();
+        tries = 0;
+        load();
     }
 
     void detach() {
         attached = false;
+        AndroidUtilities.cancelRunOnUIThread(retry);
         if (clip != null) {
             // Its threads must not outlive the screen; it is made again on a return.
-            String id = mediaId;
+            waiting = AstraBot.json("id", mediaId, "kind", "video");
+            stopClip();
+        }
+        receiver.onDetachedFromWindow();
+    }
+
+    private void stopClip() {
+        if (clip != null) {
+            clip.removeParent(receiver);
             clip.recycle();
             clip = null;
-            waiting = AstraBot.json("id", id, "kind", "video");
         }
     }
 
     private void clear() {
+        AndroidUtilities.cancelRunOnUIThread(retry);
         mediaId = null;
         waiting = null;
-        photo = backdrop = null;
-        if (clip != null) {
-            clip.recycle();
-            clip = null;
+        picture = backdrop = null;
+        stopClip();
+    }
+
+    private void load() {
+        AndroidUtilities.cancelRunOnUIThread(retry);
+        JSONObject media = waiting;
+        if (media == null || !attached) {
+            return;
+        }
+        String id = media.optString("id");
+        boolean photo = isPhoto;
+        Bitmap known = picture;
+        AstraPlusMedia.load(media, file -> {
+            if (file == null) {
+                later(id);
+                return;
+            }
+            Utilities.globalQueue.postRunnable(() -> {
+                Bitmap still = known, behind = null;
+                try {
+                    if (still == null) {
+                        still = photo ? BitmapFactory.decodeFile(file.getPath()) : firstFrame(file);
+                    }
+                    behind = still == null ? null : blurred(still);
+                } catch (Throwable e) {
+                    FileLog.e(e);
+                }
+                Bitmap shown = still, blurred = behind;
+                AndroidUtilities.runOnUIThread(() -> show(id, media, file, shown, blurred));
+            });
+        });
+    }
+
+    /** No network, or the server did not answer: again while the profile is on the screen. */
+    private void later(String id) {
+        if (attached && waiting != null && id.equals(mediaId)) {
+            AndroidUtilities.cancelRunOnUIThread(retry);
+            AndroidUtilities.runOnUIThread(retry, RETRIES[Math.min(tries++, RETRIES.length - 1)]);
         }
     }
 
-    private void load(JSONObject media) {
-        waiting = null;
-        String id = media.optString("id");
-        AstraPlusMedia.load(media, file -> Utilities.globalQueue.postRunnable(() -> {
-            Bitmap picture = isPhoto ? BitmapFactory.decodeFile(file.getPath()) : null;
-            Bitmap blurred = picture == null ? null : blurred(picture);
-            AndroidUtilities.runOnUIThread(() -> show(id, file, picture, blurred));
-        }));
+    private static Bitmap firstFrame(File file) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getPath());
+            return retriever.getFrameAtTime(0);
+        } catch (Throwable e) {
+            FileLog.e(e);
+            return null;
+        } finally {
+            try {
+                retriever.release();
+            } catch (Throwable ignore) {
+            }
+        }
     }
 
     private static Bitmap blurred(Bitmap picture) {
@@ -132,30 +196,57 @@ class AstraPlusScene {
         return small;
     }
 
-    private void show(String id, File file, Bitmap picture, Bitmap blurred) {
-        if (!id.equals(mediaId) || !attached) {
+    private void show(String id, JSONObject media, File file, Bitmap still, Bitmap blurred) {
+        if (!id.equals(mediaId)) {
             return;
         }
-        if (isPhoto) {
-            photo = picture;
+        if (still != null) {
+            picture = still;
             backdrop = blurred;
-        } else if (clip == null) {
-            clip = new AnimatedFileDrawable(file, true, 0, 0, null, null, null, 0, UserConfig.selectedAccount, false, null);
-            clip.setIsWebmSticker(false);
-            clip.setParentView(view);
-            clip.setInvalidateParentViewWithSecond(true);
-            clip.start();
+        }
+        if (isPhoto) {
+            if (still != null) {
+                waiting = null;
+            }
+        } else if (attached && clip == null) {
+            boolean isStill = AstraPlusArt.isStill();
+            if (still == null || !isStill) {
+                clip = new AnimatedFileDrawable(file, true, 0, 0, null, null, null, 0, UserConfig.selectedAccount, false, null);
+                clip.setIsWebmSticker(false);
+                clip.addParent(receiver);
+                if (isStill) {
+                    clip.setAllowDecodeSingleFrame(true);
+                } else {
+                    clip.start();
+                }
+            }
+            waiting = null;
+        }
+        if (!askedAgain && (isPhoto ? still == null : clip != null && clip.decoderFailed())) {
+            // A broken file: a whole one comes in its place, if the server has it.
+            askedAgain = true;
+            AstraPlusMedia.reload(media, fresh -> {
+                if (fresh != null && id.equals(mediaId)) {
+                    stopClip();
+                    waiting = media;
+                    load();
+                }
+            });
         }
         view.invalidate();
     }
 
+    private boolean runs() {
+        return clip != null && clip.hasBitmap();
+    }
+
     /** The size of the photo or the clip, 0 before its file is here. */
     int contentWidth() {
-        return isPhoto ? photo == null ? 0 : photo.getWidth() : clip == null || !clip.hasBitmap() ? 0 : clip.getIntrinsicWidth();
+        return picture != null ? picture.getWidth() : runs() ? clip.getIntrinsicWidth() : 0;
     }
 
     int contentHeight() {
-        return isPhoto ? photo == null ? 0 : photo.getHeight() : clip == null || !clip.hasBitmap() ? 0 : clip.getIntrinsicHeight();
+        return picture != null ? picture.getHeight() : runs() ? clip.getIntrinsicHeight() : 0;
     }
 
     /** The zoom that shows all of the picture. */
@@ -191,10 +282,11 @@ class AstraPlusScene {
                 canvas.drawBitmap(backdrop, null, rect, paint);
             }
             rect.set(left, top, left + w, top + h);
-            if (photo != null) {
-                canvas.drawBitmap(photo, null, rect, paint);
-            } else {
-                clip.setBounds((int) left, (int) top, (int) (left + w), (int) (top + h));
+            if (picture != null) {
+                canvas.drawBitmap(picture, null, rect, paint);
+            }
+            if (runs()) {
+                clip.setBounds((int) left, (int) top, (int) Math.ceil(left + w), (int) Math.ceil(top + h));
                 clip.draw(canvas);
                 view.postInvalidateOnAnimation();
             }
@@ -204,7 +296,7 @@ class AstraPlusScene {
             }
             canvas.restore();
         }
-        if (effect == AstraParticles.OFF || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) {
+        if (effect == AstraParticles.OFF || AstraPlusArt.isStill() || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) {
             return;
         }
         float w = width / dpf2(1), h = height / dpf2(1);

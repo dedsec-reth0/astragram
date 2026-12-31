@@ -79,9 +79,83 @@ public class AstraUpdates {
             // Only after a check that worked: without a network the next launch checks again.
             AstraConfig.prefs().edit().putLong("updateCheckTime", now).apply();
             if (update != null && update.build > AstraVersion.CODE && update.build != AstraConfig.prefs().getInt("updateSkipped", 0)) {
-                show(LaunchActivity.instance, update, true);
+                AstraPrompts.add("update", () -> show(LaunchActivity.instance, update, true));
             }
         });
+    }
+
+    private static boolean whatsNewAsked;
+
+    /**
+     * After an update, once: what changed in this version. A fresh install shows nothing. The version counts as seen only
+     * once its notes were shown or there are none, so a launch without a network tries again.
+     */
+    static void checkWhatsNew() {
+        int seen = AstraConfig.prefs().getInt("whatsNewSeen", 0);
+        if (seen == 0) {
+            // Versions up to 1.0.134 did not note this: there Android itself knows whether it is an update.
+            if (isUpdated()) {
+                seen = AstraVersion.CODE - 1;
+            } else {
+                sawWhatsNew();
+            }
+        }
+        if (seen == 0 || seen >= AstraVersion.CODE || whatsNewAsked) {
+            return;
+        }
+        whatsNewAsked = true;
+        fetch((update, failed) -> {
+            if (failed) {
+                whatsNewAsked = false;
+                return;
+            }
+            // The file tells of the newest version only.
+            String changes = update == null || update.build != AstraVersion.CODE ? "" : changes(update.notes);
+            if (changes.isEmpty()) {
+                sawWhatsNew();
+                return;
+            }
+            AstraPrompts.add("whatsNew", () -> {
+                Activity activity = LaunchActivity.instance;
+                sawWhatsNew();
+                new AlertDialog.Builder(activity)
+                    .setTitle(AstraStrings.t("Что нового", "What's New") + "\n" + update.version)
+                    .setMessage(changes)
+                    .setPositiveButton("OK", null)
+                    .setNegativeButton(AstraStrings.t("Канал новостей", "News Channel"), (dialog, which) -> org.telegram.messenger.browser.Browser.openUrl(activity, AstraLinks.NEWS_CHANNEL))
+                    .show();
+            });
+        });
+    }
+
+    private static boolean isUpdated() {
+        try {
+            android.content.Context context = org.telegram.messenger.ApplicationLoader.applicationContext;
+            android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return info.lastUpdateTime - info.firstInstallTime > 60000;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void sawWhatsNew() {
+        AstraConfig.prefs().edit().putInt("whatsNewSeen", AstraVersion.CODE).apply();
+    }
+
+    /** The first lines of the notes, up to a heading. */
+    private static String changes(String notes) {
+        StringBuilder result = new StringBuilder();
+        int count = 0;
+        for (String line : notes.split("\n")) {
+            String text = line.trim();
+            if (text.startsWith("#") || count == 12) {
+                break;
+            }
+            if (!text.isEmpty()) {
+                result.append(count++ == 0 ? "" : "\n").append(text);
+            }
+        }
+        return result.toString();
     }
 
     static void checkNow(BaseFragment fragment) {

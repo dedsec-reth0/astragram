@@ -86,7 +86,7 @@ Il faut Android 6 ou plus récent. Pas besoin de supprimer le Telegram normal :
 AstraGram propose lui-même les nouvelles versions ; tes données et ta connexion sont conservées.
 
 > [!NOTE]
-> La version Android est nouvelle : nous n’avons pas encore testé nous-mêmes une connexion complète avec un code. Tu n’arrives pas à te connecter ? Écris au [support](https://t.me/infoastragram_bot).
+> La version Android est nouvelle. Tu n’arrives pas à te connecter ? Écris au [support](https://t.me/infoastragram_bot).
 
 Le code de la version Android est dans le dossier [android](android). Il est basé sur [Telegram pour Android](https://github.com/DrKLO/Telegram), sous GPL-2.0, et l’APK est compilé sur GitHub Actions.
 

@@ -45,6 +45,27 @@ public class AstraUI {
         return fragment != null && fragment.getParentActivity() != null ? fragment.getParentActivity() : LaunchActivity.instance;
     }
 
+    /** A light tap under the finger, if the setting is on. */
+    public static void haptic(View view) {
+        if (AstraConfig.hapticFeedback && view != null) {
+            try {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            } catch (Throwable ignore) {
+            }
+        }
+    }
+
+    /** A dialog keeps off the navigation bar by itself, and the screen under it is seen there: this one covers all of it. */
+    static void fillScreen(android.view.Window window) {
+        AndroidUtilities.enableEdgeToEdge(window);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowManager.LayoutParams params = window.getAttributes();
+            params.setFitInsetsTypes(0);
+            params.setFitInsetsSides(0);
+            window.setAttributes(params);
+        }
+    }
+
     public static void toast(CharSequence text) {
         toast(fragment(), text, R.raw.info);
     }
@@ -62,6 +83,7 @@ public class AstraUI {
     }
 
     public static void done(BaseFragment fragment, CharSequence text) {
+        AndroidUtilities.runOnUIThread(() -> haptic(fragment == null ? null : fragment.getFragmentView()));
         toast(fragment, text, R.raw.contact_check);
     }
 
@@ -79,12 +101,31 @@ public class AstraUI {
     }
 
     public static void confirm(Context context, CharSequence title, CharSequence text, CharSequence action, boolean destructive, Runnable callback) {
+        confirm(context, title, text, action, destructive, callback, null);
+    }
+
+    /** One of the two is called in any case. */
+    public static void confirm(Context context, CharSequence title, CharSequence text, CharSequence action, boolean destructive, Runnable callback, Runnable refused) {
         if (context == null) {
+            if (refused != null) {
+                refused.run();
+            }
             return;
         }
+        boolean[] accepted = new boolean[1];
         AlertDialog dialog = new AlertDialog.Builder(context).setTitle(title).setMessage(text)
-            .setPositiveButton(action, (d, which) -> callback.run())
+            .setPositiveButton(action, (d, which) -> {
+                accepted[0] = true;
+                callback.run();
+            })
             .setNegativeButton(LocaleController.getString(R.string.Cancel), null).create();
+        if (refused != null) {
+            dialog.setOnDismissListener(d -> {
+                if (!accepted[0]) {
+                    refused.run();
+                }
+            });
+        }
         dialog.show();
         if (destructive) {
             View button = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -95,6 +136,16 @@ public class AstraUI {
     }
 
     public static void choose(Context context, CharSequence title, String[] options, int selected, IndexCallback callback) {
+        choose(context, title, options, null, selected, callback);
+    }
+
+    /** `samples`: what the options look like, drawn at the end of their rows; null for one without. */
+    static void choose(Context context, CharSequence title, String[] options, android.graphics.drawable.Drawable[] samples, int selected, IndexCallback callback) {
+        choose(context, title, null, options, samples, selected, callback);
+    }
+
+    /** `hint`: a text over the options. */
+    static void choose(Context context, CharSequence title, CharSequence hint, String[] options, android.graphics.drawable.Drawable[] samples, int selected, IndexCallback callback) {
         if (!(context instanceof Activity)) {
             return;
         }
@@ -102,6 +153,13 @@ public class AstraUI {
         layout.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(context);
         scroll.addView(layout);
+        if (hint != null) {
+            TextView text = new TextView(context);
+            text.setText(hint);
+            text.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+            text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            layout.addView(text, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 5, 24, 8));
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(context).setTitle(title).setView(scroll)
             .setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         final AlertDialog[] dialog = new AlertDialog[1];
@@ -111,8 +169,15 @@ public class AstraUI {
             cell.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
             cell.setCheckColor(Theme.getColor(Theme.key_radioBackground), Theme.getColor(Theme.key_dialogRadioBackgroundChecked));
             cell.setTextAndValue(options[i], i == selected);
+            if (samples != null && i < samples.length && samples[i] != null) {
+                android.widget.ImageView sample = new android.widget.ImageView(context);
+                sample.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+                sample.setImageDrawable(samples[i]);
+                cell.addView(sample, org.telegram.ui.Components.LayoutHelper.createFrame(32, 32, android.view.Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT), 16, 0, 16, 0));
+            }
             cell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
             cell.setOnClickListener(v -> {
+                haptic(v);
                 dialog[0].dismiss();
                 callback.run(index);
             });

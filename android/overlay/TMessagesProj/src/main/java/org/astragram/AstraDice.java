@@ -3,12 +3,18 @@ package org.astragram;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
+import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Stars.StarsController;
+
+import java.util.ArrayList;
 
 /** Play Gram on a dice. The dice is an ordinary one for Telegram and for the others; the stake is this device's. */
 public class AstraDice {
@@ -79,8 +85,63 @@ public class AstraDice {
             return;
         }
         TLRPC.TL_messageMediaDice dice = (TLRPC.TL_messageMediaDice) sent.media;
-        String key = key(account, sent);
         long stake = ((TLRPC.TL_messageMediaDice) local.media).game_outcome.stake_ton_amount;
+        if (dice.value == 0) {
+            // It waits in the schedule: the roll comes with the message the server sends from there.
+            JSONArray list = pending(account);
+            list.put(AstraBot.json("dialog", MessageObject.getDialogId(sent), "emoji", dice.emoticon, "date", sent.date, "from", ConnectionsManager.getInstance(account).getCurrentTime(), "stake", stake));
+            while (list.length() > 30) {
+                list.remove(0);
+            }
+            store(account, list);
+            return;
+        }
+        count(account, sent, dice, stake);
+    }
+
+    private static JSONArray pending(int account) {
+        try {
+            return new JSONArray(prefs().getString(UserConfig.getInstance(account).getClientUserId() + "_pending", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private static void store(int account, JSONArray list) {
+        prefs().edit().putString(UserConfig.getInstance(account).getClientUserId() + "_pending", list.toString()).apply();
+    }
+
+    /** New messages: a dice of the account that came from the schedule gets the stake it was scheduled with. */
+    public static void arrived(int account, long dialogId, ArrayList<MessageObject> messages) {
+        for (int i = 0; i < messages.size(); i++) {
+            TLRPC.Message message = messages.get(i).messageOwner;
+            if (message == null || !message.out || message.id <= 0 || !(message.media instanceof TLRPC.TL_messageMediaDice) || message.fwd_from != null) {
+                continue;
+            }
+            TLRPC.TL_messageMediaDice dice = (TLRPC.TL_messageMediaDice) message.media;
+            if (dice.value <= 0 || prefs().contains(key(account, message))) {
+                continue;
+            }
+            JSONArray list = pending(account);
+            int found = -1;
+            for (int j = 0; j < list.length(); j++) {
+                JSONObject each = list.optJSONObject(j);
+                if (each != null && each.optLong("dialog") == dialogId && each.optString("emoji").equals(dice.emoticon) && message.date >= each.optInt("from") - 5 && message.date <= each.optInt("date") + 600
+                    && (found < 0 || each.optInt("date") < list.optJSONObject(found).optInt("date"))) {
+                    found = j;
+                }
+            }
+            if (found >= 0) {
+                long stake = list.optJSONObject(found).optLong("stake");
+                list.remove(found);
+                store(account, list);
+                count(account, message, dice, stake);
+            }
+        }
+    }
+
+    private static void count(int account, TLRPC.Message sent, TLRPC.TL_messageMediaDice dice, long stake) {
+        String key = key(account, sent);
         if (dice.value < 1 || dice.value > 6 || prefs().contains(key) || !AstraOwn.takeGram(account, stake)) {
             return;
         }
@@ -92,7 +153,7 @@ public class AstraDice {
             returned = RETURNS[6];
             sixes = 0;
         }
-        long payout = stake / 1000 * returned;
+        long payout = stake / 1000 * returned + stake % 1000 * returned / 1000;
         prefs().edit().putString(key, stake + " " + payout).putLong(user + "_stake", stake).putInt(user + "_sixes", sixes).apply();
         AstraOwn.noteGram(account, "sent", stake, 0, true);
         if (payout > 0) {

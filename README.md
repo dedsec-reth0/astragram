@@ -86,7 +86,7 @@ You need Android 6 or later. Keep the regular Telegram: AstraGram installs next 
 AstraGram offers new versions by itself; your data and login are kept.
 
 > [!NOTE]
-> The Android version is new: we have not tested a full sign-in with a code ourselves yet. Can’t sign in? Write to [support](https://t.me/infoastragram_bot).
+> The Android version is new. Can’t sign in? Write to [support](https://t.me/infoastragram_bot).
 
 The Android source is in the [android](android) folder. It is built on [Telegram for Android](https://github.com/DrKLO/Telegram) under GPL-2.0, and the APK is built on GitHub Actions.
 

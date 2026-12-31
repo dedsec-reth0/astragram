@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
@@ -31,6 +32,14 @@ public class AstraStudio {
     private static final String[][] PEOPLE = {
         {"Алиса", "Орлова", "alisa_demo"}, {"Марк", "Белов", "mark_demo"}, {"Соня", "Ким", "sonya_demo"}, {"Лев", "Громов", "lev_demo"}, {"Ника", "", "nika_demo"}
     };
+
+    private static final String[][] NEWS = {
+        {"Телескоп показал новую туманность: снимок собрали из сорока кадров.", "Сегодня ночью пик звёздного потока. Лучше всего видно после полуночи.", "Как устроен завтрак на орбите: рассказывает космонавт."},
+        {"В центре открыли новый парк у реки.", "Маршрут на выходные: пять кофеен за один час пешком.", "Фонари на набережной включат в 18:30."}
+    };
+
+    /** The emulator always reports a real keyboard, a phone does not: a walk that needs the keyboards on the screen sets this. */
+    public static boolean touch;
 
     private static boolean isDebug(Activity activity) {
         // Android Studio's emulator too, so that the release build can be looked at the same way.
@@ -59,7 +68,7 @@ public class AstraStudio {
         return user;
     }
 
-    private static TLRPC.TL_message message(int id, long dialog, long from, String text, int date) {
+    static TLRPC.TL_message message(int id, long dialog, long from, String text, int date) {
         TLRPC.TL_message message = new TLRPC.TL_message();
         message.id = id;
         message.message = text;
@@ -95,6 +104,7 @@ public class AstraStudio {
         SharedPreferences.Editor proxy = MessagesController.getGlobalMainSettings().edit();
         proxy.putString("proxy_ip", "127.0.0.1").putInt("proxy_port", 1).putString("proxy_user", "").putString("proxy_pass", "").putString("proxy_secret", "").putBoolean("proxy_enabled", true).commit();
         UserConfig config = UserConfig.getInstance(0);
+        config.loadConfig();
         if (config.isClientActivated()) {
             return;
         }
@@ -118,6 +128,18 @@ public class AstraStudio {
         group.photo = new TLRPC.TL_chatPhotoEmpty();
         ArrayList<TLRPC.Chat> chats = new ArrayList<>();
         chats.add(group);
+        TLRPC.TL_channel[] channels = new TLRPC.TL_channel[2];
+        for (int i = 0; i < channels.length; i++) { // for the News tab
+            TLRPC.TL_channel channel = channels[i] = new TLRPC.TL_channel();
+            channel.id = 990000600L + i;
+            channel.access_hash = 1;
+            channel.title = i == 0 ? "Космос каждый день" : "Город и люди";
+            channel.broadcast = true;
+            channel.date = 1700000000;
+            channel.photo = new TLRPC.TL_chatPhotoEmpty();
+            channel.flags = 32 | 8192;
+            chats.add(channel);
+        }
         storage.putUsersAndChats(users, chats, false, true);
         MessagesController.getInstance(0).putUsers(users, false);
         for (int i = 1; i < users.size(); i++) { // the people can be called
@@ -157,6 +179,26 @@ public class AstraStudio {
             messages.add(message(id++, -group.id, 990000001L + i, talk[i], now - 1800 + i * 60));
         }
         messages.add(message(id++, SELF, SELF, "Пароль от вайфая: astra2026", now - 7200));
+        for (int channel = 0; channel < 2; channel++) {
+            for (int i = 0; i < NEWS[channel].length + 18; i++) {
+                String text = i < 18 ? "Выпуск №" + (i + 1) + ". Короткая сводка за день." : NEWS[channel][i - 18];
+                TLRPC.TL_message post = message(10 + i, -channels[channel].id, SELF, text, now - 86400 * 3 - 3600 * 5 * (17 + NEWS[channel].length - i) - 1800 * channel);
+                post.out = post.unread = false;
+                post.post = true;
+                post.peer_id = new TLRPC.TL_peerChannel();
+                post.from_id = post.peer_id;
+                post.peer_id.channel_id = channels[channel].id;
+                if (i == NEWS[channel].length + 17) { // the newest has a paid reaction
+                    post.reactions = new TLRPC.TL_messageReactions();
+                    TLRPC.TL_reactionCount paid = new TLRPC.TL_reactionCount();
+                    paid.reaction = new TLRPC.TL_reactionPaid();
+                    paid.count = 5;
+                    post.reactions.results.add(paid);
+                    post.flags |= 1048576;
+                }
+                messages.add(post);
+            }
+        }
         storage.putMessages(messages, false, true, false, 0, 0, 0);
     }
 
@@ -366,7 +408,124 @@ public class AstraStudio {
         return answer;
     }
 
-    private static void update(int account, TLRPC.Update update) {
+    /** As the server sends one: with a data centre and the places of its files, which are asked for and never come. */
+    static TLRPC.TL_photo photo(int id, int date) {
+        TLRPC.TL_photo photo = new TLRPC.TL_photo();
+        photo.id = id;
+        photo.dc_id = 2;
+        photo.file_reference = new byte[0];
+        photo.date = date;
+        photo.sizes.add(stripped());
+        TLRPC.TL_photoSize big = new TLRPC.TL_photoSize();
+        big.type = "x";
+        big.w = 800;
+        big.h = 560;
+        big.size = 100000;
+        big.location = new TLRPC.TL_fileLocationToBeDeprecated();
+        big.location.volume_id = -photo.id;
+        big.location.local_id = 'x';
+        photo.sizes.add(big);
+        return photo;
+    }
+
+    /** A small blurred picture, as the server gives before a purchase. */
+    static TLRPC.PhotoSize stripped() {
+        TLRPC.TL_photoStrippedSize size = new TLRPC.TL_photoStrippedSize();
+        size.type = "i";
+        size.bytes = android.util.Base64.decode("ARwor7aNtPkZYx8x59O9JbuJnCH5STT5nuVyobto21ri3iCbdgPuRzWfKiRztEGyR271KqXDlINtFTbaKrnDlM8kk5JJPvQCVIIJBHIIpKKokuyanO8KoMK38TDqf8KpUUUkktgJVuJVGN2frRUVFFkO7A==", android.util.Base64.DEFAULT);
+        return size;
+    }
+
+    /** Messages of the kinds that need a server: a protected one, a lost self-destructing photo, a paid photo, a video. */
+    private static void special(int account, String video) {
+        long person = 990000003L;
+        int now = (int) (System.currentTimeMillis() / 1000);
+        ArrayList<TLRPC.Message> messages = new ArrayList<>();
+        TLRPC.TL_message closed = message(920, person, person, "Этот текст нельзя копировать", now - 5);
+        closed.noforwards = true;
+        closed.flags |= 1 << 26;
+        messages.add(closed);
+
+        TLRPC.TL_message lost = message(921, person, person, "", now - 4);
+        TLRPC.TL_messageMediaPhoto photo = new TLRPC.TL_messageMediaPhoto();
+        photo.photo = photo(921, now);
+        photo.ttl_seconds = 10;
+        photo.flags = 1 | 4;
+        lost.media = photo;
+        messages.add(lost);
+        AstraLostMedia.note(account, person + "_921");
+
+        TLRPC.TL_message paid = message(922, person, person, "Платное фото", now - 3);
+        TLRPC.TL_messageMediaPaidMedia media = new TLRPC.TL_messageMediaPaidMedia();
+        media.stars_amount = 25;
+        TLRPC.TL_messageExtendedMediaPreview preview = new TLRPC.TL_messageExtendedMediaPreview();
+        preview.flags = 1 | 2;
+        preview.w = 800;
+        preview.h = 560;
+        preview.thumb = stripped();
+        media.extended_media.add(preview);
+        paid.media = media;
+        messages.add(paid);
+
+        if (!video.isEmpty()) {
+            TLRPC.TL_message film = message(923, person, SELF, "", now - 2); // the path of a received one is not kept
+            TLRPC.TL_messageMediaDocument document = new TLRPC.TL_messageMediaDocument();
+            document.flags = 1;
+            document.document = new TLRPC.TL_document();
+            document.document.id = 923;
+            document.document.file_reference = new byte[0];
+            document.document.mime_type = "video/mp4";
+            document.document.size = new java.io.File(video).length();
+            document.document.date = now;
+            TLRPC.TL_documentAttributeVideo attribute = new TLRPC.TL_documentAttributeVideo();
+            attribute.supports_streaming = true;
+            attribute.duration = 60;
+            attribute.w = 480;
+            attribute.h = 320;
+            document.document.attributes.add(attribute);
+            film.media = document;
+            film.attachPath = video;
+            messages.add(film);
+        }
+        for (TLRPC.Message message : messages) {
+            if (!(message.media instanceof TLRPC.TL_messageMediaEmpty)) {
+                message.flags |= 512;
+            }
+            TL_update.TL_updateNewMessage update = new TL_update.TL_updateNewMessage();
+            update.message = message;
+            update(account, update);
+        }
+    }
+
+    /** The made-up account has no server to translate its messages: the answer names the language, as in AstraTranslate. */
+    static boolean translate(int account, org.telegram.tgnet.TLObject object, org.telegram.tgnet.RequestDelegate onComplete, org.telegram.tgnet.RequestDelegateTimestamp onCompleteTimestamp) {
+        if (!(object instanceof TLRPC.TL_messages_translateText) || !isStudio(account)) {
+            return false;
+        }
+        TLRPC.TL_messages_translateText request = (TLRPC.TL_messages_translateText) object;
+        ArrayList<Integer> ids = new ArrayList<>(request.id);
+        long dialog = request.peer == null ? 0 : org.telegram.messenger.DialogObject.getPeerDialogId(request.peer);
+        Utilities.globalQueue.postRunnable(() -> {
+            ArrayList<String> texts = new ArrayList<>();
+            for (TLRPC.TL_textWithEntities text : request.text) {
+                texts.add(text.text);
+            }
+            for (int id : ids) {
+                TLRPC.Message message = MessagesStorage.getInstance(account).getMessage(dialog, id);
+                texts.add(message == null ? "" : message.message);
+            }
+            TLRPC.TL_messages_translateResult result = new TLRPC.TL_messages_translateResult();
+            for (String text : texts) {
+                TLRPC.TL_textWithEntities translated = new TLRPC.TL_textWithEntities();
+                translated.text = "[" + request.to_lang + "] " + text;
+                result.result.add(translated);
+            }
+            AstraGhost.answer(onComplete, onCompleteTimestamp, result, null);
+        });
+        return true;
+    }
+
+    static void update(int account, TLRPC.Update update) {
         ArrayList<TLRPC.Update> updates = new ArrayList<>();
         updates.add(update);
         Utilities.stageQueue.postRunnable(() -> MessagesController.getInstance(account).processUpdateArray(updates, new ArrayList<>(), new ArrayList<>(), false, (int) (System.currentTimeMillis() / 1000)));
@@ -383,12 +542,87 @@ public class AstraStudio {
         AndroidUtilities.runOnUIThread(() -> run(activity, what, 0), 1200);
     }
 
+    /** The transfer file without Telegram's server: written to the app's files, or offered from there as one that came from another device. */
+    private static void transfer(Activity activity, int account, boolean offer) {
+        java.io.File folder = ApplicationLoader.applicationContext.getFilesDir();
+        java.io.File path = new java.io.File(folder, offer ? "transfer-in.json" : "transfer-out.json");
+        try {
+            if (offer) {
+                byte[] bytes = new byte[(int) path.length()];
+                try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(path))) {
+                    in.readFully(bytes);
+                }
+                AstraTransfer.offer(activity, account, new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)));
+            } else {
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(path)) {
+                    out.write(AstraTransfer.export(account).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        } catch (Exception e) {
+            org.telegram.messenger.FileLog.e(e);
+        }
+    }
+
+    /** Three messages from each side on every day from DAYS ago to today, and the streak that counts them. */
+    private static void streak(int account, long person, int days, boolean missed) {
+        AstraStreaks.set(account, person, false);
+        ArrayList<TLRPC.Message> messages = new ArrayList<>();
+        int now = (int) (System.currentTimeMillis() / 1000), today = AstraStreaks.today();
+        java.util.Calendar noon = java.util.Calendar.getInstance();
+        noon.set(java.util.Calendar.HOUR_OF_DAY, 12);
+        for (int day = days; day >= 0; day--) {
+            java.util.Calendar date = (java.util.Calendar) noon.clone();
+            date.add(java.util.Calendar.DAY_OF_YEAR, -day);
+            for (int i = 0; i < 6 && !(missed && day == 1); i++) {
+                TLRPC.TL_message message = message(200000 + (int) (person % 10) * 1000 + (days - day) * 10 + i, person, i % 2 == 0 ? person : SELF, i % 2 == 0 ? "Доброе утро!" : "И тебе!",
+                    day == 0 ? now - 6 + i : (int) (date.getTimeInMillis() / 1000) + i);
+                message.unread = false;
+                messages.add(message);
+            }
+        }
+        MessagesStorage.getInstance(account).putMessages(messages, false, true, false, 0, 0, 0);
+        AstraStreaks.set(account, person, true);
+        AstraStreaks.moveStart(account, person, today - days);
+    }
+
     private static void run(LaunchActivity activity, String what, int tries) {
             BaseFragment last = LaunchActivity.getLastFragment();
             if (last == null) {
                 return;
             }
             int account = last.getCurrentAccount();
+            if (AstraStudioChats.run(last, account, what)) {
+                return;
+            }
+            if (what.equals("russian")) { // the pictures are in Russian: Telegram's own texts come from its server, later than the first screen
+                org.telegram.messenger.LocaleController locale = org.telegram.messenger.LocaleController.getInstance();
+                org.telegram.messenger.LocaleController.LocaleInfo russian = locale.getLanguageFromDict("ru");
+                java.io.File texts = new java.io.File(ApplicationLoader.applicationContext.getFilesDir(), "astra_ru.xml"); // put there by the emulator's script
+                if (texts.exists()) {
+                    if (russian == null) {
+                        russian = new org.telegram.messenger.LocaleController.LocaleInfo();
+                        russian.name = "Русский";
+                        russian.nameEnglish = "Russian";
+                        russian.shortName = russian.pluralLangCode = "ru";
+                        russian.baseLangCode = "";
+                        russian.pathToFile = "remote";
+                    }
+                    try {
+                        AndroidUtilities.copyFile(texts, russian.getPathToFile());
+                    } catch (Exception e) {
+                        org.telegram.messenger.FileLog.e(e);
+                    }
+                    locale.applyLanguage(russian, true, false, false, false, account, null);
+                    return;
+                }
+                if (russian != null) {
+                    locale.applyLanguage(russian, true, false, false, true, account, null);
+                } else if (tries < 20) {
+                    locale.loadRemoteLanguages(account, false);
+                    AndroidUtilities.runOnUIThread(() -> run(activity, what, tries + 1), 1500);
+                }
+                return;
+            }
             if (what.startsWith("craft:") && tries == 0) {
                 AstraGifts.state(account).remove("mine");
                 seed(account);
@@ -431,7 +665,7 @@ public class AstraStudio {
                 sheet.show();
                 AndroidUtilities.runOnUIThread(() -> {
                     sheet.openOwnCrafting();
-                    for (int i = 1; i < Integer.parseInt(what.substring(6)); i++) {
+                    for (int i = 1; i < Integer.parseInt(what.substring(6)) && i < gifts.size(); i++) {
                         sheet.addToCraft(gifts.get(i).gift);
                     }
                 }, 1000);
@@ -490,6 +724,36 @@ public class AstraStudio {
                 last.presentFragment(ChatActivity.of(person));
             } else if (what.startsWith("worn:")) {
                 AstraGiftSheet.openWorn(last, Long.parseLong(what.substring(5)));
+            } else if (what.equals("own")) {
+                last.presentFragment(new AstraMoney.Own());
+            } else if (what.startsWith("ownset:")) {
+                // ownset:JSON, own values by their names; null takes one away
+                try {
+                    JSONObject values = new JSONObject(what.substring(7));
+                    ArrayList<Object> pairs = new ArrayList<>();
+                    for (java.util.Iterator<String> i = values.keys(); i.hasNext(); ) {
+                        String key = i.next();
+                        Object value = values.get(key);
+                        pairs.add(key);
+                        pairs.add(value == JSONObject.NULL ? null : value instanceof Integer ? (Object) ((Integer) value).longValue() : value);
+                    }
+                    AstraOwn.set(account, pairs.toArray());
+                    AstraGifts.changed();
+                } catch (Exception e) {
+                    org.telegram.messenger.FileLog.e(e);
+                }
+            } else if (what.equals("earnings")) {
+                last.presentFragment(new AstraEarnings());
+            } else if (what.equals("transfer:save") || what.equals("transfer:offer")) {
+                transfer(activity, account, what.endsWith("offer"));
+            } else if (what.startsWith("streak:")) {
+                // streak:PERSON:DAYS, with :missed yesterday has no messages
+                String[] parts = what.split(":");
+                streak(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]), parts.length > 3);
+            } else if (what.startsWith("streakof:")) {
+                AstraStreakActivity.open(last, Long.parseLong(what.substring(9)));
+            } else if (what.startsWith("petof:")) {
+                last.presentFragment(new AstraStreakActivity.Pet(Long.parseLong(what.substring(6))));
             } else if (what.equals("settings0")) {
                 last.presentFragment(new org.telegram.ui.SettingsActivity());
             } else if (what.equals("nophone")) {
@@ -532,6 +796,43 @@ public class AstraStudio {
                     gift.name_hidden = saved.name_hidden;
                     new org.telegram.ui.Stars.StarGiftSheet(last.getParentActivity(), account, person, null).set(gift, null).show();
                 }
+            } else if (what.startsWith("special:")) {
+                special(account, what.substring(8));
+            } else if (what.equals("keys")) {
+                android.util.Log.i("AstraGram", "keys\t" + AstraKeyboardView.places());
+            } else if (what.startsWith("mine:") || what.startsWith("theirs:")) {
+                // mine:PERSON:LANGUAGE, theirs:PERSON:LANGUAGE
+                String[] parts = what.split(":");
+                if (what.startsWith("m")) {
+                    AstraTranslate.setOutgoing(Long.parseLong(parts[1]), parts[2]);
+                } else {
+                    AstraTranslate.setIncoming(account, Long.parseLong(parts[1]), parts[2]);
+                }
+            } else if (what.equals("placed")) {
+                // The first upgraded gift stands on the card of the own balance and of the other person's
+                try {
+                    for (long person : new long[]{SELF, 990000001L}) {
+                        for (AstraGifts.Entry entry : AstraGifts.entries(account, person)) {
+                            if (entry.look == null) {
+                                continue;
+                            }
+                            if (person == SELF) {
+                                ApplicationLoader.applicationContext.getSharedPreferences("wallet_card_stickers_" + account + "_astra_" + SELF, 0).edit().putBoolean("touched", true)
+                                    .putString(entry.ref(), new JSONObject().put("x", .7).put("y", .4).put("s", 1).put("r", 12).toString()).commit();
+                            } else {
+                                JSONObject profile = AstraOwn.profile(account, person);
+                                profile.put("card", new JSONArray().put(AstraBot.json("ref", entry.ref(), "x", .7, "y", .4, "scale", 1, "angle", .2, "color", true)));
+                                AstraOwn.storeOthers(account, "profiles", new JSONObject().put("" + person, profile), new long[]{person});
+                            }
+                            break;
+                        }
+                    }
+                } catch (Exception e) {
+                    org.telegram.messenger.FileLog.e(e);
+                }
+                AstraGifts.changed();
+            } else if (what.startsWith("hide:")) {
+                AstraHiddenChats.set(account, new ArrayList<>(java.util.Collections.singletonList(Long.parseLong(what.substring(5)))));
             } else if (what.equals("cards")) {
                 long alice = 990000001L;
                 AstraGiftMessages.sendGift(account, alice, GIFTS[2], "С днём рождения!");
@@ -579,6 +880,10 @@ public class AstraStudio {
             } else if (what.startsWith("set:")) {
                 String[] pair = what.substring(4).split("=");
                 AstraConfig.set(pair[0], pair[1].equals("true"));
+                AstraScreens.callsTabChanged(); // as the switches of the settings do
+            } else if (what.equals("touch")) {
+                touch = true;
+                AndroidUtilities.usingHardwareInput = false;
             } else if (what.startsWith("page:")) {
                 AstraSettingsActivity settings = new AstraSettingsActivity();
                 settings.openLater(Integer.parseInt(what.substring(5)));

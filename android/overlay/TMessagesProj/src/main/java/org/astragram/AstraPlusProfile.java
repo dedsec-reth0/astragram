@@ -6,11 +6,15 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.os.SystemClock;
+import android.text.Layout;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.view.MotionEvent;
 import android.view.View;
 
 import org.json.JSONObject;
 import org.telegram.messenger.LocaleController;
+import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.messenger.AndroidUtilities;
 
@@ -41,7 +45,7 @@ public class AstraPlusProfile extends View {
 
     /** Reads the look again; true if it is a new one. */
     public boolean update(boolean onLight) {
-        JSONObject own = AstraPlus.look(account, user);
+        JSONObject own = AstraPlus.shownLook(account, user);
         look = own == null ? new JSONObject() : own;
         layout = look.optJSONObject("layout");
         frame = AstraPlusArt.string(look, "frame");
@@ -79,6 +83,24 @@ public class AstraPlusProfile extends View {
         }
     }
 
+    /** The own header as it was last shown, px: its size, the avatar's middle and radius (0 without one). */
+    static float shownWidth, shownHeight, shownX, shownY, shownRadius;
+
+    public void keepPlace(View avatar) {
+        if (user != AstraBot.userId(account) || !isOpened || alpha < 1 || bottom < height - dp(4) || getWidth() == 0 || avatar == null) {
+            return;
+        }
+        float radius = avatar.getWidth() * avatar.getScaleX() / 2;
+        // Not while the photo is opened over the whole header.
+        if (radius * 3 < getWidth()) {
+            shownWidth = getWidth();
+            shownHeight = Math.max(height, bottom);
+            shownX = avatar.getX() + radius;
+            shownY = avatar.getY() + radius;
+            shownRadius = isAvatarHidden() ? 0 : radius;
+        }
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -110,13 +132,40 @@ public class AstraPlusProfile extends View {
         view.setTextSizePx((int) (size * AstraPlusArt.fontSize(font)));
     }
 
+    private boolean isOpened, isWaiting;
+    private long pulseStart, pulseNext;
+
+    /** The screen has come: the name may come too. */
+    public void opened() {
+        isOpened = true;
+        if (nameView != null) {
+            nameView.invalidate();
+        }
+    }
+
+    private SimpleTextView nameView;
+
     /** Draws the name as it comes when the profile is opened; false when it is there already. */
     public boolean drawEntrance(Canvas canvas, SimpleTextView name, Runnable draw) {
+        nameView = name;
+        pulse(name);
         if (entranceDone || entrance == null) {
+            return false;
+        }
+        if (AstraPlusArt.isStill()) {
+            entranceDone = true;
             return false;
         }
         long now = SystemClock.elapsedRealtime();
         if (entranceStart == 0) {
+            if (!isOpened) {
+                // Not under the slide of the screen, where nobody sees it. Should the screen not say that it has come, the name comes anyway.
+                if (!isWaiting) {
+                    isWaiting = true;
+                    AndroidUtilities.runOnUIThread(this::opened, 1200);
+                }
+                return true;
+            }
             entranceStart = now;
         }
         if (!AstraPlusArt.entrance(canvas, entrance, now - entranceStart, name.getTextWidth(), name.getHeight(), name.getText(), name.getPaint().getColor(), draw)) {
@@ -124,6 +173,85 @@ public class AstraPlusProfile extends View {
             return false;
         }
         name.postInvalidateOnAnimation();
+        return true;
+    }
+
+    // The badge.
+
+    private static AstraLooks.Badge badge(SimpleTextView name) {
+        CharSequence text = name.getText();
+        if (!(text instanceof Spanned)) {
+            return null;
+        }
+        for (AstraLooks.Badge each : ((Spanned) text).getSpans(0, text.length(), AstraLooks.Badge.class)) {
+            if (each.plus) {
+                return each;
+            }
+        }
+        return null;
+    }
+
+    /** The badge of Plus swells a little every four seconds. */
+    private void pulse(SimpleTextView name) {
+        AstraLooks.Badge badge = badge(name);
+        if (badge == null) {
+            return;
+        }
+        if (AstraPlusArt.isStill()) {
+            badge.scale = 1;
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (pulseStart == 0) {
+            pulseStart = now;
+        }
+        long passed = (now - pulseStart) % 4000;
+        badge.scale = AstraLooks.Badge.pulse(passed);
+        if (passed < 600) {
+            name.postInvalidateOnAnimation();
+        } else if (now >= pulseNext) {
+            pulseNext = now + 4000 - passed;
+            name.postInvalidateDelayed(4000 - passed);
+        }
+    }
+
+    private boolean isBadgeDown;
+
+    private boolean isOnBadge(SimpleTextView name, float x, float y) {
+        Layout layout = name.getLayout();
+        CharSequence text = layout == null ? null : layout.getText();
+        // Another layout draws the name away from its view, where the touches do not come.
+        if (!(text instanceof Spanned) || hasPlaces() || y < 0 || y > name.getHeight()) {
+            return false;
+        }
+        for (AstraLooks.Badge each : ((Spanned) text).getSpans(0, text.length(), AstraLooks.Badge.class)) {
+            if (each.plus) {
+                float left = name.getLayoutX() + layout.getPrimaryHorizontal(((Spanned) text).getSpanStart(each));
+                return x > left - dp(8) && x < left + name.getPaint().getTextSize() + dp(8);
+            }
+        }
+        return false;
+    }
+
+    /** A tap on the badge opens Plus where it can be bought and says what it is elsewhere. */
+    public boolean onNameTouch(BaseFragment fragment, SimpleTextView name, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            isBadgeDown = isOnBadge(name, event.getX(), event.getY());
+            return isBadgeDown;
+        } else if (!isBadgeDown) {
+            return false;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            isBadgeDown = false;
+            if (action == MotionEvent.ACTION_UP && isOnBadge(name, event.getX(), event.getY())) {
+                if (AstraPlus.isOffered(account)) {
+                    fragment.presentFragment(new AstraPlusPage());
+                } else {
+                    AstraUI.toast(fragment, AstraStrings.plusHas());
+                }
+            }
+        }
         return true;
     }
 

@@ -18,6 +18,9 @@ public class AstraMessageDetails {
     }
 
     static long botApiId(int account, long dialogId) {
+        if (org.telegram.messenger.DialogObject.isEncryptedDialog(dialogId)) {
+            return org.telegram.messenger.DialogObject.getEncryptedChatId(dialogId);
+        }
         if (dialogId >= 0) {
             return dialogId;
         }

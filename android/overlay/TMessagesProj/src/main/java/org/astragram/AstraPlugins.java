@@ -2,9 +2,12 @@ package org.astragram;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Looper;
+import android.os.SystemClock;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.DispatchQueue;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
 
@@ -21,6 +24,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The plugins the user installed: the same JavaScript files as on the iPhone (AstraPluginManager), run by QuickJS.
@@ -94,7 +100,15 @@ public class AstraPlugins {
     private static ArrayList<Loaded> loaded = new ArrayList<>();
     private static volatile ArrayList<Info> infos = new ArrayList<>();
     private static volatile ArrayList<Command> commands = new ArrayList<>();
-    private static final HashMap<String, Boolean> hideCache = new HashMap<>();
+    /** Read without the lock, which a running plugin holds; changed only with it. */
+    private static final ConcurrentHashMap<String, Boolean> hideCache = new ConcurrentHashMap<>();
+    /** What the interface asked about and has no answer for yet; true once it stopped waiting. */
+    private static final HashMap<String, Boolean> asked = new HashMap<>();
+    private static final DispatchQueue hideQueue = new DispatchQueue("astraPluginHides", false);
+    /** How long the interface may wait for plugins within one second. */
+    private static final int WAIT_LIMIT = 100;
+    private static long waitStart;
+    private static long waited;
     private static final HashSet<String> hung = new HashSet<>();
     private static ArrayList<String> notices;
     private static volatile boolean anyHides;
@@ -543,8 +557,18 @@ public class AstraPlugins {
         }
         if ("plugins".startsWith(start)) {
             names.add(".plugins");
-            hints.add(AstraStrings.plugins());
+            hints.add(AstraStrings.pluginStoreCommandsHint());
         }
+    }
+
+    /** The plugin whose command it is, with the dot; null for none. */
+    static Info owner(String command) {
+        for (Command each : commands) {
+            if (command.length() == each.name.length() + 1 && command.endsWith(each.name)) {
+                return each.plugin;
+            }
+        }
+        return null;
     }
 
     public static boolean isCommand(CharSequence text) {
@@ -626,14 +650,71 @@ public class AstraPlugins {
         }
         String text = message.messageOwner.message == null ? "" : message.messageOwner.message;
         String key = message.getDialogId() + ":" + message.getId() + ":" + text.hashCode();
+        Boolean known = hideCache.get(key);
+        if (known != null) {
+            return known;
+        }
+        String object = "{text: " + AstraJS.quote(text) + ", id: " + message.getId() + ", chatId: " + AstraMessageDetails.botApiId(message.currentAccount, message.getDialogId())
+            + ", authorId: " + AstraMessageDetails.botApiId(message.currentAccount, message.getFromChatId()) + "}";
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            return hides(key, object);
+        }
+        synchronized (asked) {
+            if (asked.containsKey(key)) {
+                return false;
+            }
+            asked.put(key, false);
+        }
+        if (!hideQueue.isAlive()) {
+            hideQueue.start();
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        hideQueue.postRunnable(() -> {
+            boolean hide = false;
+            try {
+                hide = hides(key, object);
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+            boolean late;
+            synchronized (asked) {
+                late = Boolean.TRUE.equals(asked.remove(key));
+            }
+            latch.countDown();
+            if (hide && late) {
+                AndroidUtilities.cancelRunOnUIThread(hideLate);
+                AndroidUtilities.runOnUIThread(hideLate, 50);
+            }
+        });
+        long now = SystemClock.elapsedRealtime();
+        if (now - waitStart > 1000) {
+            waitStart = now;
+            waited = 0;
+        }
+        try {
+            latch.await(Math.max(0, WAIT_LIMIT - waited), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            FileLog.e(e);
+        }
+        waited += SystemClock.elapsedRealtime() - now;
+        synchronized (asked) {
+            if (asked.containsKey(key)) {
+                asked.put(key, true);
+            }
+        }
+        return Boolean.TRUE.equals(hideCache.get(key));
+    }
+
+    /** The interface showed a message before a slow plugin said to hide it. */
+    private static final Runnable hideLate = AstraMessageFilter::changed;
+
+    private static boolean hides(String key, String object) {
         synchronized (lock) {
             Boolean cached = hideCache.get(key);
             if (cached != null) {
                 return cached;
             }
             boolean hide = false;
-            String object = "{text: " + AstraJS.quote(text) + ", id: " + message.getId() + ", chatId: " + AstraMessageDetails.botApiId(message.currentAccount, message.getDialogId())
-                + ", authorId: " + AstraMessageDetails.botApiId(message.currentAccount, message.getFromChatId()) + "}";
             for (Loaded plugin : loaded) {
                 if (!plugin.hides) {
                     continue;

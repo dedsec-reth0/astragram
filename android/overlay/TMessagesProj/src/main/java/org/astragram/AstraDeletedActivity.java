@@ -35,13 +35,15 @@ import java.util.ArrayList;
 
 /** The deleted messages that were saved, of one chat or of all. */
 public class AstraDeletedActivity extends BaseFragment {
-    private static final int LIMIT = 500;
-    private final long dialogId;
+    private static final int PAGE_SIZE = 100;
+    final long dialogId;
     private final ArrayList<AstraDeleted.Entry> entries = new ArrayList<>();
     private RecyclerListView listView;
     private TextView emptyView;
     private String query = "";
     private int request;
+    private boolean loading;
+    private boolean ended;
 
     public AstraDeletedActivity(long dialogId) {
         this.dialogId = dialogId;
@@ -85,32 +87,57 @@ public class AstraDeletedActivity extends BaseFragment {
     }
 
     private String preview(AstraDeleted.Entry entry) {
-        TLRPC.Message message = entry.message(currentAccount);
+        String kind = kind(currentAccount, entry.message(currentAccount));
         String text = entry.text == null ? "" : entry.text;
+        return kind == null ? text : text.isEmpty() ? kind : kind + " · " + text;
+    }
+
+    /** What is attached to a message, null without an attachment. */
+    static String kind(int account, TLRPC.Message message) {
         if (message == null || message.media == null || message.media instanceof TLRPC.TL_messageMediaEmpty || message.media instanceof TLRPC.TL_messageMediaWebPage) {
-            return text;
+            return null;
         }
-        MessageObject object = new MessageObject(currentAccount, message, false, false);
-        String kind = object.isVoice() ? AstraStrings.t("Голосовое", "Voice message") : object.isRoundVideo() ? AstraStrings.t("Видеосообщение", "Video message")
+        MessageObject object = new MessageObject(account, message, false, false);
+        return object.isVoice() ? AstraStrings.t("Голосовое", "Voice message") : object.isRoundVideo() ? AstraStrings.t("Видеосообщение", "Video message")
             : object.isAnyKindOfSticker() ? AstraStrings.t("Стикер", "Sticker") : object.isMusic() ? AstraStrings.t("Музыка", "Music") : object.isGif() ? "GIF"
             : object.isVideo() ? AstraStrings.t("Видео", "Video") : object.isPhoto() ? AstraStrings.t("Фото", "Photo") : object.getDocument() != null ? AstraStrings.t("Файл", "File") + ": " + object.getDocumentName() : AstraStrings.t("Вложение", "Attachment");
-        return text.isEmpty() ? kind : kind + " · " + text;
     }
 
     private void reload() {
+        load(null);
+    }
+
+    private void load(AstraDeleted.Entry after) {
         int id = ++request;
-        AstraDeleted.loadDeleted(currentAccount, dialogId, query, LIMIT, result -> {
+        loading = true;
+        AstraDeleted.loadDeleted(currentAccount, dialogId, query, after, PAGE_SIZE, result -> {
             if (id != request || listView == null) {
                 return;
             }
-            entries.clear();
-            for (AstraDeleted.Entry entry : result) {
-                // Records of a hidden or locked chat stay behind its lock.
-                if (dialogId != 0 || !AstraScreens.isConcealed(currentAccount, entry.dialogId)) {
-                    entries.add(entry);
-                }
+            loading = false;
+            ended = result.size() < PAGE_SIZE;
+            int loaded = after == null ? 0 : entries.size();
+            if (after == null) {
+                entries.clear();
             }
-            listView.getAdapter().notifyDataSetChanged();
+            entries.addAll(result);
+            if (after == null) {
+                listView.getAdapter().notifyDataSetChanged();
+            } else {
+                listView.getAdapter().notifyItemRangeInserted(loaded, result.size());
+            }
+            emptyView.setVisibility(entries.isEmpty() ? View.VISIBLE : View.GONE);
+        });
+    }
+
+    private void remove(AstraDeleted.Entry entry) {
+        AstraDeleted.removeFromLog(currentAccount, entry.dialogId, entry.mid, () -> {
+            int index = entries.indexOf(entry);
+            if (index < 0 || listView == null) {
+                return;
+            }
+            entries.remove(index);
+            listView.getAdapter().notifyItemRemoved(index);
             emptyView.setVisibility(entries.isEmpty() ? View.VISIBLE : View.GONE);
         });
     }
@@ -135,9 +162,7 @@ public class AstraDeletedActivity extends BaseFragment {
         setHasOwnBackground(true);
         simpleActionBar.setBackButtonDrawable(new BackDrawable(false));
         simpleActionBar.setTitle(AstraStrings.deletedMessages());
-        if (dialogId != 0) {
-            simpleActionBar.setSubtitle(DialogObject.getName(currentAccount, dialogId));
-        }
+        simpleActionBar.setSubtitle(dialogId == 0 ? AstraStrings.allChats() : DialogObject.getName(currentAccount, dialogId));
         SimpleActionBarMenu menu = simpleActionBar.createMenu();
         ActionBarMenuItem search = menu.addItem(1, R.drawable.outline_header_search).setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
             @Override
@@ -167,7 +192,16 @@ public class AstraDeletedActivity extends BaseFragment {
         FrameLayout layout = new FrameLayout(context);
         layout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         listView = new RecyclerListView(context);
-        listView.setLayoutManager(new LinearLayoutManager(context));
+        LinearLayoutManager manager = new LinearLayoutManager(context);
+        listView.setLayoutManager(manager);
+        listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(RecyclerView view, int dx, int dy) {
+                if (!loading && !ended && !entries.isEmpty() && manager.findLastVisibleItemPosition() > entries.size() - 20) {
+                    load(entries.get(entries.size() - 1));
+                }
+            }
+        });
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setAdapter(new RecyclerListView.SelectionAdapter() {
@@ -193,7 +227,11 @@ public class AstraDeletedActivity extends BaseFragment {
                 return entries.size();
             }
         });
-        listView.setOnItemClickListener((view, position) -> open(entries.get(position)));
+        listView.setOnItemClickListener((view, position) -> {
+            if (position >= 0 && position < entries.size()) {
+                open(entries.get(position));
+            }
+        });
         layout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         emptyView = new TextView(context);
         emptyView.setText(AstraStrings.noDeletedMessages());
@@ -216,9 +254,8 @@ public class AstraDeletedActivity extends BaseFragment {
         TLRPC.Message message = entry.message(currentAccount);
         MessageObject object = message == null ? null : new MessageObject(currentAccount, message, false, false);
         if (object != null && AstraMedia.has(object)) {
-            AstraKeptMedia.restore(currentAccount, message);
             titles.add(AstraStrings.saveMedia());
-            actions.add(() -> AstraMessageMenu.saveMedia(this, object));
+            actions.add(() -> AstraKeptMedia.restore(currentAccount, message, () -> AstraMessageMenu.saveMedia(this, object)));
         }
         titles.add(AstraStrings.openInChat());
         actions.add(() -> {
@@ -236,7 +273,7 @@ public class AstraDeletedActivity extends BaseFragment {
             presentFragment(new ChatActivity(args));
         });
         titles.add(AstraStrings.removeFromHistory());
-        actions.add(() -> AstraDeleted.removeFromLog(currentAccount, entry.dialogId, entry.mid, this::reload));
+        actions.add(() -> remove(entry));
         showDialog(new AlertDialog.Builder(getParentActivity()).setItems(titles.toArray(new CharSequence[0]), (dialog, which) -> actions.get(which).run()).create());
     }
 }

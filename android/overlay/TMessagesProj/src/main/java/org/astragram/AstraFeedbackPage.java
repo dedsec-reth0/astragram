@@ -50,8 +50,23 @@ class AstraFeedbackPage extends AstraPage {
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3000)});
         field.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(14), AndroidUtilities.dp(20), AndroidUtilities.dp(14));
         field.setMinHeight(AndroidUtilities.dp(180));
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                updateSend();
+            }
+        });
         super.createView(context);
         simpleActionBar.createDoneButton(SEND, AstraStrings.t("Отправить", "Send"));
+        updateSend();
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -63,6 +78,25 @@ class AstraFeedbackPage extends AstraPage {
             }
         });
         return fragmentView;
+    }
+
+    private boolean canSend() {
+        return !sending && field.getText().toString().trim().length() >= 3;
+    }
+
+    private void updateSend() {
+        if (simpleActionBar != null && simpleActionBar.getDoneButton() != null) {
+            simpleActionBar.getDoneButton().setActive(canSend(), true);
+        }
+    }
+
+    @Override
+    public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        if (isOpen && !backward && field != null) {
+            field.requestFocus();
+            AndroidUtilities.showKeyboard(field);
+        }
     }
 
     private void kind(int id, String title, boolean value) {
@@ -83,6 +117,8 @@ class AstraFeedbackPage extends AstraPage {
             include = !include;
             update();
         });
+        footer(AstraStrings.t("Вместе с текстом уйдут версия AstraGram, модель телефона и версия Android — так ошибку легче найти. Переписка и номер телефона не отправляются. С аккаунтом разработчик сможет ответить вам в боте @",
+            "Along with the text go the AstraGram version, the phone model and the Android version, so the bug is easier to find. No chats and no phone number are sent. With your account the developer can reply to you in @") + AstraBot.username() + ".");
     }
 
     @Override
@@ -97,7 +133,7 @@ class AstraFeedbackPage extends AstraPage {
 
     private void send() {
         String text = field.getText().toString().trim();
-        if (sending || text.length() < 3) {
+        if (!canSend()) {
             return;
         }
         if (!AstraBot.isAvailable()) {
@@ -105,6 +141,7 @@ class AstraFeedbackPage extends AstraPage {
             return;
         }
         sending = true;
+        updateSend();
         JSONObject body = AstraBot.json("kind", idea ? "idea" : "bug", "text", text, "version", "AstraGram Android " + AstraVersion.NAME, "build", String.valueOf(AstraVersion.CODE),
             "os", "Android " + Build.VERSION.RELEASE, "device", Build.MANUFACTURER + " " + Build.MODEL);
         String token = "";
@@ -122,6 +159,7 @@ class AstraFeedbackPage extends AstraPage {
         }
         AstraBot.call("/api/feedback", token, body, false, (object, status) -> {
             sending = false;
+            updateSend();
             if (object != null) {
                 finishFragment();
                 AstraUI.toast(AstraStrings.t("Спасибо! Сообщение отправлено разработчику", "Thank you! The message reached the developer"));
@@ -140,7 +178,8 @@ class AstraFeedbackPage extends AstraPage {
             options[i] = sums[i] + " ⭐";
         }
         options[sums.length] = AstraStrings.t("Другая сумма", "Other Amount");
-        AstraUI.choose(fragment.getParentActivity(), AstraStrings.t("Поддержать AstraGram звёздами", "Support AstraGram with Stars"), options, -1, index -> {
+        AstraUI.choose(fragment.getParentActivity(), AstraStrings.t("Поддержать AstraGram звёздами", "Support AstraGram with Stars"), AstraStrings.t("AstraGram бесплатный и делается в свободное время. Поддержка звёздами Telegram помогает выпускать обновления. Спасибо!",
+            "AstraGram is free and made in spare time. Support in Telegram Stars helps ship updates. Thank you!"), options, null, -1, index -> {
             if (index < sums.length) {
                 donate(fragment, sums[index]);
                 return;

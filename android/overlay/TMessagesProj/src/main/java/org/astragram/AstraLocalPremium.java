@@ -12,6 +12,8 @@ import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.MessagesStorage;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
@@ -101,6 +103,58 @@ public class AstraLocalPremium {
         });
     }
 
+    /** The look from a file of the account's other device, in place of the one here. */
+    static void replaceLook(int account, JSONObject look, boolean isKept) {
+        if (!isKept || UserConfig.getInstance(account).isRealPremium()) {
+            return;
+        }
+        prefs().edit().remove(self(account) + "_look").remove(self(account) + "_statusGift").remove(self(account) + "_nameGift").apply();
+        restore(account, look == null ? new JSONObject() : look);
+    }
+
+    /** The look the account has on its other device, where none is set here. It had Local Premium on there. */
+    static void restore(int account, JSONObject look) {
+        if (look == null || get(account, "look") != null || UserConfig.getInstance(account).isRealPremium()) {
+            return;
+        }
+        JSONObject result = new JSONObject();
+        try {
+            for (java.util.Iterator<String> i = look.keys(); i.hasNext(); ) {
+                String key = i.next();
+                result.put(key, AstraBot.big(look, key));
+            }
+        } catch (Exception e) {
+            return;
+        }
+        prefs().edit().putString(self(account) + "_look", result.toString()).apply();
+        if (!AstraConfig.localPremium) {
+            AstraConfig.set("localPremium", true);
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.premiumStatusChangedGlobal);
+            NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.currentUserPremiumStatusChanged);
+        }
+    }
+
+    /** The gift worn as the emoji status, which only this device shows; null without one. */
+    static TLRPC.EmojiStatus giftStatus(int account) {
+        String saved = is(account) ? get(account, "statusGift") : null;
+        if (TextUtils.isEmpty(saved)) {
+            return null;
+        }
+        SerializedData data = data(saved);
+        TLRPC.EmojiStatus status = TLRPC.EmojiStatus.TLdeserialize(data, data.readInt32(false), false);
+        return DialogObject.getEmojiStatusUntil(status) > 0 && DialogObject.getEmojiStatusUntil(status) <= AstraOwn.now() ? null : status;
+    }
+
+    /** The gift's colour as the name's colour. */
+    static TLRPC.PeerColor giftColor(int account) {
+        String saved = is(account) ? get(account, "nameGift") : null;
+        if (TextUtils.isEmpty(saved)) {
+            return null;
+        }
+        SerializedData data = data(saved);
+        return TLRPC.PeerColor.TLdeserialize(data, data.readInt32(false), false);
+    }
+
     /** What the others' AstraGram gets of it; JSON's null takes it off there. */
     static Object shared(int account) {
         JSONObject look = look(account);
@@ -138,6 +192,13 @@ public class AstraLocalPremium {
             } else {
                 setLook(account, "status", null, "statusUntil", null);
             }
+            TLRPC.User me = UserConfig.getInstance(account).getCurrentUser();
+            TLRPC.EmojiStatus gift = null;
+            if (status instanceof TLRPC.TL_inputEmojiStatusCollectible && me != null && me.emoji_status instanceof TLRPC.TL_emojiStatusCollectible
+                && ((TLRPC.TL_emojiStatusCollectible) me.emoji_status).collectible_id == ((TLRPC.TL_inputEmojiStatusCollectible) status).collectible_id) {
+                gift = me.emoji_status;
+            }
+            put(account, "statusGift", gift);
             return new TLRPC.TL_boolTrue();
         }
         if (object instanceof TL_account.updateColor) {
@@ -145,9 +206,17 @@ public class AstraLocalPremium {
             boolean profile = request.for_profile;
             TLRPC.PeerColor color = request.color;
             boolean plain = color == null || color instanceof TLRPC.TL_peerColor;
+            if (!profile) {
+                TLRPC.User me = UserConfig.getInstance(account).getCurrentUser();
+                boolean gift = !plain && me != null && me.color instanceof TLRPC.TL_peerColorCollectible && me.color.collectible_id == color.collectible_id;
+                put(account, "nameGift", gift ? me.color : null);
+            }
             setLook(account, profile ? "profileColor" : "nameColor", color != null && plain && (color.flags & 1) != 0 ? color.color : null,
                 profile ? "profileBackgroundEmoji" : "backgroundEmoji", color != null && plain && (color.flags & 2) != 0 ? color.background_emoji_id : null);
             return new TLRPC.TL_boolTrue();
+        }
+        if (object instanceof TLRPC.TL_messages_toggleDialogFilterTags) {
+            return new TLRPC.TL_boolTrue(); // the folders' screen keeps the switch itself
         }
         if (object instanceof TL_account.updateBusinessWorkHours || object instanceof TL_account.updateBusinessLocation || object instanceof TL_account.updateBusinessIntro
             || object instanceof TL_account.updateBusinessGreetingMessage || object instanceof TL_account.updateBusinessAwayMessage) {
@@ -159,7 +228,8 @@ public class AstraLocalPremium {
             prefs().edit().putInt(self(account) + "_stealth", ConnectionsManager.getInstance(account).getCurrentTime() + (int) MessagesController.getInstance(account).config.stealthModeFuture.getSeconds()).apply();
             return updates(account);
         }
-        if (isStealth(account) && (object instanceof TL_stories.TL_stories_readStories || object instanceof TL_stories.TL_stories_incrementStoryViews)) {
+        if (object instanceof TL_stories.TL_stories_readStories && hidesView(account, ((TL_stories.TL_stories_readStories) object).peer)
+            || object instanceof TL_stories.TL_stories_incrementStoryViews && hidesView(account, ((TL_stories.TL_stories_incrementStoryViews) object).peer)) {
             return new TLRPC.TL_boolTrue();
         }
         TLObject boosts = AstraLocalBusiness.boosts(account, object);
@@ -170,14 +240,60 @@ public class AstraLocalPremium {
         if (business != null) {
             return business;
         }
-        if (object instanceof TLRPC.TL_messages_toggleTodoCompleted || object instanceof TLRPC.TL_messages_appendTodoList) {
-            return changeTodo(account, object);
+        if (object instanceof TLRPC.TL_messages_sendReaction && isSelf(account, ((TLRPC.TL_messages_sendReaction) object).peer)) {
+            return keepTags(account, (TLRPC.TL_messages_sendReaction) object);
+        }
+        if (object instanceof TLRPC.TL_messages_updateSavedReactionTag) {
+            return new TLRPC.TL_boolTrue(); // the app keeps the tags' names itself
+        }
+        if (object instanceof TLRPC.TL_messages_getSavedReactionTags && ((TLRPC.TL_messages_getSavedReactionTags) object).hash != 0) {
+            return new TLRPC.TL_messages_savedReactionsTagsNotModified(); // the server knows less than the app
+        }
+        if (object instanceof TLRPC.TL_messages_toggleTodoCompleted && AstraLocalContent.toggle(account, (TLRPC.TL_messages_toggleTodoCompleted) object)) {
+            return updates(account);
         }
         return null;
     }
 
     static boolean isStealth(int account) {
         return prefs().getInt(self(account) + "_stealth", 0) > ConnectionsManager.getInstance(account).getCurrentTime();
+    }
+
+    /**
+     * Whether a view of this author's stories is not reported. A view of a newer story reports the older ones too, so an
+     * author whose stories were seen in stealth gets no views for as long as a story can last.
+     */
+    private static boolean hidesView(int account, TLRPC.InputPeer peer) {
+        String author = String.valueOf(DialogObject.getPeerDialogId(peer));
+        String key = self(account) + "_stealthAuthors";
+        int now = ConnectionsManager.getInstance(account).getCurrentTime();
+        JSONObject authors;
+        try {
+            authors = new JSONObject(prefs().getString(key, "{}"));
+        } catch (Exception e) {
+            authors = new JSONObject();
+        }
+        if (!isStealth(account)) {
+            return authors.optInt(author) > now;
+        }
+        for (java.util.Iterator<String> i = authors.keys(); i.hasNext(); ) {
+            if (authors.optInt(i.next()) <= now) {
+                i.remove();
+            }
+        }
+        try {
+            authors.put(author, now + 2 * 24 * 60 * 60);
+        } catch (Exception ignore) {
+        }
+        prefs().edit().putString(key, authors.toString()).apply();
+        return true;
+    }
+
+    /** What the stealth mode's message says: a view already reported can not be taken back here. */
+    public static CharSequence stealthHint(int account) {
+        long minutes = MessagesController.getInstance(account).config.stealthModeFuture.getSeconds() / 60;
+        return AstraStrings.t("Авторы историй, которые вы посмотрите в следующие " + minutes + " мин., не увидят вас в списках просмотревших.",
+            "The creators of stories you will view in the next " + minutes + " minutes won’t see you in viewers’ lists.");
     }
 
     /** Whether the request is answered here, sent as another one or changed for the server. */
@@ -187,36 +303,17 @@ public class AstraLocalPremium {
         }
         TLObject answer = answer(account, object);
         if (answer != null) {
-            return AstraGhost.answer(onComplete, onCompleteTimestamp, answer, null);
+            boolean refused = answer instanceof TLRPC.TL_error;
+            return AstraGhost.answer(onComplete, onCompleteTimestamp, refused ? null : answer, refused ? (TLRPC.TL_error) answer : null);
+        }
+        if (object instanceof TLRPC.TL_messages_search && !((TLRPC.TL_messages_search) object).saved_reaction.isEmpty() && isSelf(account, ((TLRPC.TL_messages_search) object).peer)) {
+            searchTag(account, (TLRPC.TL_messages_search) object, onComplete, onCompleteTimestamp);
+            return true;
         }
         if (object instanceof TLRPC.TL_messages_sendReaction) {
             keepReactions(account, (TLRPC.TL_messages_sendReaction) object);
-        } else if (object instanceof TLRPC.TL_messages_sendMessage) {
-            TLRPC.TL_messages_sendMessage request = (TLRPC.TL_messages_sendMessage) object;
-            if (takesPremium(account, request.effect)) {
-                request.effect = 0;
-                request.flags &= ~262144;
-            }
-        } else if (object instanceof TLRPC.TL_messages_sendMedia) {
-            TLRPC.TL_messages_sendMedia request = (TLRPC.TL_messages_sendMedia) object;
-            if (takesPremium(account, request.effect)) {
-                request.effect = 0;
-                request.flags &= ~262144;
-            }
-            if (request.media instanceof TLRPC.TL_inputMediaTodo && DialogObject.getPeerDialogId(request.peer) != self(account)) {
-                sendTodoAsText(account, request, ((TLRPC.TL_inputMediaTodo) request.media).todo, onComplete, onCompleteTimestamp);
-                return true;
-            }
         }
-        return false;
-    }
-
-    private static boolean takesPremium(int account, long effect) {
-        if (effect == 0) {
-            return false;
-        }
-        TLRPC.TL_availableEffect each = MessagesController.getInstance(account).getEffect(effect);
-        return each != null && each.premium_required;
+        return AstraLocalBusiness.intercept(account, object, onComplete, onCompleteTimestamp) || AstraLocalContent.intercept(account, object, onComplete, onCompleteTimestamp);
     }
 
     /** Changes the server's answer before the app sees it. */
@@ -224,176 +321,37 @@ public class AstraLocalPremium {
         if (response == null || !is(account)) {
             return;
         }
-        if (request instanceof TLRPC.TL_messages_sendMessage) {
-            TLRPC.TL_messages_sendMessage sent = (TLRPC.TL_messages_sendMessage) request;
-            TLRPC.TL_messageMediaToDo todo = todos.remove(sent.random_id);
-            if (todo != null || hasEmoji(sent.entities)) {
-                keepContent(account, sent.random_id, sent.message, todo == null ? sent.entities : null, todo, response);
-            }
-        } else if (request instanceof TLRPC.TL_messages_sendMedia) {
-            TLRPC.TL_messages_sendMedia sent = (TLRPC.TL_messages_sendMedia) request;
-            if (hasEmoji(sent.entities)) {
-                keepContent(account, sent.random_id, sent.message, sent.entities, null, response);
-            }
-        } else if (request instanceof TLRPC.TL_messages_editMessage) {
-            TLRPC.TL_messages_editMessage sent = (TLRPC.TL_messages_editMessage) request;
-            String key = key(account, sent.peer, sent.id);
-            if (hasEmoji(sent.entities)) {
-                keep(key, sent.message, sent.entities, null);
-            } else if (sent.message != null) {
-                prefs().edit().remove(key).apply();
-            }
-        } else if (request instanceof TLRPC.TL_users_getFullUser && response instanceof TLRPC.TL_users_userFull && ((TLRPC.TL_users_userFull) response).full_user.id == self(account)) {
+        AstraLocalContent.received(account, request, response);
+        if (request instanceof TLRPC.TL_users_getFullUser && response instanceof TLRPC.TL_users_userFull && ((TLRPC.TL_users_userFull) response).full_user.id == self(account)) {
             showBusiness(account, ((TLRPC.TL_users_userFull) response).full_user);
         } else {
             AstraLocalBusiness.received(account, request, response);
         }
     }
 
-    // Custom emoji and checklists.
-
-    private static final ConcurrentHashMap<Long, TLRPC.TL_messageMediaToDo> todos = new ConcurrentHashMap<>();
-
-    private static boolean hasEmoji(ArrayList<TLRPC.MessageEntity> entities) {
-        for (TLRPC.MessageEntity each : entities) {
-            if (each instanceof TLRPC.TL_messageEntityCustomEmoji) {
-                return true;
-            }
+    /** An answer in place of the server's error; null: the error stays. */
+    static TLObject refused(int account, TLObject request, TLRPC.TL_error error) {
+        if (!is(account)) {
+            return null;
         }
-        return false;
+        if (request instanceof TLRPC.TL_messages_getSavedReactionTags) {
+            return new TLRPC.TL_messages_savedReactionsTagsNotModified();
+        }
+        TLObject kept = AstraLocalBusiness.refused(account, request);
+        return kept != null ? kept : AstraLocalContent.refused(account, request, error);
     }
 
-    private static void sendTodoAsText(int account, TLRPC.TL_messages_sendMedia media, TLRPC.TodoList todo, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
-        TLRPC.TL_messages_sendMessage request = new TLRPC.TL_messages_sendMessage();
-        StringBuilder text = new StringBuilder(todo.title == null ? "" : todo.title.text);
-        for (TLRPC.TodoItem item : todo.list) {
-            text.append("\n• ").append(item.title.text);
-        }
-        request.message = text.toString();
-        request.no_webpage = true;
-        request.peer = media.peer;
-        request.silent = media.silent;
-        request.background = media.background;
-        request.clear_draft = media.clear_draft;
-        request.noforwards = media.noforwards;
-        request.random_id = media.random_id;
-        request.reply_to = media.reply_to;
-        request.schedule_date = media.schedule_date;
-        request.send_as = media.send_as;
-        request.allow_paid_stars = media.allow_paid_stars;
-        request.flags = (media.reply_to != null ? 1 : 0) | (media.schedule_date != 0 ? 1024 : 0) | (media.send_as != null ? 8192 : 0) | (media.allow_paid_stars != 0 ? media.flags & 2097152 : 0);
-        TLRPC.TL_messageMediaToDo kept = new TLRPC.TL_messageMediaToDo();
-        kept.todo = todo;
-        todos.put(media.random_id, kept);
-        ConnectionsManager.getInstance(account).sendRequest(request, onComplete, onCompleteTimestamp, null, null, ConnectionsManager.RequestFlagInvokeAfter, ConnectionsManager.DEFAULT_DATACENTER_ID, ConnectionsManager.ConnectionTypeGeneric, true);
-    }
-
-    static String key(int account, TLRPC.InputPeer peer, int id) {
-        long channel = peer == null ? 0 : peer.channel_id;
-        return self(account) + "_m" + channel + "_" + id;
-    }
-
-    private static String key(int account, TLRPC.Message message) {
-        return self(account) + "_m" + (message.peer_id == null ? 0 : message.peer_id.channel_id) + "_" + message.id;
-    }
-
-    private static void keep(String key, String text, ArrayList<TLRPC.MessageEntity> entities, TLRPC.TL_messageMediaToDo todo) {
-        TLRPC.TL_textWithEntities kept = new TLRPC.TL_textWithEntities();
-        kept.text = text == null ? "" : text;
-        if (entities != null) {
-            kept.entities = entities;
-        }
-        prefs().edit().putString(key, bytes(kept) + (todo == null ? "" : " " + bytes(todo))).apply();
-    }
-
-    private static void keepContent(int account, long random, String text, ArrayList<TLRPC.MessageEntity> entities, TLRPC.TL_messageMediaToDo todo, TLObject response) {
-        if (response instanceof TLRPC.TL_updateShortSentMessage) {
-            TLRPC.TL_updateShortSentMessage sent = (TLRPC.TL_updateShortSentMessage) response;
-            keep(self(account) + "_m0_" + sent.id, text, entities, todo);
-            if (todo != null) {
-                sent.media = todo;
-                sent.flags |= 512;
-            } else {
-                sent.entities = entities;
-                sent.flags |= 128;
-            }
-            return;
-        }
-        if (!(response instanceof TLRPC.Updates)) {
-            return;
-        }
-        ArrayList<TLRPC.Update> list = ((TLRPC.Updates) response).updates;
-        int id = 0;
-        for (TLRPC.Update each : list) {
-            if (each instanceof TL_update.TL_updateMessageID && ((TL_update.TL_updateMessageID) each).random_id == random) {
-                id = ((TL_update.TL_updateMessageID) each).id;
-            }
-        }
-        for (TLRPC.Update each : list) {
-            TLRPC.Message message = each instanceof TL_update.TL_updateNewMessage ? ((TL_update.TL_updateNewMessage) each).message
-                : each instanceof TL_update.TL_updateNewChannelMessage ? ((TL_update.TL_updateNewChannelMessage) each).message : null;
-            if (message != null && message.id == id) {
-                keep(key(account, message), text, entities, todo);
-                restore(account, message);
-            }
-        }
-    }
+    // Messages.
 
     /** Puts what the message was sent as over the server's copy, as long as its text is the one sent. */
     public static void restore(int account, TLRPC.Message message) {
         if (message == null || message.id <= 0 || !is(account)) {
             return;
         }
-        if (message.out && message.peer_id != null) {
-            String kept = prefs().getString(key(account, message), null);
-            if (kept != null) {
-                try {
-                    String[] parts = kept.split(" ");
-                    SerializedData data = data(parts[0]);
-                    TLRPC.TL_textWithEntities text = TLRPC.TL_textWithEntities.TLdeserialize(data, data.readInt32(true), true);
-                    if (parts.length > 1) {
-                        if (text.text.equals(message.message) || message.media instanceof TLRPC.TL_messageMediaToDo) {
-                            SerializedData todo = data(parts[1]);
-                            message.media = TLRPC.MessageMedia.TLdeserialize(todo, todo.readInt32(true), true);
-                            message.flags |= 512;
-                        }
-                    } else if (text.text.equals(message.message)) {
-                        message.entities = text.entities;
-                        message.flags |= 128;
-                    }
-                } catch (Throwable e) {
-                    FileLog.e(e);
-                }
-            }
-        }
-        if (message.reactions != null || prefs().contains(reactionsKey(account, message))) {
+        AstraLocalContent.restore(account, message);
+        if (message.reactions != null || AstraLocalStore.contains(reactionsKey(account, message))) {
             message.reactions = withReactions(account, message, message.reactions);
         }
-    }
-
-    private static TLObject changeTodo(int account, TLObject object) {
-        boolean toggles = object instanceof TLRPC.TL_messages_toggleTodoCompleted;
-        String key = toggles ? key(account, ((TLRPC.TL_messages_toggleTodoCompleted) object).peer, ((TLRPC.TL_messages_toggleTodoCompleted) object).msg_id)
-            : key(account, ((TLRPC.TL_messages_appendTodoList) object).peer, ((TLRPC.TL_messages_appendTodoList) object).msg_id);
-        String kept = prefs().getString(key, null);
-        if (kept == null || !kept.contains(" ")) {
-            return null;
-        }
-        String[] parts = kept.split(" ");
-        SerializedData data = data(parts[1]);
-        TLRPC.TL_messageMediaToDo todo = (TLRPC.TL_messageMediaToDo) TLRPC.MessageMedia.TLdeserialize(data, data.readInt32(true), true);
-        if (toggles) {
-            for (int id : ((TLRPC.TL_messages_toggleTodoCompleted) object).completed) {
-                MessageObject.toggleTodo(account, self(account), todo, id, true, ConnectionsManager.getInstance(account).getCurrentTime());
-            }
-            for (int id : ((TLRPC.TL_messages_toggleTodoCompleted) object).incompleted) {
-                MessageObject.toggleTodo(account, self(account), todo, id, false, ConnectionsManager.getInstance(account).getCurrentTime());
-            }
-        } else {
-            todo.todo.list.addAll(((TLRPC.TL_messages_appendTodoList) object).list);
-        }
-        prefs().edit().putString(key, parts[0] + " " + bytes(todo)).apply();
-        return updates(account);
     }
 
     // Reactions.
@@ -422,10 +380,10 @@ public class AstraLocalPremium {
             }
         }
         if (kept.isEmpty()) {
-            prefs().edit().remove(key).apply();
+            AstraLocalStore.put(key, null);
             return;
         }
-        prefs().edit().putString(key, TextUtils.join(" ", kept)).apply();
+        AstraLocalStore.put(key, TextUtils.join(" ", kept));
         request.reaction = new ArrayList<>();
         if (ordinary != null) {
             request.reaction.add(ordinary);
@@ -434,25 +392,115 @@ public class AstraLocalPremium {
         }
     }
 
+    private static TLRPC.Reaction reaction(String text) {
+        if (text.matches("-?\\d{5,}")) {
+            TLRPC.TL_reactionCustomEmoji custom = new TLRPC.TL_reactionCustomEmoji();
+            custom.document_id = Long.parseLong(text);
+            return custom;
+        }
+        TLRPC.TL_reactionEmoji emoji = new TLRPC.TL_reactionEmoji();
+        emoji.emoticon = text;
+        return emoji;
+    }
+
+    // Tags of Saved Messages: the server takes none, so all of a message's tags are kept here.
+
+    private static boolean isSelf(int account, TLRPC.InputPeer peer) {
+        return peer instanceof TLRPC.TL_inputPeerSelf || peer != null && peer.user_id != 0 && peer.user_id == self(account);
+    }
+
+    private static TLObject keepTags(int account, TLRPC.TL_messages_sendReaction request) {
+        String key = self(account) + "_r0_" + request.msg_id;
+        ArrayList<String> tags = new ArrayList<>();
+        for (TLRPC.Reaction each : request.reaction) {
+            if (!text(each).isEmpty()) {
+                tags.add(text(each));
+            }
+        }
+        if (tags.isEmpty()) {
+            if (!AstraLocalStore.contains(key)) {
+                return null;
+            }
+            AstraLocalStore.put(key, null);
+            // The server may have a tag from when the account had real Premium.
+            TLRPC.TL_messages_sendReaction clear = new TLRPC.TL_messages_sendReaction();
+            clear.peer = request.peer;
+            clear.msg_id = request.msg_id;
+            ConnectionsManager.getInstance(account).sendRequest(clear, (response, error) -> {
+            });
+        } else {
+            AstraLocalStore.put(key, TextUtils.join(" ", tags));
+        }
+        TL_update.TL_updateMessageReactions update = new TL_update.TL_updateMessageReactions();
+        update.peer = new TLRPC.TL_peerUser();
+        update.peer.user_id = self(account);
+        update.msg_id = request.msg_id;
+        update.reactions = tags(TextUtils.join(" ", tags), null);
+        TLRPC.TL_updates updates = updates(account);
+        updates.updates.add(update);
+        return updates;
+    }
+
+    private static TLRPC.TL_messageReactions tags(String kept, TLRPC.TL_messageReactions shown) {
+        TLRPC.TL_messageReactions result = new TLRPC.TL_messageReactions();
+        result.reactions_as_tags = true;
+        for (String each : kept.split(" ")) {
+            if (each.isEmpty()) {
+                continue;
+            }
+            TLRPC.TL_reactionCount count = new TLRPC.TL_reactionCount();
+            count.reaction = reaction(each);
+            count.chosen = true;
+            count.chosen_order = result.results.size();
+            count.flags |= 1;
+            count.count = 1;
+            if (shown != null) {
+                for (TLRPC.ReactionCount old : shown.results) {
+                    if (ReactionsLayoutInBubble.equalsTLReaction(old.reaction, count.reaction)) {
+                        count.lastDrawnPosition = old.lastDrawnPosition;
+                    }
+                }
+            }
+            result.results.add(count);
+        }
+        return result;
+    }
+
+    private static void searchTag(int account, TLRPC.TL_messages_search request, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
+        long topic = request.saved_peer_id == null ? 0 : isSelf(account, request.saved_peer_id) ? self(account) : DialogObject.getPeerDialogId(request.saved_peer_id);
+        MessagesStorage.getInstance(account).searchSavedByTag(request.saved_reaction.get(0), topic, request.q, 1000, 0, (messages, users, chats, emoji) -> {
+            TLRPC.TL_messages_messagesSlice result = new TLRPC.TL_messages_messagesSlice();
+            result.count = messages.size();
+            result.users = users;
+            result.chats = chats;
+            for (MessageObject each : messages) {
+                if ((request.offset_id == 0 || each.getId() < request.offset_id) && result.messages.size() < request.limit) {
+                    result.messages.add(each.messageOwner);
+                }
+            }
+            AstraGhost.answer(onComplete, onCompleteTimestamp, result, null);
+        }, false);
+    }
+
     public static TLRPC.TL_messageReactions withReactions(int account, TLRPC.Message message, TLRPC.TL_messageReactions reactions) {
-        String kept = message == null || !is(account) ? null : prefs().getString(reactionsKey(account, message), null);
+        String kept = message == null || !is(account) ? null : AstraLocalStore.get(reactionsKey(account, message));
         if (kept == null) {
             return reactions;
+        }
+        if (MessageObject.getDialogId(message) == self(account)) {
+            message.flags |= 1048576;
+            return tags(kept, reactions);
         }
         if (reactions == null) {
             reactions = new TLRPC.TL_messageReactions();
             reactions.can_see_list = message.dialog_id > 0;
             message.flags |= 1048576;
         }
+        if (reactions.astraServer == null) {
+            reactions = AstraOwnReactions.local(reactions);
+        }
         for (String each : kept.split(" ")) {
-            TLRPC.Reaction reaction;
-            if (each.matches("-?\\d{5,}")) {
-                reaction = new TLRPC.TL_reactionCustomEmoji();
-                ((TLRPC.TL_reactionCustomEmoji) reaction).document_id = Long.parseLong(each);
-            } else {
-                reaction = new TLRPC.TL_reactionEmoji();
-                ((TLRPC.TL_reactionEmoji) reaction).emoticon = each;
-            }
+            TLRPC.Reaction reaction = reaction(each);
             TLRPC.ReactionCount found = null;
             int order = 0;
             for (TLRPC.ReactionCount count : reactions.results) {

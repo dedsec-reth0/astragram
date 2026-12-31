@@ -138,6 +138,7 @@ public class AstraStarsController extends StarsController {
             case "reduced": return AstraStrings.t("Баланс уменьшен", "Balance Lowered");
             case "bought": return AstraStrings.t("Покупка подарка", "Gift Purchase");
             case "given": return AstraStrings.t("Подарок человеку", "Gift to a Person");
+            case "reaction": return AstraStrings.t("Платная реакция", "Paid Reaction");
             case "converted": return AstraStrings.t("Обмен подарка", "Gift Exchange");
             case "returned": return AstraStrings.t("Возврат за подарок", "Gift Refund");
             default: return AstraStrings.giftNumber();

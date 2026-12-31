@@ -5,6 +5,7 @@ import android.text.TextUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -30,7 +31,9 @@ public class AstraGiftMessages {
     /** As long as a comment of a transfer gets. */
     public static final int MAX_COMMENT = 120;
     private static final HashSet<String> asked = new HashSet<>();
-    private static boolean checking;
+    /** Per account. 1: the question is about to go, 2: it went, less than 15 seconds ago. */
+    private static final int[] checking = new int[UserConfig.MAX_ACCOUNT_COUNT];
+    private static final boolean[] missed = new boolean[UserConfig.MAX_ACCOUNT_COUNT];
 
     private static String hidden(long value) {
         StringBuilder result = new StringBuilder();
@@ -139,7 +142,11 @@ public class AstraGiftMessages {
                 ask(account, message);
                 return null;
             }
-            return AstraGiftCatalog.gift(account, card.gift) == null ? null : card;
+            if (AstraGiftCatalog.gift(account, card.gift) == null) {
+                ask(account, message);
+                return null;
+            }
+            return card;
         }
         card.gram = gram[1];
         String comment = commentOf(message.message);
@@ -150,7 +157,7 @@ public class AstraGiftMessages {
                 ask(account, message);
                 return null;
             }
-            card.gram = transfer.optLong("amount");
+            card.gram = AstraBot.big(transfer, "amount");
         }
         return card.gram > 0 && MessageObject.getDialogId(message) != own ? card : null;
     }
@@ -185,13 +192,36 @@ public class AstraGiftMessages {
                 return;
             }
             waiting.add(new Waiting(account, message));
-            if (checking) {
-                return;
-            }
-            checking = true;
-            AndroidUtilities.runOnUIThread(() -> AstraGifts.request(account, new JSONObject(), new long[0], (object, status) -> {}), 1000);
-            AndroidUtilities.runOnUIThread(() -> checking = false, 15000);
+            missed[account] |= checking[account] == 2;
+            check(account);
         });
+    }
+
+    private static void check(int account) {
+        if (checking[account] != 0) {
+            return;
+        }
+        checking[account] = 1;
+        AndroidUtilities.runOnUIThread(() -> {
+            checking[account] = 2;
+            AstraGifts.request(account, new JSONObject(), new long[0], (object, status) -> {});
+        }, 1000);
+        AndroidUtilities.runOnUIThread(() -> {
+            checking[account] = 0;
+            if (missed[account]) {
+                missed[account] = false;
+                check(account);
+            }
+        }, 15000);
+    }
+
+    static boolean isWaiting(int account) {
+        for (int i = 0; i < waiting.size(); i++) {
+            if (waiting.get(i).account == account) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static class Waiting {
@@ -248,8 +278,13 @@ public class AstraGiftMessages {
         if (!(message instanceof TLRPC.TL_message) || message.action != null && !isCard(message)) {
             return;
         }
-        Card card = message.quick_reply_shortcut_id != 0 ? null : card(account, message);
-        message.action = card == null ? null : card.gift != 0 ? giftAction(account, card) : gramAction(card);
+        try {
+            Card card = message.quick_reply_shortcut_id != 0 ? null : card(account, message);
+            message.action = card == null ? null : card.gift != 0 ? giftAction(account, card) : gramAction(card);
+        } catch (Throwable e) { // the message shows as the text it is
+            FileLog.e(e);
+            message.action = null;
+        }
     }
 
     private static TLRPC.MessageAction gramAction(Card card) {

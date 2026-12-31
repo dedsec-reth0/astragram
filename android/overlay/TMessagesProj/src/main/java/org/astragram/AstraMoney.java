@@ -113,7 +113,7 @@ public class AstraMoney {
         AstraGiftSheet.connected(from, () -> {
             callback.run(1);
             AstraGifts.change(account, AstraBot.json("gramTo", user.id), new long[0], (result, answer) -> {
-                if (answer != null && answer.optBoolean("gramReaches")) {
+                if (answer == null || answer.optBoolean("gramReaches", true)) { // only a clear "no" is warned about
                     transfer(from, user, amount, comment, callback);
                     return;
                 }
@@ -157,6 +157,178 @@ public class AstraMoney {
             }
             callback.run(2);
         });
+    }
+
+    /** Three taps on the own name open the own values; each tap still does what it did. */
+    public static class TripleTap {
+        private long last;
+        private int count;
+
+        public boolean onTap(BaseFragment from, View view) {
+            long now = android.os.SystemClock.uptimeMillis();
+            count = now - last <= android.view.ViewConfiguration.getDoubleTapTimeout() + 50 ? count + 1 : 1;
+            last = now;
+            if (count < 3) {
+                return false;
+            }
+            count = 0;
+            try {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            } catch (Exception ignore) {
+            }
+            from.presentFragment(new Own());
+            return true;
+        }
+    }
+
+    // The own values a profile shows in Telegram's rows. Their editors open from there and from the page of own values.
+
+    private static void store(BaseFragment from, Object... pairs) {
+        AstraOwn.set(from.getCurrentAccount(), pairs);
+        AstraGifts.sendProfile(from.getCurrentAccount());
+    }
+
+    private static void edit(BaseFragment from, String title, String hint, String value, int length, AstraUI.TextCallback callback) {
+        AstraUI.input(from.getParentActivity(), title, hint, "", value, InputType.TYPE_CLASS_TEXT, length, text -> callback.run(text.trim()));
+    }
+
+    public static void editPhone(BaseFragment from) {
+        edit(from, AstraStrings.ownProfilePhone(), AstraStrings.ownProfileLocalHint(), AstraOwn.values(from.getCurrentAccount()).optString("phone"), 32, text -> {
+            if (text.isEmpty()) {
+                store(from, "phone", null, "phonePrice", null);
+            } else {
+                store(from, "phone", text);
+            }
+        });
+    }
+
+    public static void editNames(BaseFragment from) {
+        int account = from.getCurrentAccount();
+        edit(from, AstraStrings.ownProfileUsernames(), AstraStrings.ownProfileUsernamesHint(), joinNames(AstraOwn.values(account)), 200, text -> {
+            if (text.isEmpty()) {
+                store(from, "usernames", null, "freeUsernames", null);
+                return;
+            }
+            JSONArray list = AstraOwn.parseUsernames(text);
+            if (list == null) {
+                AstraUI.toast(from, AstraStrings.ownProfileBadValue());
+                return;
+            }
+            AstraOwn.set(account, "usernames", list, "freeUsernames", null);
+            AstraOwn.checkUsernames(account, list, () -> {
+                JSONArray free = AstraOwn.values(account).optJSONArray("freeUsernames");
+                ArrayList<String> taken = new ArrayList<>();
+                for (int i = 0; i < list.length(); i++) {
+                    if (free == null || !free.toString().contains("\"" + list.optString(i) + "\"")) {
+                        taken.add("@" + list.optString(i));
+                    }
+                }
+                if (!taken.isEmpty()) {
+                    String joined = android.text.TextUtils.join(", ", taken);
+                    AstraUI.toast(from, AstraStrings.t("Видно только вам, потому что имя занято или его не удалось проверить: " + joined, "Visible only to you, as the name is taken or could not be checked: " + joined));
+                }
+            });
+        });
+    }
+
+    public static void editChannel(BaseFragment from) {
+        edit(from, AstraStrings.ownProfileChannel(), AstraStrings.ownProfileChannelHint(), AstraOwn.values(from.getCurrentAccount()).optString("channelName"), 100, text -> {
+            if (text.isEmpty()) {
+                removeChannel(from);
+                return;
+            }
+            String name = text.replaceAll("^(https?://)?t\\.me/", "").replace("@", "").replaceAll("[/?].*$", "");
+            from.getMessagesController().getUserNameResolver().resolve(name, id -> AndroidUtilities.runOnUIThread(() -> {
+                TLRPC.Chat chat = id == null || id >= 0 ? null : from.getMessagesController().getChat(-id);
+                if (chat == null || !ChatObject.isChannelAndNotMegaGroup(chat)) {
+                    AstraUI.toast(from, AstraStrings.ownProfileChannelNotFound());
+                } else {
+                    store(from, "channelId", chat.id, "channelName", "@" + name);
+                }
+            }));
+        });
+    }
+
+    public static void removeChannel(BaseFragment from) {
+        store(from, "channelId", null, "channelName", null);
+    }
+
+    private static String joinNames(JSONObject values) {
+        JSONArray list = values.optJSONArray("usernames");
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; list != null && i < list.length(); i++) {
+            result.append(i == 0 ? "@" : " @").append(list.optString(i));
+        }
+        return result.toString();
+    }
+
+    public static boolean hasPhone(int account, TLRPC.User user) {
+        return user != null && user.self && !AstraOwn.values(account).optString("phone").isEmpty();
+    }
+
+    /** The own number, null when the row has Telegram's. */
+    public static String phone(int account, TLRPC.User user) {
+        return user != null && user.self && AstraOwn.coversPhone(account) ? AstraOwn.phoneRow(account, user) + (hasPhone(account, user) ? AstraOwn.mark(account, user.id) : "") : null;
+    }
+
+    public static boolean isAnonymous(int account) {
+        return AstraOwn.values(account).optString("phone").replaceAll("[^0-9]", "").startsWith("888");
+    }
+
+    /** What the menu of the number copies: nothing of a hidden one. */
+    public static String copiedPhone(int account, String real) {
+        String own = AstraOwn.values(account).optString("phone");
+        return !own.isEmpty() ? own : AstraConfig.hideOwnPhone ? null : real;
+    }
+
+    public static void openPhone(BaseFragment from) {
+        openCard(from, AstraOwn.user(from.getCurrentAccount()), true, AstraOwn.values(from.getCurrentAccount()).optString("phone"), true);
+    }
+
+    /** One of the own usernames among Telegram's. */
+    public static class Name extends TLRPC.TL_username {
+        public final String mark;
+
+        Name(String name, String mark) {
+            username = name;
+            active = true;
+            this.mark = mark;
+        }
+    }
+
+    public static boolean hasNames(int account, TLRPC.User user) {
+        return user != null && user.self && AstraOwn.has(account, "usernames");
+    }
+
+    public static String copiedName(int account) {
+        JSONArray names = AstraOwn.values(account).optJSONArray("usernames");
+        return names == null || names.length() == 0 ? null : "@" + names.optString(0);
+    }
+
+    public static void addNames(int account, TLRPC.User user, ArrayList<TLRPC.TL_username> to) {
+        JSONArray names = hasNames(account, user) ? AstraOwn.values(account).optJSONArray("usernames") : null;
+        for (int i = 0; names != null && i < names.length(); i++) {
+            to.add(new Name(names.optString(i), AstraOwn.mark(account, user.id)));
+        }
+    }
+
+    public static String nameMark(TLRPC.TL_username name) {
+        return name instanceof Name ? ((Name) name).mark : "";
+    }
+
+    public static android.text.style.ClickableSpan nameSpan(BaseFragment from, String name) {
+        return new android.text.style.ClickableSpan() {
+            @Override
+            public void onClick(View view) {
+                openCard(from, AstraOwn.user(from.getCurrentAccount()), false, name, true);
+            }
+
+            @Override
+            public void updateDrawState(android.text.TextPaint paint) {
+                paint.setUnderlineText(false);
+                paint.setColor(paint.linkColor);
+            }
+        };
     }
 
     /** The values a person sets for themselves. */
@@ -220,7 +392,7 @@ public class AstraMoney {
                     if (value == null && !text.isEmpty()) {
                         bad();
                     } else {
-                        set("nanograms", value);
+                        set("nanograms", value, "withdrawnNanograms", value == null ? null : values.opt("withdrawnNanograms"));
                     }
                 }));
             button(AstraStrings.ownProfileWallet(), values.has("wallet") ? AstraOwn.grams(values.optLong("wallet")) + (values.optBoolean("isWalletPrivate") ? " 🔒" : "") : "", () ->
@@ -236,7 +408,7 @@ public class AstraMoney {
             header(AstraStrings.ownProfileProfileHeader());
             check(AstraStrings.ownProfileCheck(), values.optBoolean("isChecked"), () -> {
                 boolean on = !values.optBoolean("isChecked");
-                set("isChecked", on ? true : null);
+                set("isChecked", on ? true : null, "checkStyle", null);
                 if (on) {
                     AstraUI.toast(this, AstraStrings.ownProfileCheckAdded());
                 }
@@ -244,11 +416,7 @@ public class AstraMoney {
             if (values.optBoolean("isChecked")) {
                 int style = AstraOwn.style(values.optString("checkStyle"));
                 button(AstraStrings.ownProfileCheckStyle(), AstraOwn.styleName(style), () -> {
-                    String[] names = new String[AstraOwn.CHECK_STYLES.length];
-                    for (int i = 0; i < names.length; i++) {
-                        names[i] = AstraOwn.CHECK_SYMBOLS[i] + "  " + AstraOwn.styleName(i);
-                    }
-                    AstraUI.choose(getParentActivity(), AstraStrings.ownProfileCheckStyle(), names, style, index -> set("checkStyle", index == 0 ? null : AstraOwn.CHECK_STYLES[index]));
+                    pickStyle(this);
                 });
             }
             button(AstraStrings.ownProfileRating(), text(values, "rating"), () -> ask(AstraStrings.ownProfileRating(), AstraStrings.ownProfileRatingHint(), values.optString("rating"), number, 3, text -> {
@@ -266,40 +434,16 @@ public class AstraMoney {
                     Long next = parts.length == 2 ? AstraOwn.parse(parts[1], 1, AstraOwn.MAX_STARS) : null;
                     if (text.isEmpty()) {
                         set("ratingPoints", null, "ratingNext", null);
-                    } else if (points == null || next == null || points > next) {
+                    } else if (points == null || next == null || points >= next) {
                         bad();
                     } else {
                         set("ratingPoints", points, "ratingNext", next);
                     }
                 }));
-            button(AstraStrings.ownProfilePhone(), values.optString("phone"), () -> ask(AstraStrings.ownProfilePhone(), AstraStrings.ownProfileLocalHint(), values.optString("phone"), plain, 32, text -> set("phone", text.isEmpty() ? null : text)));
-            button(AstraStrings.ownProfileUsernames(), names(values), () -> ask(AstraStrings.ownProfileUsernames(), AstraStrings.ownProfileUsernamesHint(), names(values), plain, 200, text -> {
-                if (text.isEmpty()) {
-                    set("usernames", null, "freeUsernames", null);
-                    return;
-                }
-                JSONArray list = AstraOwn.parseUsernames(text);
-                if (list == null) {
-                    bad();
-                    return;
-                }
-                AstraOwn.set(currentAccount, "usernames", list, "freeUsernames", null);
-                AstraOwn.checkUsernames(currentAccount, list, () -> {
-                    JSONArray free = AstraOwn.values(currentAccount).optJSONArray("freeUsernames");
-                    ArrayList<String> taken = new ArrayList<>();
-                    for (int i = 0; i < list.length(); i++) {
-                        if (free == null || !free.toString().contains("\"" + list.optString(i) + "\"")) {
-                            taken.add("@" + list.optString(i));
-                        }
-                    }
-                    if (!taken.isEmpty()) {
-                        String joined = android.text.TextUtils.join(", ", taken);
-                        AstraUI.toast(this, AstraStrings.t("Видно только вам, потому что имя занято или его не удалось проверить: " + joined, "Visible only to you, as the name is taken or could not be checked: " + joined));
-                    }
-                });
-            }));
+            button(AstraStrings.ownProfilePhone(), values.optString("phone"), () -> editPhone(this));
+            button(AstraStrings.ownProfileUsernames(), joinNames(values), () -> editNames(this));
             button(AstraStrings.ownProfileTag(), values.optString("tag"), () -> ask(AstraStrings.ownProfileTag(), AstraStrings.ownProfileTagHint(), values.optString("tag"), plain, 16, text -> set("tag", text.isEmpty() ? null : text)));
-            button(AstraStrings.ownProfileChannel(), values.optString("channelName"), () -> ask(AstraStrings.ownProfileChannel(), AstraStrings.ownProfileChannelHint(), values.optString("channelName"), plain, 100, this::channel));
+            button(AstraStrings.ownProfileChannel(), values.optString("channelName"), () -> editChannel(this));
             footer(AstraStrings.ownProfileMenuText());
             header(AstraStrings.ownProfileAwards());
             JSONObject awards = values.optJSONObject("awards");
@@ -311,31 +455,6 @@ public class AstraMoney {
             UItem reset = button(AstraStrings.ownProfileReset(), () -> AstraUI.confirm(getParentActivity(), AstraStrings.ownProfileResetTitle(), AstraStrings.ownProfileResetText(), AstraStrings.ownProfileResetConfirm(), true, () -> AstraOwn.reset(currentAccount)));
             reset.red();
             footer(null);
-        }
-
-        private static String names(JSONObject values) {
-            JSONArray list = values.optJSONArray("usernames");
-            StringBuilder result = new StringBuilder();
-            for (int i = 0; list != null && i < list.length(); i++) {
-                result.append(i == 0 ? "@" : " @").append(list.optString(i));
-            }
-            return result.toString();
-        }
-
-        private void channel(String text) {
-            if (text.isEmpty()) {
-                set("channelId", null, "channelName", null);
-                return;
-            }
-            String name = text.replaceAll("^(https?://)?t\\.me/", "").replace("@", "").replaceAll("[/?].*$", "");
-            getMessagesController().getUserNameResolver().resolve(name, id -> AndroidUtilities.runOnUIThread(() -> {
-                TLRPC.Chat chat = id == null || id >= 0 ? null : getMessagesController().getChat(-id);
-                if (chat == null || !ChatObject.isChannelAndNotMegaGroup(chat)) {
-                    AstraUI.toast(this, AstraStrings.ownProfileChannelNotFound());
-                } else {
-                    set("channelId", chat.id, "channelName", "@" + name);
-                }
-            }));
         }
 
         private void award(String award, String value) {
@@ -392,10 +511,21 @@ public class AstraMoney {
         org.telegram.tgnet.tl.TL_stars.Tl_starsRating result = new org.telegram.tgnet.tl.TL_stars.Tl_starsRating();
         result.flags = 1;
         result.level = level;
-        result.current_level_stars = 100L * level * level;
-        result.next_level_stars = 100L * (level + 1) * (level + 1);
-        result.stars = result.current_level_stars + (result.next_level_stars - result.current_level_stars) / 3;
+        JSONObject values = user == AstraOwn.user(account) ? AstraOwn.values(account) : null;
+        if (values != null && values.has("ratingPoints") && values.optLong("ratingPoints") >= 0 && values.optLong("ratingNext") > values.optLong("ratingPoints")) {
+            result.stars = values.optLong("ratingPoints");
+            result.next_level_stars = values.optLong("ratingNext");
+            return result;
+        }
+        result.current_level_stars = 500L * level * (level - 1);
+        result.next_level_stars = 500L * (level + 1) * level;
+        result.stars = result.current_level_stars + (result.next_level_stars - result.current_level_stars) * 2 / 5;
         return result;
+    }
+
+    /** Whether the level beside the name carries the mark of a value people set themselves. */
+    public static boolean marksRating(int account, long user) {
+        return AstraOwn.rating(account, user) > 0 && AstraOwn.showsMark(account, user);
     }
 
     public static String ratingNote() {
@@ -412,12 +542,12 @@ public class AstraMoney {
         if (row.length < 3) {
             return false;
         }
-        if (row[2].equals("names") || row[2].equals("phone")) {
+        if (row[2].equals("check")) {
+            openCheck(from, userId);
+        } else if (row[2].equals("channel")) {
+            editChannel(from);
+        } else if (row[2].equals("names")) {
             boolean own = userId == AstraOwn.user(from.getCurrentAccount());
-            if (row[2].equals("phone")) {
-                openCard(from, userId, true, AstraOwn.values(from.getCurrentAccount()).optString("phone"), own);
-                return true;
-            }
             JSONArray names = AstraOwn.profile(from.getCurrentAccount(), userId).optJSONArray("names");
             String[] titles = new String[names == null ? 0 : names.length()];
             for (int i = 0; i < titles.length; i++) {
@@ -437,12 +567,51 @@ public class AstraMoney {
         return true;
     }
 
+    private static void pickStyle(BaseFragment from) {
+        int account = from.getCurrentAccount();
+        String[] names = new String[AstraOwn.CHECK_STYLES.length];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = AstraOwn.CHECK_SYMBOLS[i] + "  " + AstraOwn.styleName(i);
+        }
+        AstraUI.choose(from.getParentActivity(), AstraStrings.ownProfileCheckStyle(), names, AstraOwn.style(AstraOwn.values(account).optString("checkStyle")), index -> {
+            AstraOwn.set(account, "checkStyle", index == 0 ? null : AstraOwn.CHECK_STYLES[index]);
+            AstraGifts.sendProfile(account);
+        });
+    }
+
+    /** What the sign beside a name is; the own one can be changed. */
+    private static void openCheck(BaseFragment from, long userId) {
+        int account = from.getCurrentAccount();
+        int style = Math.max(0, AstraOwn.checkOf(account, userId));
+        String name = AstraOwn.styleName(style);
+        if (userId == AstraOwn.user(account)) {
+            AstraUI.confirm(from.getParentActivity(), name, AstraStrings.cardOwnCheck(), AstraStrings.t("Изменить", "Change"), false, () -> pickStyle(from));
+        } else {
+            AstraUI.message(from.getParentActivity(), name, style == 0 ? AstraStrings.t("Галочка AstraGram: человек поставил её себе сам. Telegram аккаунт не подтверждал.", "An AstraGram check mark the person added themselves. Telegram has not verified the account.")
+                : AstraStrings.t("Значок AstraGram «" + name + "»: человек поставил его себе сам. Telegram аккаунт не подтверждал.", "The AstraGram " + name + " badge was added by the person themselves. Telegram has not verified the account."));
+        }
+    }
+
     /** Telegram's card of a collectible username or number. */
     private static void openCard(BaseFragment from, long userId, boolean phone, String name, boolean own) {
-        String about = phone ? AstraStrings.t("Этот номер видите только вы.", "Only you see this number.")
+        long price = phone ? AstraOwn.values(from.getCurrentAccount()).optLong("phonePrice") : 0;
+        String about = phone ? (price > 0 ? AstraStrings.t("Цена: ", "Price: ") + AstraOwn.grams(price) + " TON. " : "") + AstraStrings.t("Этот номер видите только вы.", "Only you see this number.")
             : own ? AstraStrings.t("Этот юзернейм видят в вашем профиле пользователи AstraGram.", "AstraGram users see this username on your profile.") : AstraStrings.visualUsernameExplanation();
         org.telegram.ui.FragmentUsernameBottomSheet.openOwn(from.getParentActivity(), phone, name, from.getMessagesController().getUser(userId), about,
-            own ? AstraStrings.t("Изменить", "Edit") : null, () -> from.presentFragment(new Own()), from.getResourceProvider());
+            own ? AstraStrings.t("Изменить", "Edit") : null, () -> {
+                if (phone) {
+                    int account = from.getCurrentAccount();
+                    AstraUI.choose(from.getParentActivity(), AstraStrings.ownProfilePhone(), new String[]{AstraStrings.ownProfilePhonePrice(), AstraStrings.t("Изменить номер", "Change the Number")}, -1, index -> {
+                        if (index == 0) {
+                            askPrice(from, AstraStrings.ownProfilePhonePrice(), AstraOwn.number(account, "phonePrice"), value -> AstraOwn.set(account, "phonePrice", value));
+                        } else {
+                            editPhone(from);
+                        }
+                    });
+                } else {
+                    editNames(from);
+                }
+            }, from.getResourceProvider());
     }
 
     /** The play Gram of a profile in the shape of Telegram's card of a wallet. */
@@ -452,12 +621,13 @@ public class AstraMoney {
     /** Null without play Gram, and with a card of Telegram's own. */
     public static Card walletCard(int account, long user) {
         TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user);
-        long wallet = full != null && full.wallet_card != null ? 0 : AstraOwn.profile(account, user).optLong("wallet");
+        long wallet = full != null && full.wallet_card != null ? 0 : AstraBot.big(AstraOwn.profile(account, user), "wallet");
         if (wallet <= 0) {
             return null;
         }
         Card card = new Card();
         card.balance = wallet;
+        AstraCard.fill(account, user, card);
         return card;
     }
 
@@ -477,18 +647,19 @@ public class AstraMoney {
             result.add(new String[]{AstraStrings.plusFirst(), "AstraGram", "first"});
         }
         if (profile.optBoolean("check") && !own) {
-            result.add(new String[]{AstraOwn.CHECK_SYMBOLS[style] + " " + AstraOwn.styleName(style) + mark, AstraStrings.t("Человек поставил его себе сам. Telegram аккаунт не подтверждал", "Added by the person themselves. Telegram has not verified the account")});
+            result.add(new String[]{AstraOwn.CHECK_SYMBOLS[style] + " " + AstraOwn.styleName(style) + mark, AstraStrings.t("Человек поставил его себе сам. Telegram аккаунт не подтверждал", "Added by the person themselves. Telegram has not verified the account"), "check"});
         }
-        int rating = AstraOwn.rating(account, user);
-        // The own one stands beside the avatar, as Telegram's does.
-        if (rating > 0 && !own) {
-            result.add(new String[]{AstraStrings.t("Уровень ", "Level ") + rating + mark, AstraStrings.t("Рейтинг AstraGram", "AstraGram rating"), "rating"});
+        if (own && profile.optBoolean("check") && !profile.optString("style").isEmpty()) {
+            TLRPC.User self = org.telegram.messenger.MessagesController.getInstance(account).getUser(user);
+            if (self == null || !self.verified) {
+                result.add(new String[]{AstraOwn.CHECK_SYMBOLS[style] + " " + AstraOwn.styleName(style) + mark, AstraStrings.t("Значок AstraGram", "AstraGram badge"), "check"});
+            }
         }
-        long wallet = profile.optLong("wallet");
+        long wallet = AstraBot.big(profile, "wallet");
         if (wallet > 0 && walletCard(account, user) == null) {
             result.add(new String[]{"💎 " + AstraOwn.grams(wallet) + " Gram" + mark, own ? AstraStrings.t("Баланс AstraGram", "AstraGram balance") : AstraStrings.visualWalletExplanation()});
         }
-        JSONArray names = profile.optJSONArray("names");
+        JSONArray names = own ? null : profile.optJSONArray("names");
         if (names != null && names.length() > 0) {
             StringBuilder text = new StringBuilder();
             for (int i = 0; i < names.length(); i++) {
@@ -506,11 +677,8 @@ public class AstraMoney {
         }
         if (own) {
             JSONObject values = AstraOwn.values(account);
-            if (!values.optString("phone").isEmpty()) {
-                result.add(new String[]{values.optString("phone") + mark, AstraStrings.t("Номер AstraGram", "AstraGram number") + (values.optLong("phonePrice") > 0 ? " · " + AstraOwn.grams(values.optLong("phonePrice")) + " TON" : ""), "phone"});
-            }
-            if (values.has("channelId")) {
-                result.add(new String[]{values.optString("channelName") + mark, AstraStrings.ownProfileChannel()});
+            if (values.has("channelId") && !AstraHiddenChats.isHidden(account, -values.optLong("channelId"))) {
+                result.add(new String[]{values.optString("channelName") + mark, AstraStrings.ownProfileChannel(), "channel"});
             }
         }
         return result;

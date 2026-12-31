@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.MessagesController;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 
@@ -30,10 +31,24 @@ public class AstraPlus {
         return AstraBot.prefs().getLong("plusUntil" + AstraBot.userId(account), 0) > System.currentTimeMillis() / 1000;
     }
 
-    static void store(int account, JSONObject answer, long[] asked) {
+    /** Grows when the own look is saved: an answer asked for before that has the older one. */
+    static int revision;
+
+    /** What a profile and a name show: nothing beside Telegram's warning of a scam or a fake. */
+    static JSONObject shownLook(int account, long user) {
+        return isBlamed(account, user) ? null : look(account, user);
+    }
+
+    static boolean isBlamed(int account, long user) {
+        TLRPC.User person = MessagesController.getInstance(account).getUser(user);
+        return person != null && (person.scam || person.fake);
+    }
+
+    /** `asRevision` is the revision at the time of asking. */
+    static void store(int account, JSONObject answer, long[] asked, int asRevision) {
         long[] withSelf = java.util.Arrays.copyOf(asked, asked.length + 1);
         withSelf[asked.length] = AstraBot.userId(account);
-        AstraOwn.storeOthers(account, "plus", answer.optJSONObject("plus"), withSelf);
+        AstraOwn.storeOthers(account, "plus", answer.optJSONObject("plus"), asRevision == revision ? withSelf : asked);
         JSONArray first = answer.optJSONArray("first");
         if (first != null) {
             JSONObject map = new JSONObject();
@@ -46,13 +61,17 @@ public class AstraPlus {
             AstraOwn.storeOthers(account, "first", map, withSelf);
         }
         if (answer.has("plusOffered")) {
-            AstraBot.prefs().edit().putBoolean("plusOffered" + AstraBot.userId(account), answer.optBoolean("plusOffered")).apply();
+            String key = "plusOffered" + AstraBot.userId(account);
+            if (AstraBot.prefs().getBoolean(key, false) != answer.optBoolean("plusOffered")) {
+                AstraBot.prefs().edit().putBoolean(key, answer.optBoolean("plusOffered")).apply();
+                AstraGifts.changed();
+            }
         }
     }
 
     /** The status of an emoji whose colours are those of a Plus background: the profile takes its own from it. */
     public static TLRPC.TL_emojiStatusCollectible profileColors(int account, long user) {
-        int[] colors = AstraPlusArt.background(look(account, user));
+        int[] colors = AstraPlusArt.background(shownLook(account, user));
         if (colors == null) {
             return null;
         }
@@ -138,11 +157,12 @@ public class AstraPlus {
     }
 
     static void apply(int account, State state) {
+        revision++;
         long user = AstraBot.userId(account);
         // Plus for good is asked about again in a month, as everything else the server may change.
         long until = !state.isActive ? 0 : state.isForever ? System.currentTimeMillis() / 1000 + 30 * 86400 : state.until;
         AstraBot.prefs().edit().putLong("plusUntil" + user, until).putBoolean("plusOffered" + user, state.isOnSale || state.isActive).apply();
-        AstraOwn.storeOthers(account, "plus", state.isActive || state.look().has("number") ? AstraBot.json("" + user, state.look()) : new JSONObject(), new long[]{user});
+        AstraOwn.storeOthers(account, "plus", state.isActive ? AstraBot.json("" + user, state.look()) : new JSONObject(), new long[]{user});
     }
 
     /** Runs `action` for an account with Plus. Without it says what the feature is and offers Plus. */

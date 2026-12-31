@@ -139,13 +139,26 @@ public class AstraOwn {
         long user = user(account);
         JSONObject values = values(account);
         try {
-            body.put("premiumLook", AstraLocalPremium.shared(account));
+            Object look = AstraLocalPremium.shared(account);
+            if (look != JSONObject.NULL) {
+                body.put("premiumLook", look);
+                if (!prefs().getBoolean("lookSent" + user, false)) {
+                    prefs().edit().putBoolean("lookSent" + user, true).apply();
+                }
+            } else if (prefs().getBoolean("lookSent" + user, false)) {
+                // Only what this device sent is taken back: the look may be the one of the account's iPhone.
+                body.put("premiumLook", look);
+            }
             if (values.has("rating")) {
                 body.put("rating", values.optInt("rating"));
             } else if (prefs().getBoolean("ratingSent" + user, false)) {
                 body.put("rating", JSONObject.NULL);
             }
             JSONObject profile = shared(values);
+            JSONArray card = profile.has("wallet") ? AstraCard.shared(account) : null;
+            if (card != null) {
+                profile.put("card", card);
+            }
             if (profile.length() > 0) {
                 body.put("profile", profile);
             } else if (prefs().getBoolean("profileSent" + user, false)) {
@@ -158,11 +171,99 @@ public class AstraOwn {
     /** The server took {@code body}: what it took back need not be sent again. */
     static void noteSent(int account, JSONObject body, JSONObject answer) {
         long user = user(account);
+        if (body.isNull("premiumLook") && body.has("premiumLook") && answer.has("premiumLooks")) {
+            prefs().edit().remove("lookSent" + user).apply();
+        }
         if (body.isNull("rating") && body.has("rating") && answer.has("ratings") && !has(account, "rating")) {
             prefs().edit().remove("ratingSent" + user).apply();
         }
         if (body.isNull("profile") && body.has("profile") && answer.has("profiles") && shared(values(account)).length() == 0) {
             prefs().edit().remove("profileSent" + user).apply();
+        }
+    }
+
+    // The account's own values from its other device.
+
+    static boolean isRestored(int account) {
+        return prefs().getBoolean("restored" + user(account), false);
+    }
+
+    /**
+     * The first answer on this device: what the account set on another one and the server keeps is taken over where
+     * nothing is set here. Until then nothing of the profile is sent, as it would wipe out the other device's.
+     */
+    static void restore(int account, JSONObject answer) {
+        long user = user(account);
+        JSONObject ratings = answer.optJSONObject("ratings"), profiles = answer.optJSONObject("profiles"), looks = answer.optJSONObject("premiumLooks");
+        if (ratings == null || profiles == null || looks == null) {
+            return;
+        }
+        JSONObject profile = profiles.optJSONObject("" + user);
+        ArrayList<Object> pairs = new ArrayList<>();
+        int rating = ratings.optInt("" + user);
+        if (rating >= 1 && rating <= MAX_RATING && !has(account, "rating")) {
+            pairs.add("rating");
+            pairs.add((long) rating);
+        }
+        if (profile != null) {
+            long wallet = AstraBot.big(profile, "wallet");
+            if (wallet > 0 && !has(account, "wallet")) {
+                pairs.addAll(java.util.Arrays.asList("wallet", Math.min(wallet, MAX_GRAMS * NANO + NANO - 1)));
+                skipIncoming(account, answer.optJSONArray("gramIn"));
+            }
+            if (profile.optBoolean("check") && !has(account, "isChecked")) {
+                pairs.addAll(java.util.Arrays.asList("isChecked", true, "checkStyle", profile.optString("style").isEmpty() ? null : profile.optString("style")));
+            }
+            JSONArray names = profile.optJSONArray("names");
+            if (names != null && names.length() > 0 && !has(account, "usernames")) {
+                pairs.addAll(java.util.Arrays.asList("usernames", names, "freeUsernames", names));
+            }
+            if (!profile.optString("tag").isEmpty() && !has(account, "tag")) {
+                pairs.addAll(java.util.Arrays.asList("tag", profile.optString("tag")));
+            }
+            JSONObject awards = AstraPlusArt.copy(values(account).optJSONObject("awards"));
+            boolean isNew = false;
+            for (String award : new String[]{"boost", "auction"}) {
+                if (profile.optLong(award) > 0 && !awards.has(award)) {
+                    try {
+                        awards.put(award, profile.optLong(award));
+                        isNew = true;
+                    } catch (Exception ignore) {
+                    }
+                }
+            }
+            if (isNew) {
+                pairs.addAll(java.util.Arrays.asList("awards", awards));
+            }
+            AstraCard.restore(account, profile.optJSONArray("card"));
+        }
+        if (!pairs.isEmpty()) {
+            set(account, pairs.toArray());
+        }
+        AstraLocalPremium.restore(account, looks.optJSONObject("" + user));
+        prefs().edit().putBoolean("restored" + user, true).apply();
+        changed();
+    }
+
+    /** The balance from the other device has these transfers in it: they are only listed. */
+    private static void skipIncoming(int account, JSONArray list) {
+        long user = user(account);
+        long last = prefs().getLong("gramLast" + user, 0), newest = last;
+        ArrayList<JSONObject> fresh = new ArrayList<>();
+        for (int i = 0; list != null && i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if (item != null && item.optLong("id") > last && item.optLong("from") > 0 && AstraBot.big(item, "amount") > 0) {
+                fresh.add(item);
+                newest = Math.max(newest, item.optLong("id"));
+            }
+        }
+        if (fresh.isEmpty()) {
+            return;
+        }
+        prefs().edit().putString("gramIn" + user, list.toString()).putLong("gramLast" + user, newest).apply();
+        fresh.sort((a, b) -> Long.compare(a.optLong("id"), b.optLong("id")));
+        for (JSONObject item : fresh) {
+            addOperation(account, "gram", AstraBot.json("kind", "received", "amount", AstraBot.big(item, "amount"), "date", item.optInt("date"), "user", item.optLong("from")));
         }
     }
 
@@ -186,7 +287,16 @@ public class AstraOwn {
         }
         JSONObject result;
         try {
-            result = new JSONObject(others(account, kind).toString());
+            JSONObject known = others(account, kind);
+            boolean isNew = false;
+            for (long id : asked) {
+                Object before = known.opt("" + id), after = answer.opt("" + id);
+                isNew |= before == null ? after != null : after == null || !before.toString().equals(after.toString());
+            }
+            if (!isNew) {
+                return;
+            }
+            result = new JSONObject(known.toString());
             for (long id : asked) {
                 result.remove("" + id);
                 if (answer.has("" + id)) {
@@ -197,9 +307,6 @@ public class AstraOwn {
             return;
         }
         String key = kind + user(account);
-        if (result.toString().equals(others(account, kind).toString())) {
-            return;
-        }
         synchronized (AstraOwn.class) {
             others.put(key, result);
         }
@@ -254,7 +361,12 @@ public class AstraOwn {
 
     public static String phoneRow(int account, org.telegram.tgnet.TLRPC.User user) {
         String shown = shownPhone(account, user);
-        return shown == null ? AstraStrings.t("Номер скрыт", "Number Hidden") : shown;
+        return shown == null ? AstraStrings.t("Номер скрыт", "Number Hidden") : shown + phoneMark(account);
+    }
+
+    /** The balance for the settings' Money row; null when none is set. */
+    public static CharSequence walletRow(int account) {
+        return !has(account, "wallet") ? null : grams(number(account, "wallet")) + mark(account, user(account));
     }
 
     /** The username the settings show: Telegram's, or without one the first of the own ones. */
@@ -264,21 +376,27 @@ public class AstraOwn {
         return own == null || own.length() == 0 ? real : own.optString(0);
     }
 
+    /** The mark after the shown number or username when it is the own one. */
+    public static String phoneMark(int account) {
+        return values(account).optString("phone").isEmpty() ? "" : mark(account, user(account));
+    }
+
+    public static String usernameMark(int account, org.telegram.tgnet.TLRPC.User user) {
+        return org.telegram.messenger.UserObject.getPublicUsername(user) != null || shownUsername(account, user) == null ? "" : mark(account, user(account));
+    }
+
     static String mark(int account, long userId) {
         return showsMark(account, userId) ? " " + MARK : "";
     }
 
-    /** The symbol after a name: a check mark people put on themselves, never drawn as Telegram's. */
-    public static String nameSuffix(int account, long userId) {
-        if (userId <= 0) {
-            return "";
+    /** The style of the sign a person put beside their name themselves; -1 without one, or with Telegram's own check mark. */
+    static int checkOf(int account, long userId) {
+        JSONObject profile = userId <= 0 ? null : profile(account, userId);
+        if (profile == null || !profile.optBoolean("check")) {
+            return -1;
         }
-        JSONObject profile = profile(account, userId);
-        if (!profile.optBoolean("check")) {
-            return "";
-        }
-        int style = style(profile.optString("style"));
-        return " " + (style <= 0 ? "☑️" : CHECK_SYMBOLS[style]) + mark(account, userId);
+        org.telegram.tgnet.TLRPC.User user = MessagesController.getInstance(account).getUser(userId);
+        return user != null && user.verified ? -1 : style(profile.optString("style"));
     }
 
     static int style(String name) {
@@ -436,6 +554,17 @@ public class AstraOwn {
         addOperation(account, "gram", AstraBot.json("kind", "topUp", "amount", amount, "date", now()));
     }
 
+    /** The own Gram income goes to the play wallet, as a withdrawal does on Telegram. What was moved; 0 when there is none. */
+    static long withdrawGrams(int account) {
+        long amount = number(account, "nanograms");
+        if (amount <= 0) {
+            return 0;
+        }
+        set(account, "nanograms", 0L, "withdrawnNanograms", add(number(account, "withdrawnNanograms"), amount), "wallet", add(number(account, "wallet"), amount), "isWalletPrivate", null);
+        addOperation(account, "gram", AstraBot.json("kind", "topUp", "amount", amount, "date", now(), "withdrawal", true));
+        return amount;
+    }
+
     static boolean takeGram(int account, long amount) {
         long wallet = number(account, "wallet");
         if (amount <= 0 || wallet < amount) {
@@ -504,8 +633,17 @@ public class AstraOwn {
         addOperation(account, "gram", AstraBot.json("kind", kind, "amount", amount, "date", now(), "user", user, "dice", dice));
     }
 
-    static JSONArray incoming(int account) {
-        return operations(account, "gramIn");
+    private static String incomingText;
+    private static JSONArray incoming;
+
+    /** Only to be read. Each card of a transfer asks for it. */
+    static synchronized JSONArray incoming(int account) {
+        String text = prefs().getString("gramIn" + user(account), "[]");
+        if (!text.equals(incomingText)) {
+            incoming = operations(account, "gramIn");
+            incomingText = text;
+        }
+        return incoming;
     }
 
     /** The transfers to this account the server knows of: the new ones go to the balance. */
@@ -521,7 +659,7 @@ public class AstraOwn {
         for (int i = 0; i < list.length(); i++) {
             JSONObject item = list.optJSONObject(i);
             long id = item == null ? 0 : item.optLong("id");
-            long amount = item == null ? 0 : item.optLong("amount");
+            long amount = item == null ? 0 : AstraBot.big(item, "amount");
             if (id > last && item.optLong("from") > 0 && amount > 0 && amount <= MAX_GRAMS * NANO + NANO - 1) {
                 fresh.add(item);
                 newest = Math.max(newest, id);
@@ -531,7 +669,7 @@ public class AstraOwn {
         prefs().edit().putString("gramIn" + user, list.toString()).putLong("gramLast" + user, newest).apply();
         fresh.sort((a, b) -> Long.compare(a.optLong("id"), b.optLong("id")));
         for (JSONObject item : fresh) {
-            addOperation(account, "gram", AstraBot.json("kind", "received", "amount", item.optLong("amount"), "date", item.optInt("date"), "user", item.optLong("from")));
+            addOperation(account, "gram", AstraBot.json("kind", "received", "amount", AstraBot.big(item, "amount"), "date", item.optInt("date"), "user", item.optLong("from")));
         }
         if (sum > 0) {
             boolean had = has(account, "wallet");
@@ -542,6 +680,40 @@ public class AstraOwn {
             AstraGifts.sendProfile(account);
         }
         AstraGiftMessages.confirmedChanged(account);
+    }
+
+    /** All own values and histories as they are on another device of the account. A history that is null and a negative number were not in the file. */
+    static void replace(int account, JSONObject values, JSONArray stars, JSONArray gram, long lastIncoming) {
+        long user = user(account);
+        ArrayList<Object> pairs = new ArrayList<>();
+        for (Iterator<String> i = values(account).keys(); i.hasNext(); ) {
+            String key = i.next();
+            if (!values.has(key)) {
+                pairs.add(key);
+                pairs.add(null);
+            }
+        }
+        for (Iterator<String> i = values.keys(); i.hasNext(); ) {
+            String key = i.next();
+            pairs.add(key);
+            pairs.add(values.opt(key));
+        }
+        JSONArray list = incoming(account);
+        SharedPreferences.Editor editor = prefs().edit().putBoolean("restored" + user, true);
+        if (stars != null) {
+            editor.putString("starsHistory" + user, stars.toString());
+        }
+        if (gram != null) {
+            editor.putString("gram" + user, gram.toString());
+        }
+        if (lastIncoming >= 0) {
+            editor.putLong("gramLast" + user, lastIncoming).remove("gramIn" + user);
+        }
+        editor.apply();
+        set(account, pairs.toArray());
+        if (lastIncoming >= 0) {
+            takeIncoming(account, list); // what came here after the file was made is not in its balance
+        }
     }
 
     static void reset(int account) {
@@ -556,9 +728,35 @@ public class AstraOwn {
         AstraGifts.sendProfile(account);
     }
 
-    /** Which of the usernames are free on Telegram: only those are shown to others. */
+    /** When each account's usernames are due to be checked again. */
+    private static final HashMap<Long, Long> usernamesCheck = new HashMap<>();
+
+    /** Asks about the usernames again, at launch and once a day: somebody may have taken one since. */
+    static void recheckUsernames(int account) {
+        JSONArray names = values(account).optJSONArray("usernames");
+        if (names == null || names.length() == 0) {
+            return;
+        }
+        long time = android.os.SystemClock.elapsedRealtime();
+        Long next = usernamesCheck.get(user(account));
+        if (next == null || time >= next) {
+            usernamesCheck.put(user(account), time + 10 * 60000L);
+            checkUsernames(account, names, values(account).optJSONArray("freeUsernames"), null);
+        }
+    }
+
     static void checkUsernames(int account, JSONArray names, Runnable done) {
-        ArrayList<String> free = new ArrayList<>();
+        checkUsernames(account, names, null, done);
+    }
+
+    /** Which of the usernames are free on Telegram: only those are shown to others. Without a clear answer a name stays as in {@code known}. */
+    static void checkUsernames(int account, JSONArray names, JSONArray known, Runnable done) {
+        long user = user(account);
+        java.util.HashSet<String> free = new java.util.HashSet<>();
+        for (int i = 0; known != null && i < known.length(); i++) {
+            free.add(known.optString(i));
+        }
+        boolean[] unclear = {false};
         int[] left = {names.length()};
         for (int i = 0; i < names.length(); i++) {
             String name = names.optString(i);
@@ -567,12 +765,26 @@ public class AstraOwn {
             org.telegram.tgnet.ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
                 if (response instanceof org.telegram.tgnet.TLRPC.TL_boolTrue) {
                     free.add(name);
+                } else if (response instanceof org.telegram.tgnet.TLRPC.TL_boolFalse || error != null && ("USERNAME_OCCUPIED".equals(error.text) || "USERNAME_PURCHASE_AVAILABLE".equals(error.text))) {
+                    free.remove(name);
+                } else {
+                    unclear[0] = true;
                 }
-                if (--left[0] == 0) {
+                if (--left[0] == 0 && user(account) == user) {
                     JSONArray now = values(account).optJSONArray("usernames");
                     if (now != null && now.toString().equals(names.toString())) {
-                        set(account, "freeUsernames", free.isEmpty() ? null : new JSONArray(free));
-                        AstraGifts.sendProfile(account);
+                        usernamesCheck.put(user, android.os.SystemClock.elapsedRealtime() + (unclear[0] ? 1 : 24) * 3600000L);
+                        JSONArray list = new JSONArray();
+                        for (int j = 0; j < names.length(); j++) {
+                            if (free.contains(names.optString(j))) {
+                                list.put(names.optString(j));
+                            }
+                        }
+                        JSONArray old = values(account).optJSONArray("freeUsernames");
+                        if (done != null || !list.toString().equals(old == null ? "[]" : old.toString())) {
+                            set(account, "freeUsernames", list.length() == 0 ? null : list);
+                            AstraGifts.sendProfile(account);
+                        }
                         if (done != null) {
                             done.run();
                         }

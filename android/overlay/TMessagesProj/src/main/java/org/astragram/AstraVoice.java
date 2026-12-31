@@ -25,6 +25,7 @@ public class AstraVoice {
 
     /** Joins the sound of calls. */
     public static void install() {
+        AstraSoundpad.stop(); // what the last call left
         if (AstraAudioHook.CURRENT[0] != null) {
             return;
         }

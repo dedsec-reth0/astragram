@@ -24,7 +24,7 @@ public class AstraMedia {
     }
 
     /** The message's file, a readable copy when Telegram keeps it encrypted (view-once media); null when missing. */
-    private static File local(MessageObject message) {
+    static File local(MessageObject message) {
         String attach = message.messageOwner.attachPath;
         if (attach != null && !attach.isEmpty()) {
             File file = new File(attach);
@@ -64,20 +64,36 @@ public class AstraMedia {
         return message.getDocument() != null || message.messageOwner.media != null && message.messageOwner.media.photo != null;
     }
 
+    /** The message is a file itself: not a text whose link preview or single emoji has one. */
+    static boolean isFile(MessageObject message) {
+        TLRPC.MessageMedia media = message.messageOwner.media;
+        return media != null && !(media instanceof TLRPC.TL_messageMediaEmpty) && !(media instanceof TLRPC.TL_messageMediaWebPage)
+            && !(media instanceof TLRPC.TL_messageMediaGame) && has(message);
+    }
+
     public static void file(MessageObject message, FileCallback callback) {
+        file(message, 120000, callback);
+    }
+
+    static void file(MessageObject message, long timeout, FileCallback callback) {
         Utilities.globalQueue.postRunnable(() -> {
-            File file = local(message);
+            File here = local(message);
+            if (here == null) {
+                AstraKeptMedia.restore(message.currentAccount, message.messageOwner, (long[]) null);
+                here = local(message);
+            }
+            final File file = here;
             AndroidUtilities.runOnUIThread(() -> {
                 if (file != null) {
                     callback.run(file);
                 } else {
-                    load(message, callback);
+                    load(message, timeout, callback);
                 }
             });
         });
     }
 
-    private static void load(MessageObject message, FileCallback callback) {
+    private static void load(MessageObject message, long wait, FileCallback callback) {
         int account = message.currentAccount;
         String name = message.getFileName();
         if (name == null || name.isEmpty()) {
@@ -87,10 +103,12 @@ public class AstraMedia {
         NotificationCenter center = NotificationCenter.getInstance(account);
         NotificationCenter.NotificationCenterDelegate[] observer = new NotificationCenter.NotificationCenterDelegate[1];
         Runnable[] timeout = new Runnable[1];
+        boolean[] done = new boolean[1]; // the observer goes away later: a second notice must not answer again
         observer[0] = (id, acc, args) -> {
-            if (!name.equals(args[0])) {
+            if (done[0] || !name.equals(args[0])) {
                 return;
             }
+            done[0] = true;
             AndroidUtilities.cancelRunOnUIThread(timeout[0]);
             AndroidUtilities.runOnUIThread(() -> {
                 center.removeObserver(observer[0], NotificationCenter.fileLoaded);
@@ -102,13 +120,14 @@ public class AstraMedia {
             });
         };
         timeout[0] = () -> {
+            done[0] = true;
             center.removeObserver(observer[0], NotificationCenter.fileLoaded);
             center.removeObserver(observer[0], NotificationCenter.fileLoadFailed);
             callback.run(null);
         };
         center.addObserver(observer[0], NotificationCenter.fileLoaded);
         center.addObserver(observer[0], NotificationCenter.fileLoadFailed);
-        AndroidUtilities.runOnUIThread(timeout[0], 120000);
+        AndroidUtilities.runOnUIThread(timeout[0], wait);
         TLRPC.Document document = message.getDocument();
         if (document != null) {
             FileLoader.getInstance(account).loadFile(document, message, FileLoader.PRIORITY_HIGH, message.shouldEncryptPhotoOrVideo() ? 2 : 0);

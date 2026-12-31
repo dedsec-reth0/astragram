@@ -90,6 +90,7 @@ class AstraPlusCard extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         float width = getWidth(), density = dpf2(1), w = width / density;
+        boolean isStill = AstraPlusArt.isStill();
         clip.rewind();
         rect.set(0, 0, width, getHeight());
         clip.addRoundRect(rect, dp(16), dp(16), Path.Direction.CW);
@@ -112,8 +113,13 @@ class AstraPlusCard extends View {
         text.setTextScaleX(AstraPlusArt.fontWidth(font));
         text.setTextSize(dpf2(24) * AstraPlusArt.fontSize(font));
         text.setColor(isOnDark() ? 0xffffffff : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        CharSequence name = AstraLooks.dressed(user == null ? "AstraGram" : UserObject.getUserName(user), look);
-        name = TextUtils.ellipsize(name, text, width - dp(32), TextUtils.TruncateAt.END);
+        String plain = user == null ? "AstraGram" : UserObject.getUserName(user);
+        CharSequence name = AstraLooks.dressed(plain, look);
+        float over = Layout.getDesiredWidth(name, text) - (width - dp(32));
+        if (over > 0) {
+            plain = TextUtils.ellipsize(plain, text, Math.max(0, text.measureText(plain) - over), TextUtils.TruncateAt.END).toString();
+            name = AstraLooks.dressed(plain, look);
+        }
         float nameWidth = Layout.getDesiredWidth(name, text) / density, avatarY = 24 + AVATAR / 2f;
         AstraPlusArt.Places places = AstraPlusArt.Places.of(layout, w, nameWidth, !"none".equals(gifts));
         float cx = places == null ? w / 2 : places.avatarX, cy = avatarY + (places == null ? 0 : places.avatarY), scale = places == null ? 1 : places.nameScale;
@@ -124,7 +130,9 @@ class AstraPlusCard extends View {
             String frame = AstraPlusArt.string(look, "frame");
             if (frame != null) {
                 ring.draw(canvas, frame, cx * density, cy * density, AVATAR / 2f * density, 1);
-                postInvalidateOnAnimation();
+                if (!isStill) {
+                    postInvalidateOnAnimation();
+                }
             }
         }
 
@@ -134,14 +142,16 @@ class AstraPlusCard extends View {
                 float[] place = AstraPlusArt.gift(gifts, places, i, 4, w);
                 float x, y, radius;
                 if (place == null) {
-                    double angle = 2 * Math.PI * (i / 4.0 + SystemClock.elapsedRealtime() % 26000 / 26000.0);
+                    double angle = 2 * Math.PI * (i / 4.0 + (isStill ? 0 : SystemClock.elapsedRealtime() % 26000 / 26000.0));
                     x = cx + (float) Math.cos(angle) * 84;
                     y = cy + 4 + (float) Math.sin(angle) * 32;
                     radius = 14 + 4 * (float) Math.sin(angle);
                     if (Math.sin(angle) < 0 && Math.hypot(x - cx, y - cy) < 48 && (places == null || !places.isAvatarHidden)) {
                         continue;
                     }
-                    postInvalidateOnAnimation();
+                    if (!isStill) {
+                        postInvalidateOnAnimation();
+                    }
                 } else {
                     x = place[0];
                     y = avatarY + place[1];
@@ -164,7 +174,7 @@ class AstraPlusCard extends View {
         text.setTypeface(AstraPlusArt.font(font));
         text.setTextScaleX(AstraPlusArt.fontWidth(font));
         text.setTextSize(dpf2(24) * scale * AstraPlusArt.fontSize(font));
-        name = AstraLooks.dressed(name.toString(), look);
+        name = AstraLooks.dressed(plain, look);
         float shownWidth = Layout.getDesiredWidth(name, text);
         StaticLayout line = new StaticLayout(name, text, (int) Math.ceil(shownWidth) + dp(2), Layout.Alignment.ALIGN_NORMAL, 1, 0, false);
         float nameY = places == null ? avatarY + AVATAR / 2f + 31 : avatarY + places.nameY;

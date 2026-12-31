@@ -92,7 +92,11 @@ public class AstraEffects {
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             AstraConfig.removeListener(reload);
-            listen();
+            // Android still calls the view attached and visible here, so listen() would keep the sensor on for good.
+            if (listening) {
+                listening = false;
+                ((SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE)).unregisterListener(this);
+            }
         }
 
         @Override

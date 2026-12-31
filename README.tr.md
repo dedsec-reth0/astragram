@@ -86,7 +86,7 @@ Android 6 veya üstü gerekir. Normal Telegram’ı silmen gerekmez: AstraGram y
 Yeni sürümleri AstraGram kendisi önerir; verilerin ve oturumun kalır.
 
 > [!NOTE]
-> Android sürümü yeni: kodla tam girişi kendimiz henüz test etmedik. Giriş yapamıyor musun? [Desteğe](https://t.me/infoastragram_bot) yaz.
+> Android sürümü yeni. Giriş yapamıyor musun? [Desteğe](https://t.me/infoastragram_bot) yaz.
 
 Android sürümünün kaynak kodu [android](android) klasöründe. Temeli GPL-2.0 lisanslı [Telegram for Android](https://github.com/DrKLO/Telegram); APK, GitHub Actions’ta derlenir.
 
