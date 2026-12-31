@@ -825,7 +825,7 @@ index 7c46423..ae0fa08 100644
  
      public boolean canEditMedia() {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index 5e8a3a7..1dc2a86 100644
+index 5e8a3a7..7e41123 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 @@ -526,7 +526,7 @@ public class MessagesController extends BaseController implements NotificationCe
@@ -1164,7 +1164,7 @@ index 5e8a3a7..1dc2a86 100644
      /** The Calls main tab takes the place of Settings: the user turned it on, and News are not there instead. */
      public boolean callsTabShown() {
 -        return getUserConfig().showCallsTab && !newsFeedAllowed();
-+        return org.astragram.AstraConfig.callsTab && getUserConfig().showCallsTab && !newsFeedAllowed();
++        return org.astragram.AstraConfig.callsTab && getUserConfig().showCallsTab && !org.astragram.AstraNews.isShown(currentAccount);
      }
  
      /** The speech_to_text app config: on-device speech recognition offered to this user. */
@@ -2712,6 +2712,19 @@ index e656460..8e5b90a 100644
              if (getPrivacyType(phoneRules) != PrivacyControlActivity.TYPE_NOBODY || getPrivacyType(addedByPhoneRules) != PrivacyControlActivity.TYPE_CONTACTS) {
                  links.add(linkPrefix + "+" + user.phone);
              }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/CallLogActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/CallLogActivity.java
+index b496407..c3543e2 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/CallLogActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/CallLogActivity.java
+@@ -888,7 +888,7 @@ public class CallLogActivity extends BaseFragment implements NotificationCenter.
+ 
+ 		if (hasActiveCalls || hasCalls) {
+ 			items.add(UItem.asButton(ID_CREATE_CALL, R.drawable.menu_call_create, getString(R.string.GroupCallCreate2)).accent());
+-			if (!getUserConfig().showCallsTab && !getMessagesController().newsFeedAllowed()) { // with News there is no Calls tab to show
++			if (!getUserConfig().showCallsTab && !org.astragram.AstraNews.isShown(currentAccount)) { // with News there is no Calls tab to show
+ 				items.add(UItem.asButton(ID_SHOW_IN_MAIN_TABS, R.drawable.menu_add_tab_24, getString(R.string.GroupCallShowInMainTabs)).accent());
+ 			}
+ 			items.add(UItem.asShadow(null));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
 index 270ccb7..edf086b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
@@ -7649,7 +7662,7 @@ index 55e4650..0cd3ece 100644
                              needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("PhoneNumberFlood", R.string.PhoneNumberFlood));
                          } else if (error.text.contains("PHONE_NUMBER_BANNED")) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
-index ff1bbd6..a95cfac 100644
+index ff1bbd6..dc101e8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
 @@ -24,6 +24,8 @@ import android.util.TypedValue;
@@ -7700,6 +7713,15 @@ index ff1bbd6..a95cfac 100644
              default: return POSITION_PROFILE;
          }
      }
+@@ -167,7 +173,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         iBlur3SourceColor = new GlassSourceColor();
+ 
+         // the pages are made by these two, and checkOptionalTabs() keeps them, the tabs and the pages together
+-        newsTabShown = getMessagesController().newsFeedAllowed();
++        newsTabShown = org.astragram.AstraNews.isShown(currentAccount);
+         callsTabShown = getMessagesController().callsTabShown();
+ 
+         Bulletin.Delegate delegate = new Bulletin.Delegate() {
 @@ -188,7 +194,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
          source.setupRenderer(new RenderNodeWithHash.Renderer() {
              @Override
@@ -7863,6 +7885,15 @@ index ff1bbd6..a95cfac 100644
          final BaseFragment fragment = getCurrentVisibleFragment();
          if (fragment instanceof TabFragmentDelegate) {
              final TabFragmentDelegate delegate = (TabFragmentDelegate) fragment;
+@@ -1097,7 +1166,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+     /** News or Contacts, Calls or Settings: the tabs and their pages follow the news_feed app config and the user's Calls tab setting. */
+     private void checkOptionalTabs() {
+-        final boolean news = getMessagesController().newsFeedAllowed();
++        final boolean news = org.astragram.AstraNews.isShown(currentAccount);
+         final boolean calls = getMessagesController().callsTabShown();
+         final boolean newsChanged = news != newsTabShown, callsChanged = calls != callsTabShown;
+         if (!newsChanged && !callsChanged) {
 @@ -1106,7 +1175,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
          if (destroyed) {
              return; // a deferred check after the tabs were closed
@@ -7977,6 +8008,85 @@ index a08be66..75e9546 100644
          }
          for (int a = 0, N = getChildCount(); a < N; a++) {
              final View child = getChildAt(a);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java
+index 4b69633..abf39af 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java
+@@ -200,6 +200,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+     private int lastSelectedPage = -1;
+     // [NEWS-SETTINGS] the tab News shows (FeedSettings.open_added); a switch by the user is saved with feed.setSelectedTab
+     private int shownTab;
++    // [ASTRA] only the user's own channels, without For you
++    private final boolean local = org.astragram.AstraNews.isLocal(currentAccount);
+     private boolean restoringTab, tabChosen;
+ 
+     private static class FeedState {
+@@ -302,6 +304,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+             // Added includes every subscribed broadcast channel, not only in_news ones.
+             TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
+             if (!ChatObject.isChannelAndNotMegaGroup(chat) || ChatObject.isNotInChat(chat)) return;
++            if (org.astragram.AstraNews.skips(currentAccount, dialogId)) return;
+             FeedState state = feeds[1];
+             // An unloaded or refreshing feed will fetch these posts from the server.
+             if (!state.loaded || state.loading && state.refreshing) return;
+@@ -444,7 +447,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+                 return false;
+             }
+             @Override protected boolean canScrollBackward(MotionEvent e) {
+-                return !isPinching() && !isRowSwipeCandidate(false) && super.canScrollBackward(e);
++                return !local && !isPinching() && !isRowSwipeCandidate(false) && super.canScrollBackward(e);
+             }
+             // The main tabs' pager gives up a swipe, both ways, over a child that can scroll back: on Added this pager
+             // could, and swipes toward Chats went nowhere. Which way the feed pager scrolls is canParentTabsSlide()'s call.
+@@ -1206,6 +1209,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+         checkFontSize();
+         // [NEWS-FIRST] News and Chats are swiped between: the feed stays exactly where it was (no cascade of its rows, no
+         // interests block coming back) unless it loads something new.
++        if (local) update(feeds[1]); // a chat may have been hidden or locked meanwhile
+         if (pager != null) {
+             maybeRefreshOnOpen(pager.getCurrentPosition());
+         }
+@@ -2001,7 +2005,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+         // Header gestures navigate the main tabs. On the feed, a swipe toward the next page goes to Chats from either
+         // page; a swipe back from Added returns to For you (the feed pager's), from For you it is the main tabs'.
+         if (event.getRawY() < location[1] + simpleActionBar.getHeight()) return true;
+-        return forward || pager.getCurrentPosition() <= 0;
++        return forward || local || pager.getCurrentPosition() <= 0;
+     }
+ 
+     @Override public void onParentScrollToTop() {
+@@ -2178,7 +2182,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+     private void showPostMenu(int page, FeedItemCell cell, MessageObject message, ArrayList<MessageObject> album) {
+         if (isRowMorphing(page, message) || fragmentView == null) return;
+         // Added is the user's own channels; only recommendations take feedback.
+-        boolean recommended = page != 1;
++        boolean recommended = page != 1 && !local;
+         ArrayList<MessageObject> messages = album != null && !album.isEmpty() ? album : new ArrayList<>(Collections.singletonList(message));
+         // [NEWS-PREVIEW] A compact row previews its channel as the chat list previews a chat (the post on the chat's
+         // wallpaper, the menu under it); an expanded post lifts as a card. Both offer the same actions.
+@@ -4018,10 +4022,10 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+                 return !searching;
+             }
+         });
+-        view.addTab(0, 0, getString(R.string.NewsForYou), false, false, false);
+-        view.addTab(1, 1, getString(R.string.Added), false, false, false);
++        if (!local) view.addTab(0, 0, getString(R.string.NewsForYou), false, false, false);
++        view.addTab(1, 1, getString(local ? R.string.NewsTitle : R.string.Added), false, false, false);
+         view.finishAddingTabs(false);
+-        view.selectTabWithId(0, 1f);
++        view.selectTabWithId(local ? 1 : 0, 1f);
+         return view;
+     }
+ 
+@@ -4560,7 +4564,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+ 
+     /** Moves the tabs' indicator with a swipe, and settles it where the pager lands; a tapped tab animates its own. */
+     private void syncTabs() {
+-        if (tabs == null || pager == null || tabs.isAnimatingIndicator()) return;
++        if (local || tabs == null || pager == null || tabs.isAnimatingIndicator()) return;
+         int current = pager.getCurrentPosition();
+         float position = pager.getPositionAnimated();
+         float offset = Math.abs(position - current);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/NewsLinks.java b/TMessagesProj/src/main/java/org/telegram/ui/NewsLinks.java
 index c9e6d51..8cce218 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/NewsLinks.java
@@ -7990,6 +8100,40 @@ index c9e6d51..8cce218 100644
              return;
          }
          span.copyToClipboard();
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/NewsSettings.java b/TMessagesProj/src/main/java/org/telegram/ui/NewsSettings.java
+index ec9d146..5d9ed0c 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/NewsSettings.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/NewsSettings.java
+@@ -298,6 +298,7 @@ public class NewsSettings {
+      * (in_news) always stays.
+      */
+     public static boolean isExcludedFromAdded(int account, long dialogId) {
++        if (org.astragram.AstraNews.skips(account, dialogId)) return true;
+         MessagesController controller = MessagesController.getInstance(account);
+         TLRPC.Chat chat = controller.getChat(-dialogId);
+         if (chat == null || chat.in_news) return false;
+@@ -318,7 +319,7 @@ public class NewsSettings {
+ 
+     /** The tab News opens on: Added if the user left it there, else For you. */
+     public static boolean isOpenAdded(int account) {
+-        return get(account).openAdded;
++        return get(account).openAdded || org.astragram.AstraNews.isLocal(account);
+     }
+ 
+     // MARK: [NEWS-TRANSLATE]
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/NewsSettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/NewsSettingsActivity.java
+index 10d0dfa..f060eb6 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/NewsSettingsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/NewsSettingsActivity.java
+@@ -271,7 +271,7 @@ public class NewsSettingsActivity extends UniversalFragment implements Notificat
+         }
+ 
+         // [NEWS-TRANSLATE] translating For you is Premium's: without it the island isn't shown
+-        final boolean premium = getUserConfig().isPremium();
++        final boolean premium = getUserConfig().isPremium() && !org.astragram.AstraNews.isLocal(currentAccount);
+         boolean translate = premium && NewsSettings.isTranslateEnabled(currentAccount);
+         if (premium) {
+             // the island's header with the translate sheet's language selector
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PasscodeActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/PasscodeActivity.java
 index 76f30a2..53d9a57 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/PasscodeActivity.java

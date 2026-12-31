@@ -267,6 +267,7 @@ public class AstraSettingsActivity extends AstraFragment {
         flag(items, 113, AstraStrings.profileMusicCapsule(), "musicCapsule");
         flag(items, 114, AstraStrings.contactsTab(), "contactsTab");
         flag(items, 115, AstraStrings.callsTab(), "callsTab");
+        flag(items, 202, AstraStrings.newsTab(), "newsTabOptIn");
         flag(items, 120, AstraStrings.springPresses(), "springPresses");
         AstraScreens.fillLook(items);
         flag(items, 213, AstraStrings.showOwnVisualMarks(), "showOwnVisualMarks");

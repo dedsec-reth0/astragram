@@ -32,6 +32,11 @@ public class AstraStudio {
         {"Алиса", "Орлова", "alisa_demo"}, {"Марк", "Белов", "mark_demo"}, {"Соня", "Ким", "sonya_demo"}, {"Лев", "Громов", "lev_demo"}, {"Ника", "", "nika_demo"}
     };
 
+    private static final String[][] NEWS = {
+        {"Телескоп показал новую туманность: снимок собрали из сорока кадров.", "Сегодня ночью пик звёздного потока. Лучше всего видно после полуночи.", "Как устроен завтрак на орбите: рассказывает космонавт."},
+        {"В центре открыли новый парк у реки.", "Маршрут на выходные: пять кофеен за один час пешком.", "Фонари на набережной включат в 18:30."}
+    };
+
     private static boolean isDebug(Activity activity) {
         // Android Studio's emulator too, so that the release build can be looked at the same way.
         return (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 || "ranchu".equals(android.os.Build.HARDWARE);
@@ -118,6 +123,18 @@ public class AstraStudio {
         group.photo = new TLRPC.TL_chatPhotoEmpty();
         ArrayList<TLRPC.Chat> chats = new ArrayList<>();
         chats.add(group);
+        TLRPC.TL_channel[] channels = new TLRPC.TL_channel[2];
+        for (int i = 0; i < channels.length; i++) { // for the News tab
+            TLRPC.TL_channel channel = channels[i] = new TLRPC.TL_channel();
+            channel.id = 990000600L + i;
+            channel.access_hash = 1;
+            channel.title = i == 0 ? "Космос каждый день" : "Город и люди";
+            channel.broadcast = true;
+            channel.date = 1700000000;
+            channel.photo = new TLRPC.TL_chatPhotoEmpty();
+            channel.flags = 32 | 8192;
+            chats.add(channel);
+        }
         storage.putUsersAndChats(users, chats, false, true);
         MessagesController.getInstance(0).putUsers(users, false);
         for (int i = 1; i < users.size(); i++) { // the people can be called
@@ -157,6 +174,18 @@ public class AstraStudio {
             messages.add(message(id++, -group.id, 990000001L + i, talk[i], now - 1800 + i * 60));
         }
         messages.add(message(id++, SELF, SELF, "Пароль от вайфая: astra2026", now - 7200));
+        for (int channel = 0; channel < 2; channel++) {
+            for (int i = 0; i < NEWS[channel].length + 18; i++) {
+                String text = i < 18 ? "Выпуск №" + (i + 1) + ". Короткая сводка за день." : NEWS[channel][i - 18];
+                TLRPC.TL_message post = message(10 + i, -channels[channel].id, SELF, text, now - 86400 * 3 - 3600 * 5 * (17 + NEWS[channel].length - i) - 1800 * channel);
+                post.out = post.unread = false;
+                post.post = true;
+                post.peer_id = new TLRPC.TL_peerChannel();
+                post.from_id = post.peer_id;
+                post.peer_id.channel_id = channels[channel].id;
+                messages.add(post);
+            }
+        }
         storage.putMessages(messages, false, true, false, 0, 0, 0);
     }
 

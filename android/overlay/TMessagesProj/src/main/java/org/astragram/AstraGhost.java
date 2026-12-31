@@ -121,6 +121,9 @@ public class AstraGhost {
                 // timer does not send either of the two: AstraGram sends "offline" when something showed the account.
                 return AstraConfig.hideOnlineStatus && answer(onComplete, onCompleteTimestamp, new TLRPC.TL_boolTrue(), null);
             }
+            if (AstraNews.intercept(account, object, onComplete, onCompleteTimestamp)) {
+                return true;
+            }
             if (AstraLocalPremium.intercept(account, object, onComplete, onCompleteTimestamp)) {
                 return true;
             }
