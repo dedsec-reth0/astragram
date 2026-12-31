@@ -68,7 +68,7 @@ public class AstraStudio {
         return user;
     }
 
-    private static TLRPC.TL_message message(int id, long dialog, long from, String text, int date) {
+    static TLRPC.TL_message message(int id, long dialog, long from, String text, int date) {
         TLRPC.TL_message message = new TLRPC.TL_message();
         message.id = id;
         message.message = text;
@@ -408,7 +408,7 @@ public class AstraStudio {
     }
 
     /** A small blurred picture, as the server gives before a purchase. */
-    private static TLRPC.PhotoSize stripped() {
+    static TLRPC.PhotoSize stripped() {
         TLRPC.TL_photoStrippedSize size = new TLRPC.TL_photoStrippedSize();
         size.type = "i";
         size.bytes = android.util.Base64.decode("ARwor7aNtPkZYx8x59O9JbuJnCH5STT5nuVyobto21ri3iCbdgPuRzWfKiRztEGyR271KqXDlINtFTbaKrnDlM8kk5JJPvQCVIIJBHIIpKKokuyanO8KoMK38TDqf8KpUUUkktgJVuJVGN2frRUVFFkO7A==", android.util.Base64.DEFAULT);
@@ -514,7 +514,7 @@ public class AstraStudio {
         return true;
     }
 
-    private static void update(int account, TLRPC.Update update) {
+    static void update(int account, TLRPC.Update update) {
         ArrayList<TLRPC.Update> updates = new ArrayList<>();
         updates.add(update);
         Utilities.stageQueue.postRunnable(() -> MessagesController.getInstance(account).processUpdateArray(updates, new ArrayList<>(), new ArrayList<>(), false, (int) (System.currentTimeMillis() / 1000)));
@@ -531,12 +531,58 @@ public class AstraStudio {
         AndroidUtilities.runOnUIThread(() -> run(activity, what, 0), 1200);
     }
 
+    /** The transfer file without Telegram's server: written to the app's files, or offered from there as one that came from another device. */
+    private static void transfer(Activity activity, int account, boolean offer) {
+        java.io.File folder = ApplicationLoader.applicationContext.getFilesDir();
+        java.io.File path = new java.io.File(folder, offer ? "transfer-in.json" : "transfer-out.json");
+        try {
+            if (offer) {
+                byte[] bytes = new byte[(int) path.length()];
+                try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(path))) {
+                    in.readFully(bytes);
+                }
+                AstraTransfer.offer(activity, account, new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)));
+            } else {
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(path)) {
+                    out.write(AstraTransfer.export(account).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        } catch (Exception e) {
+            org.telegram.messenger.FileLog.e(e);
+        }
+    }
+
+    /** Three messages from each side on every day from DAYS ago to today, and the streak that counts them. */
+    private static void streak(int account, long person, int days, boolean missed) {
+        AstraStreaks.set(account, person, false);
+        ArrayList<TLRPC.Message> messages = new ArrayList<>();
+        int now = (int) (System.currentTimeMillis() / 1000), today = AstraStreaks.today();
+        java.util.Calendar noon = java.util.Calendar.getInstance();
+        noon.set(java.util.Calendar.HOUR_OF_DAY, 12);
+        for (int day = days; day >= 0; day--) {
+            java.util.Calendar date = (java.util.Calendar) noon.clone();
+            date.add(java.util.Calendar.DAY_OF_YEAR, -day);
+            for (int i = 0; i < 6 && !(missed && day == 1); i++) {
+                TLRPC.TL_message message = message(200000 + (int) (person % 10) * 1000 + (days - day) * 10 + i, person, i % 2 == 0 ? person : SELF, i % 2 == 0 ? "Доброе утро!" : "И тебе!",
+                    day == 0 ? now - 6 + i : (int) (date.getTimeInMillis() / 1000) + i);
+                message.unread = false;
+                messages.add(message);
+            }
+        }
+        MessagesStorage.getInstance(account).putMessages(messages, false, true, false, 0, 0, 0);
+        AstraStreaks.set(account, person, true);
+        AstraStreaks.moveStart(account, person, today - days);
+    }
+
     private static void run(LaunchActivity activity, String what, int tries) {
             BaseFragment last = LaunchActivity.getLastFragment();
             if (last == null) {
                 return;
             }
             int account = last.getCurrentAccount();
+            if (AstraStudioChats.run(last, account, what)) {
+                return;
+            }
             if (what.startsWith("craft:") && tries == 0) {
                 AstraGifts.state(account).remove("mine");
                 seed(account);
@@ -638,6 +684,36 @@ public class AstraStudio {
                 last.presentFragment(ChatActivity.of(person));
             } else if (what.startsWith("worn:")) {
                 AstraGiftSheet.openWorn(last, Long.parseLong(what.substring(5)));
+            } else if (what.equals("own")) {
+                last.presentFragment(new AstraMoney.Own());
+            } else if (what.startsWith("ownset:")) {
+                // ownset:JSON, own values by their names; null takes one away
+                try {
+                    JSONObject values = new JSONObject(what.substring(7));
+                    ArrayList<Object> pairs = new ArrayList<>();
+                    for (java.util.Iterator<String> i = values.keys(); i.hasNext(); ) {
+                        String key = i.next();
+                        Object value = values.get(key);
+                        pairs.add(key);
+                        pairs.add(value == JSONObject.NULL ? null : value instanceof Integer ? (Object) ((Integer) value).longValue() : value);
+                    }
+                    AstraOwn.set(account, pairs.toArray());
+                    AstraGifts.changed();
+                } catch (Exception e) {
+                    org.telegram.messenger.FileLog.e(e);
+                }
+            } else if (what.equals("earnings")) {
+                last.presentFragment(new AstraEarnings());
+            } else if (what.equals("transfer:save") || what.equals("transfer:offer")) {
+                transfer(activity, account, what.endsWith("offer"));
+            } else if (what.startsWith("streak:")) {
+                // streak:PERSON:DAYS, with :missed yesterday has no messages
+                String[] parts = what.split(":");
+                streak(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]), parts.length > 3);
+            } else if (what.startsWith("streakof:")) {
+                AstraStreakActivity.open(last, Long.parseLong(what.substring(9)));
+            } else if (what.startsWith("petof:")) {
+                last.presentFragment(new AstraStreakActivity.Pet(Long.parseLong(what.substring(6))));
             } else if (what.equals("settings0")) {
                 last.presentFragment(new org.telegram.ui.SettingsActivity());
             } else if (what.equals("nophone")) {

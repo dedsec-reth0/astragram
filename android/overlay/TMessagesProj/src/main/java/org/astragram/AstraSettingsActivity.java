@@ -82,7 +82,7 @@ public class AstraSettingsActivity extends AstraFragment {
     }
 
     void update() {
-        if (listView != null && listView.adapter != null) {
+        if (listView != null && listView.adapter != null && getContext() != null) {
             listView.adapter.update(true);
         }
     }
@@ -690,7 +690,18 @@ public class AstraSettingsActivity extends AstraFragment {
         activity.astraPeopleAndGroups = noChannels;
         activity.allowSelf = !onlyPeople && !noChannels;
         activity.noChatTypes = true;
-        activity.setDelegate((ids, types) -> callback.run(new ArrayList<>(ids)));
+        // The picker drops the chats this account does not know: another account's, just imported ones, secret chats.
+        ArrayList<Long> unknown = new ArrayList<>(current);
+        unknown.removeIf(id -> from.getMessagesController().getUserOrChat(id) != null);
+        activity.setDelegate((ids, types) -> {
+            ArrayList<Long> result = new ArrayList<>(ids);
+            for (Long id : unknown) {
+                if (!result.contains(id)) {
+                    result.add(id);
+                }
+            }
+            callback.run(result);
+        });
         from.presentFragment(activity);
     }
 

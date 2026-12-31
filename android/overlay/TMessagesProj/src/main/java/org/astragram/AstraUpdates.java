@@ -93,7 +93,12 @@ public class AstraUpdates {
     static void checkWhatsNew() {
         int seen = AstraConfig.prefs().getInt("whatsNewSeen", 0);
         if (seen == 0) {
-            sawWhatsNew();
+            // Versions up to 1.0.134 did not note this: there Android itself knows whether it is an update.
+            if (isUpdated()) {
+                seen = AstraVersion.CODE - 1;
+            } else {
+                sawWhatsNew();
+            }
         }
         if (seen == 0 || seen >= AstraVersion.CODE || whatsNewAsked) {
             return;
@@ -121,6 +126,16 @@ public class AstraUpdates {
                     .show();
             });
         });
+    }
+
+    private static boolean isUpdated() {
+        try {
+            android.content.Context context = org.telegram.messenger.ApplicationLoader.applicationContext;
+            android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return info.lastUpdateTime - info.firstInstallTime > 60000;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static void sawWhatsNew() {

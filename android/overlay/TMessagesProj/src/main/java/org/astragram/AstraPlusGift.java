@@ -42,6 +42,9 @@ class AstraPlusGift {
     }
 
     static void open(BaseFragment from, TLRPC.User user) {
+        if (from.getParentActivity() == null) {
+            return;
+        }
         if (user.bot || user.deleted || user.id == 777000 || UserObject.isUserSelf(user)) {
             AstraUI.toast(from, AstraStrings.plusGiftOnlyPeople());
             return;

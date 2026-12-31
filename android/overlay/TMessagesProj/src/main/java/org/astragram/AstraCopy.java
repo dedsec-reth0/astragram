@@ -49,6 +49,10 @@ public class AstraCopy {
         return chat != null && chat.noforwards;
     }
 
+    private static boolean hasFile(MessageObject message) {
+        return AstraMedia.isFile(message);
+    }
+
     private static boolean needsCopy(int account, MessageObject message) {
         if (message == null || message.messageOwner == null || message.getId() <= 0) {
             return false;
@@ -58,7 +62,7 @@ public class AstraCopy {
             return false;
         }
         TLRPC.MessageMedia media = message.messageOwner.media;
-        if (AstraMedia.has(message)) {
+        if (hasFile(message)) {
             return !message.isSecretMedia();
         }
         return media instanceof TLRPC.TL_messageMediaGeo || media instanceof TLRPC.TL_messageMediaVenue || media instanceof TLRPC.TL_messageMediaContact
@@ -94,25 +98,41 @@ public class AstraCopy {
         SendMessagesHelper helper = SendMessagesHelper.getInstance(account);
         TLRPC.Chat chat = peer < 0 ? MessagesController.getInstance(account).getChat(-peer) : null;
         ArrayList<Copy> copies = new ArrayList<>();
-        ArrayList<MessageObject> rest = new ArrayList<>();
+        ArrayList<Object> parts = new ArrayList<>();
         int result = 0;
         for (MessageObject message : messages) {
-            if (!needsCopy(account, message)) {
-                rest.add(message);
-                continue;
-            }
             int refused = chat == null ? 0 : SendMessagesHelper.canSendMessageToChat(chat, message);
             if (refused != 0) {
                 result = refused;
+            } else if (needsCopy(account, message)) {
+                Copy copy = new Copy(message);
+                copies.add(copy);
+                parts.add(copy);
             } else {
-                copies.add(new Copy(message));
+                parts.add(message);
             }
         }
-        load(account, peer, copies, () -> send(account, copies, peer, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTop, payStars, monoForumPeer, suggestion));
-        if (!rest.isEmpty()) {
-            int other = helper.sendMessage(rest, peer, fromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTop, videoTimestamp, payStars, monoForumPeer, suggestion);
-            result = result == 0 ? other : result;
-        }
+        // Everything waits for the files, so that the messages keep their order.
+        load(account, peer, copies, () -> {
+            ArrayList<Copy> run = new ArrayList<>();
+            ArrayList<MessageObject> rest = new ArrayList<>();
+            for (int i = 0; i <= parts.size(); i++) {
+                Object part = i == parts.size() ? null : parts.get(i);
+                if (!(part instanceof Copy) && !run.isEmpty()) {
+                    send(account, run, peer, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTop, payStars, monoForumPeer, suggestion);
+                    run = new ArrayList<>();
+                }
+                if (!(part instanceof MessageObject) && !rest.isEmpty()) {
+                    helper.sendMessage(rest, peer, fromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTop, videoTimestamp, payStars, monoForumPeer, suggestion);
+                    rest = new ArrayList<>();
+                }
+                if (part instanceof Copy) {
+                    run.add((Copy) part);
+                } else if (part != null) {
+                    rest.add((MessageObject) part);
+                }
+            }
+        });
         return result;
     }
 
@@ -140,11 +160,11 @@ public class AstraCopy {
             return;
         }
         Copy copy = copies.get(index);
-        if (!AstraMedia.has(copy.message) || copy.message.isAnyKindOfSticker()) {
+        if (!hasFile(copy.message) || copy.message.isAnyKindOfSticker()) {
             load(account, copies, index + 1, done);
             return;
         }
-        AstraMedia.file(copy.message, file -> Utilities.globalQueue.postRunnable(() -> {
+        AstraMedia.file(copy.message, 600000, file -> Utilities.globalQueue.postRunnable(() -> {
             try {
                 copy.failed = file == null || !prepare(account, copy, file);
             } catch (Throwable e) {
@@ -204,7 +224,7 @@ public class AstraCopy {
             Copy copy = ready.get(i);
             TLRPC.Message message = copy.message.messageOwner;
             long group = copy.message.getGroupId();
-            boolean media = AstraMedia.has(copy.message);
+            boolean media = hasFile(copy.message);
             boolean first = i == 0 || ready.get(i - 1).message.getGroupId() != group;
             boolean last = i == ready.size() - 1 || ready.get(i + 1).message.getGroupId() != group;
             HashMap<String, String> params = new HashMap<>();

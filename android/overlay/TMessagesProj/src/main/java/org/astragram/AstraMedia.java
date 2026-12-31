@@ -64,6 +64,13 @@ public class AstraMedia {
         return message.getDocument() != null || message.messageOwner.media != null && message.messageOwner.media.photo != null;
     }
 
+    /** The message is a file itself: not a text whose link preview or single emoji has one. */
+    static boolean isFile(MessageObject message) {
+        TLRPC.MessageMedia media = message.messageOwner.media;
+        return media != null && !(media instanceof TLRPC.TL_messageMediaEmpty) && !(media instanceof TLRPC.TL_messageMediaWebPage)
+            && !(media instanceof TLRPC.TL_messageMediaGame) && has(message);
+    }
+
     public static void file(MessageObject message, FileCallback callback) {
         file(message, 120000, callback);
     }
@@ -96,10 +103,12 @@ public class AstraMedia {
         NotificationCenter center = NotificationCenter.getInstance(account);
         NotificationCenter.NotificationCenterDelegate[] observer = new NotificationCenter.NotificationCenterDelegate[1];
         Runnable[] timeout = new Runnable[1];
+        boolean[] done = new boolean[1]; // the observer goes away later: a second notice must not answer again
         observer[0] = (id, acc, args) -> {
-            if (!name.equals(args[0])) {
+            if (done[0] || !name.equals(args[0])) {
                 return;
             }
+            done[0] = true;
             AndroidUtilities.cancelRunOnUIThread(timeout[0]);
             AndroidUtilities.runOnUIThread(() -> {
                 center.removeObserver(observer[0], NotificationCenter.fileLoaded);
@@ -111,6 +120,7 @@ public class AstraMedia {
             });
         };
         timeout[0] = () -> {
+            done[0] = true;
             center.removeObserver(observer[0], NotificationCenter.fileLoaded);
             center.removeObserver(observer[0], NotificationCenter.fileLoadFailed);
             callback.run(null);

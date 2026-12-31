@@ -132,9 +132,12 @@ class AstraPlusMedia {
 
     // Making.
 
+    /** Encoding takes up to a minute and a half: the queue that others share does not wait for it. */
+    private static final org.telegram.messenger.DispatchQueue making = new org.telegram.messenger.DispatchQueue("astraClip");
+
     /** Of something from the gallery. */
     static void make(Uri uri, MediaCallback callback) {
-        Utilities.globalQueue.postRunnable(() -> {
+        making.postRunnable(() -> {
             JSONObject media = null;
             File source = new File(folder(), "source.tmp");
             try {

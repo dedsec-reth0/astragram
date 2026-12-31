@@ -99,7 +99,11 @@ public class AstraHiddenChatsActivity extends AstraPage {
             return;
         }
         AstraUI.input(from.getParentActivity(), AstraStrings.secondPasscode(), AstraStrings.t("Введите обычный код-пароль.", "Enter the ordinary passcode."), "", "", SecondPasscode.inputType(), 0, code -> {
-            if (SharedConfig.passcodeRetryInMs > 0 || !SharedConfig.checkPasscode(code)) {
+            if (AstraHiddenChats.mustWait()) {
+                AstraUI.toast(from, AstraStrings.t("Слишком много попыток. Подождите полминуты.", "Too many tries. Wait half a minute."));
+                return;
+            }
+            if (!SharedConfig.checkPasscode(code)) {
                 SharedConfig.increaseBadPasscodeTries();
                 AstraUI.toast(from, AstraStrings.t("Код неверный", "Wrong passcode"));
                 return;

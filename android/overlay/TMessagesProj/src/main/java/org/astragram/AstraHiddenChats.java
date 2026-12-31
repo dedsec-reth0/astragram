@@ -117,6 +117,7 @@ public class AstraHiddenChats {
         AndroidUtilities.runOnUIThread(() -> {
             org.telegram.messenger.MediaDataController.getInstance(UserConfig.selectedAccount).buildShortcuts();
             AstraNotifications.removeShortcuts();
+            org.telegram.messenger.TelegramMediaSession.closedChanged();
             try {
                 Context context = ApplicationLoader.applicationContext;
                 AppWidgetManager manager = AppWidgetManager.getInstance(context);
@@ -178,6 +179,16 @@ public class AstraHiddenChats {
         }
         ArrayList<TLRPC.Dialog> result = new ArrayList<>(all);
         result.removeIf(dialog -> dialog == null || isHidden(account, dialog.id));
+        return result;
+    }
+
+    /** For showing and counting only: what is saved is the whole list, or a hidden chat would lose its exception. */
+    public static ArrayList<org.telegram.messenger.CacheByChatsController.KeepMediaException> keepMedia(int account, ArrayList<org.telegram.messenger.CacheByChatsController.KeepMediaException> all) {
+        if (all == null || !hidesAnything(account)) {
+            return all;
+        }
+        ArrayList<org.telegram.messenger.CacheByChatsController.KeepMediaException> result = new ArrayList<>(all);
+        result.removeIf(exception -> exception == null || isHidden(account, exception.dialogId));
         return result;
     }
 
@@ -353,14 +364,19 @@ public class AstraHiddenChats {
         return hasSecondPasscode() && !isSecondActive();
     }
 
-    /** The passcode settings opened with the second code change that one. Each try counts as one at the lock screen: a refusal gives the main code away. */
-    public static boolean changeSecondPasscode(String code) {
+    /** After three wrong codes, as at the lock screen, which alone counts the time down otherwise. */
+    static boolean mustWait() {
         long now = android.os.SystemClock.elapsedRealtime();
         if (now > SharedConfig.lastUptimeMillis) {
             SharedConfig.passcodeRetryInMs = Math.max(0, SharedConfig.passcodeRetryInMs - (now - SharedConfig.lastUptimeMillis));
         }
         SharedConfig.lastUptimeMillis = now;
-        if (SharedConfig.passcodeRetryInMs > 0) {
+        return SharedConfig.passcodeRetryInMs > 0;
+    }
+
+    /** The passcode settings opened with the second code change that one. Each try counts as one at the lock screen: a refusal gives the main code away. */
+    public static boolean changeSecondPasscode(String code) {
+        if (mustWait()) {
             return false;
         }
         SharedConfig.increaseBadPasscodeTries();

@@ -40,7 +40,8 @@ public abstract class AstraPage extends AstraFragment {
     }
 
     protected void update() {
-        if (listView != null && listView.adapter != null) {
+        // A late answer must not build the rows of a page that is closed.
+        if (listView != null && listView.adapter != null && getContext() != null) {
             listView.adapter.update(true);
         }
     }

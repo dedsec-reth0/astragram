@@ -75,11 +75,20 @@ public class AstraLock {
     private static final HashSet<String> before = new HashSet<>();
     private static boolean settingsBefore;
     private static boolean listBefore;
-    private static boolean authenticating;
+    /** Where the question to the owner is open. */
+    private static Activity authenticating;
     private static boolean closing;
     /** A window of its own: a photo, a story, a sheet or a menu of the chat lies above the app's. */
     private static Dialog cover;
     private static Activity coverOwner;
+
+    /** The answer never comes when the screen that asked is destroyed. */
+    private static boolean isAuthenticating() {
+        if (authenticating != null && authenticating.isDestroyed()) {
+            authenticating = null;
+        }
+        return authenticating != null;
+    }
 
     static boolean isAvailable() {
         KeyguardManager manager = (KeyguardManager) ApplicationLoader.applicationContext.getSystemService(Context.KEYGUARD_SERVICE);
@@ -93,23 +102,23 @@ public class AstraLock {
             done.run(!required);
             return;
         }
-        if (authenticating || !(activity instanceof FragmentActivity) || activity.isDestroyed()) {
+        if (isAuthenticating() || !(activity instanceof FragmentActivity) || activity.isDestroyed()) {
             done.run(false);
             return;
         }
-        authenticating = true;
+        authenticating = activity;
         try {
             BiometricPrompt prompt = new BiometricPrompt((FragmentActivity) activity, ContextCompat.getMainExecutor(activity), new BiometricPrompt.AuthenticationCallback() {
                 @Override
                 public void onAuthenticationError(int code, @NonNull CharSequence text) {
-                    authenticating = false;
+                    authenticating = null;
                     done.run(false);
                     check(false);
                 }
 
                 @Override
                 public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
-                    authenticating = false;
+                    authenticating = null;
                     unlocked.addAll(before);
                     settingsUnlocked |= settingsBefore;
                     AstraHiddenChatsActivity.unlocked |= listBefore;
@@ -124,7 +133,7 @@ public class AstraLock {
                 .build());
         } catch (Throwable e) {
             FileLog.e(e);
-            authenticating = false;
+            authenticating = null;
             done.run(!required);
         }
     }
@@ -171,7 +180,9 @@ public class AstraLock {
 
     private static boolean needsOwner(BaseFragment fragment) {
         if (fragment instanceof AstraSettingsActivity || fragment instanceof AstraPage || fragment instanceof AstraDeletedActivity) {
-            return AstraConfig.biometricForAstraGram && !settingsUnlocked && isAvailable();
+            if (AstraConfig.biometricForAstraGram && !settingsUnlocked && isAvailable()) {
+                return true;
+            }
         }
         long dialogId = dialogId(fragment);
         return dialogId != 0 && covers(fragment.getCurrentAccount(), dialogId);
@@ -203,9 +214,10 @@ public class AstraLock {
 
     private static void unlock(BaseFragment fragment) {
         long dialogId = dialogId(fragment);
-        if (dialogId == 0) {
+        if (dialogId == 0 || fragment instanceof AstraDeletedActivity) {
             settingsUnlocked = true;
-        } else {
+        }
+        if (dialogId != 0) {
             unlocked.add(key(fragment.getCurrentAccount(), dialogId));
         }
         applyRecents(LaunchActivity.instance);
@@ -220,14 +232,14 @@ public class AstraLock {
         settingsUnlocked = false;
         AstraHiddenChatsActivity.unlocked = false;
         // The phone's code is a screen of the system on some phones: its answer decides then.
-        if (!authenticating) {
+        if (!isAuthenticating()) {
             // What Android shows for a moment on return must have nothing of the chat.
             check(false);
         }
     }
 
     public static void onResume(Activity activity) {
-        if (!authenticating) {
+        if (!isAuthenticating()) {
             check(!AndroidUtilities.needShowPasscode() && !SharedConfig.isWaitingForPasscodeEnter);
         }
         applyRecents(activity);
@@ -235,7 +247,7 @@ public class AstraLock {
 
     /** The app's passcode was entered: what lies under its screen may still need the owner. */
     public static void onPasscode() {
-        if (!authenticating) {
+        if (!isAuthenticating()) {
             check(true);
         }
     }

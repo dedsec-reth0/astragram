@@ -54,8 +54,8 @@ public class AstraLooks {
             for (Iterator<String> i = all.keys(); i.hasNext(); ) {
                 String id = i.next();
                 JSONObject look = all.optJSONObject(id);
-                if (look == null) {
-                    continue;
+                if (look == null || UserConfig.getInstance(account).isRealPremium() && id.equals("" + UserConfig.getInstance(account).getClientUserId())) {
+                    continue; // left from Local Premium, before the real one
                 }
                 looks.put(Long.parseLong(id), look);
                 if (look.has("status") && (look.optLong("statusUntil") == 0 || look.optLong("statusUntil") > AstraOwn.now())) {
@@ -157,6 +157,18 @@ public class AstraLooks {
     /** Local Premium, this account's own or that of somebody whose AstraGram shared it. */
     public static boolean looksPremium(int account, TLRPC.User user) {
         return premium.containsKey(user.id) && (user.id != UserConfig.getInstance(account).getClientUserId() || AstraLocalPremium.is(account));
+    }
+
+    /** Whether the profile's colour is AstraGram's: of the Plus background, a worn gift or Local Premium, not Telegram's own. */
+    public static boolean coloursProfile(int account, TLRPC.User user) {
+        if (user == null) {
+            return false;
+        }
+        if (AstraPlus.profileColors(account, user.id) != null) {
+            return true;
+        }
+        TLRPC.EmojiStatus status = org.telegram.messenger.MessagesController.getInstance(account).isSuspiciousPeer(user.id) ? null : status(user);
+        return status instanceof TLRPC.TL_emojiStatusCollectible ? status != user.emoji_status : premium(user, "profileColor", -1) >= 0;
     }
 
     /** nameColor, backgroundEmoji, profileColor or profileBackgroundEmoji of a Local Premium look; `value` without one. */

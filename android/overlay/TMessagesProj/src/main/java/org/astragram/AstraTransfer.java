@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Locale;
 
 /**
  * The settings and the own values of one device on another of the same person. They never go to AstraGram's server: the
@@ -43,7 +44,6 @@ public class AstraTransfer {
     private static final int MAX_SIZE = 4 * 1024 * 1024;
     private static final String[] AMOUNTS = {"stars", "nanograms", "withdrawnNanograms", "rating", "wallet", "ratingPoints", "ratingNext", "channelId", "phonePrice"};
     private static final HashMap<Long, Long> asked = new HashMap<>();
-    private static boolean busy;
 
     private static SharedPreferences prefs() {
         return AstraOwn.prefs();
@@ -73,6 +73,9 @@ public class AstraTransfer {
         if (AstraHiddenChats.isHiddenByAny(account, -own.optLong("channelId"))) {
             own.remove("channelId");
             own.remove("channelName");
+        }
+        if (own.has("channelName")) {
+            own.put("channelName", own.optString("channelName").replace("@", "")); // the iPhone app draws the sign itself
         }
         JSONArray stars = new JSONArray();
         JSONArray list = AstraOwn.operations(account, "starsHistory");
@@ -128,7 +131,8 @@ public class AstraTransfer {
             to.put("user", AstraBot.big(from, "user"));
         }
         if (!from.optString("id").isEmpty()) {
-            to.put("id", from.optString("id"));
+            String id = from.optString("id");
+            to.put("id", id.substring(0, Math.min(id.length(), 128)));
         }
         return to;
     }
@@ -140,13 +144,36 @@ public class AstraTransfer {
         }
         JSONObject data = file.optJSONObject("account");
         if (data != null && data.optString("id").equals("" + AstraOwn.user(account))) {
-            AstraOwn.replace(account, own(data.optJSONObject("own")), stars(data.optJSONArray("stars")), data.optJSONObject("gram") == null ? new JSONArray() : grams(data.optJSONObject("gram").optJSONArray("operations")),
-                data.optJSONObject("gram") == null ? 0 : AstraBot.big(data.optJSONObject("gram"), "lastIncomingId"));
-            AstraLocalPremium.replaceLook(account, data.optJSONObject("look"), data.optBoolean("lookKept"));
+            JSONObject gram = data.optJSONObject("gram");
+            JSONArray operations = gram == null ? null : gram.optJSONArray("operations");
+            if (data.optJSONObject("own") != null) {
+                AstraOwn.replace(account, own(data.optJSONObject("own")), data.optJSONArray("stars") == null ? null : stars(data.optJSONArray("stars")), operations == null ? null : grams(operations),
+                    gram == null || !gram.has("lastIncomingId") ? -1 : AstraBot.big(gram, "lastIncomingId"));
+            }
+            AstraLocalPremium.replaceLook(account, look(data.optJSONObject("look")), data.optBoolean("lookKept"));
+            if (data.optBoolean("lookKept")) {
+                AstraScreens.premiumChanged();
+            }
             AstraGifts.sendProfile(account);
         }
         AstraScreens.settingsReplaced();
         return true;
+    }
+
+    private static JSONObject look(JSONObject from) throws Exception {
+        JSONObject to = new JSONObject();
+        for (String key : from == null ? new String[0] : new String[]{"status", "statusUntil", "nameColor", "backgroundEmoji", "profileColor", "profileBackgroundEmoji"}) {
+            long value = AstraBot.big(from, key);
+            boolean color = key.endsWith("Color");
+            if (from.has(key) && !from.isNull(key) && (color ? between(value, 0, 999) : key.equals("statusUntil") ? between(value, 1, Integer.MAX_VALUE) : value != 0)) {
+                to.put(key, value);
+            }
+        }
+        if (!to.has("status") || to.has("statusUntil") && to.getLong("statusUntil") <= AstraOwn.now()) {
+            to.remove("status");
+            to.remove("statusUntil");
+        }
+        return to;
     }
 
     private static boolean between(long value, long min, long max) {
@@ -170,13 +197,18 @@ public class AstraTransfer {
                 case "rating": fits = between(value, 1, AstraOwn.MAX_RATING); break;
                 case "stars": fits = between(value, 0, AstraOwn.MAX_STARS); break;
                 case "ratingPoints":
-                case "ratingNext": fits = between(value, 0, AstraOwn.MAX_STARS) && from.has("ratingPoints") && from.has("ratingNext"); break;
-                case "channelId": fits = value > 0; break;
+                case "ratingNext": fits = between(value, 0, AstraOwn.MAX_STARS) && AstraBot.big(from, "ratingNext") > AstraBot.big(from, "ratingPoints"); break;
+                case "channelId": fits = between(value, 1, 999_999_999_999L); break;
+                case "phonePrice": fits = between(value, 1, maxGram); break;
                 default: fits = between(value, 0, maxGram);
             }
             if (fits) {
                 to.put(key, value);
             }
+        }
+        if (!to.has("ratingPoints") || !to.has("ratingNext")) {
+            to.remove("ratingPoints");
+            to.remove("ratingNext");
         }
         if (to.has("wallet") && from.optBoolean("isWalletPrivate")) {
             to.put("isWalletPrivate", true);
@@ -189,9 +221,9 @@ public class AstraTransfer {
         if (!tag.isEmpty()) {
             to.put("tag", tag);
         }
-        String channel = text(from, "channelName", 100);
+        String channel = text(from, "channelName", 200).replace("@", "");
         if (to.has("channelId") && !channel.isEmpty()) {
-            to.put("channelName", channel);
+            to.put("channelName", "@" + channel);
         } else {
             to.remove("channelId");
         }
@@ -210,7 +242,7 @@ public class AstraTransfer {
             JSONArray valid = new JSONArray();
             for (int i = 0; list != null && i < list.length() && valid.length() < 5; i++) {
                 String name = list.optString(i);
-                if (AstraOwn.isUsername(name) && (key.equals("usernames") ? names.add(name) : names.contains(name))) {
+                if (AstraOwn.isUsername(name) && (key.equals("usernames") ? names.add(name.toLowerCase(Locale.ROOT)) : names.contains(name.toLowerCase(Locale.ROOT)))) {
                     valid.put(name);
                 }
             }
@@ -252,7 +284,7 @@ public class AstraTransfer {
             JSONObject item = from.optJSONObject(i);
             String kind = item == null ? "" : item.optString("kind");
             if (!TextUtils.equals(kind, "topUp") && !TextUtils.equals(kind, "reduced") && !TextUtils.equals(kind, "bought") && !TextUtils.equals(kind, "given") && !TextUtils.equals(kind, "returned") && !TextUtils.equals(kind, "number")
-                || !between(AstraBot.big(item, "amount"), 1, AstraOwn.MAX_STARS)) {
+                || !between(AstraBot.big(item, "amount"), 1, AstraOwn.MAX_STARS) || !between(AstraBot.big(item, "date"), 1, Integer.MAX_VALUE)) {
                 continue;
             }
             JSONObject to = operation(-1, item, item.optBoolean("isExchange") ? "converted" : item.optBoolean("isReaction") ? "reaction" : kind);
@@ -270,7 +302,7 @@ public class AstraTransfer {
         for (int i = 0; from != null && i < from.length() && result.length() < 200; i++) {
             JSONObject item = from.optJSONObject(i);
             String kind = item == null ? "" : item.optString("kind");
-            if (!kind.equals("topUp") && !kind.equals("sent") && !kind.equals("received") || !between(AstraBot.big(item, "amount"), 1, AstraOwn.MAX_GRAMS * AstraOwn.NANO + AstraOwn.NANO - 1)) {
+            if (!kind.equals("topUp") && !kind.equals("sent") && !kind.equals("received") || !between(AstraBot.big(item, "amount"), 1, AstraOwn.MAX_GRAMS * AstraOwn.NANO + AstraOwn.NANO - 1) || !between(AstraBot.big(item, "date"), 1, Integer.MAX_VALUE)) {
                 continue;
             }
             boolean dice = item.optBoolean("isDice");
@@ -299,11 +331,16 @@ public class AstraTransfer {
             "A file with AstraGram's settings, plugins, your own number, balances and other values of your own goes to your Saved Messages. AstraGram's server does not get it. Open AstraGram on the other device and it offers to take everything."),
             LocaleController.getString(R.string.Send), false, () -> {
             try {
+                byte[] bytes = export(account).toString().getBytes(StandardCharsets.UTF_8);
+                if (bytes.length >= MAX_SIZE) {
+                    AstraUI.toast(from, AstraStrings.t("Файл слишком большой: удалите ненужные плагины и попробуйте ещё раз.", "The file is too large: delete the plugins you don't need and try again."));
+                    return;
+                }
                 File folder = new File(AndroidUtilities.getCacheDir(), "transfer" + System.currentTimeMillis());
                 folder.mkdirs();
                 File file = new File(folder, NAME);
                 try (FileOutputStream out = new FileOutputStream(file)) {
-                    out.write(export(account).toString().getBytes(StandardCharsets.UTF_8));
+                    out.write(bytes);
                 }
                 SendMessagesHelper.prepareSendingDocument(AccountInstance.getInstance(account), file.getAbsolutePath(), file.getAbsolutePath(), null, AstraStrings.t(
                     "Настройки и профиль AstraGram с Android. Откройте AstraGram на другом устройстве, и оно предложит их забрать.",
@@ -320,7 +357,7 @@ public class AstraTransfer {
     // Taking.
 
     private interface Found {
-        /** Null when there is no such file. */
+        /** Without a file the number is 0 when there is none, -1 when Telegram did not answer, otherwise of the message whose file was not read. */
         void run(JSONObject file, int messageId);
     }
 
@@ -330,7 +367,6 @@ public class AstraTransfer {
         TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
         req.peer = MessagesController.getInstance(account).getInputPeer(self);
         req.q = NAME;
-        req.saved_reaction = null;
         req.filter = new TLRPC.TL_inputMessagesFilterDocument();
         req.limit = 10;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -344,7 +380,7 @@ public class AstraTransfer {
                     }
                 }
             }
-            callback.run(null, 0);
+            callback.run(null, response instanceof TLRPC.messages_Messages ? 0 : -1);
         }), ConnectionsManager.RequestFlagFailOnServerErrors);
     }
 
@@ -358,6 +394,7 @@ public class AstraTransfer {
     private static void wait(int account, MessageObject object, Found callback, int left) {
         Utilities.globalQueue.postRunnable(() -> {
             JSONObject file = null;
+            boolean broken = false;
             for (File path : new File[]{FileLoader.getInstance(account).getPathToMessage(object.messageOwner), FileLoader.getInstance(account).getPathToAttach(object.getDocument(), true)}) {
                 if (file != null || path == null || path.length() != object.getDocument().size) {
                     continue;
@@ -366,13 +403,20 @@ public class AstraTransfer {
                 try (java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(path))) {
                     in.readFully(bytes);
                     file = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-                } catch (Exception e) {
+                    JSONObject transfer = file.optJSONObject("transfer");
+                    if (transfer != null && transfer.optLong("date") <= 0) {
+                        transfer.put("date", object.messageOwner.date);
+                    }
+                } catch (Throwable e) { // a deeply nested one overflows the stack
                     FileLog.e(e);
+                    file = null;
+                    broken = true;
                 }
             }
             JSONObject result = file;
+            boolean stop = broken || left <= 0;
             AndroidUtilities.runOnUIThread(() -> {
-                if (result != null || left <= 0) {
+                if (result != null || stop) {
                     callback.run(result, object.getId());
                 } else {
                     wait(account, object, callback, left - 1);
@@ -391,13 +435,27 @@ public class AstraTransfer {
             if (from.getParentActivity() == null || from.isFinished) {
                 return;
             }
+            JSONObject transfer = file == null ? null : file.optJSONObject("transfer");
+            if (id < 0) {
+                AstraUI.toast(from, AstraStrings.t("Telegram не ответил. Проверьте интернет и попробуйте ещё раз.", "Telegram did not answer. Check the connection and try again."));
+                return;
+            }
+            if (id > 0 && transfer == null) {
+                AstraUI.toast(from, AstraStrings.t("Не получилось прочитать файл переноса.", "Couldn't read the transfer file."));
+                return;
+            }
+            if (transfer != null && transfer.optString("device").equals(device())) {
+                AstraUI.toast(from, AstraStrings.t("Последний файл переноса отправлен с этого же устройства.", "The newest transfer file was sent from this device."));
+                return;
+            }
             if (file == null) {
                 AstraUI.message(from.getParentActivity(), AstraStrings.t("Файла пока нет", "No File Yet"), AstraStrings.t(
                     "На другом устройстве откройте Настройки → AstraGram, рядом с экспортом настроек нажмите «Перенести на другое устройство». Нужна версия AstraGram, где есть эта кнопка.",
                     "On the other device open Settings → AstraGram and tap “Transfer to Another Device” next to the settings export. It needs an AstraGram version with that button."));
                 return;
             }
-            offer(from.getParentActivity(), account, file, id);
+            seen(account, id);
+            offer(from.getParentActivity(), account, file);
         });
     }
 
@@ -406,30 +464,36 @@ public class AstraTransfer {
         long self = AstraOwn.user(account);
         Long last = asked.get(self);
         long time = android.os.SystemClock.elapsedRealtime();
-        if (busy || self == 0 || !UserConfig.getInstance(account).isClientActivated() || AstraBot.isTest(account) || AstraHiddenChats.isSecondActive() || last != null && time - last < 3600000) {
+        if (self == 0 || !UserConfig.getInstance(account).isClientActivated() || AstraBot.isTest(account) || AstraHiddenChats.isSecondActive() || last != null && time - last < 3600000) {
             return;
         }
         asked.put(self, time);
-        busy = true;
         find(account, prefs().getInt("transferSeen" + self, 0), (file, id) -> {
-            busy = false;
             JSONObject transfer = file == null ? null : file.optJSONObject("transfer");
             if (transfer == null) {
                 return;
             }
-            Activity activity = LaunchActivity.instance;
             if (transfer.optString("device").equals(device())) {
-                prefs().edit().putInt("transferSeen" + self, id).apply();
-            } else if (UserConfig.selectedAccount != account || !AstraPrompts.isFree()) {
-                asked.remove(self); // at the next return to the app
-            } else {
-                prefs().edit().putInt("transferSeen" + self, id).apply();
-                offer(activity, account, file, id);
+                seen(account, id);
+                return;
             }
+            AstraPrompts.add("transfer", () -> {
+                if (UserConfig.selectedAccount != account || AstraOwn.user(account) != self) {
+                    asked.remove(self); // at the next return to the app
+                } else if (id > prefs().getInt("transferSeen" + self, 0)) {
+                    seen(account, id);
+                    offer(LaunchActivity.instance, account, file);
+                }
+            });
         });
     }
 
-    private static void offer(Activity activity, int account, JSONObject file, int id) {
+    private static void seen(int account, int id) {
+        String key = "transferSeen" + AstraOwn.user(account);
+        prefs().edit().putInt(key, Math.max(id, prefs().getInt(key, 0))).apply();
+    }
+
+    static void offer(Activity activity, int account, JSONObject file) {
         JSONObject transfer = file.optJSONObject("transfer");
         String device = transfer == null ? "" : transfer.optString("platform").equals("ios") ? "iPhone, " : "Android, ";
         String date = transfer == null ? "" : LocaleController.formatDateAudio(transfer.optLong("date"), false);

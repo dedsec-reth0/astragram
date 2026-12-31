@@ -110,7 +110,7 @@ public class AstraConfig {
     public static volatile boolean hideComposeButton = false;
     public static volatile boolean alwaysSendHD = false;
     public static volatile boolean hideCameraTile = false;
-    public static volatile int videoSeekSeconds = 15;
+    public static volatile int videoSeekSeconds = 10; // as in Telegram for Android; the iPhone's own is 15
     public static volatile boolean inlineCalculator = false;
     public static volatile boolean pauseMediaOnMinimize = false;
     public static volatile boolean relativeLastSeen = false;
@@ -216,8 +216,18 @@ public class AstraConfig {
         loaded = true;
         try {
             String json = prefs().getString("settings", null);
-            if (json != null) {
-                apply(new JSONObject(json));
+            JSONObject settings = json == null ? null : new JSONObject(json);
+            if (!prefs().contains("androidSeek")) {
+                // Until this version the step did nothing, and the iPhone's default was saved with the other settings.
+                SharedPreferences.Editor editor = prefs().edit().putBoolean("androidSeek", true);
+                if (settings != null && settings.optInt("videoSeekSeconds") == 15) {
+                    settings.put("videoSeekSeconds", 10);
+                    editor.putString("settings", settings.toString());
+                }
+                editor.apply();
+            }
+            if (settings != null) {
+                apply(settings);
             }
         } catch (Throwable e) {
             FileLog.e(e);

@@ -252,7 +252,7 @@ public class AstraOwn {
         ArrayList<JSONObject> fresh = new ArrayList<>();
         for (int i = 0; list != null && i < list.length(); i++) {
             JSONObject item = list.optJSONObject(i);
-            if (item != null && item.optLong("id") > last && item.optLong("from") > 0 && item.optLong("amount") > 0) {
+            if (item != null && item.optLong("id") > last && item.optLong("from") > 0 && AstraBot.big(item, "amount") > 0) {
                 fresh.add(item);
                 newest = Math.max(newest, item.optLong("id"));
             }
@@ -263,7 +263,7 @@ public class AstraOwn {
         prefs().edit().putString("gramIn" + user, list.toString()).putLong("gramLast" + user, newest).apply();
         fresh.sort((a, b) -> Long.compare(a.optLong("id"), b.optLong("id")));
         for (JSONObject item : fresh) {
-            addOperation(account, "gram", AstraBot.json("kind", "received", "amount", item.optLong("amount"), "date", item.optInt("date"), "user", item.optLong("from")));
+            addOperation(account, "gram", AstraBot.json("kind", "received", "amount", AstraBot.big(item, "amount"), "date", item.optInt("date"), "user", item.optLong("from")));
         }
     }
 
@@ -659,7 +659,7 @@ public class AstraOwn {
         for (int i = 0; i < list.length(); i++) {
             JSONObject item = list.optJSONObject(i);
             long id = item == null ? 0 : item.optLong("id");
-            long amount = item == null ? 0 : item.optLong("amount");
+            long amount = item == null ? 0 : AstraBot.big(item, "amount");
             if (id > last && item.optLong("from") > 0 && amount > 0 && amount <= MAX_GRAMS * NANO + NANO - 1) {
                 fresh.add(item);
                 newest = Math.max(newest, id);
@@ -669,7 +669,7 @@ public class AstraOwn {
         prefs().edit().putString("gramIn" + user, list.toString()).putLong("gramLast" + user, newest).apply();
         fresh.sort((a, b) -> Long.compare(a.optLong("id"), b.optLong("id")));
         for (JSONObject item : fresh) {
-            addOperation(account, "gram", AstraBot.json("kind", "received", "amount", item.optLong("amount"), "date", item.optInt("date"), "user", item.optLong("from")));
+            addOperation(account, "gram", AstraBot.json("kind", "received", "amount", AstraBot.big(item, "amount"), "date", item.optInt("date"), "user", item.optLong("from")));
         }
         if (sum > 0) {
             boolean had = has(account, "wallet");
@@ -682,7 +682,7 @@ public class AstraOwn {
         AstraGiftMessages.confirmedChanged(account);
     }
 
-    /** All own values and histories as they are on another device of the account. */
+    /** All own values and histories as they are on another device of the account. A history that is null and a negative number were not in the file. */
     static void replace(int account, JSONObject values, JSONArray stars, JSONArray gram, long lastIncoming) {
         long user = user(account);
         ArrayList<Object> pairs = new ArrayList<>();
@@ -699,13 +699,19 @@ public class AstraOwn {
             pairs.add(values.opt(key));
         }
         JSONArray list = incoming(account);
-        SharedPreferences.Editor editor = prefs().edit().putString("starsHistory" + user, stars.toString()).putString("gram" + user, gram.toString()).putBoolean("restored" + user, true);
-        if (lastIncoming > 0) {
+        SharedPreferences.Editor editor = prefs().edit().putBoolean("restored" + user, true);
+        if (stars != null) {
+            editor.putString("starsHistory" + user, stars.toString());
+        }
+        if (gram != null) {
+            editor.putString("gram" + user, gram.toString());
+        }
+        if (lastIncoming >= 0) {
             editor.putLong("gramLast" + user, lastIncoming).remove("gramIn" + user);
         }
         editor.apply();
         set(account, pairs.toArray());
-        if (lastIncoming > 0) {
+        if (lastIncoming >= 0) {
             takeIncoming(account, list); // what came here after the file was made is not in its balance
         }
     }

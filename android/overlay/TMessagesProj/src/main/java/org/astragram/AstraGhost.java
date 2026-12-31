@@ -148,8 +148,13 @@ public class AstraGhost {
     }
 
     public static void received(int account, TLObject request, TLObject response) {
-        if (AstraConfig.hideReadReceipts && response != null) {
-            keepLocalReads(account, request, response);
+        // Runs before the request's own callback is posted: an error here would lose the answer.
+        try {
+            if (AstraConfig.hideReadReceipts && response != null) {
+                keepLocalReads(account, request, response);
+            }
+        } catch (Throwable e) {
+            FileLog.e(e);
         }
         try {
             AstraLocalPremium.received(account, request, response);
@@ -462,16 +467,20 @@ public class AstraGhost {
             // "Offline" goes out right behind the request, and again after its answer.
             markOnline(account, certain);
             return () -> {
-                if (read) {
-                    if (DialogObject.isEncryptedDialog(finalPeer)) {
-                        AndroidUtilities.runOnUIThread(() -> pushReadOfSecretChat(account, finalPeer));
-                    } else if (finalMessage != 0) {
-                        pushReadOfMessage(account, finalPeer, finalMessage);
-                    } else {
-                        pushReadOfThread(account, finalPeer, finalTopic);
+                try {
+                    if (read) {
+                        if (DialogObject.isEncryptedDialog(finalPeer)) {
+                            AndroidUtilities.runOnUIThread(() -> pushReadOfSecretChat(account, finalPeer));
+                        } else if (finalMessage != 0) {
+                            pushReadOfMessage(account, finalPeer, finalMessage);
+                        } else {
+                            pushReadOfThread(account, finalPeer, finalTopic);
+                        }
                     }
+                    markOnline(account, certain);
+                } catch (Throwable e) {
+                    FileLog.e(e);
                 }
-                markOnline(account, certain);
             };
         } catch (Throwable e) {
             FileLog.e(e);

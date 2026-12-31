@@ -142,7 +142,11 @@ public class AstraGiftMessages {
                 ask(account, message);
                 return null;
             }
-            return AstraGiftCatalog.gift(account, card.gift) == null ? null : card;
+            if (AstraGiftCatalog.gift(account, card.gift) == null) {
+                ask(account, message);
+                return null;
+            }
+            return card;
         }
         card.gram = gram[1];
         String comment = commentOf(message.message);
@@ -153,7 +157,7 @@ public class AstraGiftMessages {
                 ask(account, message);
                 return null;
             }
-            card.gram = transfer.optLong("amount");
+            card.gram = AstraBot.big(transfer, "amount");
         }
         return card.gram > 0 && MessageObject.getDialogId(message) != own ? card : null;
     }

@@ -24,6 +24,9 @@ import org.telegram.tgnet.TLRPC;
 /** A profile moves with its own music: the colours change, the avatar and the gifts beat. The level comes from Telegram's player. */
 public class AstraProfileMusic implements NotificationCenter.NotificationCenterDelegate {
     public interface Host {
+        /** Whether the picture moves here; otherwise only the track is told about, the level is not asked for. */
+        boolean canMove();
+
         /** The track, its place or its pause changed. */
         void onTrack(MessageObject track, boolean isPlaying);
 
@@ -156,11 +159,18 @@ public class AstraProfileMusic implements NotificationCenter.NotificationCenterD
         }
     }
 
+    /** The profile has another colour. */
+    public void refresh() {
+        if (isResumed) {
+            check();
+        }
+    }
+
     private void check() {
         MessageObject track = now(account, dialog);
         isPlaying = track != null && !MediaController.getInstance().isMessagePaused();
         host.onTrack(track, isPlaying);
-        boolean moves = isPlaying && SharedConfig.animationsEnabled() && LiteMode.isEnabled(LiteMode.FLAG_PARTICLES);
+        boolean moves = isPlaying && host.canMove() && SharedConfig.animationsEnabled() && LiteMode.isEnabled(LiteMode.FLAG_PARTICLES);
         if (moves) {
             listening = this;
         } else if (listening == this) {

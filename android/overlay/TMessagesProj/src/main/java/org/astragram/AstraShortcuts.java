@@ -17,7 +17,7 @@ import org.telegram.ui.LaunchActivity;
 public class AstraShortcuts {
     private static final String GHOST = "org.astragram.GHOST_MODE";
     private static final String DEDSEC = "org.astragram.DEDSEC_SILENCE";
-    private static Boolean ghost;
+    private static volatile Boolean ghost;
     private static Boolean dedsec;
 
     /** Only the shortcuts made here carry it: another app must not switch ghost mode off by the same action. */
@@ -39,8 +39,9 @@ public class AstraShortcuts {
 
     /** Telegram's code calls this whenever it makes its own shortcuts anew. */
     public static void push() {
-        ghost = AstraConfig.isGhostModeFullyEnabled();
+        // The listener reads both once ghost is there.
         dedsec = AstraConfig.dedsecSilence;
+        ghost = AstraConfig.isGhostModeFullyEnabled();
         try {
             Context context = ApplicationLoader.applicationContext;
             add(context, GHOST, ghost ? AstraStrings.shortcutGhostOff() : AstraStrings.shortcutGhostOn(), R.drawable.astra_shortcut_ghost, 1);

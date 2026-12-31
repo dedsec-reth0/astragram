@@ -199,7 +199,7 @@ public class AstraMessageMenu {
                 .setNegativeButton(LocaleController.getString(R.string.Copy), (dialog, which) -> AstraUI.copy(chat, details))
                 .create());
         }));
-        if (!TextUtils.isEmpty(text) && !AstraMedia.has(message)) {
+        if (!TextUtils.isEmpty(text) && !AstraMedia.isFile(message)) {
             rows.add(new Row(AstraStrings.repeatMessage(), R.drawable.msg_retry, () -> send(chat, text)));
         }
         if (!TextUtils.isEmpty(text) && !isProtected) {

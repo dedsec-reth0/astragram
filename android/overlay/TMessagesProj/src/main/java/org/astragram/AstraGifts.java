@@ -72,7 +72,7 @@ public class AstraGifts {
     }
 
     // A message with a gift's card is built off the main thread and asks for these two: only with this class locked.
-    private static final HashMap<Integer, JSONObject> states = new HashMap<>();
+    private static final HashMap<Long, JSONObject> states = new HashMap<>();
     private static final HashMap<String, ArrayList<Entry>> parsed = new HashMap<>();
     private static final HashMap<String, Long> lookups = new HashMap<>();
     private static final HashMap<Integer, Long> refreshed = new HashMap<>();
@@ -100,14 +100,15 @@ public class AstraGifts {
 
     /** mine, dates, mineMeta, mineReceived, users, usersDate, usersMeta, received, unsent, merge, collections. */
     static synchronized JSONObject state(int account) {
-        JSONObject state = states.get(account);
+        long user = self(account);
+        JSONObject state = states.get(user);
         if (state == null) {
             try {
-                state = new JSONObject(prefs().getString("" + self(account), "{}"));
+                state = new JSONObject(prefs().getString("" + user, "{}"));
             } catch (Exception e) {
                 state = new JSONObject();
             }
-            states.put(account, state);
+            states.put(user, state);
         }
         return state;
     }
@@ -127,6 +128,23 @@ public class AstraGifts {
         try {
             object.put(key, value);
         } catch (Exception ignore) {
+        }
+    }
+
+    private static final int[] catalogs = new int[UserConfig.MAX_ACCOUNT_COUNT];
+
+    /** Telegram's catalog has loaded: until then no gift could be shown. */
+    public static void catalogLoaded(int account, int size) {
+        if (catalogs[account] == size) {
+            return;
+        }
+        catalogs[account] = size;
+        synchronized (AstraGifts.class) {
+            parsed.clear();
+        }
+        changed();
+        if (AstraGiftMessages.isWaiting(account)) {
+            AstraGiftMessages.confirmedChanged(account);
         }
     }
 
@@ -178,7 +196,7 @@ public class AstraGifts {
     }
 
     public static synchronized ArrayList<Entry> entries(int account, long user) {
-        String key = account + "_" + user;
+        String key = self(account) + "_" + user;
         ArrayList<Entry> result = parsed.get(key);
         if (result != null) {
             return result;
@@ -837,6 +855,9 @@ public class AstraGifts {
                     failures.remove(account);
                 } else if (status != 429) {
                     again(account, time);
+                } else if (!AstraOwn.isRestored(account)) {
+                    // Too many people were asked about this hour, on all devices: the own values come without them.
+                    sendProfile(account);
                 }
             }), from * 10L);
         }
@@ -940,7 +961,7 @@ public class AstraGifts {
     /** On a return to the app and in Settings: the own look, when it may be another one now. */
     public static void lookUpOwn(int account) {
         long user = self(account);
-        if (user != 0 && AstraBot.isLinked(account) && AstraPlus.look(account, user) != null) {
+        if (user != 0 && AstraBot.isLinked(account)) {
             lookUp(account, user);
         }
     }
@@ -972,7 +993,7 @@ public class AstraGifts {
 
     static void onLogout(int account) {
         synchronized (AstraGifts.class) {
-            states.remove(account);
+            states.remove(self(account));
             parsed.clear();
         }
         refreshed.remove(account);

@@ -434,7 +434,7 @@ public class AstraMoney {
                     Long next = parts.length == 2 ? AstraOwn.parse(parts[1], 1, AstraOwn.MAX_STARS) : null;
                     if (text.isEmpty()) {
                         set("ratingPoints", null, "ratingNext", null);
-                    } else if (points == null || next == null || points > next) {
+                    } else if (points == null || next == null || points >= next) {
                         bad();
                     } else {
                         set("ratingPoints", points, "ratingNext", next);
@@ -621,7 +621,7 @@ public class AstraMoney {
     /** Null without play Gram, and with a card of Telegram's own. */
     public static Card walletCard(int account, long user) {
         TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user);
-        long wallet = full != null && full.wallet_card != null ? 0 : AstraOwn.profile(account, user).optLong("wallet");
+        long wallet = full != null && full.wallet_card != null ? 0 : AstraBot.big(AstraOwn.profile(account, user), "wallet");
         if (wallet <= 0) {
             return null;
         }
@@ -655,7 +655,7 @@ public class AstraMoney {
                 result.add(new String[]{AstraOwn.CHECK_SYMBOLS[style] + " " + AstraOwn.styleName(style) + mark, AstraStrings.t("Значок AstraGram", "AstraGram badge"), "check"});
             }
         }
-        long wallet = profile.optLong("wallet");
+        long wallet = AstraBot.big(profile, "wallet");
         if (wallet > 0 && walletCard(account, user) == null) {
             result.add(new String[]{"💎 " + AstraOwn.grams(wallet) + " Gram" + mark, own ? AstraStrings.t("Баланс AstraGram", "AstraGram balance") : AstraStrings.visualWalletExplanation()});
         }

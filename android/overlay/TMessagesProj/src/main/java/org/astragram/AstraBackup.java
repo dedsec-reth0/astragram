@@ -34,7 +34,7 @@ public class AstraBackup {
             JSONArray ids = settings.optJSONArray(name), result = new JSONArray();
             for (int i = 0; ids != null && i < ids.length(); i++) {
                 long id = ids.getLong(i);
-                if (withoutHiddenOf < 0 || !AstraHiddenChats.isHiddenByAny(withoutHiddenOf, id)) {
+                if (withoutHiddenOf < 0 || !isHidden(id)) {
                     addPeer(result, id);
                 }
             }
@@ -44,6 +44,16 @@ public class AstraBackup {
         object.put("settings", settings);
         object.put("plugins", new JSONArray(AstraScreens.pluginSources()));
         return object;
+    }
+
+    /** These lists are common to all accounts: a chat hidden in any of them counts. */
+    private static boolean isHidden(long id) {
+        for (int account = 0; account < org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            if (org.telegram.messenger.UserConfig.getInstance(account).isClientActivated() && AstraHiddenChats.isHiddenByAny(account, id)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The iPhone app's number of a chat: the low 32 bits of its ID, three bits of its kind, the rest of the ID. */
@@ -126,7 +136,12 @@ public class AstraBackup {
             }
             settings.put("lockedChats", new JSONArray(locked));
             settings.put("keptMediaLimitGB", Math.max(0, Math.min(1000, settings.optInt("keptMediaLimitGB", 1))));
+            boolean premium = AstraConfig.localPremium;
             AstraConfig.importJson(settings);
+            if (premium != AstraConfig.localPremium) {
+                AstraScreens.premiumChanged();
+            }
+            AstraHiddenChats.closedChanged();
         }
         JSONArray plugins = object.optJSONArray("plugins");
         if (plugins != null) {

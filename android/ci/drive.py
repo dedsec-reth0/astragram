@@ -1301,14 +1301,22 @@ def news_older():
 
 
 def news_search():
-    for _ in range(5):
-        shell('input swipe 540 600 540 1900 200')
-        time.sleep(0.5)
-    n = find('^(Поиск|Search)$')
+    n = None
+    for _ in range(20):
+        n = find('^(Поиск|Search)$')
+        if n:
+            break
+        shell('input swipe 540 700 540 1900 300')
+        time.sleep(1)
     assert n, 'no search: %s' % texts()[:40]
     tap(n['x'], n['y'])
+    time.sleep(2)
+    write('18:30')  # adb types only Latin letters and digits
     time.sleep(3)
-    save_texts('news_search')
+    shot('news_search_typed')
+    found = save_texts('news_search')
+    assert any('Фонари' in t for t in found), 'the post was not found: %s' % found[:30]
+    assert not any('туманность' in t for t in found), 'the search does not filter: %s' % found[:30]
 
 
 def news_hidden():

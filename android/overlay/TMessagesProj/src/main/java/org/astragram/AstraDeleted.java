@@ -845,7 +845,8 @@ public class AstraDeleted {
                 max = backward && maxId != 0 ? maxId : Integer.MAX_VALUE;
             } else {
                 boolean isLast = !isCache && real < count;
-                if (isNewest || lastMessageId != 0 && max >= lastMessageId || forward && isLast) {
+                // A page around the first unread message ends before the newest one, which lastMessageId then names.
+                if (isNewest && (backward || lastMessageId == 0) || lastMessageId != 0 && max >= lastMessageId || forward && isLast) {
                     max = Integer.MAX_VALUE;
                 } else if (backward) {
                     max = Math.max(max, maxId);
@@ -1317,16 +1318,19 @@ public class AstraDeleted {
         queue.postRunnable(() -> {
             int deleted = 0;
             int edits = 0;
-            String open = " WHERE user = " + user + " AND dialog NOT IN (" + concealed(account, user) + ")";
-            try (Cursor cursor = db().rawQuery("SELECT (SELECT COUNT(*) FROM deleted" + open + " AND logged = 1), (SELECT COUNT(*) FROM edits" + open + ")", null)) {
-                if (cursor.moveToFirst()) {
-                    deleted = cursor.getInt(0);
-                    edits = cursor.getInt(1);
+            long size = 0;
+            try {
+                String open = " WHERE user = " + user + " AND dialog NOT IN (" + concealed(account, user) + ")";
+                try (Cursor cursor = db().rawQuery("SELECT (SELECT COUNT(*) FROM deleted" + open + " AND logged = 1), (SELECT COUNT(*) FROM edits" + open + ")", null)) {
+                    if (cursor.moveToFirst()) {
+                        deleted = cursor.getInt(0);
+                        edits = cursor.getInt(1);
+                    }
                 }
+                size = AstraKeptMedia.size(user, isOnlyUser(user));
             } catch (Throwable e) {
                 FileLog.e(e);
             }
-            long size = AstraKeptMedia.size(user, isOnlyUser(user));
             File file = ApplicationLoader.applicationContext.getDatabasePath("astragram_messages.db");
             size += file.length() + new File(file.getPath() + "-wal").length();
             final int finalDeleted = deleted;
@@ -1414,6 +1418,7 @@ public class AstraDeleted {
         }
         previousEntities.clear();
         run(db -> {
+            AstraKeptMedia.migrate(db);
             for (String table : TABLES) {
                 db.execSQL("DELETE FROM " + table + " WHERE user = " + user);
             }
@@ -1424,11 +1429,11 @@ public class AstraDeleted {
                 previous.remove(user);
                 wiped.remove(user);
             }
+            AstraKeptMedia.removeAll(user);
             if (isOnlyUser(user)) {
                 AstraKeptMedia.removeOld();
             }
         });
-        AstraKeptMedia.removeAll(user);
     }
 
     /** The user deletes messages (or, with {@code ids} null, a whole chat) on this device: they go for good. */
