@@ -28,6 +28,7 @@ import org.telegram.ui.Cells.HintDialogCell;
 import org.telegram.ui.Cells.ProfileSearchCell;
 import org.telegram.ui.Cells.ShareDialogCell;
 import org.telegram.ui.Cells.UserCell;
+import org.telegram.ui.LaunchActivity;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -46,6 +47,15 @@ class AstraStudioChats {
                     return true;
                 case "late": // late:COMMAND, when the app may be in the background already
                     AndroidUtilities.runOnUIThread(() -> run(last, account, what.substring(5)), 5000);
+                    return true;
+                case "do": // do:COMMAND|COMMAND, only those of this class
+                    for (String each : what.substring(3).split("\\|")) {
+                        run(last, account, each);
+                    }
+                    return true;
+                case "relock": // the next start asks for the passcode
+                    SharedConfig.appLocked = true;
+                    SharedConfig.saveConfig();
                     return true;
                 case "json": { // json:KEY=VALUE, a list or a text of the settings
                     String[] pair = what.substring(5).split("=", 2);
@@ -153,7 +163,8 @@ class AstraStudioChats {
         for (String row : found.toString().split("\n")) {
             Log.i("AstraGram", "row\t" + row);
         }
-        Log.i("AstraGram", "rows end\tunread=" + MessagesStorage.getInstance(account).getMainUnreadCount());
+        BaseFragment top = LaunchActivity.getLastFragment();
+        Log.i("AstraGram", "rows end\t" + (top == null ? "" : top.getClass().getSimpleName()));
     }
 
     private static void collect(int account, View view, StringBuilder found) {
@@ -176,11 +187,21 @@ class AstraStudioChats {
             dialog = object instanceof TLRPC.User ? ((TLRPC.User) object).id : object instanceof TLRPC.Chat ? -((TLRPC.Chat) object).id : 0;
         }
         if (dialog != 0) {
-            found.append("chat\t").append(dialog).append('\t').append(visible.centerX()).append('\t').append(visible.centerY()).append('\t').append(view.getClass().getSimpleName()).append("\t-\t").append(DialogObject.getName(account, dialog)).append('\n');
+            found.append("chat\t").append(dialog).append('\t').append(visible.centerX()).append('\t').append(visible.centerY()).append('\t').append(view instanceof DialogCell ? unread((DialogCell) view) : 0).append('\t').append(view.getClass().getSimpleName()).append('\t').append(DialogObject.getName(account, dialog)).append('\n');
         } else if (view instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
                 collect(account, ((ViewGroup) view).getChildAt(i), found);
             }
+        }
+    }
+
+    private static int unread(DialogCell cell) {
+        try {
+            java.lang.reflect.Field field = DialogCell.class.getDeclaredField("unreadCount");
+            field.setAccessible(true);
+            return field.getInt(cell);
+        } catch (Exception e) {
+            return -1;
         }
     }
 

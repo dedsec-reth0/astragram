@@ -2,7 +2,7 @@
 """Drives AstraGram in the emulator with an account of Telegram's test servers (core.telegram.org/api/auth#test-accounts:
 the number is 99966XYYYY and the code is the digit X five times). Every step is a function; a failed one is reported and
 the next goes on, so that one run shows as much as possible."""
-import os, random, re, struct, subprocess, sys, time, traceback
+import importlib, os, random, re, struct, subprocess, sys, time, traceback
 import xml.etree.ElementTree as ET
 
 APP = 'org.astragram.messenger'
@@ -561,7 +561,7 @@ MONEY = [
     screen('gift:%d:0' % ALICE, 'gift_alice', None, 1), screen('gift:%d:2' % ALICE, 'gift_alice_unique'),
     screen('profile:%d' % ALICE, 'profile_card', None, 1), screen('profile:0', 'own_profile_card', None, 1), screen('profile:0', 'own_gifts', None, 0, 5, ('^(Подарки|Gifts).*',)),
     screen('profile:0', 'own_username', None, 0, 5, ('@astra_star',)), screen('profile:0', 'own_number', None, 0, 5, ('888 0123',)),
-    screen('profile:%d' % ALICE, 'alice_rating', None, 0, 5, ('^(Уровень|Level) 17',)), screen('profile:%d' % ALICE, 'alice_username', None, 0, 5, ('^@alisa[^_]*$',)),
+    screen('profile:%d' % ALICE, 'alice_rating', None, 0, 5, ('(Уровень|Level) 17|Rating Level 17|рейтинга.* 17',)), screen('profile:%d' % ALICE, 'alice_username', None, 0, 5, ('^@alisa[^_]*$',)),
 ]
 
 
@@ -1627,6 +1627,8 @@ def run(part):
             elif part in ('parity', 'news', 'keyboard'):
                 for each in dict(parity=PARITY, news=PARITY2, keyboard=KEYBOARD)[part]:
                     step(each)
+            elif part.startswith('scenes-'):
+                importlib.import_module(part.replace('-', '_')).run(sys.modules[__name__])
             elif part == 'gate':
                 for each in GATES:
                     if not step(each) and each is gate_start:
