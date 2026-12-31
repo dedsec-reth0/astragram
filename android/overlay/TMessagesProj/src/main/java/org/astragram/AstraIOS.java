@@ -328,6 +328,17 @@ public class AstraIOS {
             }
             canvas.save();
             canvas.translate(getBounds().exactCenterX(), getBounds().exactCenterY());
+            if (type == COMPOSE) { // white on a circle of the accent's color
+                int alpha = paint.getAlpha();
+                paint.setColorFilter(null);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Theme.getColor(Theme.key_telegram_color));
+                paint.setAlpha(alpha);
+                canvas.drawCircle(0, 0, dpf2(20), paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(Color.WHITE);
+                paint.setAlpha(alpha);
+            }
             if (type == SEARCH) {
                 canvas.drawCircle(-dpf2(1.8f), -dpf2(1.8f), dpf2(7.2f), paint);
                 canvas.drawLine(dpf2(3.6f), dpf2(3.6f), dpf2(9), dpf2(9), paint);

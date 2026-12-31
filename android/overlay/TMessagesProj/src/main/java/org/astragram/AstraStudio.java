@@ -120,6 +120,15 @@ public class AstraStudio {
         chats.add(group);
         storage.putUsersAndChats(users, chats, false, true);
         MessagesController.getInstance(0).putUsers(users, false);
+        for (int i = 1; i < users.size(); i++) { // the people can be called
+            TLRPC.TL_userFull full = new TLRPC.TL_userFull();
+            full.id = users.get(i).id;
+            full.user = users.get(i);
+            full.settings = new TLRPC.TL_peerSettings();
+            full.notify_settings = new TLRPC.TL_peerNotifySettings();
+            full.phone_calls_available = full.video_calls_available = true;
+            storage.updateUserInfo(full, false);
+        }
         MessagesController.getInstance(0).putChats(chats, false);
 
         int now = (int) (System.currentTimeMillis() / 1000);
