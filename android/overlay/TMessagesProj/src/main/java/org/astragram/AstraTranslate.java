@@ -374,10 +374,12 @@ public class AstraTranslate {
     private static class Held {
         final int account;
         final SendMessagesHelper.SendMessageParams message;
+        final String unsent;
 
         Held(int account, SendMessagesHelper.SendMessageParams message) {
             this.account = account;
             this.message = message;
+            unsent = AstraUnsent.add(account, message.peer, 1);
         }
     }
 
@@ -411,7 +413,9 @@ public class AstraTranslate {
             held.put(message.peer, new ArrayDeque<>());
         }
         message.astraReady = true;
+        final String unsent = AstraUnsent.add(account, message.peer, 1);
         translate(account, source, source.equals(message.caption) ? message.entities : null, language, translated -> {
+            AstraUnsent.done(unsent);
             if (translated != null && translated.text.length() <= MessagesController.getInstance(account).getCaptionMaxLengthLimit()) {
                 message.caption = translated.text;
                 message.entities = translated.entities;
@@ -428,6 +432,7 @@ public class AstraTranslate {
             SendMessagesHelper.getInstance(account).sendMessage(first);
             while (queue != null && !queue.isEmpty()) {
                 Held next = queue.poll();
+                AstraUnsent.done(next.unsent);
                 boolean waits = !next.message.astraReady;
                 SendMessagesHelper.getInstance(next.account).sendMessage(next.message);
                 if (waits && next.message.astraReady) {

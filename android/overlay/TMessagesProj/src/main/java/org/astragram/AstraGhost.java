@@ -446,6 +446,10 @@ public class AstraGhost {
                 peer = DialogObject.getPeerDialogId(((TLRPC.TL_messages_sendVote) object).peer);
                 message = ((TLRPC.TL_messages_sendVote) object).msg_id;
                 interaction = true;
+            } else if (object instanceof TLRPC.TL_messages_sendEncrypted) {
+                peer = DialogObject.makeEncryptedDialogId(((TLRPC.TL_messages_sendEncrypted) object).peer.chat_id);
+            } else if (object instanceof TLRPC.TL_messages_sendEncryptedFile) {
+                peer = DialogObject.makeEncryptedDialogId(((TLRPC.TL_messages_sendEncryptedFile) object).peer.chat_id);
             }
             final long finalPeer = peer;
             final int finalTopic = topic;
@@ -459,7 +463,9 @@ public class AstraGhost {
             markOnline(account, certain);
             return () -> {
                 if (read) {
-                    if (finalMessage != 0) {
+                    if (DialogObject.isEncryptedDialog(finalPeer)) {
+                        AndroidUtilities.runOnUIThread(() -> pushReadOfSecretChat(account, finalPeer));
+                    } else if (finalMessage != 0) {
                         pushReadOfMessage(account, finalPeer, finalMessage);
                     } else {
                         pushReadOfThread(account, finalPeer, finalTopic);
@@ -488,6 +494,22 @@ public class AstraGhost {
             return 0;
         }
         return replyTo != null && replyTo.reply_to_msg_id != 0 ? replyTo.reply_to_msg_id : 1;
+    }
+
+    private static void pushReadOfSecretChat(int account, long dialogId) {
+        MessagesController controller = MessagesController.getInstance(account);
+        TLRPC.Dialog dialog = controller.dialogs_dict.get(dialogId);
+        TLRPC.EncryptedChat chat = controller.getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
+        // Unread here too: it was answered from a notification, not read.
+        if (dialog == null || dialog.unread_count != 0 || !(chat instanceof TLRPC.TL_encryptedChat)) {
+            return;
+        }
+        TLRPC.TL_messages_readEncryptedHistory request = new TLRPC.TL_messages_readEncryptedHistory();
+        request.peer = new TLRPC.TL_inputEncryptedChat();
+        request.peer.chat_id = chat.id;
+        request.peer.access_hash = chat.access_hash;
+        request.max_date = dialog.last_message_date;
+        send(account, request);
     }
 
     /** The user reacted to or voted in a message: in a forum its topic is read, not the whole chat. */
@@ -565,14 +587,26 @@ public class AstraGhost {
 
     /** "Read until here" in a chat, a topic or the comments of a post. */
     static void readUntil(int account, long dialogId, long threadId, int maxId, Runnable done) {
-        if (threadId == 0 || threadId != (int) threadId || dialogId == UserConfig.getInstance(account).getClientUserId()) {
+        if (threadId == 0 || dialogId == UserConfig.getInstance(account).getClientUserId()) {
             pushRead(account, dialogId, maxId, done);
             return;
         }
-        TLRPC.TL_messages_readDiscussion request = new TLRPC.TL_messages_readDiscussion();
-        request.peer = MessagesController.getInstance(account).getInputPeer(dialogId);
-        request.msg_id = (int) threadId;
-        request.read_max_id = maxId;
+        MessagesController controller = MessagesController.getInstance(account);
+        TLObject request;
+        if (dialogId < 0 && org.telegram.messenger.ChatObject.isMonoForum(controller.getChat(-dialogId))) {
+            // A channel's direct messages: the thread is a person's id, not a message's.
+            TLRPC.TL_messages_readSavedHistory saved = new TLRPC.TL_messages_readSavedHistory();
+            saved.parent_peer = controller.getInputPeer(dialogId);
+            saved.peer = controller.getInputPeer(threadId);
+            saved.max_id = maxId;
+            request = saved;
+        } else {
+            TLRPC.TL_messages_readDiscussion discussion = new TLRPC.TL_messages_readDiscussion();
+            discussion.peer = controller.getInputPeer(dialogId);
+            discussion.msg_id = (int) threadId;
+            discussion.read_max_id = maxId;
+            request = discussion;
+        }
         allowed.add(request);
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> {
             if (error == null) {

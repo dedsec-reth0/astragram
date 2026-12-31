@@ -23,7 +23,6 @@ import org.telegram.ui.Components.QuoteSpan;
 import org.telegram.ui.Components.TypefaceSpan;
 
 import java.util.ArrayList;
-import java.util.ArrayList;
 import java.util.Locale;
 
 /** What a message shows about itself: the deleted and edited marks, seconds, and the text it had before an edit. */

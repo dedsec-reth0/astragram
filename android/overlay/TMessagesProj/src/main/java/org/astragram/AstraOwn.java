@@ -207,8 +207,8 @@ public class AstraOwn {
         }
         if (profile != null) {
             long wallet = AstraBot.big(profile, "wallet");
-            if (wallet > 0 && (!has(account, "wallet") || values(account).optBoolean("isWalletPrivate"))) {
-                pairs.addAll(java.util.Arrays.asList("wallet", Math.min(wallet, MAX_GRAMS * NANO + NANO - 1), "isWalletPrivate", null));
+            if (wallet > 0 && !has(account, "wallet")) {
+                pairs.addAll(java.util.Arrays.asList("wallet", Math.min(wallet, MAX_GRAMS * NANO + NANO - 1)));
                 skipIncoming(account, answer.optJSONArray("gramIn"));
             }
             if (profile.optBoolean("check") && !has(account, "isChecked")) {

@@ -54,6 +54,7 @@ public class AstraGram {
 
     /** Asks about the bot, or says hello for the accounts that agreed. */
     private static void connect() {
+        AstraUnsent.tell();
         AstraBotGate.showIfNeeded(UserConfig.selectedAccount);
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
             if (UserConfig.getInstance(account).isClientActivated()) {

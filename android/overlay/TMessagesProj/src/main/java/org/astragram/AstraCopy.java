@@ -108,7 +108,7 @@ public class AstraCopy {
                 copies.add(new Copy(message));
             }
         }
-        load(account, copies, 0, () -> send(account, copies, peer, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTop, payStars, monoForumPeer, suggestion));
+        load(account, peer, copies, () -> send(account, copies, peer, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTop, payStars, monoForumPeer, suggestion));
         if (!rest.isEmpty()) {
             int other = helper.sendMessage(rest, peer, fromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTop, videoTimestamp, payStars, monoForumPeer, suggestion);
             result = result == 0 ? other : result;
@@ -122,7 +122,15 @@ public class AstraCopy {
         for (MessageObject message : messages) {
             copies.add(new Copy(message));
         }
-        load(account, copies, 0, () -> send(account, copies, peer, false, true, AstraSend.forwardDate(account, peer, 0, 0, 0), 0, null, 0, 0, null));
+        load(account, peer, copies, () -> send(account, copies, peer, false, true, AstraSend.forwardDate(account, peer, 0, 0, 0), 0, null, 0, 0, null));
+    }
+
+    private static void load(int account, long peer, ArrayList<Copy> copies, Runnable done) {
+        final String unsent = copies.isEmpty() ? null : AstraUnsent.add(account, peer, copies.size());
+        load(account, copies, 0, () -> {
+            AstraUnsent.done(unsent);
+            done.run();
+        });
     }
 
     /** Loads the files one after another, then runs `done`. */

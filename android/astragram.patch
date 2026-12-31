@@ -775,7 +775,7 @@ index e7805d3..b5d7c78 100644
                  });
                  if (exists) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java
-index 2750d4c..016d228 100644
+index 2750d4c..031917e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java
 @@ -1021,7 +1021,7 @@ public class MediaDataController extends BaseController {
@@ -796,7 +796,49 @@ index 2750d4c..016d228 100644
              TLRPC.Document old = recentGifs.remove(recentGifs.size() - 1);
              getMessagesStorage().getStorageQueue().postRunnable(() -> {
                  try {
-@@ -2096,7 +2096,7 @@ public class MediaDataController extends BaseController {
+@@ -2044,6 +2044,7 @@ public class MediaDataController extends BaseController {
+                     req.attached = type == TYPE_MASK;
+                     request = req;
+                 }
++                final ArrayList<TLRPC.Document> astraLocal = type == TYPE_IMAGE && org.astragram.AstraConfig.increaseRecentStickers ? new ArrayList<>(recentStickers[type]) : null;
+                 getConnectionsManager().sendRequest(request, (response, error) -> {
+                     ArrayList<TLRPC.Document> arrayList = null;
+                     if (type == TYPE_GREETINGS || type == TYPE_PREMIUM_STICKERS) {
+@@ -2059,7 +2060,7 @@ public class MediaDataController extends BaseController {
+                     } else {
+                         if (response instanceof TLRPC.TL_messages_recentStickers) {
+                             TLRPC.TL_messages_recentStickers res = (TLRPC.TL_messages_recentStickers) response;
+-                            arrayList = res.stickers;
++                            arrayList = astraLocal == null ? res.stickers : astraWithLocal(res.stickers, astraLocal);
+                         }
+                     }
+                     processLoadedRecentDocuments(type, arrayList, false, 0, true);
+@@ -2068,6 +2069,24 @@ public class MediaDataController extends BaseController {
+         }
+     }
+ 
++    /** [ASTRA] The server keeps 20 recent stickers, this device up to 100: the rest of its own follow the server's. */
++    private static ArrayList<TLRPC.Document> astraWithLocal(ArrayList<TLRPC.Document> server, ArrayList<TLRPC.Document> local) {
++        ArrayList<TLRPC.Document> result = new ArrayList<>(server);
++        HashSet<Long> ids = new HashSet<>();
++        for (TLRPC.Document document : server) {
++            ids.add(document.id);
++        }
++        for (TLRPC.Document document : local) {
++            if (result.size() >= 100) {
++                break;
++            }
++            if (document != null && ids.add(document.id)) {
++                result.add(document);
++            }
++        }
++        return result;
++    }
++
+     private void preloadNextGreetingsSticker() {
+         if (recentStickers[TYPE_GREETINGS].isEmpty()) {
+             return;
+@@ -2096,7 +2115,7 @@ public class MediaDataController extends BaseController {
                          } else if (type == TYPE_FAVE) {
                              maxCount = getMessagesController().maxFaveStickersCount;
                          } else {
@@ -805,7 +847,7 @@ index 2750d4c..016d228 100644
                          }
                      }
                      database.beginTransaction();
-@@ -5009,6 +5009,10 @@ public class MediaDataController extends BaseController {
+@@ -5009,6 +5028,10 @@ public class MediaDataController extends BaseController {
          ArrayList<TLRPC.TL_topPeer> hintsFinal = new ArrayList<>();
          if (SharedConfig.passcodeHash.length() <= 0) {
              for (int a = 0; a < hints.size(); a++) {
@@ -816,7 +858,7 @@ index 2750d4c..016d228 100644
                  hintsFinal.add(hints.get(a));
                  if (hintsFinal.size() == maxShortcuts - 2) {
                      break;
-@@ -5075,7 +5079,7 @@ public class MediaDataController extends BaseController {
+@@ -5075,7 +5098,7 @@ public class MediaDataController extends BaseController {
                      }
                      arrayList.clear();
                  }
@@ -825,7 +867,7 @@ index 2750d4c..016d228 100644
  
                  HashSet<String> category = new HashSet<>(1);
                  category.add(SHORTCUT_CATEGORY);
-@@ -5214,7 +5218,7 @@ public class MediaDataController extends BaseController {
+@@ -5214,7 +5237,7 @@ public class MediaDataController extends BaseController {
                      SQLiteCursor cursor = getMessagesStorage().getDatabase().queryFinalized("SELECT did, type, rating FROM chat_hints WHERE 1 ORDER BY rating DESC");
                      while (cursor.next()) {
                          long did = cursor.longValue(0);
@@ -834,7 +876,7 @@ index 2750d4c..016d228 100644
                              continue;
                          }
                          int type = cursor.intValue(1);
-@@ -5292,6 +5296,7 @@ public class MediaDataController extends BaseController {
+@@ -5292,6 +5315,7 @@ public class MediaDataController extends BaseController {
                      final int time = (int) (System.currentTimeMillis() / 1000);
                      for (int a = 0; a < topPeers.categories.size(); a++) {
                          TLRPC.TL_topPeerCategoryPeers category = topPeers.categories.get(a);
@@ -842,7 +884,7 @@ index 2750d4c..016d228 100644
                          if (category.category instanceof TLRPC.TL_topPeerCategoryBotsInline) {
                              inlineBots = category.peers;
                              getUserConfig().botRatingLoadTime = time;
-@@ -7374,6 +7379,9 @@ public class MediaDataController extends BaseController {
+@@ -7374,6 +7398,9 @@ public class MediaDataController extends BaseController {
          if (message == null || message[0] == null) {
              return null;
          }
