@@ -1,0 +1,7 @@
+{
+  "build": 4,
+  "version": "1.0.135",
+  "url": "https://github.com/dedsec-reth0/astragram/releases/download/android/AstraGram-1.0.135.apk",
+  "notes_ru": "• Функции, которых раньше не хватало по сравнению с iPhone: вкладка «Новости», перевод в чатах, своя клавиатура, страницы огоньков с питомцем\n• Настройки, номер, звёзды и Gram переносятся с другого вашего устройства: AstraGram → Об AstraGram. На iPhone нужна версия 1.0.137\n• Шапка настроек показывает оформление Plus, заработал видеофон\n• Удалённые сообщения по чатам с поиском, история правок\n• Чаты под замком и скрытые чаты спрятаны надёжнее",
+  "notes_en": "• Functions the iPhone app already had: the News tab, translation in chats, our own keyboard, streak pages with a pet\n• Settings, number, Stars and Gram move from your other device: AstraGram → About AstraGram. The iPhone needs version 1.0.137\n• The Settings header shows your Plus look, video backgrounds work\n• Deleted messages by chat with search, edit history\n• Locked and hidden chats are hidden more reliably"
+}
