@@ -9,7 +9,11 @@ adb shell settings put global hide_error_dialogs 1
 adb logcat -G 16M
 adb logcat -c
 adb shell settings put secure show_ime_with_hard_keyboard 0
-adb shell cmd locale set-app-locales org.astragram.messenger --locales ru-RU 2>/dev/null
+for i in 1 2 3 4 5 6; do # the first tries may come before the system is ready
+  adb shell cmd locale set-app-locales org.astragram.messenger --user 0 --locales ru-RU
+  adb shell cmd locale get-app-locales org.astragram.messenger --user 0 | tee /dev/stderr | grep -q ru && break
+  sleep 5
+done
 python3 android/ci/drive.py
 CODE=$?
 timeout 90 adb logcat -d > /tmp/logcat.txt
