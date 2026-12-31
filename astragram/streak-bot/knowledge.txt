@@ -81,15 +81,26 @@ AstraGram бесплатный 🙌 Всё для установки здесь:
 1. Поставьте AltStore или SideStore.
 2. Добавьте источник AstraGram кнопкой на странице установки.
 3. Найдите AstraGram и нажмите Free.
+Есть компьютер? Можно без AltStore, нашей программой для Mac и Windows: https://dedsec-reth0.github.io/astragram/install/#computer
 При первом входе введите свои API ID и Hash с https://my.telegram.org
 Если обычный Telegram уже стоит и вы хотите оставить его, выбирайте «AstraGram рядом с Telegram».
 Файлы IPA (например, для ESign): https://github.com/dedsec-reth0/astragram/releases/latest
 Если при входе видите ошибку -20970, обновите AltServer до 1.8.8 и переустановите через него AltStore. В SideStore её, насколько нам известно, пока не исправили.
 
+## Есть ли программа для компьютера, AstraGram Installer?
+Слова: компьютер компьютера инсталлер installer программа программу виндовс винду windows мак mac ноутбук пк кабель кабелем itunes
+Боту: это программа для установки на iPhone. Самого AstraGram для Windows нет. Не обещай, что на Windows всё сработает: с настоящим iPhone там ещё не проверяли.
+Да, есть бесплатная программа для Mac и Windows, AstraGram Installer: она ставит AstraGram на iPhone и продлевает подпись, AltStore не нужен. Скачать: https://dedsec-reth0.github.io/astragram/install/#computer
+1. Откройте программу. Система предупредит о неизвестном разработчике. Mac: Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть». Windows: «Подробнее» → «Выполнить в любом случае».
+2. Подключите iPhone кабелем, разблокируйте его и войдите в программе в Apple ID, бесплатного хватит. Пароль уходит только в Apple.
+3. Нажмите «Установить AstraGram».
+Если AstraGram уже стоит, войдите в тот же Apple ID, с которым его ставили: чаты останутся. Если стоит версия «рядом с Telegram», программа поставит второе приложение.
+Самого AstraGram для Windows нет, только эта программа. Для Windows она в бете, нужен iTunes: https://apple.co/ms. Если что-то не получится, напишите сюда, что показала программа.
+
 ## Есть ли AstraGram в App Store, RuStore, Google Play или TestFlight?
 Слова: через app store appstore апстор эпстор аппстор rustore рустор рустора google play гугл плей маркет testflight тестфлайт appgallery
 Нет, AstraGram нет в App Store, RuStore, Google Play, TestFlight и других магазинах приложений: приложение с таким названием там не наше. Скачать и обновить его через них нельзя.
-Ставится он на iPhone через AltStore, SideStore или файлом IPA через ESign, а на Android файлом APK, всё есть здесь: https://dedsec-reth0.github.io/astragram/install/
+Ставится он на iPhone через AltStore, SideStore, нашу программу для Mac и Windows или файлом IPA через ESign, а на Android файлом APK, всё есть здесь: https://dedsec-reth0.github.io/astragram/install/
 
 ## Как установить AstraGram через ESign?
 Слова: esign есайн исайн через подписать сертификат сертификатом p12
@@ -105,6 +116,7 @@ AltStore: по его словам, исправлено 30 декабря в Al
 1. На компьютере обновите AltServer до 1.8.8: https://altstore.io
 2. Через AltServer установите AltStore поверх старого. Удалять AltStore и AstraGram не нужно.
 3. Если ошибка осталась: AltStore → Settings → Remote AltServer → Reset Remote AltServer.
+Есть компьютер? Поставить AstraGram можно и без AltStore, нашей программой: https://dedsec-reth0.github.io/astragram/install/#computer
 Не вводите пароль много раз подряд: Apple может временно заблокировать аккаунт. Менять его из-за этой ошибки не нужно.
 
 ## iOS пишет «Приложение „Telegram“ уже установлено», ID пакета такой же. Нужно ли удалять Telegram?
@@ -122,11 +134,11 @@ AltStore: по его словам, исправлено 30 декабря в Al
 
 ## Приложение перестало открываться или вылетает сразу при запуске
 Слова: вылетает вылет открывается открыть запускается крашится запуск перестало закрывается слетел
-На iPhone чаще всего закончилась подпись: с бесплатным Apple ID она действует 7 дней. Откройте AltStore/SideStore и нажмите Refresh All (для AltStore компьютер с AltServer должен быть в той же сети Wi-Fi). Главное — не удаляйте AstraGram: тогда вход и данные сохранятся. Если подпись свежая, а приложение всё равно вылетает, или у вас Android, это ошибка: нужны версия AstraGram, модель телефона и версия системы.
+На iPhone чаще всего закончилась подпись: с бесплатным Apple ID она действует 7 дней. Откройте AltStore/SideStore и нажмите Refresh All (для AltStore компьютер с AltServer должен быть в той же сети Wi-Fi). Если ставили нашей программой для компьютера, подключите iPhone и нажмите в ней «Обновить AstraGram». Главное — не удаляйте AstraGram: тогда вход и данные сохранятся. Если подпись свежая, а приложение всё равно вылетает, или у вас Android, это ошибка: нужны версия AstraGram, модель телефона и версия системы.
 
 ## Почему раз в 7 дней нужно обновлять подпись?
 Слова: 7 дней неделю каждую неделя слетает подпись сертификат refresh
-Это правило Apple для бесплатных Apple ID, а не ограничение AstraGram. На Android такого нет. Раз в неделю нажмите Refresh All в AltStore/SideStore, это займёт минуту. AstraGram напомнит за 2 дня до конца подписи ⏳
+Это правило Apple для бесплатных Apple ID, а не ограничение AstraGram. На Android такого нет. Раз в неделю нажмите Refresh All в AltStore/SideStore, это займёт минуту. Если ставили нашей программой для компьютера, включите в ней автопродление: подпись продлится сама, когда компьютер включён и видит iPhone. AstraGram напомнит за 2 дня до конца подписи ⏳
 
 ## Что вводить в API ID и API Hash?
 Слова: api id hash апи айди хеш ключ ввести вводить
@@ -202,9 +214,10 @@ AltStore: по его словам, исправлено 30 декабря в Al
 Боту: Дословно. Тон спокойный: не пугать, не перечислять риски, не писать «гарантии нет». Но и не писать «точно не забанят». Если просят стопроцентную гарантию: за Telegram обещать не можем, решения по аккаунтам принимает он.
 
 ## Есть ли AstraGram для Android, Windows или Mac?
-Слова: android андроид андройд самсунг samsung xiaomi сяоми apk апк windows виндовс mac мак компьютер ноутбук пк айпад ipad
+Слова: android андроид андройд самсунг samsung xiaomi сяоми apk апк mac мак ноутбук пк айпад ipad
 Да, AstraGram есть для Android 6 и новее 🎉 Скачайте APK: https://dedsec-reth0.github.io/astragram/install/#android, откройте его и разрешите установку. Обычный Telegram удалять не нужно. Версия новая: если войти не получится, напишите сюда модель телефона и версию Android.
-Версии для Windows нет. На Mac с Apple Silicon (M1 и новее) он ставится через PlayCover (https://playcover.io): Settings → IPA Sources → + → https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json
+Самого AstraGram для Windows нет, но с компьютера на Windows или Mac можно поставить его на iPhone: https://dedsec-reth0.github.io/astragram/install/#computer
+На Mac с Apple Silicon (M1 и новее) он ставится через PlayCover (https://playcover.io): Settings → IPA Sources → + → https://github.com/dedsec-reth0/astragram/releases/download/sidestore-source/playcover.json
 
 ## Не получается войти, не приходит код
 Слова: войти вход код приходит смс sms авторизация зайти логин
@@ -394,3 +407,4 @@ AltStore: по его словам, исправлено 30 декабря в Al
 • 👤 Получателя Gram можно найти по ссылке t.me. В переводе видно имя, и он показывает, если ещё отправляется или не ушёл
 • ℹ️ Свой номер и юзернейм открываются с подробностями, как в Telegram, а галочка и уровень есть и в новом профиле
 • 🎁 После покупки подарок сразу открывается, а после отправки открывается чат. Передача подарка теперь с окном Telegram: подарок, получатель и подпись
+• ✨ «Надеть» сначала показывает, что даст подарок. В меню улучшенного подарка есть «Скопировать ссылку», а описание с именем отправителя можно убрать

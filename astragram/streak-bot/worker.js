@@ -2713,7 +2713,7 @@ const AI_STORE = 'ru\\s?store|ру\\s?стор[а-яё]*|google\\s?play|гугл
 const AI_APPLE_STORE = /^(?:app\s?store|апп?\s?стор|эпп?\s?стор)/i;
 const AI_GET_APP = /скача|устан|обнов|загруз|поставить|найд|download|install|updat|\bget\b|\bfind\b/i;
 const AI_STORE_DENIED = new RegExp(`(?:нет|нельзя|не|недоступ[а-яё]*|not|no|cannot|n['’]t|unavailable)(?![а-яёa-z])[^.!?,;]{0,60}(?:${AI_STORE})|(?:${AI_STORE})[^.!?;]{0,40}(?:(?:^|[^а-яё])(?:нет|нельзя|недоступ|не (?:получ|выйд|работ|публик|распростр|поддерж))|\\bnot\\b|n['’]t|unavailable)`, 'i');
-const AI_NO_STORE_EN = 'No, AstraGram is not in the App Store, RuStore, Google Play, TestFlight or any other app store, so it cannot be downloaded or updated there.\n\nIt is installed on an iPhone through AltStore, SideStore, or as an IPA file with ESign, and on Android as an APK file: https://dedsec-reth0.github.io/astragram/install/\n\nIf AltStore shows error -20970 when you sign in, update AltServer to 1.8.8 and reinstall AltStore with it.';
+const AI_NO_STORE_EN = 'No, AstraGram is not in the App Store, RuStore, Google Play, TestFlight or any other app store, so it cannot be downloaded or updated there.\n\nIt is installed on an iPhone through AltStore, SideStore, our program for Mac and Windows, or as an IPA file with ESign, and on Android as an APK file: https://dedsec-reth0.github.io/astragram/install/\n\nIf AltStore shows error -20970 when you sign in, update AltServer to 1.8.8 and reinstall AltStore with it.';
 
 function aiFalseStore(text) {
   return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => {
@@ -2844,8 +2844,8 @@ function aiSystemPrompt(ru, question) {
     '- В базе ниже сначала идёт РЕГЛАМЕНТ: вопросы и готовые ответы. Найди вопрос, самый близкий по смыслу, и ответь по нему: сохрани факты, ограничения, пути и ссылки, а слова подстрой под то, что спросил человек. Отвечай только на то, что он спросил.',
     '- Если в регламенте нет, ищи в разделах о настройках и «ЧТО НОВОГО». Не выдумывай функции, пункты настроек, ссылки и сроки. Цену называй, только если она написана в базе; иначе скажи, где её посмотреть.',
     '- Общих советов от себя («проверьте интернет», «закройте другие приложения») не давай. Если по вопросу неясно, что именно не так, а в базе нет точного ответа, задай один уточняющий вопрос.',
-    '- Способов установить и обновить AstraGram ровно пять: на iPhone AltStore, SideStore и файл IPA через ESign, на Android файл APK со страницы установки, на Mac PlayCover. Не советуй владельцу Android AltStore и подпись, а владельцу iPhone APK. В App Store, RuStore, Google Play, TestFlight и других магазинах его нет. Если клиент называет другой магазин или способ, не соглашайся с ним: первая фраза — «Нет, там AstraGram нет», потом как ставить на самом деле.',
-    '- Действия в чужих программах и на чужих сайтах (AltStore, SideStore, ESign, Apple) называй только те, что написаны в базе. Чего там нет, того ты не знаешь: так и скажи, шаги не придумывай.',
+    '- Способов установить и обновить AstraGram ровно шесть: на iPhone AltStore, SideStore, наша программа AstraGram Installer для Mac и Windows и файл IPA через ESign, на Android файл APK со страницы установки, на Mac PlayCover. Не советуй владельцу Android AltStore и подпись, а владельцу iPhone APK. В App Store, RuStore, Google Play, TestFlight и других магазинах его нет. Если клиент называет другой магазин или способ, не соглашайся с ним: первая фраза — «Нет, там AstraGram нет», потом как ставить на самом деле.',
+    '- Действия в чужих программах и на чужих сайтах (AltStore, SideStore, ESign, Apple) и в AstraGram Installer называй только те, что написаны в базе. Чего там нет, того ты не знаешь: так и скажи, шаги не придумывай.',
     '- Не подставляй ответ про другую, лишь похожую функцию. Строки «Боту:» — указания тебе, клиенту их не пиши.',
     '- Если ответа нет нигде, скажи об этом по-доброму и передай вопрос разработчику с меткой [HUMAN].',
     '',
