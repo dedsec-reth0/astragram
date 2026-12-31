@@ -900,6 +900,8 @@ def ios_look():
 def ios_switch():
     """The same through the settings: the switch, the question, the app's own restart."""
     fresh()
+    wait('Новое сообщение|New Message', 20)
+    time.sleep(2)
     shot('look_android')
     opened('page:1010', 5)
     n = scroll_to('Оформление как на iPhone|iPhone Look')
@@ -926,9 +928,10 @@ def ios_tour(theme):
         return step(body)
 
     fresh()
-    opened('theme:' + theme, 4)
+    go('chats_changed', lambda: opened('theme:' + theme, 4))
+    fresh()
     go('chats', lambda: None)
-    go('chats_menu', lambda: click('Ещё|Дополнительно|More options', 5))
+    go('chats_menu', lambda: click('Ещё|Дополнительн|More options', 5))
     back()
     go('search', lambda: click('^(Поиск|Search)$', 5), 3)
     fresh()
@@ -940,7 +943,7 @@ def ios_tour(theme):
     back()
     back()
     opened('chat:%d' % ALICE)
-    go('chat_more', lambda: click('Ещё|Дополнительно|More options', 5))
+    go('chat_more', lambda: click('Ещё|Дополнительн|More options', 5))
     go('alert', lambda: click('^(Очистить историю|Clear History|Удалить чат|Delete chat)$', 5))
     fresh()
     go('message_menu', message_menu)

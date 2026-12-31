@@ -32,6 +32,9 @@ public class AstraIOS {
 
     public static boolean on() {
         if (on == null) {
+            if (!AstraConfig.ready()) {
+                return false; // too early to know
+            }
             on = AstraConfig.iosLook;
         }
         return on;
@@ -65,21 +68,20 @@ public class AstraIOS {
         return AndroidUtilities.getTypeface(FONTS + "medium.ttf");
     }
 
-    /** Text without a typeface of its own is drawn with the process's default one, so that one is replaced. */
-    public static void installFont() {
-        on = AstraConfig.iosLook;
-        if (!on()) {
-            return;
-        }
-        try {
-            Typeface regular = AndroidUtilities.getTypeface(FONTS + "regular.ttf");
-            if (regular != null) {
-                Method method = Typeface.class.getDeclaredMethod("setDefault", Typeface.class);
-                method.setAccessible(true);
-                method.invoke(null, regular);
-            }
-        } catch (Throwable e) {
-            FileLog.e(e); // the system's own font stays
+    /** Text that asks for no font of its own gets this one: android/font.sh puts the calls into Telegram's files. */
+    public static Typeface regular() {
+        return on() ? AndroidUtilities.getTypeface(FONTS + "regular.ttf") : Typeface.DEFAULT;
+    }
+
+    /** The same where Telegram takes a font away from a view. */
+    public static Typeface none() {
+        return on() ? regular() : null;
+    }
+
+    /** The font of the views that do not name theirs, from the activity's theme. */
+    public static void installFont(android.app.Activity activity) {
+        if (on()) {
+            activity.getTheme().applyStyle(org.telegram.messenger.R.style.AstraIosFont, true);
         }
     }
 
@@ -147,6 +149,11 @@ public class AstraIOS {
         return c;
     }
 
+    /** The page of the chats: black in the dark theme, while the cards of the settings are gray. */
+    public static int list() {
+        return on() ? Theme.key_chats_menuBackground : Theme.key_windowBackgroundWhite;
+    }
+
     private static void set(int[] c, int value, int... keys) {
         for (int key : keys) {
             c[key] = value;
@@ -170,7 +177,7 @@ public class AstraIOS {
         }
         int page = tinted ? 0xff18232e : 0xff000000, card = tinted ? 0xff213040 : 0xff1c1c1d, gray = tinted ? 0xff899096 : 0xff98989e;
         int accent = tinted ? 0xff2ea6ff : 0xff3e88f7, line = tinted ? 0xff384657 : 0x8c545458;
-        set(c, page, Theme.key_windowBackgroundGray, Theme.key_actionBarDefault, Theme.key_actionBarDefaultArchived);
+        set(c, page, Theme.key_windowBackgroundGray, Theme.key_actionBarDefault, Theme.key_actionBarDefaultArchived, Theme.key_chats_menuBackground);
         set(c, card, Theme.key_windowBackgroundWhite, Theme.key_dialogBackground, Theme.key_actionBarDefaultSubmenuBackground, Theme.key_glass_targetMainTabs, Theme.key_glass_targetMainTopPanel);
         c.put(Theme.key_divider, line);
         set(c, Color.WHITE, Theme.key_windowBackgroundWhiteBlackText, Theme.key_chats_name, Theme.key_chats_nameMessage, Theme.key_chats_nameMessage_threeLines, Theme.key_glass_tabUnselected,
@@ -278,9 +285,6 @@ public class AstraIOS {
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
             paint.setStrokeWidth(dpf2(2));
-            if (type == SEARCH && !Theme.isCurrentThemeDark()) {
-                paint.setColor(Color.BLACK);
-            }
             if (type == COMPOSE) {
                 float d = dpf2(1);
                 shape.moveTo(1.5f * d, -7.5f * d);
@@ -318,6 +322,10 @@ public class AstraIOS {
 
         @Override
         public void draw(Canvas canvas) {
+            if (type == SEARCH || type == MORE) { // nobody recolors these two when the theme changes
+                paint.setColorFilter(null);
+                paint.setColor(Theme.isCurrentThemeDark() ? Color.WHITE : Color.BLACK);
+            }
             canvas.save();
             canvas.translate(getBounds().exactCenterX(), getBounds().exactCenterY());
             if (type == SEARCH) {

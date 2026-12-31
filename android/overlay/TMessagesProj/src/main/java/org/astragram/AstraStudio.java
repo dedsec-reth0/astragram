@@ -390,7 +390,9 @@ public class AstraStudio {
             }
             if (what.equals("theme:day") || what.equals("theme:night") || what.equals("theme:blue")) {
                 org.telegram.ui.ActionBar.Theme.ThemeInfo theme = org.telegram.ui.ActionBar.Theme.getTheme(what.equals("theme:day") ? "Blue" : what.equals("theme:night") ? "Night" : "Dark Blue");
-                org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(org.telegram.messenger.NotificationCenter.needSetDayNightTheme, theme, false, null, -1);
+                org.telegram.ui.ActionBar.Theme.selectedAutoNightType = org.telegram.ui.ActionBar.Theme.AUTO_NIGHT_TYPE_NONE;
+                org.telegram.ui.ActionBar.Theme.saveAutoNightThemeConfig();
+                org.telegram.ui.ActionBar.Theme.applyTheme(theme); // kept for the next starts
                 return;
             }
             if (what.startsWith("chat:")) {

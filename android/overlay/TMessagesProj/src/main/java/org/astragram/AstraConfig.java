@@ -203,6 +203,12 @@ public class AstraConfig {
         return ApplicationLoader.applicationContext.getSharedPreferences("astragram", Context.MODE_PRIVATE);
     }
 
+    /** Reads the settings if that has not been done; false while the app itself has not started. */
+    public static boolean ready() {
+        load();
+        return loaded;
+    }
+
     private static synchronized void load() {
         if (loaded || ApplicationLoader.applicationContext == null) {
             return;
