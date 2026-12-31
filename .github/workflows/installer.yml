@@ -2,13 +2,17 @@ name: AstraGram Installer
 
 # The Windows and Mac program that installs AstraGram on an iPhone. Every file people get is built here from the public
 # code, and GitHub signs a statement of that: `gh attestation verify FILE --repo dedsec-reth0/astragram`.
-# A push only makes run artifacts. A tag installer-VERSION publishes them, so push one only when Narek has said so.
+# A push only makes run artifacts. A run started by hand on master with "publish" puts them out for everybody, so start
+# one only when Narek has said so.
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the version in tauri.conf.json as a release'
+        type: boolean
+        default: false
   push:
-    branches: ['**']
-    tags: ['installer-*']
     paths:
       - 'installer/**'
       - '.github/workflows/installer.yml'
@@ -17,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: installer-${{ github.ref }}
+  group: installer-${{ github.ref }}${{ inputs.publish && '-publish' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -67,7 +71,7 @@ jobs:
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: cargo test --locked
       # Does Apple still talk to the program at all? It sends a sign-in for a made-up account, so only when asked for.
-      - if: github.event_name == 'workflow_dispatch'
+      - if: github.event_name == 'workflow_dispatch' && !inputs.publish
         run: cargo test --locked -- --ignored --nocapture
         continue-on-error: true
       - run: cargo tauri --version || cargo install tauri-cli --version '^2' --locked
@@ -114,11 +118,12 @@ jobs:
           kill $pid
 
   publish:
-    if: github.ref_type == 'tag'
+    if: inputs.publish && github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -128,7 +133,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(jq -r .version installer/tauri.conf.json)
-          [ "$GITHUB_REF_NAME" = "installer-$version" ] || { echo "the tag is $GITHUB_REF_NAME, the program is $version"; exit 1; }
           gh run download "$GITHUB_RUN_ID" --dir files
           cd files
           # Fails here, before anything is published, if neither Mac came.
@@ -146,5 +150,5 @@ jobs:
             echo '```'
           } > notes.md
           # Never "latest": the site and the app take the newest AstraGram for the iPhone from there.
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "AstraGram Installer $version (Mac, Windows beta)" --notes-file notes.md \
+          gh release create "installer-$version" --target "$GITHUB_SHA" --prerelease --latest=false --title "AstraGram Installer $version (Mac, Windows beta)" --notes-file notes.md \
             AstraGram-Installer-*.dmg AstraGram-Installer-*.exe SHA256SUMS.txt
