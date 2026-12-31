@@ -458,6 +458,7 @@ public class AstraMoney {
         }
         Card card = new Card();
         card.balance = wallet;
+        AstraCard.fill(account, user, card);
         return card;
     }
 

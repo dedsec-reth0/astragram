@@ -146,6 +146,10 @@ public class AstraOwn {
                 body.put("rating", JSONObject.NULL);
             }
             JSONObject profile = shared(values);
+            JSONArray card = profile.has("wallet") ? AstraCard.shared(account) : null;
+            if (card != null) {
+                profile.put("card", card);
+            }
             if (profile.length() > 0) {
                 body.put("profile", profile);
             } else if (prefs().getBoolean("profileSent" + user, false)) {

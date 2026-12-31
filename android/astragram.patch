@@ -9128,7 +9128,7 @@ index e1d007f..182e329 100644
          if (stats == lastStats && (stats == null ? null : stats.status) == lastStatsStatus) {
              return;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java
-index adf3397..066be77 100644
+index adf3397..6812cf7 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java
 @@ -99,6 +99,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
@@ -9141,7 +9141,71 @@ index adf3397..066be77 100644
      private View frontLayer;
  
      /** Flat gifts in fixed places instead of the bubbles (they need Android 13+ anyway); before the gifts are loaded. */
-@@ -391,7 +394,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -308,6 +311,50 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+             animatedFloat = b.animatedFloat;
+             particles = b.particles;
+             position = b.position;
++            free = b.free;
++            freeX = b.freeX;
++            freeY = b.freeY;
++            freeVX = b.freeVX;
++            freeVY = b.freeVY;
++            swell = b.swell;
++            swellV = b.swellV;
++            squashX = b.squashX;
++            squashY = b.squashY;
++            squashVX = b.squashVX;
++            squashVY = b.squashVY;
++            if (pulled == b) pulled = this;
++            if (pullCandidate == b) pullCandidate = this;
++        }
++
++        /* [ASTRA] pulled off its orbit by a finger, and flying back as jelly */
++        boolean free;
++        float freeX, freeY, freeVX, freeVY, swell = 1f, swellV, squashX, squashY, squashVX, squashVY;
++
++        /** Moves the bubble by its springs; (x, y) is its place on the orbit. */
++        void jelly(float x, float y, float dt) {
++            final boolean held = pulled == this;
++            // held, it stays above the finger, which would cover it
++            final float tx = held ? pullX : x, ty = held ? pullY - dp(BUBBLE_RADIUS) * swell - dp(16) : y;
++            final float pull = held ? 260 : 60, damping = held ? 22 : 7;
++            for (float left = dt; left > 0; left -= .008f) {
++                final float step = Math.min(left, .008f);
++                freeVX += ((tx - freeX) * pull - freeVX * damping) * step;
++                freeVY += ((ty - freeY) * pull - freeVY * damping) * step;
++                freeX += freeVX * step;
++                freeY += freeVY * step;
++                swellV += (((held ? PULLED_SCALE : 1f) - swell) * 180 - swellV * 11) * step;
++                swell = Math.max(.1f, swell + swellV * step);
++                // squash and stretch along the motion, wobbling on after it stops
++                squashVX += ((freeVX / dp(1) * .0006f - squashX) * 220 - squashVX * 9) * step;
++                squashVY += ((freeVY / dp(1) * .0006f - squashY) * 220 - squashVY * 9) * step;
++                squashX += squashVX * step;
++                squashY += squashVY * step;
++            }
++            if (!held && Math.hypot(freeX - x, freeY - y) < dp(1.5f) && Math.hypot(freeVX, freeVY) < dp(12) && Math.abs(swell - 1f) < .02f && Math.abs(swellV) < .1f) {
++                free = false;
++                swell = 1f;
++                swellV = squashX = squashY = squashVX = squashVY = 0;
++            }
+         }
+ 
+         public void draw(
+@@ -351,6 +398,12 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+             canvas.save();
+             canvas.translate(bubbleX, bubbleY);
+             canvas.scale(scale, scale);
++            if (free) {
++                final float squash = Math.min(.16f, (float) Math.hypot(squashX, squashY)), along = (float) Math.toDegrees(Math.atan2(squashY, squashX));
++                canvas.rotate(along);
++                canvas.scale(1f + squash, 1f / (1f + squash));
++                canvas.rotate(-along);
++            }
+             if (bubblePaint != null && canvas.isHardwareAccelerated()) { // RuntimeShader throws on software canvases
+                 bubblePaint.setAlpha((int) (0xFF * bubbleAlpha));
+                 canvas.drawCircle(0, 0, dp(BUBBLE_RADIUS) + dp(BUBBLE_GLOW), bubblePaint);
+@@ -391,7 +444,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
          final TLRPC.EmojiStatus emojiStatus;
          if (dialogId >= 0) {
              final TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
@@ -9150,7 +9214,7 @@ index adf3397..066be77 100644
          } else {
              final TLRPC.User chat = MessagesController.getInstance(currentAccount).getUser(-dialogId);
              emojiStatus = chat == null ? null : chat.emoji_status;
-@@ -507,8 +510,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -507,8 +560,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
          }
          if (gifts.isEmpty() || expandProgress >= 1.0f || collapseProgress <= 0f) return;
  
@@ -9162,7 +9226,7 @@ index adf3397..066be77 100644
          final float realW = (avatarContainer.getWidth()) * avatarContainer.getScaleX();
          final float realH = (avatarContainer.getHeight()) * avatarContainer.getScaleY();
  
-@@ -525,8 +529,8 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -525,8 +579,8 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
          final float acx = ax + aw / 2.0f;
          final float acy = ay + ah / 2.0f;
  
@@ -9173,7 +9237,7 @@ index adf3397..066be77 100644
  
          float expandScale = expandY / maxExpandY;
          float closedAlpha = Utilities.clamp01((expandY - (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight())) / dp(50));
-@@ -573,6 +577,19 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -573,6 +627,19 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
                      break;
              }
  
@@ -9193,7 +9257,7 @@ index adf3397..066be77 100644
              final float collapseProgressWithEnter;
              if (isOpening || enter >= 1f) {
                  collapseProgressWithEnter = collapseProgress;
-@@ -614,8 +631,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -614,8 +681,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
          if (!bubblesVisible) {
              return;
          }
@@ -9205,7 +9269,7 @@ index adf3397..066be77 100644
          final float realW = avatarContainer.getWidth() * avatarContainer.getScaleX();
          final float realH = avatarContainer.getHeight() * avatarContainer.getScaleY();
  
-@@ -624,14 +642,14 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -624,14 +692,14 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
          final float ay = Math.max(realY, (maxExpandY - sz) / 2f);
          final float aw = Math.max(realW, sz);
          final float ah = Math.max(realH, sz);
@@ -9223,7 +9287,17 @@ index adf3397..066be77 100644
          final double turn = updateOrbitTurn();
          // a finger moves the front of the orbits, the nearest (largest) part of them
          spinRadius = orbit / (1f - ORBIT_PERSPECTIVE * (float) Math.cos(ORBIT_ELEVATION));
-@@ -668,6 +686,12 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -641,6 +709,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+         final float closedAlpha = Utilities.clamp01((expandY - (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight())) / dp(50));
+         final int places = Math.max(maxCount, 1);
+ 
++        final long jellyNow = android.os.SystemClock.uptimeMillis();
++        final float jellyDt = Math.min(.05f, (jellyNow - jellyTime) / 1000f);
++        jellyTime = jellyNow;
+         for (int i = 0; i < gifts.size(); ++i) {
+             final Gift gift = gifts.get(i);
+             final int place = Math.max(gift.position, 0);
+@@ -668,6 +739,12 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
              float gx = acx + sx * cos - sy * sin;
              float gy = acy + dp(4) + sx * sin + sy * cos;
              float scale = lerp(0.5f, 1.0f, enter) * perspective;
@@ -9236,19 +9310,126 @@ index adf3397..066be77 100644
  
              final float collapseWithEnter = isOpening || enter >= 1f ? collapseProgress : Math.min(enter, collapseProgress);
              final float delay = (place % 3) * 0.8f * 0.2f;
-@@ -681,9 +705,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -678,12 +755,18 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+                 scale = lerp(scale / 2f, scale, collapse);
+             }
+ 
++            if (gift.free) {
++                gift.jelly(gx, gy, jellyDt);
++                gx = gift.freeX;
++                gy = gift.freeY;
++                scale *= gift.swell;
++            }
              gift.bubbleX = gx;
              gift.bubbleY = gy;
              gift.bubbleScale = scale;
 -            gift.bubbleDepth = depth;
-+            gift.bubbleDepth = astraPlace != null ? 1f : depth;
++            gift.bubbleDepth = gift.free ? 2f : astraPlace != null ? 1f : depth;
              // the far side a bit fainter
 -            gift.bubbleAlpha = enter * (1.0f - expandProgress) * (1.0f - actionBarProgress) * closedAlpha * lerp(0.75f, 1f, (depth + 1f) / 2f);
-+            gift.bubbleAlpha = scale <= 0f ? 0f : enter * (1.0f - expandProgress) * (1.0f - actionBarProgress) * closedAlpha * lerp(0.75f, 1f, (gift.bubbleDepth + 1f) / 2f);
++            gift.bubbleAlpha = scale <= 0f ? 0f : enter * (1.0f - expandProgress) * (1.0f - actionBarProgress) * closedAlpha * lerp(0.75f, 1f, (Math.min(gift.bubbleDepth, 1f) + 1f) / 2f);
              sortedGifts.add(gift);
          }
          Collections.sort(sortedGifts, (a, b) -> Float.compare(a.bubbleDepth, b.bubbleDepth));
-@@ -884,6 +908,45 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -697,12 +780,20 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+         canvas.clipRect(0, 0, getWidth(), expandY);
+         for (int i = 0; i < sortedGifts.size(); ++i) {
+             final Gift gift = sortedGifts.get(i);
+-            if (gift.bubbleDepth >= 0 == front) {
++            if (gift.bubbleDepth >= 0 == front && !gift.free) {
+                 gift.drawBubble(canvas);
+             }
+         }
+         canvas.restore();
+-        if (!front && (LiteMode.isEnabled(LiteMode.FLAG_PARTICLES) || spinVelocity != 0 || spinDragging)) {
++        boolean jelly = false;
++        for (int i = 0; i < sortedGifts.size(); ++i) {
++            // a pulled one may leave the header
++            if (sortedGifts.get(i).free) {
++                jelly = true;
++                if (front) sortedGifts.get(i).drawBubble(canvas);
++            }
++        }
++        if (!front && (jelly || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES) || spinVelocity != 0 || spinDragging)) {
+             // they keep going round
+             postInvalidateOnAnimation();
+         }
+@@ -733,6 +824,54 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+     private float spinRadius = 1f;
+     private float spinAreaCX, spinAreaCY, spinAreaHalfW, spinAreaHalfH;
+ 
++    // [ASTRA] a bubble pulled by a finger swells and flies back when it lets go
++    private static final float PULLED_SCALE = 3.4f;
++    private Gift pullCandidate, pulled;
++    private float pullX, pullY;
++    private long jellyTime;
++
++    private boolean onPullTouchEvent(MotionEvent e, float x, float y) {
++        switch (e.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                pulled = null;
++                pullCandidate = isInSpinArea(x, y) ? getGiftUnder(x, y) : null;
++                spinDownX = x;
++                spinDownY = y;
++                return false;
++            case MotionEvent.ACTION_MOVE:
++                if (pulled == null && pullCandidate != null && Math.hypot(x - spinDownX, y - spinDownY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
++                    pulled = pullCandidate;
++                    if (!pulled.free) {
++                        pulled.free = true;
++                        pulled.freeX = pulled.bubbleX;
++                        pulled.freeY = pulled.bubbleY;
++                        pulled.freeVX = pulled.freeVY = 0;
++                    }
++                    jellyTime = android.os.SystemClock.uptimeMillis();
++                    try {
++                        performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
++                    } catch (Exception ignore) {}
++                    if (getParent() != null) {
++                        getParent().requestDisallowInterceptTouchEvent(true);
++                    }
++                }
++                if (pulled != null) {
++                    pullX = x;
++                    pullY = y;
++                    invalidate();
++                    return true;
++                }
++                return false;
++            case MotionEvent.ACTION_UP:
++            case MotionEvent.ACTION_CANCEL:
++                final boolean was = pulled != null;
++                pulled = pullCandidate = null;
++                if (was) invalidate();
++                return was;
++        }
++        return pulled != null;
++    }
++
+     private boolean spinTracking, spinDragging;
+     private float spinDownX, spinDownY, spinLastX;
+     private long spinLastTime;
+@@ -796,7 +935,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+     }
+ 
+     public boolean isSpinning() {
+-        return spinDragging;
++        return spinDragging || pulled != null;
+     }
+ 
+     /**
+@@ -805,6 +944,10 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+      * with the finger and keep its speed when it lets go, coming back to the usual one slowly.
+      */
+     public boolean onSpinTouchEvent(MotionEvent e, float x, float y) {
++        if (onPullTouchEvent(e, x, y)) {
++            spinTracking = false;
++            return true;
++        }
+         switch (e.getActionMasked()) {
+             case MotionEvent.ACTION_DOWN:
+                 spinDragging = false;
+@@ -884,6 +1027,45 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
          return spinDragging;
      }
  
@@ -9294,7 +9475,7 @@ index adf3397..066be77 100644
      private Gift pressedGift;
  
      @Override
-@@ -916,6 +979,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
+@@ -916,6 +1098,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
      }
  
      public void onGiftClick(Gift gift) {
@@ -11568,7 +11749,7 @@ index 3d18eed..3371f18 100644
      }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java
-index 98ec310..a2ef7a8 100644
+index 98ec310..adc2ef2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletGiftStickers.java
 @@ -90,6 +90,8 @@ final class WalletGiftStickers extends View {
@@ -11605,7 +11786,15 @@ index 98ec310..a2ef7a8 100644
      }
  
      public static boolean isCardBgGift(int currentAccount, String slug) {
-@@ -1243,6 +1246,7 @@ final class WalletGiftStickers extends View {
+@@ -1173,6 +1176,7 @@ final class WalletGiftStickers extends View {
+         if (styleKey == null) edit.remove("style");
+         else edit.putString("style", styleKey);
+         edit.apply();
++        if (own) org.astragram.AstraCard.changed(fragment.getCurrentAccount());
+     }
+ 
+     private void restore(Sticker s) {
+@@ -1243,6 +1247,7 @@ final class WalletGiftStickers extends View {
      }
  
      private void loadCard() {
@@ -11613,7 +11802,7 @@ index 98ec310..a2ef7a8 100644
          final int account = fragment.getCurrentAccount();
          final MessagesController controller = MessagesController.getInstance(account);
          final long selfId = UserConfig.getInstance(account).getClientUserId();
-@@ -1321,7 +1325,7 @@ final class WalletGiftStickers extends View {
+@@ -1321,7 +1326,7 @@ final class WalletGiftStickers extends View {
      }
  
      private void changed() {
