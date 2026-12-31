@@ -29,6 +29,8 @@ on:
       - '.github/workflows/streak-bot-diagnose.yml'
       - '.github/workflows/release-notes.yml'
       - 'astragram/streak-bot/**'
+      - 'installer/**'
+      - '.github/workflows/installer.yml'
 
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.configuration || 'release_arm64' }}

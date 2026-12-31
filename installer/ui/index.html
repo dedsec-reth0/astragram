@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>AstraGram Installer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div id="top" class="glass">
+    <img src="icon.png" alt="" width="34" height="34">
+    <span>Installer</span>
+    <select id="language" aria-label="Language"></select>
+  </div>
+  <h1>AstraGram</h1>
+  <p id="release"></p>
+</header>
+
+<main>
+  <section id="phone" class="glass">
+    <h2 data-t="phone"></h2>
+    <div id="phones"></div>
+  </section>
+
+  <section id="account" class="glass">
+    <h2>Apple ID</h2>
+    <div id="signed-in" hidden>
+      <span id="email-shown"></span>
+      <button id="sign-out" class="link" data-t="signOut"></button>
+    </div>
+    <form id="sign-in">
+      <label for="email" data-t="email"></label>
+      <input id="email" type="email" autocomplete="off" spellcheck="false" required>
+      <label for="password" data-t="password"></label>
+      <input id="password" type="password" autocomplete="off" required>
+      <label class="check" for="auto-renew"><input id="auto-renew" type="checkbox" checked><span data-t="autoRenew"></span></label>
+      <p class="hint" data-t="passwordHint"></p>
+      <button id="sign-in-button" class="primary" data-t="signIn"></button>
+    </form>
+  </section>
+</main>
+
+<footer>
+  <div id="progress" role="status" hidden><p id="step"></p><div class="bar"><i id="bar"></i></div></div>
+  <div id="message" role="alert" hidden>
+    <p id="message-text"></p>
+    <button id="message-link" class="link" hidden></button>
+    <details id="message-details"><summary data-t="details"></summary><pre id="message-raw"></pre></details>
+  </div>
+  <button id="install" class="primary"></button>
+  <button id="renew" class="secondary" data-t="renew" hidden></button>
+  <nav id="links">
+    <button id="source" class="link" data-t="source"></button>
+    <button id="show-privacy" class="link" data-t="privacyLink"></button>
+    <button id="show-license" class="link" data-t="licenseLink"></button>
+  </nav>
+</footer>
+
+<dialog id="code-dialog">
+  <form method="dialog">
+    <h2 data-t="codeTitle"></h2>
+    <p id="code-text"></p>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-labelledby="code-text">
+    <button id="code-send" class="primary" data-t="continue"></button>
+    <div id="numbers"></div>
+    <button id="code-cancel" class="link" type="button" data-t="cancel"></button>
+  </form>
+</dialog>
+
+<dialog id="certificates-dialog">
+  <h2 data-t="certificatesTitle"></h2>
+  <p data-t="certificatesText"></p>
+  <div id="certificates"></div>
+  <button id="certificates-cancel" class="link" autofocus data-t="cancel"></button>
+</dialog>
+
+<dialog id="team-dialog">
+  <h2 data-t="teamTitle"></h2>
+  <p data-t="teamText"></p>
+  <button id="team-cancel" class="primary" data-t="teamCancel"></button>
+  <button id="team-second" class="link" data-t="teamSecond"></button>
+</dialog>
+
+<dialog id="update-dialog">
+  <h2 data-t="updateTitle"></h2>
+  <p id="update-text"></p>
+  <p id="update-foreign" data-t="updateForeign"></p>
+  <button id="update-cancel" class="primary" autofocus data-t="cancel"></button>
+  <button id="update-go" class="link" data-t="updateGo"></button>
+</dialog>
+
+<dialog id="privacy-dialog" class="page">
+  <h2 data-t="privacyTitle"></h2>
+  <div class="scroll" tabindex="0">
+    <p id="privacy-lead" data-t="privacyLead"></p>
+    <div id="privacy"></div>
+    <p data-t="policyDate"></p>
+    <button id="app-policy" class="link" data-t="appPolicy"></button>
+  </div>
+  <button id="privacy-close" class="primary" autofocus data-t="close"></button>
+  <button id="erase" class="link" data-t="erase"></button>
+</dialog>
+
+<dialog id="erase-dialog">
+  <h2 data-t="eraseTitle"></h2>
+  <p data-t="eraseText"></p>
+  <button id="erase-cancel" class="primary" autofocus data-t="cancel"></button>
+  <button id="erase-go" class="link" data-t="erase"></button>
+</dialog>
+
+<dialog id="license-dialog" class="page">
+  <h2 data-t="licenseTitle"></h2>
+  <div class="scroll" tabindex="0">
+    <p data-t="licenseText"></p>
+    <pre id="license"></pre>
+    <button id="third-party" class="link" data-t="thirdParty"></button>
+    <pre id="libraries" hidden></pre>
+  </div>
+  <button id="license-close" class="primary" autofocus data-t="close"></button>
+</dialog>
+
+<script src="text.js"></script>
+<script src="text/ru.js"></script>
+<script src="text/en.js"></script>
+<script src="text/uk.js"></script>
+<script src="text/es.js"></script>
+<script src="text/pt.js"></script>
+<script src="text/de.js"></script>
+<script src="text/fr.js"></script>
+<script src="text/tr.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
