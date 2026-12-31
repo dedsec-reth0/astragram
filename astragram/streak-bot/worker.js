@@ -2864,6 +2864,8 @@ function aiSystemPrompt(ru, question) {
     '',
     'БАЗА ЗНАНИЙ',
     aiKnowledge(question, ru),
+    // Last, next to the question: a model that copies a ready answer otherwise copies it in Russian.
+    ...(ru ? [] : ['', 'The client does not write in Russian. Write the whole answer in the language of the client\'s message (English if unsure), translating the text above.']),
   ].join('\n');
 }
 
