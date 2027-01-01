@@ -41,6 +41,8 @@ final class GiftOptionsScreenComponent: Component {
     let premiumOptions: [CachedPremiumGiftOption]
     let hasBirthday: Bool
     let opensCollectibles: Bool
+    /// Only the Collectibles: no Premium options above them and no tabs.
+    let collectiblesOnly: Bool
     let completion: (() -> Void)?
     
     init(
@@ -51,6 +53,7 @@ final class GiftOptionsScreenComponent: Component {
         premiumOptions: [CachedPremiumGiftOption],
         hasBirthday: Bool,
         opensCollectibles: Bool,
+        collectiblesOnly: Bool,
         completion: (() -> Void)?
     ) {
         self.context = context
@@ -60,6 +63,7 @@ final class GiftOptionsScreenComponent: Component {
         self.premiumOptions = premiumOptions
         self.hasBirthday = hasBirthday
         self.opensCollectibles = opensCollectibles
+        self.collectiblesOnly = collectiblesOnly
         self.completion = completion
     }
 
@@ -74,6 +78,9 @@ final class GiftOptionsScreenComponent: Component {
             return false
         }
         if lhs.hasBirthday != rhs.hasBirthday {
+            return false
+        }
+        if lhs.collectiblesOnly != rhs.collectiblesOnly {
             return false
         }
         return true
@@ -619,7 +626,7 @@ final class GiftOptionsScreenComponent: Component {
             let topInset: CGFloat = 0.0
             let headerTopInset: CGFloat = environment.navigationHeight - 56.0
             
-            let premiumTitleInitialPosition = (topInset + 160.0)
+            let premiumTitleInitialPosition = (headerTopInset + 160.0)
             let premiumTitleOffsetDelta = premiumTitleInitialPosition - (environment.statusBarHeight + (environment.navigationHeight - environment.statusBarHeight) / 2.0)
             let premiumTitleOffset = contentOffset + max(0.0, min(1.0, contentOffset / premiumTitleOffsetDelta)) * 10.0
             let premiumTitleFraction = max(0.0, min(1.0, premiumTitleOffset / premiumTitleOffsetDelta))
@@ -1146,7 +1153,7 @@ final class GiftOptionsScreenComponent: Component {
                 }
                 
                 self.resaleConfiguration = StarsSubscriptionConfiguration.with(appConfiguration: component.context.currentAppConfiguration.with { $0 })
-                if component.opensCollectibles {
+                if component.opensCollectibles || component.collectiblesOnly {
                     self.starsFilter = .resale
                 }
             }
@@ -1166,7 +1173,7 @@ final class GiftOptionsScreenComponent: Component {
                 self.dismissed = true
             }
             
-            if (state.starGifts ?? []).isEmpty && !(state.transferStarGifts ?? []).isEmpty {
+            if !component.collectiblesOnly && (state.starGifts ?? []).isEmpty && !(state.transferStarGifts ?? []).isEmpty {
                 self.starsFilter = .transfer
             }
             
@@ -1197,6 +1204,8 @@ final class GiftOptionsScreenComponent: Component {
             let isPremiumDisabled = premiumConfiguration.isPremiumDisabled || state.disallowedGifts?.contains(.premium) == true
             let isSelfGift = component.peerId == component.context.account.peerId
             let isChannelGift = component.peerId.namespace == Namespaces.Peer.CloudChannel
+            // The header and layout without Premium: Premium unavailable, or only the Collectibles shown.
+            let hidesPremium = isPremiumDisabled || component.collectiblesOnly
             
             var contentHeight: CGFloat = 0.0
             contentHeight += environment.navigationHeight - 56.0 + 188.0
@@ -1408,7 +1417,7 @@ final class GiftOptionsScreenComponent: Component {
                 premiumTitleString = strings.Gift_Options_GiftSelf_Title
             } else if isChannelGift {
                 premiumTitleString = strings.Gift_Options_GiftChannel_Title
-            } else if isPremiumDisabled {
+            } else if hidesPremium {
                 premiumTitleString = strings.Gift_Options_Gift_Title
             } else {
                 premiumTitleString = strings.Gift_Options_Premium_Title
@@ -1442,10 +1451,11 @@ final class GiftOptionsScreenComponent: Component {
             var premiumDescriptionRawString: String
             var isPremiumDescription = false
             if isSelfGift {
-                premiumDescriptionRawString = strings.Gift_Options_GiftSelf_Text
+                // Only the Collectibles: their own text, as for a gift to someone else.
+                premiumDescriptionRawString = component.collectiblesOnly ? strings.Gift_Options_Collectibles_Text : strings.Gift_Options_GiftSelf_Text
             } else if isChannelGift {
                 premiumDescriptionRawString = strings.Gift_Options_GiftChannel_Text(peerName).string
-            } else if isPremiumDisabled {
+            } else if hidesPremium {
                 premiumDescriptionRawString = strings.Gift_Options_Gift_Text(peerName).string
             } else {
                 premiumDescriptionRawString = strings.Gift_Options_Premium_Text(peerName).string
@@ -1525,7 +1535,7 @@ final class GiftOptionsScreenComponent: Component {
             }
             let hasAnyGifts = hasGenericGifts || hasTransferGifts
             
-            if isSelfGift || isChannelGift || isPremiumDisabled {
+            if isSelfGift || isChannelGift || hidesPremium {
                 if !self.premiumItems.isEmpty {
                     for (_, itemView) in self.premiumItems {
                         itemView.view?.removeFromSuperview()
@@ -1758,7 +1768,7 @@ final class GiftOptionsScreenComponent: Component {
                 }
             }
             
-            if hasGenericGifts {
+            if hasGenericGifts && !component.collectiblesOnly {
                 var tabSelectorItems: [TabSelectorComponent.Item] = []
                 tabSelectorItems.append(TabSelectorComponent.Item(
                     id: AnyHashable(StarsFilter.all.rawValue),
@@ -2085,6 +2095,7 @@ open class GiftOptionsScreen: ViewControllerComponentContainer, GiftOptionsScree
         premiumOptions: [CachedPremiumGiftOption],
         hasBirthday: Bool,
         opensCollectibles: Bool = false,
+        collectiblesOnly: Bool = false,
         completion: (() -> Void)? = nil
     ) {
         self.context = context
@@ -2099,6 +2110,7 @@ open class GiftOptionsScreen: ViewControllerComponentContainer, GiftOptionsScree
             premiumOptions: premiumOptions,
             hasBirthday: hasBirthday,
             opensCollectibles: opensCollectibles,
+            collectiblesOnly: collectiblesOnly,
             completion: completion
         ), navigationBarAppearance: .none, theme: .default, updatedPresentationData: nil)
         

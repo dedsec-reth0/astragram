@@ -212,6 +212,7 @@ private func astraLocalizedStrings(_ value: Localization, languageCode: String) 
             "News.Time.Hours": "%@ ч",
             "News.Time.Days": "%@ дн."
         ], uniquingKeysWith: { current, _ in current })
+        strings.merge(astraRussianFeatureStrings, uniquingKeysWith: { current, _ in current })
     }
     return strings
 }

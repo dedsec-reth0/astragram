@@ -379,8 +379,13 @@ public enum ResolvedUrl {
     case shareStory(Int64)
     case storyFolder(peerId: EnginePeer.Id, id: Int64)
     case giftCollection(peerId: EnginePeer.Id, id: Int64)
-    case sendGift(peerId: EnginePeer.Id?)
+    /// `collectibles`: only the collectibles on resale, without Premium and the gift tabs.
+    case sendGift(peerId: EnginePeer.Id?, collectibles: Bool = false)
+    /// `tg://gifts`: the Gift Market, preselected by the link's query (`GiftMarketLink` reads it).
+    case giftMarket(parameters: [String: String])
     case sendGrams(transfer: WalletSendRequest?, tonConnectUrl: String? = nil)
+    /// The wallet, opened on its staking sheet.
+    case walletStaking
     case unknownDeepLink(path: String)
     case oauth(url: String)
     case createBot(parentBot: EnginePeer.Id, username: String?, title: String?)
@@ -1752,9 +1757,10 @@ public protocol SharedAccountContext: AnyObject {
     func makeStarsGiftController(context: AccountContext, birthdays: [EnginePeer.Id: TelegramBirthday]?, completion: @escaping (([EnginePeer.Id]) -> Void)) -> ViewController
     func makePremiumGiftController(context: AccountContext, source: PremiumGiftSource, completion: (([EnginePeer.Id]) -> Signal<Never, TransferStarGiftError>)?, withdraw: ((StarGiftReference, Bool, String?) -> Signal<Never, WithdrawStarGiftError>)?) -> ViewController
     func makeGiftOptionsController(context: AccountContext, peerId: EnginePeer.Id, premiumOptions: [CachedPremiumGiftOption], hasBirthday: Bool, completion: (() -> Void)?) -> ViewController
-    func makeGiftCollectiblesController(context: AccountContext, peerId: EnginePeer.Id) -> ViewController
-    /// Without a gift: the whole gift market.
-    func makeGiftStoreController(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift?) -> ViewController
+    /// `collectiblesOnly`: the collectibles alone, without Premium's header and the gift tabs.
+    func makeGiftCollectiblesController(context: AccountContext, peerId: EnginePeer.Id, collectiblesOnly: Bool) -> ViewController
+    func makeGiftStoreController(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift) -> ViewController
+    func makeGiftMarketController(context: AccountContext, linkParameters: [String: String]?) -> ViewController
     func makePremiumPrivacyControllerController(context: AccountContext, subject: PremiumPrivacySubject, peerId: EnginePeer.Id) -> ViewController
     func makePremiumBoostLevelsController(context: AccountContext, peerId: EnginePeer.Id, subject: BoostSubject, boostStatus: ChannelBoostStatus, myBoostStatus: MyBoostStatus, forceDark: Bool, openStats: (() -> Void)?) -> ViewController
     func makeStickerPackScreen(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?, mainStickerPack: StickerPackReference, stickerPacks: [StickerPackReference], loadedStickerPacks: [LoadedStickerPack], actionTitle: String?, isEditing: Bool, expandIfNeeded: Bool, parentNavigationController: NavigationController?, sendSticker: ((FileMediaReference, UIView?, CGRect?) -> Bool)?, actionPerformed: (([StickerPackScreenActionResult]) -> Void)?) -> ViewController
@@ -1796,7 +1802,7 @@ public protocol SharedAccountContext: AnyObject {
     func makeStarsGiftScreen(context: AccountContext, message: EngineMessage) -> ViewController
     func makeStarsGiveawayBoostScreen(context: AccountContext, peerId: EnginePeer.Id, boost: ChannelBoostersContext.State.Boost) -> ViewController
     func makeStarsIntroScreen(context: AccountContext) -> ViewController
-    func makeWalletScreen(context: AccountContext, opensCollectibles: Bool) -> ViewController
+    func makeWalletScreen(context: AccountContext, subject: WalletScreenSubject) -> ViewController
     func makeWalletReceiveScreen(context: AccountContext, address: String) -> ViewController
     func makeWalletReceiveScreen(context: AccountContext, address: String, isOwnWallet: Bool) -> ViewController
     func makeWalletReceiveScreen(context: AccountContext, address: String, appeared: @escaping () -> Void) -> ViewController
@@ -1818,7 +1824,7 @@ public protocol SharedAccountContext: AnyObject {
     func makeWalletTransactionPreviewScreen(context: AccountContext, walletContext: WalletContext, address: String, amount: Int64, sendAll: Bool, comment: String?, initialFee: Int64?, dismissSendScreen: @escaping () -> Void) -> ViewController
     func makeWalletTransactionPreviewScreen(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>), walletContext: WalletContext, address: String, amount: Int64, sendAll: Bool, comment: String?, initialFee: Int64?, dismissSendScreen: @escaping () -> Void) -> ViewController
     func makeWalletTransactionPreviewScreen(context: AccountContext, walletContext: WalletContext, address: String, recipientPeer: EnginePeer?, collectible: WalletContext.Collectible, comment: String?, dismissSendScreen: @escaping () -> Void) -> ViewController
-    func makeWalletCollectibleScreen(context: AccountContext, walletContext: WalletContext, collectible: WalletContext.Collectible, stickerHost: WalletCollectibleStickerHost?, collectibleSent: @escaping (String) -> Void, giftUpdated: @escaping (StarGift.UniqueGift) -> Void) -> ViewController
+    func makeWalletCollectibleScreen(context: AccountContext, walletContext: WalletContext, collectible: WalletContext.Collectible, stickerHost: WalletCollectibleStickerHost?, collectibleSent: @escaping (String) -> Void, giftUpdated: @escaping (StarGift.UniqueGift) -> Void, openTransfer: Bool) -> ViewController
     func authorizeWalletAccess(context: AccountContext, completion: @escaping (Bool) -> Void)
     func makeGiftViewScreen(context: AccountContext, message: EngineMessage, shareStory: ((StarGift.UniqueGift) -> Void)?) -> ViewController
     func makeGiftViewScreen(context: AccountContext, gift: StarGift.UniqueGift, shareStory: ((StarGift.UniqueGift) -> Void)?, openChatTheme: (() -> Void)?, dismissed: (() -> Void)?) -> ViewController
@@ -2370,6 +2376,25 @@ public struct StarsSubscriptionConfiguration {
     }
 }
 
+/// The Gift Market's app config.
+public struct GiftMarketConfiguration: Equatable {
+    /// `stargifts_merged_resale_collections_limit`: how many collections `getResaleStarGiftsMerged` takes at once.
+    public let collectionsLimit: Int
+
+    public static let defaultValue = GiftMarketConfiguration(collectionsLimit: 5)
+
+    public init(collectionsLimit: Int) {
+        self.collectionsLimit = collectionsLimit
+    }
+
+    public static func with(appConfiguration: AppConfiguration) -> GiftMarketConfiguration {
+        if let data = appConfiguration.data, let value = data["stargifts_merged_resale_collections_limit"] as? Double, value >= 1.0 {
+            return GiftMarketConfiguration(collectionsLimit: Int(value))
+        }
+        return .defaultValue
+    }
+}
+
 public struct TranslationConfiguration {
     static var defaultValue: TranslationConfiguration {
         return TranslationConfiguration(manual: .disabled, auto: .disabled)
@@ -2499,8 +2524,17 @@ public extension SharedAccountContext {
     }
 }
 
+/// What the wallet screen shows once it opens.
+public enum WalletScreenSubject: Equatable {
+    case main
+    /// The Collectibles tab, once the wallet has any.
+    case collectibles
+    /// The staking sheet, once the wallet's staking position is known.
+    case staking
+}
+
 public extension SharedAccountContext {
     func makeWalletScreen(context: AccountContext) -> ViewController {
-        return self.makeWalletScreen(context: context, opensCollectibles: false)
+        return self.makeWalletScreen(context: context, subject: .main)
     }
 }

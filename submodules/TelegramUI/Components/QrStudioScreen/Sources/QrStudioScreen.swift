@@ -1786,7 +1786,7 @@ final class QrStudioScreenComponent: Component {
                 return
             }
             let context = component.context
-            let giftsController = context.sharedContext.makeGiftCollectiblesController(context: context, peerId: context.account.peerId)
+            let giftsController = context.sharedContext.makeGiftCollectiblesController(context: context, peerId: context.account.peerId, collectiblesOnly: false)
             controller.push(giftsController)
         }
 
