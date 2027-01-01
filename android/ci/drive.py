@@ -1322,6 +1322,9 @@ def news_search():
         shell('input swipe 540 700 540 1900 300')
         time.sleep(1)
     assert n, 'no search: %s' % texts()[:40]
+    shell('input swipe 540 700 540 1900 300')  # it was under the header by a half still
+    time.sleep(1)
+    n = find('^(Поиск|Search)$') or n
     tap(n['x'], n['y'])
     time.sleep(2)
     write('18:30')  # adb types only Latin letters and digits

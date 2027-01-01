@@ -58,6 +58,7 @@ class AstraStudioChats {
                     return true;
                 case "call": // call:true, as if a call were going on
                     AstraStudio.call = parts[1].equals("true");
+                    org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(AstraStudio.call ? org.telegram.messenger.NotificationCenter.didStartedCall : org.telegram.messenger.NotificationCenter.didEndCall);
                     return true;
                 case "style": // style:1, messages without bubbles
                     SharedConfig.setMessageStyle(Integer.parseInt(parts[1]));
@@ -118,6 +119,9 @@ class AstraStudioChats {
                 }
                 case "fragment": // fragment:CLASS, a screen made without arguments
                     last.presentFragment((BaseFragment) Class.forName(parts[1]).getDeclaredConstructor().newInstance());
+                    return true;
+                case "appearance":
+                    last.presentFragment(new org.telegram.ui.ThemeActivity(org.telegram.ui.ThemeActivity.THEME_TYPE_BASIC));
                     return true;
                 case "nousername": {
                     TLGen_User self = UserConfig.getInstance(account).getCurrentUser();

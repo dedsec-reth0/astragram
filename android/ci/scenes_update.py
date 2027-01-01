@@ -10,7 +10,7 @@ CODES = 777000
 
 def style_switch():
     """The switch of the appearance screen, touched by hand."""
-    d.opened('fragment:org.telegram.ui.ThemeActivity', 5)
+    d.opened('appearance', 5)
     d.shot('style_theme')
     n = d.scroll_to('^(Без блоков|Без пузырей|Без .*|Plain)$')
     d.shot('style_switch')
@@ -34,6 +34,8 @@ def plain_chats():
             chat(person)
             d.shot('plain_%s_%s' % (name, theme))
             if person == LEV:
+                d.message('Вторая запись')
+                d.shot('plain_edited_low_%s' % theme)
                 assert d.find('Первая запись'), 'no previous text: %s' % d.texts()[:30]
     d.fresh()
     chat(ALICE)
@@ -59,6 +61,17 @@ def plain_ios():
         assert d.message('адрес'), 'no messages'
     finally:
         d.opened('look:android', 3)
+
+
+def codes_list():
+    """The list of chats: the code under the chat's name goes away with the start of a call and comes back after it."""
+    do('new:%d:%d:Код для входа: 48213. Никому его не говорите.' % (CODES, new_id()))
+    d.fresh()
+    d.shot('codes_list')
+    do('call:true')
+    d.shot('codes_list_call')
+    do('call:false')
+    d.shot('codes_list_after')
 
 
 def codes_hidden():
@@ -92,6 +105,7 @@ def all_scenes():
         scene(style_switch, 'style:0'),
         scene(plain_chats, 'style:0'),
         scene(plain_ios, 'style:0'),
+        scene(codes_list, 'call:false'),
         scene(codes_hidden, 'call:false'),
         scene(market),
     ]
