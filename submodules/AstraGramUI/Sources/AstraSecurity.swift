@@ -312,6 +312,9 @@ public enum AstraSecurityRuntime {
                 window.windowScene = nil
             }
             AstraSecurityRuntime.lockWindows = []
+            for window in AstraSecurityRuntime.windows {
+                window.accessibilityElementsHidden = false
+            }
             return
         }
         // The keyboard is drawn above every window of the app.
@@ -329,6 +332,10 @@ public enum AstraSecurityRuntime {
             window.isHidden = false
             window.layoutIfNeeded()
             AstraSecurityRuntime.lockWindows.append(window)
+        }
+        // The cover only hides the app's own windows from the eye: VoiceOver would still read the chat out of them.
+        for window in AstraSecurityRuntime.windows where !AstraSecurityRuntime.lockWindows.contains(window) {
+            window.accessibilityElementsHidden = true
         }
         // The system takes the picture it shows on return right after this: a busy phone must have the cover by then.
         CATransaction.flush()
