@@ -222,7 +222,7 @@ private final class QuickShareScreenComponent: Component {
                         |> map { chatList -> [EnginePeer] in
                             var peers: [EnginePeer] = []
                             for item in chatList.items.reversed() {
-                                if case let .user(user) = item.renderedPeer.chatMainPeer, user.isGenericUser && user.id != component.context.account.peerId && !user.id.isSecretChat {
+                                if case let .user(user) = item.renderedPeer.chatMainPeer, user.isGenericUser && user.id != component.context.account.peerId && !user.id.isSecretChat, !AstraHiddenChats.isHidden(user.id.toInt64(), accountPeerId: component.context.account.peerId.toInt64()) {
                                     peers.append(.user(user))
                                 }
                             }

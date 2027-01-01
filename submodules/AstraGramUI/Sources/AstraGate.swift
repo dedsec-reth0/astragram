@@ -214,21 +214,38 @@ private final class AstraGateController: UIViewController {
         let bottom = UIStackView(arrangedSubviews: [telegramButton, self.newsButton])
         bottom.axis = .vertical
         bottom.spacing = 8.0
-        for view in [middle, bottom] {
+        // The text is the owner's and may be long, and a phone on its side is low: it scrolls.
+        let scrollView = UIScrollView()
+        scrollView.alwaysBounceVertical = false
+        scrollView.contentInsetAdjustmentBehavior = .never
+        for view in [scrollView, bottom] as [UIView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             self.view.addSubview(view)
         }
+        middle.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(middle)
         let safe = self.view.safeAreaLayoutGuide
         let middleWidth = middle.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -64.0)
         let bottomWidth = bottom.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -32.0)
+        // As high as the screen while the text fits.
+        let contentHeight = scrollView.contentLayoutGuide.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor)
+        contentHeight.priority = .defaultLow
         middleWidth.priority = .defaultHigh
         bottomWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            middleWidth, bottomWidth,
+            middleWidth, bottomWidth, contentHeight,
             middle.widthAnchor.constraint(lessThanOrEqualToConstant: 420.0),
             bottom.widthAnchor.constraint(lessThanOrEqualToConstant: 420.0),
             middle.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            middle.centerYAnchor.constraint(equalTo: safe.centerYAnchor, constant: -40.0),
+            scrollView.topAnchor.constraint(equalTo: safe.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -12.0),
+            scrollView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
+            scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+            scrollView.contentLayoutGuide.heightAnchor.constraint(greaterThanOrEqualTo: scrollView.frameLayoutGuide.heightAnchor),
+            middle.centerYAnchor.constraint(equalTo: scrollView.contentLayoutGuide.centerYAnchor),
+            middle.topAnchor.constraint(greaterThanOrEqualTo: scrollView.contentLayoutGuide.topAnchor, constant: 16.0),
+            middle.bottomAnchor.constraint(lessThanOrEqualTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -16.0),
             bottom.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             bottom.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -16.0),
             telegramButton.heightAnchor.constraint(equalToConstant: 50.0),

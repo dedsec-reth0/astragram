@@ -349,7 +349,7 @@ public enum AstraIncomingTranslation {
         AstraIncomingTranslation.changes.putNext(Void())
     }
 
-    static func languageSignal(peerId: EnginePeer.Id) -> Signal<String?, NoError> {
+    public static func languageSignal(peerId: EnginePeer.Id) -> Signal<String?, NoError> {
         return (.single(Void()) |> then(AstraIncomingTranslation.changes.signal()))
         |> map { _ in AstraIncomingTranslation.language(peerId: peerId) }
         |> distinctUntilChanged

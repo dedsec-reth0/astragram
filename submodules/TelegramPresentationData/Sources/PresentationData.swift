@@ -180,7 +180,20 @@ public func dictFromLocalization(_ value: Localization) -> [String: String] {
 // News is absent from some Telegram language packs. Prefer any translation the pack supplies.
 private func astraLocalizedStrings(_ value: Localization, languageCode: String) -> [String: String] {
     var strings = dictFromLocalization(value)
+    // "о Telegram", but "об AstraGram"; "a Telegram", but "an AstraGram": the word before a vowel is longer.
+    func lengthen(_ word: String, by ending: String) {
+        strings = strings.mapValues { value in
+            guard value.contains("AstraGram") else {
+                return value
+            }
+            return value.replacingOccurrences(of: "(?<!\\p{L})(\(word))(?= AstraGram)", with: "$1\(ending)", options: .regularExpression)
+        }
+    }
+    if languageCode == "en" || languageCode.hasPrefix("en-") {
+        lengthen("[aA]", by: "n")
+    }
     if languageCode == "ru" || languageCode.hasPrefix("ru-") {
+        lengthen("[оО]", by: "б")
         strings.merge([
             "News.Title": "Новости",
             "News.Empty.Added": "Здесь появятся публикации из ваших каналов",

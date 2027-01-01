@@ -42,7 +42,7 @@ private enum AstraHiddenChatsEntry: ItemListNodeEntry {
         let arguments = arguments as! AstraHiddenChatsArguments
         switch self {
         case let .peer(_, peer, title):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "", sectionId: self.section, style: .blocks, longTapAction: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, longTapAction: {
                 arguments.unhide(peer)
             }, action: {
                 arguments.open(peer)
@@ -52,7 +52,7 @@ private enum AstraHiddenChatsEntry: ItemListNodeEntry {
         case let .note(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .edit(title):
-            return ItemListActionItem(presentationData: presentationData, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.edit()
             })
         }

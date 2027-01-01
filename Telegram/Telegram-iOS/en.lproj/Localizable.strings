@@ -1463,7 +1463,7 @@
 "Map.ETAHours_any" = "%@ h";
 "Map.ETAHours_many" = "%@ h";
 
-"ChangePhone.ErrorOccupied" = "The number %@ is already connected to a AstraGram account. Please delete that account before migrating to the new number.";
+"ChangePhone.ErrorOccupied" = "The number %@ is already connected to an AstraGram account. Please delete that account before migrating to the new number.";
 
 "AccessDenied.LocationTracking" = "AstraGram needs access to your location to show you on the map.\n\nPlease go to Settings > Privacy > Location Services and set it to ON.";
 
@@ -2608,7 +2608,7 @@ Unused sets are archived when you add more.";
 "Call.AudioRouteHeadphones" = "Headphones";
 "Call.AudioRouteHide" = "Hide";
 
-"Call.PhoneCallInProgressMessage" = "You can’t place a AstraGram call if you’re already on a phone call.";
+"Call.PhoneCallInProgressMessage" = "You can’t place an AstraGram call if you’re already on a phone call.";
 "Call.RecordingDisabledMessage" = "Please end your call before recording a voice message.";
 "Call.VideoMessageRecordingDisabledMessage" = "Please end your call before recording a video message.";
 
@@ -11132,7 +11132,7 @@ Sorry for the inconvenience.";
 "Chat.PrivateMessageSeenTimestamp.YesterdayAt" = "read yesterday at %@";
 
 "Settings.Privacy.ReadTimePremiumActive" = "Subcribed to AstraGram Premium";
-"Settings.Privacy.ReadTimePremiumActiveFooter" = "Because you are a AstraGram Premium subscriber, you will see the last seen and read time of all users who are sharing it with you – even if you are hiding yours.";
+"Settings.Privacy.ReadTimePremiumActiveFooter" = "Because you are an AstraGram Premium subscriber, you will see the last seen and read time of all users who are sharing it with you – even if you are hiding yours.";
 
 "Privacy.VoiceMessages.NonPremiumHelp" = "Subscribe to AstraGram Premium to restrict who can send you voice or video messages.\n\n[What is AstraGram Premium?]()";
 
@@ -17195,7 +17195,7 @@ Error: %8$@";
 "Wallet.Backup.EnableErrorTitle" = "Couldn't Enable Backup";
 "Wallet.NetworkError" = "Check the network connection and try again.";
 "Wallet.Authorization.TwoStepRequiredTitle" = "Two-Step Verification Required";
-"Wallet.Authorization.TwoStepRequiredText" = "Set up a AstraGram password before changing this wallet.";
+"Wallet.Authorization.TwoStepRequiredText" = "Set up an AstraGram password before changing this wallet.";
 "Wallet.Authorization.PasswordTooNewTitle" = "Password Is Too New";
 "Wallet.Authorization.SessionTooNewTitle" = "Session Is Too New";
 "Wallet.Authorization.BackupDisabledTitle" = "Backup Is Disabled";

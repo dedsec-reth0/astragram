@@ -57,7 +57,7 @@ extension ChatControllerImpl {
         guard amount > 0, self.presentationInterfaceState.subject != .scheduledMessages else {
             return []
         }
-        return [AstraDiceStakeMessageAttribute(accountPeerId: self.context.account.peerId, stake: amount)]
+        return [AstraDiceStake.send(stake: amount, accountPeerId: self.context.account.peerId)]
     }
     
     func displayDiceTooltip(dice: TelegramMediaDice) {
@@ -133,6 +133,10 @@ extension ChatControllerImpl {
                         case .undo:
                             self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                 guard let self else {
+                                    return
+                                }
+                                // AstraGram: the balance may have gone down since the last roll.
+                                if isOwnGram, let tonAmount, tonAmount > 0, !astraCoversStake(context: self.context, stake: tonAmount, dismiss: {}) {
                                     return
                                 }
                                 self.sendMessages([.message(text: "", attributes: isOwnGram ? self.astraDiceStake(tonAmount ?? 0) : [], inlineStickers: [:], mediaReference: AnyMediaReference.standalone(media: TelegramMediaDice(emoji: dice.emoji, tonAmount: isOwnGram ? nil : tonAmount)), threadId: self.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])], postpone: postpone)

@@ -1010,7 +1010,7 @@ public func notificationsPeerCategoryController(context: AccountContext, categor
             guard case let .peers(peersValue) = recentPeers else {
                 return .single(([], [:]))
             }
-            let peers = peersValue.prefix(5).map(EnginePeer.init)
+            let peers = peersValue.filter { !AstraHiddenChats.isHidden($0.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) }.prefix(5).map(EnginePeer.init)
             return context.engine.data.subscribe(
                 EngineDataMap(peers.map { peer in
                     return TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: peer.id)

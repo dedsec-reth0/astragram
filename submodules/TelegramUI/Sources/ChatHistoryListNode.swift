@@ -2548,7 +2548,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 )
                 
                 var translateToLanguage: (fromLang: String, toLang: String)?
-                if let translationState, (isPremium || autoTranslate)  && translationState.isEnabled {
+                // AstraGram: "Translate > Their Messages" is not tied to Premium.
+                if let translationState, translationState.isEnabled, isPremium || autoTranslate || (chatLocation.peerId.flatMap { AstraIncomingTranslation.language(peerId: $0) } != nil) {
                     var languageCode = translationState.toLang ?? chatPresentationData.strings.baseLanguageCode
                     let rawSuffix = "-raw"
                     if languageCode.hasSuffix(rawSuffix) {

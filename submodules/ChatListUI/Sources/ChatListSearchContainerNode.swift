@@ -465,7 +465,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
                 if let query = query {
                     return context.account.postbox.searchPeers(query: query.lowercased())
                     |> map { local -> [EnginePeer] in
-                        return Array(local.compactMap { $0.peer }.prefix(10).map(EnginePeer.init))
+                        return Array(local.compactMap { $0.peer }.filter { !AstraHiddenChats.isHidden($0.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) }.prefix(10).map(EnginePeer.init))
                     }
                 } else {
                     return .single([])

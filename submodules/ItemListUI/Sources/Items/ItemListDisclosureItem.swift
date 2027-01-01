@@ -65,6 +65,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
     let labelStyle: ItemListDisclosureLabelStyle
     let additionalDetailLabel: String?
     let additionalDetailLabelColor: ItemListDisclosureItemDetailLabelColor
+    let additionalDetailLabelLines: Int
     public let sectionId: ItemListSectionId
     let style: ItemListStyle
     let disclosureStyle: ItemListDisclosureStyle
@@ -95,6 +96,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         labelStyle: ItemListDisclosureLabelStyle = .text,
         additionalDetailLabel: String? = nil,
         additionalDetailLabelColor: ItemListDisclosureItemDetailLabelColor = .generic,
+        additionalDetailLabelLines: Int = 1,
         sectionId: ItemListSectionId,
         style: ItemListStyle,
         disclosureStyle: ItemListDisclosureStyle = .arrow,
@@ -124,6 +126,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         self.attributedLabel = attributedLabel
         self.additionalDetailLabel = additionalDetailLabel
         self.additionalDetailLabelColor = additionalDetailLabelColor
+        self.additionalDetailLabelLines = additionalDetailLabelLines
         self.sectionId = sectionId
         self.style = style
         self.disclosureStyle = disclosureStyle
@@ -525,7 +528,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                 case .destructive:
                     additionalDetailColor = item.presentationData.theme.list.itemDestructiveColor
                 }
-                additionalDetailLabelInfo = makeAdditionalDetailLabelLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: additionalDetailLabel, font: detailFont, textColor: additionalDetailColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - detailRightInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+                additionalDetailLabelInfo = makeAdditionalDetailLabelLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: additionalDetailLabel, font: detailFont, textColor: additionalDetailColor), backgroundColor: nil, maximumNumberOfLines: item.additionalDetailLabelLines, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - detailRightInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             }
             
             let verticalInset: CGFloat

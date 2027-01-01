@@ -31,6 +31,7 @@ import AvatarEditorScreen
 import PeerSelectionScreen
 import DeviceModel
 import DebugSettingsUI
+import AstraGramUI
 
 enum SettingsSearchableItemIcon {
     case profile
@@ -59,6 +60,7 @@ enum SettingsSearchableItemIcon {
     case myProfile
     case gift
     case powerSaving
+    case astraGram
 }
 
 public enum SettingsSearchableItemPresentation {
@@ -4365,7 +4367,8 @@ func settingsSearchableItems(
         hasTwoStepAuth,
         twoStepAuthData,
         activeSessionsContext,
-        activeWebSessionsContext
+        activeWebSessionsContext,
+        astraGramSettingsSearchItems(context: context)
     )
     |> deliverOnMainQueue
     |> map {
@@ -4379,7 +4382,8 @@ func settingsSearchableItems(
         hasTwoStepAuth,
         twoStepAuthData,
         activeSessionsContext,
-        activeWebSessionsContext in
+        activeWebSessionsContext,
+        astraGramItems in
         let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
         
         var allItems: [SettingsSearchableItem] = []
@@ -4463,6 +4467,30 @@ func settingsSearchableItems(
             allItems.append(passport)
         }
         
+        for item in astraGramItems {
+            allItems.append(SettingsSearchableItem(
+                id: item.id,
+                title: item.title,
+                alternate: [item.alternateTitle],
+                icon: .astraGram,
+                breadcrumbs: item.breadcrumbs,
+                present: { context, _, present in
+                    astraOpenSettingsSearchItem(context: context, item: item, makeLinked: { section in
+                        switch section {
+                        case .appearance:
+                            return themeSettingsController(context: context)
+                        case .language:
+                            return LocalizationListController(context: context)
+                        case .privacy:
+                            return privacyAndSecurityController(context: context)
+                        }
+                    }, push: { controller in
+                        present(.push, controller)
+                    })
+                }
+            ))
+        }
+
         let helpItems = helpSearchableItems(context: context)
         allItems.append(contentsOf: helpItems)
                 

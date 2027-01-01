@@ -12,16 +12,18 @@ import Pasteboard
 
 private final class AstraEditHistoryArguments {
     let copy: (String, [MessageTextEntity]) -> Void
+    let select: (AstraEditedMessageVersion) -> Void
 
-    init(copy: @escaping (String, [MessageTextEntity]) -> Void) {
+    init(copy: @escaping (String, [MessageTextEntity]) -> Void, select: @escaping (AstraEditedMessageVersion) -> Void) {
         self.copy = copy
+        self.select = select
     }
 }
 
 private enum AstraEditHistoryEntry: ItemListNodeEntry {
-    /// `text` is the shown preview (with the media kind), `rawText` the message text that is copied.
-    case version(index: Int, title: String, date: String, text: String, rawText: String, entities: [MessageTextEntity])
-    case current(title: String, date: String, text: String, entities: [MessageTextEntity])
+    /// `text` is the shown preview (with the media kind).
+    case version(index: Int, title: String, date: String, text: String, version: AstraEditedMessageVersion)
+    case current(title: String, date: String, preview: String, text: String, entities: [MessageTextEntity])
     case empty(String)
 
     var section: ItemListSectionId {
@@ -37,7 +39,7 @@ private enum AstraEditHistoryEntry: ItemListNodeEntry {
 
     var stableId: Int {
         switch self {
-        case let .version(index, _, _, _, _, _):
+        case let .version(index, _, _, _, _):
             return index
         case .current:
             return 100000
@@ -48,13 +50,13 @@ private enum AstraEditHistoryEntry: ItemListNodeEntry {
 
     static func ==(lhs: AstraEditHistoryEntry, rhs: AstraEditHistoryEntry) -> Bool {
         switch lhs {
-        case let .version(index, title, date, text, rawText, entities):
-            if case let .version(rIndex, rTitle, rDate, rText, rRawText, rEntities) = rhs, index == rIndex, title == rTitle, date == rDate, text == rText, rawText == rRawText, entities == rEntities {
+        case let .version(index, title, date, text, version):
+            if case let .version(rIndex, rTitle, rDate, rText, rVersion) = rhs, index == rIndex, title == rTitle, date == rDate, text == rText, version == rVersion {
                 return true
             }
             return false
-        case let .current(title, date, text, entities):
-            if case let .current(rTitle, rDate, rText, rEntities) = rhs, title == rTitle, date == rDate, text == rText, entities == rEntities {
+        case let .current(title, date, preview, text, entities):
+            if case let .current(rTitle, rDate, rPreview, rText, rEntities) = rhs, title == rTitle, date == rDate, preview == rPreview, text == rText, entities == rEntities {
                 return true
             }
             return false
@@ -73,13 +75,13 @@ private enum AstraEditHistoryEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! AstraEditHistoryArguments
         switch self {
-        case let .version(_, title, date, text, rawText, entities):
+        case let .version(_, title, date, text, version):
             // The date goes into the title: a detail label and an additional detail label are drawn on the same line.
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title + " · " + date, label: text, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
-                arguments.copy(rawText, entities)
+                arguments.select(version)
             })
-        case let .current(title, date, text, entities):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title + " · " + date, label: text, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+        case let .current(title, date, preview, text, entities):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title + " · " + date, label: preview, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.copy(text, entities)
             })
         case let .empty(text):
@@ -88,12 +90,16 @@ private enum AstraEditHistoryEntry: ItemListNodeEntry {
     }
 }
 
-/// Earlier versions of a message, oldest first, followed by the current one. Tapping a version copies its text.
+/// Earlier versions of a message, oldest first, followed by the current one. Tapping a version copies its text, or
+/// also offers to save its photo, video or file when a later edit replaced it.
 public func astraEditHistoryController(context: AccountContext, message: EngineMessage) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     let store = AstraMessageStore.forAccount(context.account)
 
-    let arguments = AstraEditHistoryArguments(copy: { text, entities in
+    var topNativeControllerImpl: (() -> UIViewController?)?
+    let currentMessage = Atomic<EngineMessage>(value: message)
+
+    let copyText: (String, [MessageTextEntity]) -> Void = { text, entities in
         guard !text.isEmpty else {
             return
         }
@@ -101,6 +107,33 @@ public func astraEditHistoryController(context: AccountContext, message: EngineM
         AstraHaptics.success()
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: false, action: { _ in return false }))
+    }
+    let arguments = AstraEditHistoryArguments(copy: copyText, select: { version in
+        let media = AstraMessageStore.replacedMedia(account: context.account, version: version, current: currentMessage.with { $0 })
+        if media.isEmpty {
+            copyText(version.text, version.entities)
+            return
+        }
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let strings = AstraStrings(presentationData.strings)
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        var items: [ActionSheetItem] = []
+        if !version.text.isEmpty {
+            items.append(ActionSheetButtonItem(title: strings.copyText, color: .accent, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                copyText(version.text, version.entities)
+            }))
+        }
+        items.append(ActionSheetButtonItem(title: strings.saveMedia, color: .accent, action: { [weak actionSheet] in
+            actionSheet?.dismissAnimated()
+            astraSaveMedia(context: context, peerId: version.messageId.peerId, media: media, topController: { topNativeControllerImpl?() }, present: { presentControllerImpl?($0) })
+        }))
+        actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+            ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })
+        ])])
+        presentControllerImpl?(actionSheet)
     })
 
     // The current version comes from the live message: an edit while the screen is open adds the old text as a
@@ -113,6 +146,7 @@ public func astraEditHistoryController(context: AccountContext, message: EngineM
     |> map { presentationData, versions, liveMessage -> (ItemListControllerState, (ItemListNodeState, Any)) in
         // A message deleted locally keeps its last known text.
         let current = liveMessage ?? message
+        let _ = currentMessage.swap(current)
         var currentEntities: [MessageTextEntity] = []
         var currentEditDate: Int32?
         for attribute in current.attributes {
@@ -123,15 +157,17 @@ public func astraEditHistoryController(context: AccountContext, message: EngineM
             }
         }
         let currentText = current.text
+        let (currentKind, currentFileName) = astraMediaKind(current.media)
         let currentDate = currentEditDate ?? current.timestamp
         let strings = AstraStrings(presentationData.strings)
+        let currentPreview = astraPreviewText(text: currentText, mediaKind: currentKind, fileName: currentFileName, strings: strings)
         var entries: [AstraEditHistoryEntry] = []
         for (index, version) in versions.enumerated() {
             let title = index == 0 ? strings.originalVersion : strings.versionN(index + 1)
             let text = astraPreviewText(text: version.text, mediaKind: version.mediaKind, fileName: nil, strings: strings)
-            entries.append(.version(index: index, title: title, date: astraFormatDate(version.versionDate, withSeconds: true), text: text, rawText: version.text, entities: version.entities))
+            entries.append(.version(index: index, title: title, date: astraFormatDate(version.versionDate, withSeconds: true), text: text, version: version))
         }
-        entries.append(.current(title: strings.currentVersion, date: astraFormatDate(currentDate, withSeconds: true), text: currentText, entities: currentEntities))
+        entries.append(.current(title: strings.currentVersion, date: astraFormatDate(currentDate, withSeconds: true), preview: currentPreview, text: currentText, entities: currentEntities))
         // After the current row: the list expects its entries in order (section and stable id), and the note sorts last.
         if versions.isEmpty {
             entries.append(.empty(strings.noEditHistory))
@@ -145,6 +181,9 @@ public func astraEditHistoryController(context: AccountContext, message: EngineM
     let controller = ItemListController(context: context, state: signal)
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
+    }
+    topNativeControllerImpl = { [weak controller] in
+        return astraTopNativeController(over: controller)
     }
     return controller
 }

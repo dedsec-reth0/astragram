@@ -2224,19 +2224,25 @@ extension ChatControllerImpl {
                     let hasAutoTranslate = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.AutoTranslateEnabled(id: peerId))
                     |> distinctUntilChanged
                     
+                    // AstraGram: "Translate > Their Messages" is not tied to Premium.
+                    let astraTranslatesTheirs = AstraIncomingTranslation.languageSignal(peerId: peerId)
+                    |> map { $0 != nil }
+                    |> distinctUntilChanged
+
                     self.translationStateDisposable?.dispose()
                     self.translationStateDisposable = (combineLatest(
                         queue: .concurrentDefaultQueue(),
                         isPremium,
                         isHidden,
                         hasAutoTranslate,
-                        ApplicationSpecificNotice.translationSuggestion(accountManager: context.sharedContext.accountManager)
-                    ) |> mapToSignal { isPremium, isHidden, hasAutoTranslate, counterAndTimestamp -> Signal<ChatPresentationTranslationState?, NoError> in
+                        ApplicationSpecificNotice.translationSuggestion(accountManager: context.sharedContext.accountManager),
+                        astraTranslatesTheirs
+                    ) |> mapToSignal { isPremium, isHidden, hasAutoTranslate, counterAndTimestamp, astraTranslatesTheirs -> Signal<ChatPresentationTranslationState?, NoError> in
                         var maybeSuggestPremium = false
                         if counterAndTimestamp.0 >= 3 {
                             maybeSuggestPremium = true
                         }
-                        if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {
+                        if (isPremium || maybeSuggestPremium || hasAutoTranslate || astraTranslatesTheirs) && !isHidden {
                             return chatTranslationState(context: context, peerId: peerId, threadId: chatLocation.threadId)
                             |> map { translationState -> ChatPresentationTranslationState? in
                                 if let translationState, !translationState.fromLang.isEmpty && (translationState.fromLang != baseLanguageCode || translationState.isEnabled) {

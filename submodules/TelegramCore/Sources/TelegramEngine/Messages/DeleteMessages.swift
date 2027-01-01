@@ -69,6 +69,7 @@ public func _internal_deleteMessages(transaction: Transaction, mediaBox: MediaBo
             }
         }
     }
+    AstraDiceStake.noteLocalRemoval(transaction: transaction, ids: ids)
     let replacementMessageIds = _internal_ephemeralReplacementMessageIds(transaction: transaction, anchorIds: ids)
     transaction.deleteMessages(ids + replacementMessageIds, forEachMedia: { _ in
     })

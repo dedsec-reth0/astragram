@@ -60,6 +60,14 @@ public enum AstraDiceStake {
         var sixes: Int32 = 0
         /// The stakes already counted, newest first, with what they brought.
         var settled: [Settled] = []
+        /// The stakes sent and not counted yet. Optional: a state from before 1.0.138 has none.
+        var waiting: [Waiting]?
+    }
+
+    struct Waiting: Codable, Equatable {
+        let id: Int64
+        let stake: Int64
+        let date: Int32
     }
 
     struct Settled: Codable, Equatable {
@@ -86,6 +94,58 @@ public enum AstraDiceStake {
         }
     }
 
+    // MARK: The stakes on their way
+
+    /// A dice that did not get its value in a day is not waited for.
+    private static let waitingTime: Int32 = 24 * 60 * 60
+
+    static func waiting(_ state: State, now: Int32) -> [Waiting] {
+        return (state.waiting ?? []).filter { now - $0.date < AstraDiceStake.waitingTime }
+    }
+
+    /// What of `balance` is not on a dice still on its way.
+    static func available(_ state: State, balance: Int64, now: Int32) -> Int64 {
+        return AstraDiceStake.waiting(state, now: now).reduce(max(0, balance), { max(0, $0 - $1.stake) })
+    }
+
+    /// The own Gram a new stake can take.
+    public static func available(accountPeerId: PeerId) -> Int64 {
+        return AstraDiceStake.available(AstraDiceStake.state(accountPeerId), balance: AstraOwnProfile.values(accountPeerId: accountPeerId).wallet ?? 0, now: Int32(Date().timeIntervalSince1970))
+    }
+
+    /// A stake for a dice that is sent now: it is held until the dice is rolled or deleted.
+    public static func send(stake: Int64, accountPeerId: PeerId) -> AstraDiceStakeMessageAttribute {
+        let attribute = AstraDiceStakeMessageAttribute(accountPeerId: accountPeerId, stake: stake)
+        let now = Int32(Date().timeIntervalSince1970)
+        AstraDiceStake.lock.lock()
+        var state = AstraDiceStake.state(accountPeerId)
+        state.waiting = AstraDiceStake.waiting(state, now: now) + [Waiting(id: attribute.id, stake: stake, date: now)]
+        AstraDiceStake.store(state, accountPeerId: accountPeerId)
+        AstraDiceStake.lock.unlock()
+        return attribute
+    }
+
+    /// Dice not sent yet are deleted: their stakes are free again.
+    static func noteLocalRemoval(transaction: Transaction, ids: [MessageId]) {
+        for id in ids where id.namespace == Namespaces.Message.Local || id.namespace == Namespaces.Message.ScheduledLocal {
+            if let attribute = transaction.getMessage(id).flatMap({ AstraDiceStake.stored($0.attributes) }) {
+                AstraDiceStake.release(attribute)
+            }
+        }
+    }
+
+    private static func release(_ attribute: AstraDiceStakeMessageAttribute) {
+        AstraDiceStake.lock.lock()
+        var state = AstraDiceStake.state(attribute.accountPeerId)
+        if let waiting = state.waiting, waiting.contains(where: { $0.id == attribute.id }) {
+            state.waiting = waiting.filter { $0.id != attribute.id }
+            AstraDiceStake.store(state, accountPeerId: attribute.accountPeerId)
+        }
+        AstraDiceStake.lock.unlock()
+    }
+
+    // MARK: The roll
+
     /// The state after a roll of `value`, and what the stake brought. Three sixes in a row, or another stake, start the
     /// row again.
     static func rolled(_ state: State, id: Int64, stake: Int64, value: Int32) -> (state: State, payout: Int64) {
@@ -107,6 +167,7 @@ public enum AstraDiceStake {
         state.stake = stake
         state.sixes = sixes
         state.settled = Array(([Settled(id: id, payout: payout)] + state.settled).prefix(AstraDiceStake.maxSettled))
+        state.waiting = state.waiting?.filter { $0.id != id }
         return (state, payout)
     }
 
@@ -154,6 +215,8 @@ public enum AstraDiceStake {
             guard let message = transaction.getMessage(id), let dice = message.media.first as? TelegramMediaDice, let attribute = AstraDiceStake.stored(message.attributes) else {
                 continue
             }
+            // Sent, it is counted at once.
+            AstraDiceStake.release(attribute)
             let date = CFAbsoluteTimeGetCurrent()
             let _ = AstraDiceStake.removedScheduled.modify { removed in
                 return removed.filter { date - $0.date < 60.0 && $0.attribute.id != attribute.id } + [(peerId: id.peerId, emoji: dice.emoji, attribute: attribute, date: date)]
@@ -210,8 +273,7 @@ public enum AstraDiceStake {
     /// The game as the stake's screen wants it. The last stake is offered again as far as the balance has it.
     public static func info(accountPeerId: PeerId) -> EmojiGameInfo.Info {
         let state = AstraDiceStake.state(accountPeerId)
-        let balance = AstraOwnProfile.values(accountPeerId: accountPeerId).wallet ?? 0
-        return EmojiGameInfo.Info(gameHash: "", previousStake: min(state.stake, balance), currentStreak: state.sixes, parameters: AstraDiceStake.returns.map { Int32($0) }, playsLeft: nil)
+        return EmojiGameInfo.Info(gameHash: "", previousStake: min(state.stake, AstraDiceStake.available(accountPeerId: accountPeerId)), currentStreak: state.sixes, parameters: AstraDiceStake.returns.map { Int32($0) }, playsLeft: nil)
     }
 
     /// The user took every made-up value off. What was counted stays counted.
@@ -220,6 +282,7 @@ public enum AstraDiceStake {
         var state = AstraDiceStake.state(accountPeerId)
         state.stake = 0
         state.sixes = 0
+        state.waiting = nil
         AstraDiceStake.store(state, accountPeerId: accountPeerId)
         AstraDiceStake.lock.unlock()
     }

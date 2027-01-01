@@ -235,7 +235,11 @@ private func astraPluginStoreItemController(context: AccountContext, id: String)
         case .install:
             confirmInstall()
         case .remove:
-            manager.remove(id: id)
+            let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+            let title = manager.installed(id: id)?.title(russian: strings.isRussian) ?? id
+            astraConfirm(context: context, title: strings.pluginsDeleteTitle, text: strings.pluginsDeleteText(title), action: strings.pluginsDelete, confirmed: {
+                manager.remove(id: id)
+            })
         case .showSource:
             guard let item = currentItem() else {
                 return

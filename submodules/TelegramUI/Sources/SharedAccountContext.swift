@@ -138,6 +138,7 @@ import RankChatPreviewItem
 import TextProcessingScreen
 import CreateBotScreen
 import EmojiStatusSelectionComponent
+import AstraGramUI
 import EntityKeyboard
 import PeerInfoCommon
 import ProfileScreen
@@ -534,6 +535,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 OverlayStatusControllerAccessibilityStrings.done = next.strings.Common_Done
                 // AstraGram: the language of its alerts shown without an account's strings.
                 AstraInterfaceLanguage.update(next.strings.baseLanguageCode)
+                AstraInterfaceTheme.isDark = next.theme.overallDarkAppearance
                 if stringsUpdated {
                     updateLegacyLocalization(strings: next.strings)
                 }
@@ -5631,6 +5633,10 @@ private enum ProfileScreenRoute {
 /// Profile v2 is off unless Debug Settings ▸ "Profile v2" turns it on, or a bot's profile is its widget page; the
 /// server's killswitch still switches it off.
 private func profileScreenRoute(context: AccountContext, peer: EnginePeer) -> ProfileScreenRoute {
+    // AstraGram: the new screen does not ask for Face ID before the media of a locked or hidden chat.
+    if AstraChatLock.isLocked(peer.id.toInt64()) {
+        return .today
+    }
     let appConfigurationValue: (String) -> Any? = { key in
         return context.getAppConfigValue(key)
     }

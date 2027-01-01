@@ -9284,6 +9284,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         // Or it would run again on the next message, and clear what has been typed since.
         self.chatDisplayNode.historyNode.layoutActionOnViewTransition = nil
         action()
+        self.chatDisplayNode.requestLayout(.animated(duration: 0.3, curve: .spring))
     }
 
     /// AstraGram ghost mode: a message sent via schedule does not appear in the chat for a few seconds, so what waits
@@ -9299,6 +9300,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             // Or it would run again when the message does appear, and clear what has been typed since.
             self.chatDisplayNode.historyNode.layoutActionOnViewTransition = nil
             action()
+            // The action leaves the layout to the history's update, which comes only with the message: without this, the
+            // reply or forward panel stays over the field as if nothing was sent.
+            self.chatDisplayNode.requestLayout(.animated(duration: 0.3, curve: .spring))
         }
         let now = CFAbsoluteTimeGetCurrent()
         if now - astraLastSendViaScheduleNotice < 1.0 {

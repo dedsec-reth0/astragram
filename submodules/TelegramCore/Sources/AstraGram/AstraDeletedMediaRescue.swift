@@ -43,7 +43,7 @@ public final class AstraDeletedMediaRescue {
     /// - Round videos and voice messages up to `maxPrefetchSize`, in private chats and groups.
     static func noteReceived(transaction: Transaction, ids: [MessageId], mediaBox: MediaBox) {
         let settings = AstraGramSettings.current
-        guard settings.keepDeletedMessagesInChat else {
+        guard settings.keepDeletedMessagesInChat || settings.saveDeletedMessages else {
             return
         }
         var messages: [Message] = []
@@ -101,8 +101,27 @@ public final class AstraDeletedMediaRescue {
     }
     private static let restorePipe = ValuePipe<Void>()
 
-    /// Called from inside the deletion transaction with the messages being kept.
-    static func noteKept(_ messages: [Message], mediaBox: MediaBox) {
+    /// Called from inside the transaction that replaces `message` with an edit that has other media: the file goes into
+    /// the kept folder for the edit history. A file not on the phone yet is downloaded only when it is small, and not in
+    /// broadcast channels, where posts are edited often.
+    static func noteReplaced(_ message: Message, updatedMedia: [Media], mediaBox: MediaBox) {
+        let updatedIds = Set(AstraDeletedMediaRescue.resources(media: updatedMedia).map { $0.1.id })
+        let replaced = AstraDeletedMediaRescue.resources(of: message).filter { !updatedIds.contains($0.1.id) }
+        if replaced.isEmpty {
+            return
+        }
+        var fetch = replaced.allSatisfy { media, _, _ in
+            return ((media as? TelegramMediaFile)?.size ?? 0) <= AstraDeletedMediaRescue.maxPrefetchSize
+        }
+        if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+            fetch = false
+        }
+        AstraDeletedMediaRescue.noteKept([message], mediaBox: mediaBox, fetch: fetch)
+    }
+
+    /// Called from inside the deletion transaction with the messages being kept. Without `fetch` only the files already
+    /// on the phone are kept.
+    static func noteKept(_ messages: [Message], mediaBox: MediaBox, fetch: Bool = true) {
         if messages.isEmpty {
             return
         }
@@ -118,7 +137,9 @@ public final class AstraDeletedMediaRescue {
                 }
             }
         }
-        pipe.putNext((mediaBox.basePath, messages))
+        if fetch {
+            pipe.putNext((mediaBox.basePath, messages))
+        }
     }
 
     /// Puts kept files back into the media cache of every account where the cache lost them. Called when the app
@@ -146,6 +167,11 @@ public final class AstraDeletedMediaRescue {
             }
         }
         return removable.subtracting(needed)
+    }
+
+    /// The kept files of these media of messages of `peerId`.
+    static func keptFileNames(peerId: PeerId, media: [Media]) -> Set<String> {
+        return Set(AstraDeletedMediaRescue.resources(media: media).map { AstraDeletedMediaRescue.keptFileName(peerId: peerId, resourceId: $0.1.id) })
     }
 
     static func removeKept(postboxPath: String, fileNames: Set<String>) {

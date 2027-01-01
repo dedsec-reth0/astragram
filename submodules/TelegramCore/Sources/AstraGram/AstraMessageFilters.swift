@@ -94,8 +94,8 @@ public extension AstraGramSettings {
     }
 
     /// Whether AstraGram's message filters hide `message` from chat histories. Your own messages are never hidden.
-    static func shouldHideMessage(_ message: Message) -> Bool {
-        if AstraHiddenMessages.contains(message.id) {
+    static func shouldHideMessage(_ message: Message, accountPeerId: PeerId? = nil) -> Bool {
+        if AstraHiddenMessages.contains(message.id, accountPeerId: accountPeerId) {
             return true
         }
         if !message.flags.contains(.Incoming) {

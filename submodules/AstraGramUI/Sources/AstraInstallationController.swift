@@ -32,6 +32,7 @@ final class AstraInstallationController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.navigationController?.astraFollowTheme()
         let ru = self.russian
         let renewal: String
         if let date = AstraSignatureExpiry.expirationDate {

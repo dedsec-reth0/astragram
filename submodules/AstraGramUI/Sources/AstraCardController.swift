@@ -621,13 +621,13 @@ public func astraOwnGramBalance(context: AccountContext) -> Signal<Int64, NoErro
     let accountPeerId = context.account.peerId
     return Signal<Void, NoError>.single(Void())
     |> then(AstraOwnProfile.changes)
-    |> map { AstraOwnProfile.values(accountPeerId: accountPeerId).wallet ?? 0 }
+    |> map { AstraDiceStake.available(accountPeerId: accountPeerId) }
     |> distinctUntilChanged
 }
 
 /// Whether the own Gram cover `stake`; when they do not, offers to add some once `dismiss` closed the screen.
 public func astraCoversStake(context: AccountContext, stake: Int64, dismiss: () -> Void) -> Bool {
-    let balance = AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet ?? 0
+    let balance = AstraDiceStake.available(accountPeerId: context.account.peerId)
     if balance >= stake {
         return true
     }

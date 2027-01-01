@@ -75,6 +75,8 @@ public final class AstraEffectsPickerController: UIViewController {
             self.scrollView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
             self.scrollView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
             self.stack.topAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.topAnchor, constant: 28.0),
+            // Without a content width nothing scrolls to a field or to what VoiceOver reads.
+            self.scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.widthAnchor),
             self.stack.leadingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.leadingAnchor, constant: 18.0),
             self.stack.trailingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.trailingAnchor, constant: -18.0),
             self.stack.bottomAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.bottomAnchor, constant: -36.0),
@@ -137,6 +139,7 @@ public final class AstraEffectsPickerController: UIViewController {
         let sizeHeader = self.sectionHeader(ru ? "Размер" : "Size")
         self.stack.setCustomSpacing(26.0, after: self.intensityControl)
         self.stack.addArrangedSubview(sizeHeader)
+        self.sizeSlider.accessibilityLabel = ru ? "Размер" : "Size"
         self.sizeSlider.minimumValue = 30.0
         self.sizeSlider.maximumValue = 300.0
         self.sizeSlider.minimumTrackTintColor = UIColor(red: 0.65, green: 0.55, blue: 1.0, alpha: 1.0)
@@ -321,6 +324,7 @@ final class AstraEffectCardView: UIControl {
     }
 
     func setSelected(_ selected: Bool, animated: Bool) {
+        self.accessibilityTraits = selected ? [.button, .selected] : .button
         let update = {
             self.layer.borderWidth = selected ? 2.5 : 0.0
             self.layer.borderColor = UIColor.white.cgColor
@@ -442,6 +446,7 @@ final class AstraKeyboardCardView: UIControl {
     }
 
     func setSelected(_ selected: Bool, animated: Bool) {
+        self.accessibilityTraits = selected ? [.button, .selected] : .button
         let update = {
             self.layer.borderWidth = selected ? 2.0 : 0.0
             self.layer.borderColor = UIColor.white.cgColor

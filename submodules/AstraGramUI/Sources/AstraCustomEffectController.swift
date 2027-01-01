@@ -78,8 +78,10 @@ final class AstraCustomEffectController: UIViewController, UITextFieldDelegate {
             self.scrollView.topAnchor.constraint(equalTo: self.preview.bottomAnchor, constant: 8.0),
             self.scrollView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
             self.scrollView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
-            self.scrollView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
+            self.scrollView.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor),
             self.stack.topAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.topAnchor, constant: 12.0),
+            // Without a content width nothing scrolls to a field or to what VoiceOver reads.
+            self.scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.widthAnchor),
             self.stack.leadingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.leadingAnchor, constant: 18.0),
             self.stack.trailingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.trailingAnchor, constant: -18.0),
             self.stack.bottomAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.bottomAnchor, constant: -36.0)
@@ -199,6 +201,7 @@ final class AstraCustomEffectController: UIViewController, UITextFieldDelegate {
         slider.maximumValue = Float(max)
         slider.value = Float(value)
         slider.tag = tag
+        slider.accessibilityLabel = title.trimmingCharacters(in: CharacterSet(charactersIn: " ←→"))
         slider.minimumTrackTintColor = UIColor(red: 0.65, green: 0.55, blue: 1.0, alpha: 1.0)
         slider.addTarget(self, action: #selector(self.sliderChanged(_:)), for: .valueChanged)
         row.addArrangedSubview(label)
@@ -216,6 +219,7 @@ final class AstraCustomEffectController: UIViewController, UITextFieldDelegate {
         let toggle = UISwitch()
         toggle.isOn = value
         toggle.tag = tag
+        toggle.accessibilityLabel = title
         toggle.onTintColor = UIColor(red: 0.545, green: 0.36, blue: 0.965, alpha: 1.0)
         toggle.addTarget(self, action: #selector(self.switchChanged(_:)), for: .valueChanged)
         row.addArrangedSubview(label)

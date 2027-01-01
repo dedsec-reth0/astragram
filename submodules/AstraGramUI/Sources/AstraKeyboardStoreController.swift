@@ -12,6 +12,7 @@ public final class AstraKeyboardStoreController: UIViewController {
     private let installedStack = UIStackView()
     private let storeStack = UIStackView()
     private let storeStatus = UILabel()
+    private let linkButton = UIButton(type: .system)
     private let languagesFlow = UIStackView()
     private var storeThemes: [AstraKeyboardTheme] = []
 
@@ -59,6 +60,8 @@ public final class AstraKeyboardStoreController: UIViewController {
             self.scrollView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
             self.scrollView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
             self.stack.topAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.topAnchor, constant: 28.0),
+            // Without a content width nothing scrolls to a field or to what VoiceOver reads.
+            self.scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.widthAnchor),
             self.stack.leadingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.leadingAnchor, constant: 18.0),
             self.stack.trailingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.trailingAnchor, constant: -18.0),
             self.stack.bottomAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.bottomAnchor, constant: -36.0),
@@ -90,6 +93,7 @@ public final class AstraKeyboardStoreController: UIViewController {
         toggleNote.numberOfLines = 0
         self.enableSwitch.isOn = AstraGramSettings.current.customKeyboard
         self.enableSwitch.onTintColor = UIColor(red: 0.545, green: 0.36, blue: 0.965, alpha: 1.0)
+        self.enableSwitch.accessibilityLabel = toggleLabel.text
         self.enableSwitch.addTarget(self, action: #selector(self.toggleChanged), for: .valueChanged)
         for view in [toggleLabel, toggleNote, self.enableSwitch] as [UIView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -135,8 +139,9 @@ public final class AstraKeyboardStoreController: UIViewController {
         let storeHeader = UIStackView()
         storeHeader.axis = .horizontal
         storeHeader.addArrangedSubview(self.header(ru ? "Магазин" : "Store"))
-        let link = UIButton(type: .system)
+        let link = self.linkButton
         link.setTitle(ru ? "Добавить по ссылке" : "Add from Link", for: .normal)
+        link.setTitle(ru ? "Загрузка…" : "Loading…", for: .disabled)
         link.titleLabel?.font = UIFont.systemFont(ofSize: 15.0, weight: .semibold)
         link.tintColor = UIColor(red: 0.65, green: 0.55, blue: 1.0, alpha: 1.0)
         link.addTarget(self, action: #selector(self.addFromLinkPressed), for: .touchUpInside)
@@ -184,6 +189,7 @@ public final class AstraKeyboardStoreController: UIViewController {
                 button.layer.cornerRadius = 17.0
                 button.heightAnchor.constraint(equalToConstant: 34.0).isActive = true
                 button.accessibilityIdentifier = language.id
+                button.accessibilityTraits = position != nil ? [.button, .selected] : .button
                 button.addTarget(self, action: #selector(self.languagePressed(_:)), for: .touchUpInside)
                 row.addArrangedSubview(button)
             }
@@ -288,6 +294,7 @@ public final class AstraKeyboardStoreController: UIViewController {
     }
 
     private func makeToggleRow(title: String, note: String, toggle: UISwitch) -> UIView {
+        toggle.accessibilityLabel = title
         let row = UIView()
         row.backgroundColor = UIColor(white: 1.0, alpha: 0.07)
         row.layer.cornerRadius = 18.0
@@ -319,6 +326,13 @@ public final class AstraKeyboardStoreController: UIViewController {
         return row
     }
 
+    private func showNoTheme() {
+        let alert = UIAlertController(title: nil, message: self.isRussian ? "По этой ссылке нет темы клавиатуры." : "There is no keyboard theme at this link.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        alert.overrideUserInterfaceStyle = .dark
+        self.present(alert, animated: true)
+    }
+
     @objc private func addFromLinkPressed() {
         let ru = self.isRussian
         let alert = UIAlertController(title: ru ? "Тема по ссылке" : "Theme from Link", message: ru ? "Ссылка на файл темы (.json) — из магазина, с сайта или от друга." : "A link to a theme file (.json): from the store, a site or a friend.", preferredStyle: .alert)
@@ -330,17 +344,21 @@ public final class AstraKeyboardStoreController: UIViewController {
         }
         alert.addAction(UIAlertAction(title: ru ? "Отмена" : "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: ru ? "Загрузить" : "Load", style: .default, handler: { [weak self, weak alert] _ in
-            guard let self, let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), let url = URL(string: text) else {
+            guard let self else {
                 return
             }
+            guard let url = URL(string: (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                self.showNoTheme()
+                return
+            }
+            self.linkButton.isEnabled = false
             AstraKeyboardThemes.load(url: url, completion: { [weak self] themes in
                 guard let self else {
                     return
                 }
+                self.linkButton.isEnabled = true
                 if themes.isEmpty {
-                    let failed = UIAlertController(title: nil, message: ru ? "По этой ссылке нет темы клавиатуры." : "There is no keyboard theme at this link.", preferredStyle: .alert)
-                    failed.addAction(UIAlertAction(title: "OK", style: .default))
-                    self.present(failed, animated: true)
+                    self.showNoTheme()
                     return
                 }
                 for theme in themes {
@@ -356,6 +374,7 @@ public final class AstraKeyboardStoreController: UIViewController {
                 self.reloadStore()
             })
         }))
+        alert.overrideUserInterfaceStyle = .dark
         self.present(alert, animated: true)
     }
 
@@ -389,6 +408,8 @@ final class AstraKeyboardThemeCard: UIView {
         let preview = AstraKeyboardView(theme: theme, isPreview: true)
         preview.translatesAutoresizingMaskIntoConstraints = false
         preview.isUserInteractionEnabled = false
+        // VoiceOver read every key of every theme.
+        preview.accessibilityElementsHidden = true
         preview.layer.cornerRadius = 16.0
         preview.layer.cornerCurve = .continuous
         preview.clipsToBounds = true
@@ -437,6 +458,8 @@ final class AstraKeyboardThemeCard: UIView {
             button.heightAnchor.constraint(equalToConstant: 34.0),
             button.widthAnchor.constraint(greaterThanOrEqualToConstant: 104.0)
         ])
+        // The name and the author end before the buttons.
+        var trailingAnchor = button.leadingAnchor
         if removable {
             let removeButton = UIButton(type: .system)
             removeButton.setImage(UIImage(systemName: "trash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)), for: .normal)
@@ -451,6 +474,11 @@ final class AstraKeyboardThemeCard: UIView {
                 removeButton.widthAnchor.constraint(equalToConstant: 34.0),
                 removeButton.heightAnchor.constraint(equalToConstant: 34.0)
             ])
+            trailingAnchor = removeButton.leadingAnchor
+        }
+        for label in [name, author] {
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8.0).isActive = true
         }
     }
 

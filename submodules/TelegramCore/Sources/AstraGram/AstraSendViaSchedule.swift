@@ -73,6 +73,51 @@ public enum AstraAutoScheduledMessages {
         }
     }
 
+    /// A forward that became a copy (`AstraForward`) was given its time before its media was downloaded, and the copy is
+    /// uploaded after that: a time set by "Send via schedule" is set again, a time the user picked stays.
+    static func rescheduleCopies(account: Account, peerId: PeerId, original: [EnqueueMessage], prepared: [EnqueueMessage]) -> [EnqueueMessage] {
+        let entries = AstraAutoScheduledMessages.entries.with { $0 }
+        let scheduleTime = Int32(account.network.globalTime) + astraScheduleDelay(for: prepared)
+        guard let result = AstraAutoScheduledMessages.rescheduledCopies(original: original, prepared: prepared, scheduleTime: scheduleTime, isAutomatic: { time in
+            return entries.contains(Entry(accountPeerId: account.peerId, peerId: peerId, time: time))
+        }) else {
+            return prepared
+        }
+        AstraAutoScheduledMessages.note(accountPeerId: account.peerId, peerId: peerId, time: scheduleTime)
+        return result
+    }
+
+    /// `prepared` with `scheduleTime` in place of automatic times, or nil when there is nothing to change.
+    static func rescheduledCopies(original: [EnqueueMessage], prepared: [EnqueueMessage], scheduleTime: Int32, isAutomatic: (Int32) -> Bool) -> [EnqueueMessage]? {
+        func forwardCount(_ messages: [EnqueueMessage]) -> Int {
+            return messages.reduce(0, { count, message in
+                if case .forward = message {
+                    return count + 1
+                }
+                return count
+            })
+        }
+        guard forwardCount(prepared) < forwardCount(original) else {
+            return nil
+        }
+        var changed = false
+        let result = prepared.map { message -> EnqueueMessage in
+            guard let current = message.attributes.first(where: { $0 is OutgoingScheduleInfoMessageAttribute }) as? OutgoingScheduleInfoMessageAttribute, current.scheduleTime < scheduleTime, isAutomatic(current.scheduleTime) else {
+                return message
+            }
+            changed = true
+            return message.withUpdatedAttributes { attributes in
+                return attributes.map { attribute -> MessageAttribute in
+                    if let attribute = attribute as? OutgoingScheduleInfoMessageAttribute {
+                        return attribute.withUpdatedScheduleTime(scheduleTime)
+                    }
+                    return attribute
+                }
+            }
+        }
+        return changed ? result : nil
+    }
+
     static func contains(accountPeerId: PeerId, peerId: PeerId, timestamp: Int32) -> Bool {
         return AstraAutoScheduledMessages.entries.with { entries in
             return AstraAutoScheduledMessages.matches(entries, accountPeerId: accountPeerId, peerId: peerId, timestamp: timestamp)

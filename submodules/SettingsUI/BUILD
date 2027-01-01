@@ -151,6 +151,7 @@ swift_library(
         "//submodules/Utils/DeviceModel",
         "//submodules/PasscodeCore",
         "//submodules/WalletContext",
+        "//submodules/AstraGramUI:AstraGramUI",
     ],
     visibility = [
         "//visibility:public",

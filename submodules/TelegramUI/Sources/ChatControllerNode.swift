@@ -5679,6 +5679,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                             self.astraMessageSendConfirmed = false
                         }
                         let panel = self.inputPanelNode as? ChatTextInputPanelNode
+                        if panel == nil {
+                            // Another panel took the field's place meanwhile (selecting messages): the field is not left waiting.
+                            self.textInputPanelNode?.astraEndTranslating()
+                        }
                         if let panel, panel.inputTextState.inputText.string != typedText {
                             // The field changed meanwhile (a draft from another device): neither text is sent in its place.
                             self.astraTranslatingInput = false

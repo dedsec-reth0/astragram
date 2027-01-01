@@ -124,6 +124,26 @@ final class AstraGhostScheduleTests: XCTestCase {
         XCTAssertFalse(matches(chat, chat, 1000))
     }
 
+    /// A forward sent as a copy is downloaded and uploaded first: the time given before that has passed by then.
+    func testOnlyAnAutomaticTimeOfACopyIsSetAgain() {
+        let sourceId = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(2)), namespace: Namespaces.Message.Cloud, id: 1)
+        func forward(_ time: Int32) -> EnqueueMessage {
+            return .forward(source: sourceId, threadId: nil, grouping: .auto, attributes: [OutgoingScheduleInfoMessageAttribute(scheduleTime: time, repeatPeriod: nil)], correlationId: nil)
+        }
+        func copy(_ time: Int32) -> EnqueueMessage {
+            return .message(text: "a", attributes: [OutgoingScheduleInfoMessageAttribute(scheduleTime: time, repeatPeriod: nil)], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+        }
+        func times(original: [EnqueueMessage], prepared: [EnqueueMessage]) -> [Int32]? {
+            return AstraAutoScheduledMessages.rescheduledCopies(original: original, prepared: prepared, scheduleTime: 200, isAutomatic: { $0 == 100 })?.compactMap { message in
+                return (message.attributes.first as? OutgoingScheduleInfoMessageAttribute)?.scheduleTime
+            }
+        }
+        XCTAssertEqual(times(original: [forward(100), forward(100)], prepared: [copy(100), forward(100)]), [200, 200])
+        XCTAssertNil(times(original: [forward(150)], prepared: [copy(150)]))
+        XCTAssertNil(times(original: [forward(100)], prepared: [forward(100)]))
+        XCTAssertNil(times(original: [copy(100)], prepared: [copy(100)]))
+    }
+
     /// Media with a timer cannot be scheduled: it fails to send.
     func testOnlyMediaWithATimerIsNotSentViaSchedule() {
         func message(media: Bool, timer: Bool) -> EnqueueMessage {
@@ -136,5 +156,17 @@ final class AstraGhostScheduleTests: XCTestCase {
         XCTAssertFalse(astraHasMediaTimer([message(media: false, timer: true)]))
         XCTAssertTrue(astraHasMediaTimer([message(media: true, timer: true)]))
         XCTAssertTrue(astraHasMediaTimer([message(media: true, timer: false), message(media: true, timer: true)]))
+    }
+
+    // MARK: - A hidden group that became a supergroup
+
+    func testAPushOfAnUpgradedHiddenGroupIsRecognized() {
+        let groups: [(title: String, migratedTo: Int64?)] = [(title: "Family", migratedTo: nil), (title: "Work", migratedTo: 7)]
+        XCTAssertTrue(AstraHiddenChats.isUpgrade(of: groups, peerId: 5, title: "Family"))
+        XCTAssertTrue(AstraHiddenChats.isUpgrade(of: groups, peerId: 7, title: "Renamed"))
+        // The supergroup "Work" became is known: another one of that name is another chat.
+        XCTAssertFalse(AstraHiddenChats.isUpgrade(of: groups, peerId: 5, title: "Work"))
+        XCTAssertFalse(AstraHiddenChats.isUpgrade(of: groups, peerId: 5, title: nil))
+        XCTAssertFalse(AstraHiddenChats.isUpgrade(of: [(title: "", migratedTo: nil)], peerId: 5, title: ""))
     }
 }

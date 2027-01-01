@@ -117,6 +117,16 @@ public func astraOpenPlusMark(context: AccountContext, push: (ViewController) ->
     }
 }
 
+/// Said before the account is disconnected from the server: the payments of Plus are Telegram's and go on. Empty without Plus.
+func astraPlusKeepsText(accountPeerId: EnginePeer.Id, isRussian: Bool) -> String {
+    guard AstraPlus.isActive(accountPeerId: accountPeerId) else {
+        return ""
+    }
+    return isRussian
+        ? "\n\nМесячная подписка AstraGram Plus не отменится и продолжит списывать звёзды. Отключите её заранее на экране AstraGram Plus или в Telegram: «Мои звёзды»."
+        : "\n\nA monthly AstraGram Plus subscription is not canceled and keeps taking Stars. Turn it off first on the AstraGram Plus screen or in Telegram: My Stars."
+}
+
 // MARK: - The name
 
 /// The font a name is written in, sized so that all of them look about as big as the usual one of `size`.

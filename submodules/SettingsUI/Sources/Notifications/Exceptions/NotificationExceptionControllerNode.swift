@@ -1054,7 +1054,7 @@ private final class NotificationExceptionsSearchContainerNode: SearchDisplayCont
             if let query = query {
                 contactsSignal = context.account.postbox.searchPeers(query: query)
                 |> map { items -> [EngineRenderedPeer] in
-                    return items.map(EngineRenderedPeer.init)
+                    return items.map(EngineRenderedPeer.init).filter { !AstraHiddenChats.isHidden($0.peerId.toInt64(), accountPeerId: context.account.peerId.toInt64()) }
                 }
             }
             return combineLatest(context.sharedContext.presentationData, context.engine.peers.notificationSoundList(), stateAndPeers, preferences, contactsSignal)

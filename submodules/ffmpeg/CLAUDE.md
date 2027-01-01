@@ -28,3 +28,13 @@ can. Verification is the full `Make.py build` (there is no isolated smoke build)
 `bazel-bin/submodules/ffmpeg/Public/libavutil/ffversion.h` reports the new version rather than trusting a cache hit. A
 header dropped from the list lingers under `bazel-bin/.../Public/` (bazel does not delete undeclared outputs), so check
 its mtime before believing it is live.
+
+## The tree is patched
+
+`ffmpeg-8.1.2/` is not plain 8.1.2 (`VERSION` says `8.1.2-tg45`). Take these repairs along when the version moves:
+
+- 45 of the 47 patches in `TMessagesProj/jni/prebuild/patches/ffmpeg/` of DrKLO/Telegram at `6121048f` (13.5.0). Left out,
+  because their decoders are not built here: `0050` (mpeg4) and `0076` (native AAC). By hand, for the older code:
+  `0029`, `0033`, `0037`, `0039`, `0042`, `0046`, `0047`, `0069`.
+- Five upstream fixes from 8.1.3/8.1.4 that those patches build on: `950c813c`, `7479b982`, `6224a2f4`, `67f73918`,
+  `05345489`.
