@@ -639,13 +639,40 @@ public final class AstraMessageStore {
         return "peer_id NOT IN (\(exceptPeerIds.map { "\($0.toInt64())" }.sorted().joined(separator: ",")))"
     }
 
-    /// Deleted messages, newest deletion first, optionally of one chat; updates whenever the store changes.
-    public func deletedMessages(peerId: PeerId? = nil, exceptPeerIds: Set<PeerId> = Set(), limit: Int = 500) -> Signal<[AstraDeletedMessageRecord], NoError> {
+    /// Whether a search for `query` finds a record with these texts, in any case of letters (SQLite ignores the case of
+    /// Latin letters only).
+    static func matches(_ texts: [String?], query: String) -> Bool {
+        return texts.contains(where: { $0?.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil })
+    }
+
+    private func deletedRowIds(where condition: String, query: String, limit: Int) -> [Int64] {
+        guard let statement = self.prepare("SELECT row_id, text, file_name, author_name, chat_title FROM deleted_messages WHERE \(condition) ORDER BY deleted_at DESC, row_id DESC") else {
+            return []
+        }
+        defer {
+            sqlite3_finalize(statement)
+        }
+        var result: [Int64] = []
+        while result.count < limit, sqlite3_step(statement) == SQLITE_ROW {
+            if AstraMessageStore.matches((1 ... 4).map { self.columnString(statement, Int32($0)) }, query: query) {
+                result.append(sqlite3_column_int64(statement, 0))
+            }
+        }
+        return result
+    }
+
+    /// Deleted messages, newest deletion first, optionally of one chat or found by `query` (the text, the file's name, the
+    /// author or the chat); updates whenever the store changes.
+    public func deletedMessages(peerId: PeerId? = nil, exceptPeerIds: Set<PeerId> = Set(), query: String = "", limit: Int = 500) -> Signal<[AstraDeletedMessageRecord], NoError> {
         let read: () -> Signal<[AstraDeletedMessageRecord], NoError> = {
             return Signal { subscriber in
                 self.queue.async {
                     let result: [AstraDeletedMessageRecord]
-                    if let peerId = peerId {
+                    if !query.isEmpty {
+                        let condition = peerId.map { "peer_id = \($0.toInt64())" } ?? AstraMessageStore.condition(exceptPeerIds: exceptPeerIds)
+                        let rowIds = self.deletedRowIds(where: condition, query: query, limit: limit)
+                        result = rowIds.isEmpty ? [] : self.readDeleted(where: "WHERE row_id IN (\(rowIds.map { "\($0)" }.joined(separator: ",")))", bindings: { _ in }, limit: limit)
+                    } else if let peerId = peerId {
                         result = self.readDeleted(where: "WHERE peer_id = ?", bindings: { statement in
                             sqlite3_bind_int64(statement, 1, peerId.toInt64())
                         }, limit: limit)
@@ -815,6 +842,7 @@ public final class AstraMessageStore {
         self.queue.async {
             let condition = AstraMessageStore.condition(exceptPeerIds: exceptPeerIds)
             self.deleteRecords(postbox: account.postbox, where: condition)
+            self.removeVersionFiles(postbox: account.postbox, where: condition)
             self.execute("DELETE FROM edit_history WHERE \(condition)")
             self.execute("DELETE FROM hidden_events WHERE \(condition)")
             self.execute("DELETE FROM ask_texts WHERE \(condition)")
@@ -837,6 +865,8 @@ public final class AstraMessageStore {
             }
             sqlite3_finalize(statement)
         }
+        // The files of earlier versions go with the message: nothing shows them once it is in neither the chat nor the log.
+        cleared.append(contentsOf: self.versionFiles(where: "(peer_id, namespace, message_id) IN (SELECT peer_id, namespace, message_id FROM deleted_messages WHERE \(condition))"))
         self.execute("DELETE FROM deleted_messages WHERE \(condition)")
         if cleared.isEmpty {
             return
@@ -848,6 +878,93 @@ public final class AstraMessageStore {
         |> deliverOn(self.queue)).start(next: { fileNames in
             AstraDeletedMediaRescue.removeKept(postboxPath: postboxPath, fileNames: fileNames)
         })
+    }
+
+    /// The kept files of the earlier versions of edited messages. On the store's queue.
+    private func versionFiles(where condition: String) -> [(messageId: MessageId, resourceIds: [MediaResourceId])] {
+        guard let statement = self.prepare("SELECT peer_id, namespace, message_id, media FROM edit_history WHERE (\(condition)) AND media IS NOT NULL") else {
+            return []
+        }
+        defer {
+            sqlite3_finalize(statement)
+        }
+        var result: [(messageId: MessageId, resourceIds: [MediaResourceId])] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let resourceIds = AstraDeletedMediaRescue.resources(media: decodeMedia(self.columnData(statement, 3))).map { $0.1.id }
+            if !resourceIds.isEmpty {
+                let messageId = MessageId(peerId: PeerId(sqlite3_column_int64(statement, 0)), namespace: sqlite3_column_int(statement, 1), id: sqlite3_column_int(statement, 2))
+                result.append((messageId: messageId, resourceIds: resourceIds))
+            }
+        }
+        return result
+    }
+
+    /// Before the edit history is cleared: removes the files only it needs. A file the message itself still has stays.
+    private func removeVersionFiles(postbox: Postbox, where condition: String) {
+        let versions = self.versionFiles(where: condition)
+        if versions.isEmpty {
+            return
+        }
+        let postboxPath = self.postboxPath
+        let _ = (postbox.transaction { transaction -> Set<String> in
+            var fileNames = Set<String>()
+            var needed = Set<String>()
+            for (messageId, resourceIds) in versions {
+                fileNames.formUnion(resourceIds.map { AstraDeletedMediaRescue.keptFileName(peerId: messageId.peerId, resourceId: $0) })
+                if let message = transaction.getMessage(messageId) {
+                    needed.formUnion(AstraDeletedMediaRescue.keptFileNames(peerId: messageId.peerId, media: message.media))
+                }
+            }
+            return fileNames.subtracting(needed)
+        }
+        |> deliverOn(self.queue)).start(next: { fileNames in
+            AstraDeletedMediaRescue.removeKept(postboxPath: postboxPath, fileNames: fileNames)
+        })
+    }
+
+    /// The user deletes these messages themselves: the files kept for them go too, unless the log still has the message.
+    static func removeKeptFiles(mediaBox: MediaBox, ofDeleted messages: [Message]) {
+        let items = messages.filter { message in
+            return message.id.namespace == Namespaces.Message.Cloud && (message.astraDeletedAt != nil || message.attributes.contains(where: { $0 is EditedMessageAttribute }))
+        }.map { message -> (MessageId, Set<String>) in
+            // Only a message kept as deleted has its own media in the kept folder.
+            return (message.id, message.astraDeletedAt != nil ? AstraDeletedMediaRescue.keptFileNames(peerId: message.id.peerId, media: message.media) : Set())
+        }
+        if items.isEmpty {
+            return
+        }
+        let store = AstraMessageStore.forMediaBoxBasePath(mediaBox.basePath)
+        store.queue.async {
+            var fileNames = Set<String>()
+            for (id, names) in items {
+                let condition = "peer_id = \(id.peerId.toInt64()) AND namespace = \(id.namespace) AND message_id = \(id.id)"
+                guard let statement = store.prepare("SELECT 1 FROM deleted_messages WHERE \(condition)") else {
+                    return
+                }
+                let status = sqlite3_step(statement)
+                sqlite3_finalize(statement)
+                guard status == SQLITE_DONE else {
+                    continue
+                }
+                fileNames.formUnion(names)
+                for (_, resourceIds) in store.versionFiles(where: condition) {
+                    fileNames.formUnion(resourceIds.map { AstraDeletedMediaRescue.keptFileName(peerId: id.peerId, resourceId: $0) })
+                }
+            }
+            AstraDeletedMediaRescue.removeKept(postboxPath: store.postboxPath, fileNames: fileNames)
+        }
+    }
+
+    /// Media of an earlier version that `current` no longer has and whose file is complete on this device, ready to be
+    /// saved. None from a message that may not be copied.
+    public static func replacedMedia(account: Account, version: AstraEditedMessageVersion, current: EngineMessage) -> [AnyMediaReference] {
+        let message = current._asMessage()
+        if message.isCopyProtected() {
+            return []
+        }
+        let currentIds = Set(AstraDeletedMediaRescue.resources(media: message.media).map { $0.1.id })
+        let media = AstraDeletedMediaRescue.resources(media: version.media).filter { !currentIds.contains($0.1.id) }.map { $0.0 }
+        return AstraDeletedMediaRescue.availableMedia(mediaBox: account.postbox.mediaBox, peerId: version.messageId.peerId, media: media)
     }
 
     /// Media of a record whose file is complete on this device, ready to be saved.

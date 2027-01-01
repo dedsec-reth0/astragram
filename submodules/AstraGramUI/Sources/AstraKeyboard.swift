@@ -597,6 +597,33 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
         }
     }
 
+    /// What VoiceOver says for a key.
+    private func voiceOverLabel(for kind: AstraKeyKind) -> String {
+        let ru = AstraInterfaceLanguage.isRussian
+        switch kind {
+        case let .character(c): return self.shiftedText(c)
+        case .shift: return self.capsLocked ? "Caps Lock" : "Shift"
+        case .delete: return ru ? "Удалить" : "Delete"
+        case .space: return ru ? "Пробел" : "Space"
+        case .returnKey: return ru ? "Ввод" : "Return"
+        case .numbers: return ru ? "Цифры" : "Numbers"
+        case .symbols: return ru ? "Символы" : "Symbols"
+        case .letters: return ru ? "Буквы" : "Letters"
+        case .language: return ru ? "Следующий язык" : "Next Language"
+        case .systemKeyboard: return ru ? "Клавиатура iOS" : "iOS Keyboard"
+        case .emoji: return ru ? "Эмодзи" : "Emoji"
+        }
+    }
+
+    private func updateAccessibility(of button: UIButton, kind: AstraKeyKind) {
+        button.accessibilityLabel = self.voiceOverLabel(for: kind)
+        var traits: UIAccessibilityTraits = .keyboardKey
+        if case .shift = kind, self.shifted || self.capsLocked {
+            traits.insert(.selected)
+        }
+        button.accessibilityTraits = traits
+    }
+
     private func rebuildKeys() {
         for (_, button) in self.keyViews + self.stripKeyViews {
             button.removeFromSuperview()
@@ -673,7 +700,7 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             // Keys only draw: the keyboard tracks the fingers itself, as iOS does, so a tap anywhere goes to the
             // nearest key and a key rebuilt under a finger (shift, page) never leaves a touch without its end.
             button.isUserInteractionEnabled = false
-            button.accessibilityLabel = text ?? symbol
+            self.updateAccessibility(of: button, kind: kind)
             self.addSubview(button)
             return button
         }
@@ -1502,7 +1529,9 @@ public final class AstraKeyboardView: UIInputView, UIInputViewAudioFeedback {
             switch kind {
             case .character:
                 button.setTitle(self.title(for: kind).0, for: .normal)
+                self.updateAccessibility(of: button, kind: kind)
             case .shift:
+                self.updateAccessibility(of: button, kind: kind)
                 let on = self.shifted || self.capsLocked
                 if let symbol = self.title(for: kind).1 {
                     button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium)), for: .normal)

@@ -5,6 +5,11 @@ import AccountContext
 import TelegramUIPreferences
 import TemporaryCachedPeerDataManager
 
+/// AstraGram: a hidden chat is not named in these lists. What was chosen before is kept by id, so its choice stays.
+func astraWithoutHiddenChats(_ peers: [EnginePeer], context: AccountContext) -> [EnginePeer] {
+    return peers.filter { !AstraHiddenChats.isHidden($0.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) }
+}
+
 public extension ShareWithPeersScreen {
     final class State {
         let sendAsPeers: [EnginePeer]
@@ -185,20 +190,14 @@ public extension ShareWithPeersScreen {
                         combineLatest(selectedPeerSignals)
                     ) |> map { everyonePeers, contactsPeers, selectedPeers -> ([EnginePeer.Id: EnginePeer], [EnginePeer.Id], [EnginePeer.Id], [EnginePeer.Id]) in
                         var peersMap: [EnginePeer.Id: EnginePeer] = [:]
-                        for peer in everyonePeers {
-                            if let peer {
-                                peersMap[peer.id] = peer
-                            }
+                        for peer in astraWithoutHiddenChats(everyonePeers.compactMap { $0 }, context: context) {
+                            peersMap[peer.id] = peer
                         }
-                        for peer in contactsPeers {
-                            if let peer {
-                                peersMap[peer.id] = peer
-                            }
+                        for peer in astraWithoutHiddenChats(contactsPeers.compactMap { $0 }, context: context) {
+                            peersMap[peer.id] = peer
                         }
-                        for peer in selectedPeers {
-                            if let peer {
-                                peersMap[peer.id] = peer
-                            }
+                        for peer in astraWithoutHiddenChats(selectedPeers.compactMap { $0 }, context: context) {
+                            peersMap[peer.id] = peer
                         }
                         return (
                             peersMap,
@@ -375,6 +374,7 @@ public extension ShareWithPeersScreen {
                         existingIds.insert(peer.id)
                     }
                     peers.insert(contentsOf: selectedPeers, at: 0)
+                    peers = astraWithoutHiddenChats(peers, context: context)
                     
                     let state = State(
                         peers: peers,
@@ -431,6 +431,7 @@ public extension ShareWithPeersScreen {
                         }
                     })
                     peers.insert(contentsOf: selectedPeers, at: 0)
+                    peers = astraWithoutHiddenChats(peers, context: context)
                     
                     let state = State(
                         peers: peers,
@@ -486,7 +487,7 @@ public extension ShareWithPeersScreen {
                     }
                                                             
                     let state = State(
-                        peers: peers.compactMap { $0.peer }.filter { peer in
+                        peers: astraWithoutHiddenChats(peers.compactMap { $0.peer }, context: context).filter { peer in
                             if case .secretChat = peer {
                                 return false
                             } else if case let .user(user) = peer {
@@ -687,6 +688,7 @@ public extension ShareWithPeersScreen {
                         existingIds.insert(peer.id)
                     }
                     peers.insert(contentsOf: selectedPeers, at: 0)
+                    peers = astraWithoutHiddenChats(peers, context: context)
                     
                     let state = State(
                         peers: peers,

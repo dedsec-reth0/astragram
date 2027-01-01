@@ -220,6 +220,9 @@ final class ChatTranslationPanelNode: ASDisplayNode {
         
         if translationAvailable {
             self.close()
+        } else if info.isActive {
+            // AstraGram: "Translate > Their Messages" works without Premium too; closing the bar ends it.
+            self.toggle()
         } else if !isPremium {
             let _ = ApplicationSpecificNotice.incrementTranslationSuggestion(accountManager: self.context.sharedContext.accountManager, count: -100, timestamp: Int32(Date().timeIntervalSince1970) + 60 * 60 * 24 * 7).startStandalone()
         }
@@ -237,9 +240,9 @@ final class ChatTranslationPanelNode: ASDisplayNode {
             translationAvailable = true
         }
         
-        if translationAvailable {
+        if translationAvailable || info.isActive {
             self.toggle()
-        } else if !info.isActive {
+        } else {
             if !isPremium {
                 let context = self.context
                 var replaceImpl: ((ViewController) -> Void)?

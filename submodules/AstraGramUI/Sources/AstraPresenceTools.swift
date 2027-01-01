@@ -25,11 +25,32 @@ public enum AstraGhostSchedule {
         return minute >= start || minute < end
     }
 
+    private static func readState() -> AstraGhostScheduleState {
+        let defaults = UserDefaults.standard
+        return AstraGhostScheduleState(applied: defaults.bool(forKey: AstraGhostSchedule.appliedKey), savedFlags: defaults.array(forKey: AstraGhostSchedule.savedFlagsKey) as? [Bool])
+    }
+
+    /// The settings with the user's own ghost switches, as they will be after the window: what a backup saves.
+    static func settingsOutsideWindow(_ settings: AstraGramSettingsValues) -> AstraGramSettingsValues {
+        var settings = settings
+        var state = AstraGhostSchedule.readState()
+        let _ = state.update(settings: &settings, isInWindow: false)
+        return settings
+    }
+
+    /// Settings from a file replaced the ones the schedule acted on: it starts anew with them.
+    static func settingsReplaced() {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: AstraGhostSchedule.appliedKey)
+        defaults.removeObject(forKey: AstraGhostSchedule.savedFlagsKey)
+        AstraGhostSchedule.check()
+    }
+
     public static func check() {
         let defaults = UserDefaults.standard
         let settings = AstraGramSettings.current
         let isInWindow = AstraGhostSchedule.isInWindow(now: Date(), start: settings.ghostScheduleStart, end: settings.ghostScheduleEnd)
-        var state = AstraGhostScheduleState(applied: defaults.bool(forKey: AstraGhostSchedule.appliedKey), savedFlags: defaults.array(forKey: AstraGhostSchedule.savedFlagsKey) as? [Bool])
+        var state = AstraGhostSchedule.readState()
         // Tried on a copy first: most checks change nothing, and an update is stored and sent to every observer.
         var copy = settings
         guard state.update(settings: &copy, isInWindow: isInWindow) else {

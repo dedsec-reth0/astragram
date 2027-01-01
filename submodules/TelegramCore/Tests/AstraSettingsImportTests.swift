@@ -1,3 +1,4 @@
+import Postbox
 import XCTest
 @testable import TelegramCore
 
@@ -91,16 +92,34 @@ final class AstraSettingsImportTests: XCTestCase {
     func testResetKeepsWhatProtectsTheUser() {
         var settings = AstraGramSettingsValues.default
         settings.aiApiKey = "own key"
+        settings.aiEndpoint = "https://ai.example/v1"
+        settings.aiModel = "own model"
+        settings.aiConsentEndpoint = "ai.example"
         settings.lockedChats = [1]
         settings.biometricForAstraGram = true
         settings.serverConnection = false
         settings.chatListTitle = "Title"
         settings.reset()
         XCTAssertEqual(settings.aiApiKey, "own key")
+        XCTAssertEqual(settings.aiEndpoint, "https://ai.example/v1")
+        XCTAssertEqual(settings.aiModel, "own model")
+        XCTAssertEqual(settings.aiConsentEndpoint, "ai.example")
         XCTAssertEqual(settings.lockedChats, [1])
         XCTAssertTrue(settings.biometricForAstraGram)
         XCTAssertFalse(settings.serverConnection)
         XCTAssertEqual(settings.chatListTitle, "")
+    }
+
+    func testChatsOfAnOldAndroidFile() {
+        let settings = AstraGramSettingsValues.convertingAndroidPeerIds(["lockedChats": [NSNumber(value: 7), NSNumber(value: -123)], "ghostExceptions": [NSNumber(value: Int64(0x4000000000000005))], "doubleTapAction": 2])
+        let ids = (settings["lockedChats"] as? [NSNumber])?.map { PeerId($0.int64Value) }
+        XCTAssertEqual(ids, [
+            PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(7)),
+            PeerId(namespace: Namespaces.Peer.CloudGroup, id: PeerId.Id._internalFromInt64Value(123)),
+            PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(123))
+        ])
+        XCTAssertEqual((settings["ghostExceptions"] as? [NSNumber])?.count, 0)
+        XCTAssertEqual(settings["doubleTapAction"] as? Int, 2)
     }
 
     func testLanguagesWithRussianTexts() {

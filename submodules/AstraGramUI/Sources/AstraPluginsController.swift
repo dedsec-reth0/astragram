@@ -209,7 +209,11 @@ public func astraPluginsController(context: AccountContext) -> ViewController {
             manager.setEnabled(id: id, enabled: enabled)
         },
         remove: { id in
-            manager.remove(id: id)
+            let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+            let title = manager.installed(id: id)?.title(russian: strings.isRussian) ?? id
+            astraConfirm(context: context, title: strings.pluginsDeleteTitle, text: strings.pluginsDeleteText(title), action: strings.pluginsDelete, confirmed: {
+                manager.remove(id: id)
+            })
         }
     )
 

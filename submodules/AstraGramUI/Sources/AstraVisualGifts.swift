@@ -372,7 +372,8 @@ public enum AstraVisualGifts {
         })
     }
 
-    /// A gift bought anew is not the one of the same kind that was given away: neither its date nor its words.
+    /// A gift bought anew is not the one of the same kind that was given away: neither its date nor its words, price or
+    /// place on the card.
     static func forgetGone(accountPeerId: EnginePeer.Id, gift: Int64) {
         guard !AstraVisualGifts.mine(accountPeerId: accountPeerId).contains(gift) else {
             return
@@ -380,7 +381,14 @@ public enum AstraVisualGifts {
         var dates = AstraVisualGifts.mineDates(accountPeerId: accountPeerId)
         dates["\(gift)"] = nil
         UserDefaults.standard.set(dates.mapValues { NSNumber(value: $0) }, forKey: AstraVisualGifts.mineDatesKey(accountPeerId))
-        AstraVisualGifts.setKeepsOriginalInfo(accountPeerId: accountPeerId, ref: "o\(gift)", keeps: false)
+        let ref = "o\(gift)"
+        AstraVisualGifts.setKeepsOriginalInfo(accountPeerId: accountPeerId, ref: ref, keeps: false)
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            if var prices = values.giftPrices, prices.removeValue(forKey: ref) != nil {
+                values.giftPrices = prices.isEmpty ? nil : prices
+            }
+        })
+        AstraCardGifts.forget(ref, accountPeerId: accountPeerId)
     }
 
     /// Takes one of the account's own gifts off its profile.

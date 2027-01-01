@@ -40,6 +40,38 @@ func astraPreviewText(text: String, mediaKind: AstraSavedMediaKind, fileName: St
     return parts.joined(separator: " · ")
 }
 
+/// Saves photos and videos to Photos and offers the share sheet for other files.
+func astraSaveMedia(context: AccountContext, peerId: EnginePeer.Id, media: [AnyMediaReference], topController: @escaping () -> UIViewController?, present: @escaping (ViewController) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let saveStrings = AstraSaveOriginalStrings(isRussian: AstraStrings(presentationData.strings).isRussian)
+    for mediaReference in media {
+        let _ = (astraSaveOriginal(context: context, userLocation: .peer(peerId), mediaReference: mediaReference)
+        |> deliverOnMainQueue).startStandalone(next: { result in
+            if case let .file(url) = result {
+                // Photos takes neither music nor documents: the share sheet saves them to Files.
+                guard let controller = topController() else {
+                    return
+                }
+                let activityController = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                activityController.popoverPresentationController?.sourceView = controller.view
+                activityController.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: controller.view.bounds.midX, y: controller.view.bounds.midY), size: CGSize(width: 1.0, height: 1.0))
+                controller.present(activityController, animated: true)
+            } else if let text = saveStrings.text(for: result) {
+                present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
+            }
+        })
+    }
+}
+
+/// The topmost controller over the window of `controller`, to present a system screen from.
+func astraTopNativeController(over controller: UIViewController?) -> UIViewController? {
+    var top = controller?.view.window?.rootViewController
+    while let presented = top?.presentedViewController {
+        top = presented
+    }
+    return top
+}
+
 // MARK: - Chats with deleted messages
 
 private final class AstraDeletedChatsArguments {
@@ -159,7 +191,10 @@ public func astraDeletedChatsController(context: AccountContext) -> ViewControll
                 entries.append(.chat(index: index, peerId: chat.peerId, title: chat.title.isEmpty ? "\(chat.peerId.id._internalGetInt64Value())" : chat.title, label: "\(chat.count)", detail: astraFormatDate(chat.lastDeletedAt)))
             }
         }
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.deletedMessages), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let searchButton = chats.isEmpty ? nil : ItemListNavigationButton(content: .icon(.search), style: .regular, enabled: true, action: {
+            pushControllerImpl?(astraDeletedMessagesController(context: context, peerId: nil, title: strings.allChats, isSearch: true))
+        })
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.deletedMessages), leftNavigationButton: nil, rightNavigationButton: searchButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
@@ -174,23 +209,39 @@ public func astraDeletedChatsController(context: AccountContext) -> ViewControll
 // MARK: - Deleted messages of a chat
 
 private final class AstraDeletedMessagesArguments {
+    let updateQuery: (String) -> Void
     let select: (AstraDeletedMessageRecord) -> Void
 
-    init(select: @escaping (AstraDeletedMessageRecord) -> Void) {
+    init(updateQuery: @escaping (String) -> Void, select: @escaping (AstraDeletedMessageRecord) -> Void) {
+        self.updateQuery = updateQuery
         self.select = select
     }
 }
 
+private struct AstraDeletedSearchTag: ItemListItemTag {
+    func isEqual(to other: ItemListItemTag) -> Bool {
+        return other is AstraDeletedSearchTag
+    }
+}
+
 private enum AstraDeletedMessagesEntry: ItemListNodeEntry {
+    case search(String, String)
     case message(index: Int, record: AstraDeletedMessageRecord, title: String, label: String, detail: String)
     case empty(String)
 
     var section: ItemListSectionId {
-        return 0
+        switch self {
+        case .search:
+            return 0
+        case .message, .empty:
+            return 1
+        }
     }
 
     var stableId: Int64 {
         switch self {
+        case .search:
+            return -2
         case let .message(_, record, _, _, _):
             return record.rowId
         case .empty:
@@ -200,6 +251,11 @@ private enum AstraDeletedMessagesEntry: ItemListNodeEntry {
 
     static func ==(lhs: AstraDeletedMessagesEntry, rhs: AstraDeletedMessagesEntry) -> Bool {
         switch lhs {
+        case let .search(text, placeholder):
+            if case let .search(rText, rPlaceholder) = rhs, text == rText, placeholder == rPlaceholder {
+                return true
+            }
+            return false
         case let .message(index, record, title, label, detail):
             if case let .message(rIndex, rRecord, rTitle, rLabel, rDetail) = rhs, index == rIndex, record == rRecord, title == rTitle, label == rLabel, detail == rDetail {
                 return true
@@ -219,6 +275,8 @@ private enum AstraDeletedMessagesEntry: ItemListNodeEntry {
 
     private var order: Int {
         switch self {
+        case .search:
+            return -1
         case let .message(index, _, _, _, _):
             return index
         case .empty:
@@ -229,6 +287,10 @@ private enum AstraDeletedMessagesEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! AstraDeletedMessagesArguments
         switch self {
+        case let .search(text, placeholder):
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .search, clearType: .always, tag: AstraDeletedSearchTag(), sectionId: self.section, textUpdated: { text in
+                arguments.updateQuery(text)
+            }, action: {})
         case let .message(_, record, title, label, detail):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: detail.isEmpty ? label : label + "\n" + detail, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.select(record)
@@ -239,7 +301,8 @@ private enum AstraDeletedMessagesEntry: ItemListNodeEntry {
     }
 }
 
-public func astraDeletedMessagesController(context: AccountContext, peerId: EnginePeer.Id?, title: String) -> ViewController {
+/// `isSearch` opens it with the search field ready to type in.
+public func astraDeletedMessagesController(context: AccountContext, peerId: EnginePeer.Id?, title: String, isSearch: Bool = false) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     var openChatImpl: ((AstraDeletedMessageRecord) -> Void)?
     var topNativeControllerImpl: (() -> UIViewController?)?
@@ -250,8 +313,14 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
     let limitValue = Atomic<Int>(value: pageSize)
     let limitPromise = ValuePromise<Int>(pageSize, ignoreRepeated: true)
     let loadedCount = Atomic<Int>(value: 0)
+    let queryPromise = ValuePromise<String>("", ignoreRepeated: true)
+    let didAppear = ValuePromise<Bool>(false, ignoreRepeated: true)
 
-    let arguments = AstraDeletedMessagesArguments(select: { record in
+    let arguments = AstraDeletedMessagesArguments(updateQuery: { query in
+        let _ = limitValue.swap(pageSize)
+        limitPromise.set(pageSize)
+        queryPromise.set(query)
+    }, select: { record in
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let strings = AstraStrings(presentationData.strings)
         let actionSheet = ActionSheetController(presentationData: presentationData)
@@ -270,24 +339,7 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
         if !savedMedia.isEmpty {
             items.append(ActionSheetButtonItem(title: strings.saveMedia, color: .accent, action: { [weak actionSheet] in
                 actionSheet?.dismissAnimated()
-                let saveStrings = AstraSaveOriginalStrings(isRussian: strings.isRussian)
-                for mediaReference in savedMedia {
-                    let _ = (astraSaveOriginal(context: context, userLocation: .peer(record.peerId), mediaReference: mediaReference)
-                    |> deliverOnMainQueue).startStandalone(next: { result in
-                        if case let .file(url) = result {
-                            // Photos takes neither music nor documents: the share sheet saves them to Files.
-                            guard let controller = topNativeControllerImpl?() else {
-                                return
-                            }
-                            let activityController = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-                            activityController.popoverPresentationController?.sourceView = controller.view
-                            activityController.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: controller.view.bounds.midX, y: controller.view.bounds.midY), size: CGSize(width: 1.0, height: 1.0))
-                            controller.present(activityController, animated: true)
-                        } else if let text = saveStrings.text(for: result) {
-                            presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
-                        }
-                    })
-                }
+                astraSaveMedia(context: context, peerId: record.peerId, media: savedMedia, topController: { topNativeControllerImpl?() }, present: { presentControllerImpl?($0) })
             }))
         }
         items.append(ActionSheetButtonItem(title: strings.openInChat, color: .accent, action: { [weak actionSheet] in
@@ -308,19 +360,27 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
 
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
-        limitPromise.get()
-        |> deliverOnMainQueue
-        |> mapToSignal { limit -> Signal<[AstraDeletedMessageRecord], NoError> in
-            return store.deletedMessages(peerId: peerId, exceptPeerIds: astraConcealedPeerIds(), limit: limit)
-        }
+        queryPromise.get(),
+        combineLatest(queue: .mainQueue(), limitPromise.get(), queryPromise.get() |> map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } |> distinctUntilChanged)
+        |> mapToSignal { limit, query -> Signal<(String, [AstraDeletedMessageRecord]), NoError> in
+            let records: Signal<(String, [AstraDeletedMessageRecord]), NoError> = store.deletedMessages(peerId: peerId, exceptPeerIds: astraConcealedPeerIds(), query: query, limit: limit)
+            |> map { (query, $0) }
+            // A search waits for a pause in the typing.
+            return query.isEmpty ? records : (Signal<(String, [AstraDeletedMessageRecord]), NoError>.complete() |> delay(0.25, queue: .mainQueue()) |> then(records))
+        },
+        didAppear.get()
     )
-    |> map { presentationData, records -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let _ = loadedCount.swap(records.count)
-        let records = records.filter { AstraChatLock.canShow($0.peerId.toInt64()) }
+    |> map { presentationData, queryText, found, didAppear -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let query = found.0
+        let _ = loadedCount.swap(found.1.count)
+        let records = found.1.filter { AstraChatLock.canShow($0.peerId.toInt64()) }
         let strings = AstraStrings(presentationData.strings)
         var entries: [AstraDeletedMessagesEntry] = []
+        if !records.isEmpty || !query.isEmpty || !queryText.isEmpty {
+            entries.append(.search(queryText, presentationData.strings.Common_Search))
+        }
         if records.isEmpty {
-            entries.append(.empty(strings.noDeletedMessages))
+            entries.append(.empty(query.isEmpty ? strings.noDeletedMessages : strings.nothingFound))
         }
         for (index, record) in records.enumerated() {
             var rowTitle = record.isOutgoing ? strings.you : record.authorName
@@ -335,7 +395,8 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
         }
 
         var rightButton: ItemListNavigationButton?
-        if !records.isEmpty {
+        // It clears everything, not what was found: not during a search.
+        if !records.isEmpty && query.isEmpty && queryText.isEmpty {
             rightButton = ItemListNavigationButton(content: .text(strings.clearChatHistory), style: .regular, enabled: true, action: {
                 AstraHaptics.warning()
                 // The saved messages cannot be restored: ask first.
@@ -356,11 +417,14 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
             })
         }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: rightButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, focusItemTag: isSearch && didAppear ? AstraDeletedSearchTag() : nil, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
+    controller.didAppear = { _ in
+        didAppear.set(true)
+    }
     controller.visibleBottomContentOffsetChanged = { offset in
         guard case let .known(value) = offset, value < 600.0 else {
             return
@@ -376,11 +440,7 @@ public func astraDeletedMessagesController(context: AccountContext, peerId: Engi
         controller?.present(c, in: .window(.root))
     }
     topNativeControllerImpl = { [weak controller] in
-        var top = controller?.view.window?.rootViewController
-        while let presented = top?.presentedViewController {
-            top = presented
-        }
-        return top
+        return astraTopNativeController(over: controller)
     }
     openChatImpl = { [weak controller] record in
         guard let navigationController = controller?.navigationController as? NavigationController else {

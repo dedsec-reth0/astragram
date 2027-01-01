@@ -36,10 +36,12 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
 
     override public func viewDidLoad() {
         super.viewDidLoad()
+        self.astraFollowTheme()
         self.view.backgroundColor = .systemGroupedBackground
 
         self.scrollView.translatesAutoresizingMaskIntoConstraints = false
         self.scrollView.keyboardDismissMode = .interactive
+        self.scrollView.alwaysBounceVertical = true
         self.view.addSubview(self.scrollView)
 
         self.stackView.axis = .vertical
@@ -51,7 +53,7 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
             self.scrollView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
             self.scrollView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
             self.scrollView.topAnchor.constraint(equalTo: self.view.topAnchor),
-            self.scrollView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
+            self.scrollView.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor),
             self.stackView.leadingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.leadingAnchor, constant: 24.0),
             self.stackView.trailingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.trailingAnchor, constant: -24.0),
             self.stackView.topAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.topAnchor, constant: 64.0),
@@ -104,6 +106,13 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
         self.stackView.addArrangedSubview(guideButton)
 
         self.configure(field: self.apiIdField, placeholder: "API ID (1234567)", keyboardType: .numberPad)
+        // The number pad has no Return key.
+        let toolbar = UIToolbar(frame: CGRect(x: 0.0, y: 0.0, width: self.view.bounds.width, height: 44.0))
+        toolbar.items = [
+            UIBarButtonItem(systemItem: .flexibleSpace),
+            UIBarButtonItem(title: self.t("Дальше", "Next"), style: .done, target: self, action: #selector(self.nextPressed))
+        ]
+        self.apiIdField.inputAccessoryView = toolbar
         self.configure(field: self.apiHashField, placeholder: "API Hash (0123456789abcdef…)", keyboardType: .asciiCapable)
 
         self.errorLabel.numberOfLines = 0
@@ -164,6 +173,10 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
         self.dismiss(animated: true)
     }
 
+    @objc private func nextPressed() {
+        self.apiHashField.becomeFirstResponder()
+    }
+
     @objc private func savePressed() {
         let idText = (self.apiIdField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let hashText = (self.apiHashField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -184,6 +197,7 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
                 self?.dismiss(animated: true)
                 self?.completion()
             }))
+            alert.astraFollowTheme()
             self.present(alert, animated: true)
         }
     }
@@ -191,6 +205,9 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
     private func showError(_ text: String) {
         self.errorLabel.text = text
         self.errorLabel.isHidden = false
+        self.view.layoutIfNeeded()
+        self.scrollView.scrollRectToVisible(self.stackView.convert(self.errorLabel.frame.union(self.saveButton.frame), to: self.scrollView), animated: true)
+        UIAccessibility.post(notification: .announcement, argument: text)
     }
 
     public func textFieldShouldReturn(_ textField: UITextField) -> Bool {

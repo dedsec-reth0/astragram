@@ -1014,11 +1014,30 @@ private final class NotificationServiceHandler {
                     recipientAccountName = .single(nil)
                 }
 
+                // AstraGram: the hidden and locked basic groups, for a push of a supergroup one of them became.
+                AstraGramSettings.reload()
+                let astraProtectedGroupIds = AstraHiddenChats.namelessNotificationPeersInAppGroup(accountPeerId: accountPeerId.toInt64()).map { PeerId($0) }.filter { $0.namespace == Namespaces.Peer.CloudGroup }
+                let astraProtectedGroups: Signal<[(title: String, migratedTo: Int64?)], NoError>
+                if astraProtectedGroupIds.isEmpty {
+                    astraProtectedGroups = .single([])
+                } else {
+                    astraProtectedGroups = stateManager.postbox.transaction { transaction -> [(title: String, migratedTo: Int64?)] in
+                        var result: [(title: String, migratedTo: Int64?)] = []
+                        for id in astraProtectedGroupIds {
+                            if let group = transaction.getPeer(id) as? TelegramGroup {
+                                result.append((title: group.title, migratedTo: group.migrationReference?.peerId.toInt64()))
+                            }
+                        }
+                        return result
+                    }
+                }
+
                 strongSelf.notificationKeyDisposable.set((combineLatest(queue: strongSelf.queue,
                     existingMasterNotificationsKey(postbox: stateManager.postbox),
                     settings,
-                    recipientAccountName
-                ) |> deliverOn(strongSelf.queue)).start(next: { notificationsKey, notificationSoundList, recipientAccountName in
+                    recipientAccountName,
+                    astraProtectedGroups
+                ) |> deliverOn(strongSelf.queue)).start(next: { notificationsKey, notificationSoundList, recipientAccountName, astraProtectedGroups in
                     guard let strongSelf = self else {
                         let content = NotificationContent(isLockedMessage: nil)
                         updateCurrentContent(content)
@@ -1120,7 +1139,15 @@ private final class NotificationServiceHandler {
                     // Hidden chats and the chats behind Face ID: neither the name nor the text is shown. The process may
                     // outlive a change of the settings, so they are read again.
                     AstraGramSettings.reload()
-                    if let peerId, AstraHiddenChats.hidesNotificationInAppGroup(peerId.toInt64(), accountPeerId: accountPeerId.toInt64()) {
+                    var astraIsProtected = false
+                    if let peerId {
+                        astraIsProtected = AstraHiddenChats.hidesNotificationInAppGroup(peerId.toInt64(), accountPeerId: accountPeerId.toInt64())
+                        if !astraIsProtected && peerId.namespace == Namespaces.Peer.CloudChannel {
+                            let alert = (payloadJson["aps"] as? [String: Any])?["alert"] as? [String: Any]
+                            astraIsProtected = AstraHiddenChats.isUpgrade(of: astraProtectedGroups, peerId: peerId.toInt64(), title: alert?["title"] as? String)
+                        }
+                    }
+                    if astraIsProtected {
                         let message: String
                         if let isLockedMessage {
                             message = isLockedMessage

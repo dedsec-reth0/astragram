@@ -322,11 +322,11 @@ public final class AstraPluginManager {
             var error: String?
             var commandNames: [String] = []
             if !isEnabled && self.hungIds.contains(id) {
-                error = "Отключён: приложение зависло или закрылось в этом плагине / Switched off: the app hung or closed in this plugin"
+                error = AstraInterfaceLanguage.isRussian ? "Отключён: приложение зависло или закрылось в этом плагине" : "Switched off: the app hung or closed in this plugin"
             }
             if let reason = AstraPluginStore.revocation(ofHash: AstraPluginManager.hash(of: source)) {
                 // Taken back from the store: not run, whatever its switch says.
-                error = "Отключён AstraGram: \(reason.ru) / Switched off by AstraGram: \(reason.en)"
+                error = AstraInterfaceLanguage.isRussian ? "Отключён AstraGram: \(reason.ru)" : "Switched off by AstraGram: \(reason.en)"
             } else if isEnabled {
                 switch self.runGuarded(id, { self.load(id: id, source: source, permissions: AstraPluginManager.permissions(in: header)) }) {
                 case let .success(plugin):
@@ -545,7 +545,7 @@ public final class AstraPluginManager {
             context.evaluateScript(AstraPluginResources.strict)
         }
         if exceptionText != nil {
-            return .failure(LoadError(message: "the plugin runtime did not start"))
+            return .failure(LoadError(message: AstraInterfaceLanguage.isRussian ? "Плагины не запустились на этом устройстве" : "Plugins did not start on this device"))
         }
 
         AstraPluginManager.limitExecutionTime(of: context)
@@ -554,7 +554,7 @@ public final class AstraPluginManager {
             return .failure(LoadError(message: exceptionText))
         }
         guard let plugin = AstraPluginManager.property(context.globalObject, "plugin") else {
-            return .failure(LoadError(message: "plugin object is missing"))
+            return .failure(LoadError(message: AstraInterfaceLanguage.isRussian ? "В коде плагина нет объекта plugin" : "The plugin's code has no plugin object"))
         }
         context.exceptionHandler = { ctx, exception in
             // Recorded so call() can tell a thrown or timed-out call from one that returned `undefined`.
@@ -682,6 +682,7 @@ public final class AstraPluginManager {
             let name = AstraPluginManager.shared.installed(id: pluginId)?.title(russian: russian) ?? pluginId
             let alert = UIAlertController(title: name, message: String(notice.prefix(2000)), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default))
+            alert.astraFollowTheme()
             controller.present(alert, animated: true)
         }
     }

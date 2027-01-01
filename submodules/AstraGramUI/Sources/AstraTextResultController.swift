@@ -30,6 +30,7 @@ public final class AstraTextResultController: UIViewController {
     /// Wraps the controller in a navigation controller, ready to present.
     public func wrapped() -> UIViewController {
         let navigationController = UINavigationController(rootViewController: self)
+        navigationController.astraFollowTheme()
         if let sheet = navigationController.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.prefersGrabberVisible = true

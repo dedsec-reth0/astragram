@@ -755,7 +755,12 @@ public final class AstraStreakPetAttachment {
                 self.resizeObserver = observer
             }
         }
-        hostView.bringSubviewToFront(view)
+        if let cover = AstraChatLock.cover(in: hostView) {
+            // Under the cover of a chat locked with Face ID, which goes away once the chat is unlocked.
+            hostView.insertSubview(view, belowSubview: cover)
+        } else {
+            hostView.bringSubviewToFront(view)
+        }
         view.update(days: days, mood: AstraStreakPetMood.of(state), look: look)
     }
 
@@ -1193,10 +1198,12 @@ final class AstraStreakPetController: UIViewController {
             row.distribution = .fill
             row.alignment = .center
             let current = self.look.item(in: slot)
-            row.addArrangedSubview(self.wardrobeButton(image: nil, caption: self.text("Нет", "None"), selected: current == nil, locked: false, tag: slot.rawValue * 100 + 99))
+            row.addArrangedSubview(self.wardrobeButton(image: nil, caption: self.text("Нет", "None"), label: (title.text ?? "") + ": " + self.text("Нет", "None"), selected: current == nil, locked: false, tag: slot.rawValue * 100 + 99))
             for (index, item) in AstraStreakPetWardrobe.items.enumerated() where item.slot == slot {
                 let locked = self.look.best < item.unlockDays
-                row.addArrangedSubview(self.wardrobeButton(image: item.image, caption: locked ? "🔒 \(item.unlockDays)" : (self.isRussian ? item.titleRu : item.titleEn), selected: current == item.id, locked: locked, tag: slot.rawValue * 100 + index))
+                let itemTitle = self.isRussian ? item.titleRu : item.titleEn
+                let label = locked ? itemTitle + ", " + self.text("откроется на \(item.unlockDays)-й день огонька", "unlocks on day \(item.unlockDays) of the streak") : itemTitle
+                row.addArrangedSubview(self.wardrobeButton(image: item.image, caption: locked ? "🔒 \(item.unlockDays)" : itemTitle, label: label, selected: current == item.id, locked: locked, tag: slot.rawValue * 100 + index))
             }
             let rowScroll = UIScrollView()
             rowScroll.showsHorizontalScrollIndicator = false
@@ -1214,9 +1221,11 @@ final class AstraStreakPetController: UIViewController {
         }
     }
 
-    private func wardrobeButton(image: UIImage?, caption: String, selected: Bool, locked: Bool, tag: Int) -> UIView {
+    private func wardrobeButton(image: UIImage?, caption: String, label: String, selected: Bool, locked: Bool, tag: Int) -> UIView {
         let button = UIButton(type: .custom)
         button.tag = tag
+        button.accessibilityLabel = label
+        button.accessibilityTraits = selected ? [.button, .selected] : .button
         button.backgroundColor = selected ? UIColor(rgb: 0xFF8A1F).withAlphaComponent(0.35) : UIColor(white: 1.0, alpha: 0.06)
         button.layer.cornerRadius = 12.0
         button.layer.borderWidth = selected ? 1.5 : 0.0
@@ -1285,6 +1294,7 @@ final class AstraStreakPetController: UIViewController {
                 AstraHaptics.warning()
                 let alert = UIAlertController(title: self.isRussian ? item.titleRu : item.titleEn, message: self.text("Откроется, когда огонёк дойдёт до \(astraDaysGenitiveText(item.unlockDays)).", "Unlocks when the streak reaches \(astraDaysText(item.unlockDays, isRussian: false))."), preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
+                alert.overrideUserInterfaceStyle = .dark
                 self.present(alert, animated: true)
                 return
             }
@@ -1318,6 +1328,7 @@ final class AstraStreakPetController: UIViewController {
             self.saveLook()
             self.reload()
         }))
+        alert.overrideUserInterfaceStyle = .dark
         self.present(alert, animated: true)
     }
 
@@ -1344,6 +1355,7 @@ final class AstraStreakPetController: UIViewController {
             AstraStreakManager.forAccount(accountPeerId)?.refresh()
             self?.restoreButton.isHidden = true
         }))
+        alert.overrideUserInterfaceStyle = .dark
         self.present(alert, animated: true)
     }
 

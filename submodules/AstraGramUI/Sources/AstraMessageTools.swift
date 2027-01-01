@@ -45,26 +45,26 @@ private func astraAuthorName(_ message: Message, strings: PresentationStrings, n
     return "?"
 }
 
-private func astraMediaLabel(_ message: Message) -> String? {
+private func astraMediaLabel(_ message: Message, isRussian: Bool) -> String? {
     for media in message.media {
         if media is TelegramMediaImage {
-            return "[photo]"
+            return isRussian ? "[фото]" : "[photo]"
         } else if let file = media as? TelegramMediaFile {
             if file.isVoice {
-                return "[voice]"
+                return isRussian ? "[голосовое]" : "[voice]"
             } else if file.isInstantVideo {
-                return "[video message]"
+                return isRussian ? "[видеосообщение]" : "[video message]"
             } else if file.isSticker {
-                return "[sticker]"
+                return isRussian ? "[стикер]" : "[sticker]"
             } else if file.isVideo {
-                return "[video]"
+                return isRussian ? "[видео]" : "[video]"
             } else {
-                return "[file]"
+                return isRussian ? "[файл]" : "[file]"
             }
         } else if media is TelegramMediaPoll {
-            return "[poll]"
+            return isRussian ? "[опрос]" : "[poll]"
         } else if media is TelegramMediaMap {
-            return "[location]"
+            return isRussian ? "[геопозиция]" : "[location]"
         }
     }
     return nil
@@ -72,12 +72,13 @@ private func astraMediaLabel(_ message: Message) -> String? {
 
 /// A chat as plain text, "[date] Name: text" per line (chat export and AI summaries).
 public func astraChatTranscript(messages: [Message], strings: PresentationStrings, nameDisplayOrder: PresentationPersonNameOrder) -> String {
+    let isRussian = AstraStrings(strings).isRussian
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd HH:mm"
     var lines: [String] = []
     for message in messages {
         var text = message.text
-        if let label = astraMediaLabel(message) {
+        if let label = astraMediaLabel(message, isRussian: isRussian) {
             text = text.isEmpty ? label : label + " " + text
         }
         if text.isEmpty {
@@ -111,14 +112,16 @@ func astraPercentages(_ counts: [Int]) -> [Int] {
 /// Chat statistics over `messages`: totals, per author, media and active hours.
 public func astraChatStatistics(messages: [Message], strings: PresentationStrings, nameDisplayOrder: PresentationPersonNameOrder) -> String {
     let isRussian = AstraStrings(strings).isRussian
-    var perAuthor: [String: Int] = [:]
+    // By the author, not the name: two people may have the same one. Nil is the user.
+    var perAuthor: [PeerId?: (name: String, count: Int)] = [:]
     var perHour = [Int](repeating: 0, count: 24)
     var mediaCount = 0
     var characters = 0
     let calendar = Calendar.current
     for message in messages {
-        perAuthor[astraAuthorName(message, strings: strings, nameDisplayOrder: nameDisplayOrder), default: 0] += 1
-        if astraMediaLabel(message) != nil {
+        let authorId: PeerId? = message.flags.contains(.Incoming) ? (message.author?.id ?? message.id.peerId) : nil
+        perAuthor[authorId, default: (name: astraAuthorName(message, strings: strings, nameDisplayOrder: nameDisplayOrder), count: 0)].count += 1
+        if astraMediaLabel(message, isRussian: isRussian) != nil {
             mediaCount += 1
         }
         characters += message.text.count
@@ -137,10 +140,10 @@ public func astraChatStatistics(messages: [Message], strings: PresentationString
     lines.append((isRussian ? "Символов: " : "Characters: ") + "\(characters)")
     lines.append("")
     lines.append(isRussian ? "По участникам:" : "By author:")
-    let authors = perAuthor.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key })
-    let percentages = astraPercentages(authors.map { $0.value })
+    let authors = perAuthor.values.sorted(by: { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name })
+    let percentages = astraPercentages(authors.map { $0.count })
     for (index, author) in authors.enumerated() {
-        lines.append("• \(author.key): \(author.value) (\(percentages[index])%)")
+        lines.append("• \(author.name): \(author.count) (\(percentages[index])%)")
     }
     if let busiest = perHour.enumerated().max(by: { $0.element < $1.element }), busiest.element > 0 {
         lines.append("")

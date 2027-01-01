@@ -175,6 +175,7 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
             }
         }
     }
+    AstraMessageStore.removeKeptFiles(mediaBox: postbox.mediaBox, ofDeleted: messageIds.compactMap { transaction.getMessage($0.messageId) })
     _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId))
     
     stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\.messageId))

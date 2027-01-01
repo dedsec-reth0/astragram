@@ -1233,6 +1233,8 @@ public final class ContactListNode: ASDisplayNode {
         isSearch: Bool = false,
         multipleSelection: Bool = false
     ) {
+        // AstraGram: no list of contacts names a hidden chat, whatever it is opened for.
+        let filters = filters + [.excludeHiddenChats]
         self.context = context
         self.listStyle = listStyle
         self.filters = filters
@@ -1993,6 +1995,8 @@ public final class ContactListNode: ASDisplayNode {
                                     return true
                                 }
                             }
+                            // The frequent contacts do not go through `filters`.
+                            let topPeers = topPeers.filter { !AstraHiddenChats.isHidden($0.peer.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) }
                             
                             var presences = view.0.presences
                             for peer in topPeers {

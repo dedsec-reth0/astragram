@@ -102,6 +102,13 @@ public enum AstraChatLock {
         return AstraInterfaceLanguage.isRussian
     }
 
+    private static let coverTag = 0x4153_434c
+
+    /// The cover `protect` has put over the view, while it is there.
+    static func cover(in view: UIView) -> UIView? {
+        return view.subviews.last(where: { $0.tag == AstraChatLock.coverTag })
+    }
+
     /// The one check every view of a locked chat goes through (opening it from any screen, a topic of it, a long-press
     /// preview): the view is covered at once, and opened in full only after Face ID. A preview stays covered (no Face ID
     /// sheet from a long press); a full view that is not unlocked is closed with `close`.
@@ -118,9 +125,13 @@ public enum AstraChatLock {
             cover = UIView()
             cover.backgroundColor = .systemBackground
         }
+        cover.tag = AstraChatLock.coverTag
         cover.frame = view.bounds
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(cover)
+        // VoiceOver must not read what is under the cover. `accessibilityViewIsModal` is not enough: a node's view lists
+        // all of its subviews.
+        view.accessibilityElements = [cover]
         if isPreview {
             return
         }
@@ -131,10 +142,11 @@ public enum AstraChatLock {
             }
             return
         }
-        AstraBiometrics.authenticate(reason: AstraChatLock.isRussian ? "Открыть защищённый чат" : "Open the locked chat", requireDeviceOwner: AstraHiddenChats.isHidden(peerId), completion: { success in
+        AstraBiometrics.authenticate(reason: AstraChatLock.isRussian ? "Открыть защищённый чат" : "Open the locked chat", requireDeviceOwner: AstraHiddenChats.isHidden(peerId), completion: { [weak view] success in
             if success {
                 AstraChatLock.markUnlocked(peerId)
                 cover.removeFromSuperview()
+                view?.accessibilityElements = nil
             } else {
                 close()
             }
@@ -525,7 +537,7 @@ public func astraSecurityReport(context: AccountContext, isRussian: Bool, comple
         }
 
         // The app and the device
-        add(AstraBiometrics.isAvailable, AstraBiometrics.isAvailable ? t("На устройстве задан код-пароль.", "The device has a passcode.") : t("На устройстве нет код-пароля: Face ID-защита AstraGram не работает.", "The device has no passcode: AstraGram's Face ID protection does not work."))
+        add(AstraBiometrics.isAvailable, AstraBiometrics.isAvailable ? t("На устройстве задан код-пароль.", "The device has a passcode.") : t("На устройстве нет код-пароля: защита AstraGram через \(AstraStrings.biometry) не работает.", "The device has no passcode: AstraGram's \(AstraStrings.biometry) protection does not work."))
         add(!AstraSecurityRuntime.deviceLooksJailbroken, AstraSecurityRuntime.deviceLooksJailbroken ? t("Найдены признаки джейлбрейка: другие программы могут читать данные приложения.", "Signs of a jailbreak: other software may read the app's data.") : t("Признаков джейлбрейка нет.", "No signs of a jailbreak."))
         add(settings.blockThirdPartyKeyboards, settings.blockThirdPartyKeyboards ? t("Сторонние клавиатуры запрещены.", "Third-party keyboards are blocked.") : t("Сторонние клавиатуры разрешены: клавиатура видит всё, что вы набираете.", "Third-party keyboards are allowed: a keyboard sees everything you type."))
         add(settings.hideInAppSwitcher, settings.hideInAppSwitcher ? t("Экран скрыт в переключателе приложений.", "The screen is hidden in the app switcher.") : t("Экран виден в переключателе приложений.", "The screen is visible in the app switcher."))
@@ -534,7 +546,7 @@ public func astraSecurityReport(context: AccountContext, isRussian: Bool, comple
         add(settings.stripLinkTrackers, settings.stripLinkTrackers ? t("Трекеры из ссылок убираются.", "Trackers are removed from links.") : t("Трекеры из ссылок не убираются.", "Trackers are not removed from links."))
         add(settings.clipboardExpire, settings.clipboardExpire ? t("Скопированное очищается через минуту.", "What is copied is cleared in a minute.") : t("Скопированное остаётся в буфере обмена.", "What is copied stays on the clipboard."))
         let lockedCount = settings.lockedChats.filter { !AstraHiddenChats.isConcealed($0) }.count
-        add(lockedCount != 0, lockedCount == 0 ? t("Нет чатов под Face ID.", "No chats are locked with Face ID.") : t("Чатов под Face ID: \(lockedCount).", "Chats locked with Face ID: \(lockedCount)."))
+        add(lockedCount != 0, lockedCount == 0 ? t("Нет чатов под \(AstraStrings.biometry).", "No chats are locked with \(AstraStrings.biometry).") : t("Чатов под \(AstraStrings.biometry): \(lockedCount).", "Chats locked with \(AstraStrings.biometry): \(lockedCount)."))
 
         var text = ""
         if !attention.isEmpty {

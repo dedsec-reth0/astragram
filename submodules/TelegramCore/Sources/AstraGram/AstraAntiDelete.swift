@@ -120,14 +120,18 @@ enum AstraAntiDelete {
             return
         }
         var snapshots: [AstraMessageSnapshot] = []
+        var saved: [Message] = []
         for id in ids {
             if let message = transaction.getMessage(id), AstraAntiDelete.shouldHandle(message, settings: settings), message.astraDeletedAt == nil {
                 snapshots.append(AstraMessageSnapshot(message: message))
+                saved.append(message)
             }
         }
         if !snapshots.isEmpty {
             AstraMessageStore.forMediaBoxBasePath(mediaBox.basePath).saveDeleted(snapshots, deletedAt: Int32(Date().timeIntervalSince1970))
         }
+        // Up to 1000 messages at once: what is already on the phone is kept, nothing is downloaded.
+        AstraDeletedMediaRescue.noteKept(saved, mediaBox: mediaBox, fetch: false)
     }
 
     /// Fetched messages about to be stored over the ones already here: an edit made while the app was away arrives this
@@ -185,5 +189,8 @@ enum AstraAntiDelete {
             return
         }
         AstraMessageStore.forMediaBoxBasePath(mediaBox.basePath).saveEdit(previous: AstraMessageSnapshot(message: previous), replacedAt: editDate)
+        if previousMediaIds != updatedMediaIds {
+            AstraDeletedMediaRescue.noteReplaced(previous, updatedMedia: updated.media, mediaBox: mediaBox)
+        }
     }
 }

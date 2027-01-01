@@ -76,7 +76,7 @@ private enum AstraStringListEntry: ItemListNodeEntry {
 }
 
 /// Edits a list of strings in the AstraGram settings (message templates, keyword alerts).
-public func astraStringListController(context: AccountContext, title: String, placeholder: String, footer: String, keyPath: WritableKeyPath<AstraGramSettingsValues, [String]>, validate: @escaping (String) -> Bool = { _ in true }) -> ViewController {
+public func astraStringListController(context: AccountContext, title: String, placeholder: String, footer: String, keyPath: WritableKeyPath<AstraGramSettingsValues, [String]>, validate: @escaping (String) -> Bool = { _ in true }, invalidText: String? = nil) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     let draft = ValuePromise<String>("", ignoreRepeated: true)
     let draftValue = Atomic<String>(value: "")
@@ -93,6 +93,9 @@ public func astraStringListController(context: AccountContext, title: String, pl
             }
             if !validate(text) {
                 AstraHaptics.warning()
+                if let invalidText {
+                    astraToast(context: context, invalidText)
+                }
                 return
             }
             AstraGramSettings.update { settings in
@@ -164,7 +167,7 @@ private enum AstraAIEntry: ItemListNodeEntry {
     case endpoint(String, String)
     case apiKey(String, String)
     case model(String, String)
-    case test(String)
+    case test(String, Bool)
     case footer(String)
 
     var section: ItemListSectionId {
@@ -208,8 +211,8 @@ private enum AstraAIEntry: ItemListNodeEntry {
             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: value, placeholder: "gpt-4o-mini", type: .regular(capitalization: false, autocorrection: false), spacing: 16.0, sectionId: self.section, textUpdated: { text in
                 arguments.update { $0.aiModel = text }
             }, action: {})
-        case let .test(title):
-            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+        case let .test(title, isEnabled):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: isEnabled ? .generic : .disabled, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.test()
             })
         case let .footer(text):
@@ -221,12 +224,20 @@ private enum AstraAIEntry: ItemListNodeEntry {
 /// AstraGram → AI: the API used by the AI actions in the message menu.
 public func astraAIController(context: AccountContext) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
+    let isTesting = ValuePromise<Bool>(false, ignoreRepeated: true)
+    let isTestingValue = Atomic<Bool>(value: false)
     let arguments = AstraAIArguments(update: { f in
         AstraGramSettings.update(f)
     }, test: {
+        if isTestingValue.swap(true) {
+            return
+        }
+        isTesting.set(true)
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let strings = AstraStrings(presentationData.strings)
         AstraAI.complete(system: "You are a test. Answer with one short sentence.", user: strings.isRussian ? "Скажи, что всё работает." : "Say that everything works.", completion: { result in
+            let _ = isTestingValue.swap(false)
+            isTesting.set(false)
             let text: String
             switch result {
             case let .success(answer):
@@ -240,15 +251,15 @@ public func astraAIController(context: AccountContext) -> ViewController {
 
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, AstraGramSettings.signal |> map { settings -> [String] in
         return [settings.aiEndpoint, settings.aiApiKey, settings.aiModel]
-    } |> distinctUntilChanged)
-    |> map { presentationData, values -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    } |> distinctUntilChanged, isTesting.get())
+    |> map { presentationData, values, isTesting -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
         let entries: [AstraAIEntry] = [
             .header(strings.aiHeader),
             .endpoint("URL", values[0]),
             .apiKey(strings.aiKey, values[1]),
             .model(strings.aiModel, values[2]),
-            .test(strings.aiTest),
+            .test(isTesting ? strings.aiTesting : strings.aiTest, !isTesting),
             .footer(strings.aiFooter)
         ]
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("AI"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
@@ -266,14 +277,12 @@ public func astraAIController(context: AccountContext) -> ViewController {
 // MARK: - Bookmarks
 
 private final class AstraBookmarksArguments {
-    let open: (AstraBookmark) -> Void
-    let remove: (AstraBookmark) -> Void
+    let select: (AstraBookmark) -> Void
     let move: () -> Void
     let clear: () -> Void
 
-    init(open: @escaping (AstraBookmark) -> Void, remove: @escaping (AstraBookmark) -> Void, move: @escaping () -> Void, clear: @escaping () -> Void) {
-        self.open = open
-        self.remove = remove
+    init(select: @escaping (AstraBookmark) -> Void, move: @escaping () -> Void, clear: @escaping () -> Void) {
+        self.select = select
         self.move = move
         self.clear = clear
     }
@@ -317,7 +326,7 @@ private enum AstraBookmarksEntry: ItemListNodeEntry {
         case let .bookmark(_, bookmark, dateText):
             let preview = bookmark.text.isEmpty ? (presentationData.strings.baseLanguageCode.astraUsesRussianTexts ? "Медиа" : "Media") : String(bookmark.text.prefix(80)).replacingOccurrences(of: "\n", with: " ")
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: preview, label: bookmark.chatTitle + " · " + dateText, labelStyle: .detailText, sectionId: self.section, style: .blocks, action: {
-                arguments.open(bookmark)
+                arguments.select(bookmark)
             })
         case let .empty(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
@@ -342,7 +351,7 @@ public func astraBookmarksController(context: AccountContext) -> ViewController 
     let isMoving = ValuePromise<Bool>(false, ignoreRepeated: true)
     let isMovingValue = Atomic<Bool>(value: false)
 
-    let arguments = AstraBookmarksArguments(open: { bookmark in
+    let open: (AstraBookmark) -> Void = { bookmark in
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: bookmark.engineMessageId.peerId))
         |> deliverOnMainQueue).start(next: { peer in
             guard let peer = peer, let navigationController = navigationControllerImpl?() else {
@@ -350,8 +359,27 @@ public func astraBookmarksController(context: AccountContext) -> ViewController 
             }
             context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: .message(id: .id(bookmark.engineMessageId), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false), keepStack: .always))
         })
-    }, remove: { bookmark in
-        AstraBookmarks.remove(id: bookmark.engineMessageId)
+    }
+
+    let arguments = AstraBookmarksArguments(select: { bookmark in
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let strings = AstraStrings(presentationData.strings)
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        actionSheet.setItemGroups([ActionSheetItemGroup(items: [
+            ActionSheetButtonItem(title: strings.openInChat, color: .accent, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                open(bookmark)
+            }),
+            ActionSheetButtonItem(title: strings.bookmarkRemove, color: .destructive, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                AstraBookmarks.remove(id: bookmark.engineMessageId)
+            })
+        ]), ActionSheetItemGroup(items: [
+            ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })
+        ])])
+        presentControllerImpl?(actionSheet)
     }, move: {
         if isMovingValue.swap(true) {
             return
@@ -424,7 +452,7 @@ public enum AstraBackup {
     static func exportObject(isForTransfer: Bool) -> [String: Any] {
         var object: [String: Any] = ["format": AstraBackup.format, "version": 1]
         // The user's own choices: a feature turned off remotely is not saved as turned off by the user.
-        if let settingsData = try? JSONEncoder().encode(AstraGramSettings.stored), let settings = try? JSONSerialization.jsonObject(with: settingsData) {
+        if let settingsData = try? JSONEncoder().encode(AstraGhostSchedule.settingsOutsideWindow(AstraGramSettings.stored)), let settings = try? JSONSerialization.jsonObject(with: settingsData) {
             // The AI key is a secret: it does not leave the device in a file that may be shared.
             if var settingsObject = settings as? [String: Any] {
                 settingsObject["aiApiKey"] = ""
@@ -456,6 +484,10 @@ public enum AstraBackup {
         return AstraBackup.importObject(object)
     }
 
+    static func isBackup(_ data: Data) -> Bool {
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]).map { AstraBackup.isBackup($0) } ?? false
+    }
+
     static func isBackup(_ object: [String: Any]) -> Bool {
         return object["format"] as? String == AstraBackup.format
     }
@@ -467,13 +499,21 @@ public enum AstraBackup {
         }
         // JSONSerialization raises an Objective-C exception (which `try?` does not catch) for a value that is not an
         // object or an array: the types are checked first.
-        if let settings = object["settings"] as? [String: Any], let settingsData = try? JSONSerialization.data(withJSONObject: settings) {
+        // Only Android's files have `iosLook`; its versions after 1.0.134 write `peerIds` and this app's numbers.
+        let fileSettings = (object["settings"] as? [String: Any]).map { settings in
+            return object["peerIds"] == nil && settings["iosLook"] != nil ? AstraGramSettingsValues.convertingAndroidPeerIds(settings) : settings
+        }
+        if let settings = fileSettings, let settingsData = try? JSONSerialization.data(withJSONObject: settings) {
             // A backup neither wipes the AI key (it carries none) nor takes protection off.
             // One step: the file's values are adjusted before anything sees them (an observer reacting to the file's
             // streak-bot address would send the account's token there before it was put back).
-            AstraGramSettings.replace(withJSON: settingsData, adjusting: { previous, settings in
+            let replaced = AstraGramSettings.replace(withJSON: settingsData, adjusting: { previous, settings in
                 settings.adjustForImport(replacing: previous)
             })
+            guard replaced else {
+                return false
+            }
+            AstraGhostSchedule.settingsReplaced()
         }
         // Bookmarks are merged: the ones added since the backup was made stay.
         if let bookmarks = object["bookmarks"] as? [Any], let bookmarksData = try? JSONSerialization.data(withJSONObject: bookmarks), let decoded = try? JSONDecoder().decode([AstraBookmark].self, from: bookmarksData) {

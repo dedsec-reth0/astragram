@@ -1000,6 +1000,8 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
                         }
                     }
                     
+                    // The members above are seen by the whole group; past them a hidden chat is not named.
+                    existingPeerIds.formUnion(AstraHiddenChats.all(accountPeerId: context.account.peerId.toInt64()).map { EnginePeer.Id($0) })
                     for peer in foundContacts.0 {
                         if excludeBots, case let .user(user) = peer, user.botInfo != nil {
                             continue
@@ -1257,6 +1259,8 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
                         }
                     }
                     
+                    // The members above are seen by the whole group; past them a hidden chat is not named.
+                    existingPeerIds.formUnion(AstraHiddenChats.all(accountPeerId: context.account.peerId.toInt64()).map { EnginePeer.Id($0) })
                     for foundPeer in foundRemotePeers.0 {
                         let peer = foundPeer.peer
 

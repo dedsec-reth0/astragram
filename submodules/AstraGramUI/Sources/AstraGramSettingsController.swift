@@ -12,6 +12,7 @@ import BuildConfig
 import UniformTypeIdentifiers
 import AppBundle
 import PasscodeCore
+import UserNotifications
 
 /// Sections of Telegram's own settings that the AstraGram screen links to.
 public enum AstraLinkedTelegramSettings {
@@ -372,7 +373,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
             0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 187, 188, 189,
             20, 21, 22, 23, 24, 27, 216, 25, 28, 26, 30, 31, 39, 32, 38, 33, 34, 35, 36, 218, 37, 3, 4, 5,
             40, 41, 42, 43, 44, 48, 49, 50, 51, 212, 52, 53, 54, 55, 201, 56, 57, 58, 59, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 206, 207, 169, 170, 171, 172, 203, 173, 174, 175, 176, 177, 178, 209, 210, 211, 215, 179, 180, 181, 182, 183, 45, 46, 47, 208,
-            60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 79, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 192, 193, 70, 71, 72,
+            60, 61, 62, 63, 64, 65, 73, 74, 75, 76, 77, 78, 79, 66, 67, 68, 205, 69, 190, 191, 100, 101, 102, 103, 104, 194, 220, 192, 193, 70, 71, 72,
             80, 81, 82, 85, 204, 86, 107, 108, 105, 106, 90, 91, 92,
             130, 139, 195, 217, 134, 133, 131, 132, 135, 136, 186, 137, 138, 140, 141,
             110, 184, 185, 111, 121, 112, 113, 114, 115, 202, 119, 120, 142, 213, 214, 122, 123, 124, 116, 117, 118, 199, 200
@@ -393,6 +394,16 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
             return title
         default:
             return nil
+        }
+    }
+
+    /// The title of a row that the settings search finds.
+    fileprivate var searchTitle: String? {
+        switch self {
+        case let .storageSize(title, _), let .clearHistory(title), let .editedMark(title, _, _), let .openAppearance(title), let .reset(title):
+            return title
+        default:
+            return self.astraRowTitle
         }
     }
 
@@ -542,7 +553,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .askChats, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .installation:
+            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .askChats, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .soundpad, .installation:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -586,6 +597,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case keywordAlerts
     case bookmarks
     case bulkSave
+    case soundpad
     case installation
     case transferSend
     case transferTake
@@ -643,8 +655,8 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     // Hidden until the server says there is something to buy.
     if offersPlus {
         entries.append(.rootRow(id: 1019, section: .rootExtras, icon: AstraGramSettingsIcons.plus, title: strings.plus, label: "", target: .plus))
-        entries.append(.rootRow(id: 1020, section: .rootExtras, icon: AstraGramSettingsIcons.askChats, title: strings.askChats, label: "", target: .askChats))
     }
+    entries.append(.rootRow(id: 1020, section: .rootExtras, icon: AstraGramSettingsIcons.askChats, title: strings.askChats, label: "", target: .askChats))
     entries.append(.rootRow(id: 1021, section: .rootExtras, icon: AstraGramSettingsIcons.streaks, title: strings.pageStreaks, label: "", target: .streaks))
     entries.append(.rootRow(id: 1022, section: .rootExtras, icon: AstraGramSettingsIcons.giftShop, title: strings.pageGiftShop, label: "", target: .giftShop))
     entries.append(.rootRow(id: 1023, section: .rootExtras, icon: AstraGramSettingsIcons.tools, title: strings.pageTools, label: "", target: .page(.tools)))
@@ -661,7 +673,7 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     return entries
 }
 
-private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool, notificationsDenied: Bool = false, isCheckingUpdates: Bool = false) -> [AstraGramSettingsEntry] {
     if page == .root {
         return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics, offersPlus: offersPlus)
     }
@@ -688,6 +700,12 @@ private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: Astr
         }
         return section.page == page
     }.map { entry -> AstraGramSettingsEntry in
+        if notificationsDenied, case let .footer(id, section, text) = entry, id == 69 {
+            return .footer(id: id, section: section, text: strings.notificationsDenied + "\n\n" + text)
+        }
+        if isCheckingUpdates, case let .button(id, section, _, label, kind) = entry, kind == .checkUpdates {
+            return .button(id: id, section: section, title: strings.checkingUpdates, label: label, kind: kind)
+        }
         // A feature turned off remotely stays off whatever the switch says: the row tells so and cannot be switched.
         guard case let .flag(id, section, title, _, _, keyPath) = entry, let key = astraRemotelySwitchableRows[id], AstraRemoteConfig.isOff(key) else {
             return entry
@@ -736,7 +754,8 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 18, section: .ghostExtra, title: strings.sendViaSchedule, value: settings.sendViaSchedule, enabled: settings.hideOnlineStatus, keyPath: \.sendViaSchedule))
     entries.append(.footer(id: 19, section: .ghostExtra, text: strings.sendViaScheduleFooter))
 
-    entries.append(.button(id: 187, section: .ghostPlus, title: strings.ghostExceptions, label: settings.ghostExceptions.isEmpty ? "" : "\(settings.ghostExceptions.count)", kind: .ghostExceptions))
+    let ghostExceptionCount = settings.ghostExceptions.filter { !AstraHiddenChats.isConcealed($0) }.count
+    entries.append(.button(id: 187, section: .ghostPlus, title: strings.ghostExceptions, label: ghostExceptionCount == 0 ? "" : "\(ghostExceptionCount)", kind: .ghostExceptions))
     entries.append(.button(id: 188, section: .ghostPlus, title: strings.ghostSchedule, label: settings.ghostScheduleEnabled ? "\(AstraGhostSchedule.format(minutes: settings.ghostScheduleStart))–\(AstraGhostSchedule.format(minutes: settings.ghostScheduleEnd))" : strings.valueOff, kind: .ghostSchedule))
     entries.append(.footer(id: 189, section: .ghostPlus, text: strings.ghostPlusFooter))
 
@@ -890,6 +909,7 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
         entries.append(.button(id: 104, section: .tools, title: strings.bookmarks, label: "", kind: .bookmarks))
     }
     entries.append(.button(id: 194, section: .tools, title: strings.bulkSave, label: "", kind: .bulkSave))
+    entries.append(.button(id: 220, section: .tools, title: strings.soundpad, label: "", kind: .soundpad))
     entries.append(.button(id: 192, section: .activity, title: strings.activityStats, label: "", kind: .activityStats))
     entries.append(.footer(id: 193, section: .activity, text: strings.activityStatsFooter))
     entries.append(.button(id: 107, section: .backup, title: strings.transferSend, label: "", kind: .transferSend))
@@ -953,18 +973,119 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     return entries
 }
 
-/// The "AstraGram" section of Settings.
-public func astraGramSettingsController(context: AccountContext, page: AstraGramSettingsPage = .root, makeLinked: @escaping (AstraLinkedTelegramSettings) -> ViewController) -> ViewController {
+/// Whether the user turned AstraGram's notifications off in the iPhone's settings; asked again on every return to the app.
+private func astraNotificationsDenied() -> Signal<Bool, NoError> {
+    return .single(false) |> then(Signal<Bool, NoError> { subscriber in
+        let check = {
+            UNUserNotificationCenter.current().getNotificationSettings(completionHandler: { settings in
+                subscriber.putNext(settings.authorizationStatus == .denied)
+            })
+        }
+        check()
+        let observer = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
+            check()
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    })
+}
+
+/// A row of the AstraGram settings in the search of Telegram's settings.
+public struct AstraGramSettingsSearchItem {
+    public let id: String
+    public let title: String
+    /// Its title in the other language.
+    public let alternateTitle: String
+    public let breadcrumbs: [String]
+    fileprivate let page: AstraGramSettingsPage
+    fileprivate let row: Int32?
+}
+
+/// The rows the settings have now: the second passcode's leaves with it.
+public func astraGramSettingsSearchItems(context: AccountContext) -> Signal<[AstraGramSettingsSearchItem], NoError> {
+    let passcodeChanges = Signal<Void, NoError> { subscriber in
+        subscriber.putNext(Void())
+        let observer = NotificationCenter.default.addObserver(forName: AstraHiddenChats.passcodeChangedNotification, object: nil, queue: .main, using: { _ in
+            subscriber.putNext(Void())
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    return passcodeChanges
+    |> deliverOnMainQueue
+    |> map { _ -> [AstraGramSettingsSearchItem] in
+        let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+        let otherStrings = AstraStrings(isRussian: !strings.isRussian)
+        let settings = AstraGramSettings.current
+        let offersPlus = AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId)
+        var result = [AstraGramSettingsSearchItem(id: "astragram", title: strings.title, alternateTitle: strings.title, breadcrumbs: [], page: .root, row: nil)]
+        let pages: [(AstraGramSettingsPage, String)] = [
+            (.root, ""),
+            (.ghost, strings.pageGhost),
+            (.history, strings.pageHistory),
+            (.privacy, strings.pagePrivacy),
+            (.security, strings.pageSecurity),
+            (.appearance, strings.pageAppearance),
+            (.chats, strings.pageChats),
+            (.notifications, strings.pageNotifications),
+            (.tools, strings.pageTools),
+            (.about, strings.pageAbout)
+        ]
+        for (page, pageTitle) in pages {
+            var otherTitles: [Int32: String] = [:]
+            for entry in astraGramSettingsEntries(page: page, strings: otherStrings, settings: settings, statistics: nil, offersPlus: offersPlus) {
+                otherTitles[entry.stableId] = entry.searchTitle
+            }
+            for entry in astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: nil, offersPlus: offersPlus) {
+                guard let title = entry.searchTitle else {
+                    continue
+                }
+                var target: (page: AstraGramSettingsPage, row: Int32?) = (page, entry.stableId)
+                if case let .rootRow(_, _, _, _, _, .page(opened)) = entry {
+                    target = (opened, nil)
+                }
+                result.append(AstraGramSettingsSearchItem(id: "astragram/\(entry.stableId)", title: title, alternateTitle: otherTitles[entry.stableId] ?? "", breadcrumbs: page == .root ? [strings.title] : [strings.title, pageTitle], page: target.page, row: target.row))
+            }
+        }
+        return result
+    }
+}
+
+/// Opens the page the row is on, after Face ID when the AstraGram settings ask for it.
+public func astraOpenSettingsSearchItem(context: AccountContext, item: AstraGramSettingsSearchItem, makeLinked: @escaping (AstraLinkedTelegramSettings) -> ViewController, push: @escaping (ViewController) -> Void) {
+    let open = {
+        push(astraGramSettingsController(context: context, page: item.page, focusedRow: item.row, makeLinked: makeLinked))
+    }
+    guard AstraGramSettings.current.biometricForAstraGram && !AstraChatLock.settingsUnlocked else {
+        open()
+        return
+    }
+    AstraBiometrics.authenticate(reason: AstraInterfaceLanguage.isRussian ? "Открыть настройки AstraGram" : "Open AstraGram settings", completion: { success in
+        if success {
+            AstraChatLock.settingsUnlocked = true
+            open()
+        }
+    })
+}
+
+/// The "AstraGram" section of Settings. `focusedRow`: the row (its stable id) to scroll to and highlight.
+public func astraGramSettingsController(context: AccountContext, page: AstraGramSettingsPage = .root, focusedRow: Int32? = nil, makeLinked: @escaping (AstraLinkedTelegramSettings) -> ViewController) -> ViewController {
     var pushControllerImpl: ((ViewController) -> Void)?
     var navigationControllerImpl: (() -> NavigationController?)?
     var presentControllerImpl: ((ViewController) -> Void)?
     var presentNativeControllerImpl: ((UIViewController) -> Void)?
     var topNativeControllerImpl: (() -> UIViewController?)?
+    var focusedIndex: Int?
+    var didFocus = false
 
     let store = AstraMessageStore.forAccount(context.account)
 
     // The hidden messages are not part of the settings; the row's counter follows "Show Hidden Messages".
     let hiddenMessageCount = ValuePromise<Int>(AstraHiddenMessages.count, ignoreRepeated: true)
+    let isCheckingUpdates = ValuePromise<Bool>(false, ignoreRepeated: true)
+    let isCheckingUpdatesValue = Atomic<Bool>(value: false)
 
     // Turned on, Local Premium ends as a purchase of Telegram's does: its screen, subscribed, and confetti. An account
     // with real Premium sees nothing, because nothing changes for it.
@@ -1063,8 +1184,12 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             presentNativeControllerImpl?(AstraApiCredentialsController(baseAppBundleId: Bundle.main.bundleIdentifier ?? "", isInitialSetup: false, completion: {}))
         },
         checkUpdates: {
-            if let controller = topNativeControllerImpl?() {
-                AstraUpdateChecker.checkNow(from: controller)
+            if let controller = topNativeControllerImpl?(), !isCheckingUpdatesValue.swap(true) {
+                isCheckingUpdates.set(true)
+                AstraUpdateChecker.checkNow(from: controller, completion: {
+                    let _ = isCheckingUpdatesValue.swap(false)
+                    isCheckingUpdates.set(false)
+                })
             }
         },
         openTool: { kind in
@@ -1074,7 +1199,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             case .ai:
                 pushControllerImpl?(astraAIController(context: context))
             case .templates:
-                pushControllerImpl?(astraStringListController(context: context, title: strings.templates, placeholder: strings.templatePlaceholder, footer: strings.templatesFooter, keyPath: \.messageTemplates, validate: { $0.contains("=") }))
+                pushControllerImpl?(astraStringListController(context: context, title: strings.templates, placeholder: strings.templatePlaceholder, footer: strings.templatesFooter, keyPath: \.messageTemplates, validate: { $0.contains("=") }, invalidText: strings.templateInvalid))
             case .keywordAlerts:
                 pushControllerImpl?(astraStringListController(context: context, title: strings.keywordAlerts, placeholder: strings.keywordPlaceholder, footer: strings.keywordAlertsFooter, keyPath: \.keywordAlerts))
             case .bookmarks:
@@ -1091,6 +1216,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                         message: AstraRemoteConfig.text("bulkSave.off.text", russian: russian, fallback: russian ? "Сохранение медиа ненадолго выключено, пока мы исправляем ошибку. Включится само, обновлять AstraGram не нужно." : "Saving media is turned off for a while as we fix a bug. It comes back on its own, no update needed."),
                         preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    alert.astraFollowTheme(context)
                     presentNativeControllerImpl?(alert)
                     break
                 }
@@ -1128,6 +1254,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     AstraHaptics.toggle()
                     AstraGramSettings.update { $0.chatListTitle = String(text.prefix(32)) }
                 }))
+                alert.astraFollowTheme(context)
                 presentNativeControllerImpl?(alert)
             case .ghostExceptions, .onlineAlerts:
                 let isAlerts = kind == .onlineAlerts
@@ -1253,6 +1380,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                             setLimit(min(gigabytes, 1000))
                         }
                     }))
+                    alert.astraFollowTheme(context)
                     presentNativeControllerImpl?(alert)
                 }))
                 let noLimitTitle = strings.keptMediaNoLimit
@@ -1281,6 +1409,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                     })
                 ])])
                 presentControllerImpl?(actionSheet)
+            case .soundpad:
+                presentNativeControllerImpl?(AstraSoundpadController(strings: presentationData.strings, isMuted: .single(false), ended: .never(), previewAudioSession: context.sharedContext.mediaManager.audioSession).wrapped())
             case .screenEffects:
                 presentNativeControllerImpl?(AstraEffectsPickerController(isRussian: strings.isRussian))
             case .keyboards:
@@ -1331,6 +1461,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                         AstraHaptics.toggle()
                         AstraGramSettings.update { $0.deletedMark = String(text.prefix(24)) }
                     }))
+                    alert.astraFollowTheme(context)
                     presentNativeControllerImpl?(alert)
                 }))
                 items.append(ActionSheetButtonItem(title: current.isEmpty ? "✓ " + strings.deletedMarkNone : strings.deletedMarkNone, color: .accent, action: { [weak actionSheet] in
@@ -1500,11 +1631,17 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             case .backupImport:
                 let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.json, UTType.item], asCopy: true)
                 let delegate = AstraBackupPickerDelegate(completion: { url in
-                    guard let url = url, let data = try? Data(contentsOf: url) else {
+                    guard let url = url else {
                         return
                     }
-                    let text = AstraBackup.importData(data) ? strings.backupDone : strings.backupInvalid
-                    presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
+                    guard let data = try? Data(contentsOf: url), AstraBackup.isBackup(data) else {
+                        AstraHaptics.warning()
+                        astraToast(context: context, strings.backupInvalid)
+                        return
+                    }
+                    astraConfirm(context: context, title: strings.backupImport, text: strings.backupImportConfirm, action: strings.backupImportAction, confirmed: {
+                        astraToast(context: context, AstraBackup.importData(data) ? strings.backupDone : strings.backupInvalid)
+                    })
                 })
                 AstraBackupPickerDelegate.current = delegate
                 picker.delegate = delegate
@@ -1529,6 +1666,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
 
     let statistics: Signal<AstraMessageStoreStatistics?, NoError> = .single(nil) |> then(store.statistics(exceptPeerIds: astraConcealedPeerIds()) |> map(Optional.init))
 
+    let notificationsDenied: Signal<Bool, NoError> = page == .notifications ? astraNotificationsDenied() : .single(false)
+
     // The plugin list is part of the state, so the Plugins row's counter follows installs and switches made on the
     // Plugins screen.
     let signal = combineLatest(queue: .mainQueue(),
@@ -1537,9 +1676,10 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
         statistics,
         AstraPluginManager.shared.plugins,
         combineLatest(AstraHiddenChats.changes, AstraHiddenChats.listedChanges, AstraBookmarks.signal, .single(Void()) |> then(PasscodeCredentialStore.shared.changes), Signal<Void, NoError>.single(Void()) |> then(AstraOwnProfile.changes)),
-        hiddenMessageCount.get()
+        hiddenMessageCount.get(),
+        combineLatest(notificationsDenied, isCheckingUpdates.get())
     )
-    |> map { presentationData, settings, statistics, _, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, settings, statistics, _, _, _, status -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
         let title: String
         switch page {
@@ -1565,11 +1705,30 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             title = strings.pageAbout
         }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId)), style: .blocks, animateChanges: true)
+        let entries = astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId), notificationsDenied: status.0, isCheckingUpdates: status.1)
+        var initialScrollToItem: ListViewScrollToItem?
+        if let focusedRow, !didFocus, let index = entries.firstIndex(where: { $0.stableId == focusedRow }) {
+            focusedIndex = index
+            initialScrollToItem = ListViewScrollToItem(index: index, position: .center(.top), animated: false, curve: .Default(duration: 0.0), directionHint: .Down)
+        }
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, initialScrollToItem: initialScrollToItem, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
+    if focusedRow != nil {
+        controller.afterTransactionCompleted = { [weak controller] in
+            guard !didFocus, let focusedIndex else {
+                return
+            }
+            controller?.forEachItemNode { itemNode in
+                if itemNode.index == focusedIndex, let itemNode = itemNode as? ItemListItemNode {
+                    didFocus = true
+                    itemNode.displayHighlight()
+                }
+            }
+        }
+    }
     pushControllerImpl = { [weak controller] c in
         (controller?.navigationController as? NavigationController)?.pushViewController(c)
     }

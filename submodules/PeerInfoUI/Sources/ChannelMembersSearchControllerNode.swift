@@ -428,7 +428,7 @@ class ChannelMembersSearchControllerNode: ASDisplayNode {
                         return false
                     }
                 }) {
-                    for peer in contactsView.peers {
+                    for peer in contactsView.peers where !AstraHiddenChats.isHidden(peer.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) {
                         entries.append(ChannelMembersSearchEntry.contact(index, peer, contactsView.presences[peer.id]?._asPresence()))
                         index += 1
                     }
@@ -605,7 +605,7 @@ class ChannelMembersSearchControllerNode: ASDisplayNode {
                         return false
                     }
                 }) {
-                    for peer in contactsView.peers {
+                    for peer in contactsView.peers where !AstraHiddenChats.isHidden(peer.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) {
                         entries.append(ChannelMembersSearchEntry.contact(index, peer, contactsView.presences[peer.id]?._asPresence()))
                         index += 1
                     }

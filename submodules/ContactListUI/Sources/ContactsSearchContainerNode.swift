@@ -283,6 +283,8 @@ public final class ContactsSearchContainerNode: SearchDisplayControllerContentNo
         openDisabledPeer: @escaping (EnginePeer, ChatListDisabledPeerReason) -> Void,
         contextAction: ((EnginePeer, ASDisplayNode, ContextGesture?, CGPoint?) -> Void)?
     ) {
+        // AstraGram: no search of contacts names a hidden chat, whatever it is opened for.
+        let filters = filters + [.excludeHiddenChats]
         self.context = context
         self.glass = glass
         self.externalSearchBar = externalSearchBar
