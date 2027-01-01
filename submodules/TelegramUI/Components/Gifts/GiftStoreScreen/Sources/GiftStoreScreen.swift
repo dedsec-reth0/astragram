@@ -138,6 +138,11 @@ public final class GiftStoreContentComponent: Component {
         /// The market's collections with something on sale, most lots first.
         fileprivate private(set) var collections: [StarGift.Gift] = []
         private var searchField: GiftMarketSearchField?
+        /// What the server counted for each choice of collections with nothing else set. The collections' own numbers
+        /// leave a part of the lots out.
+        fileprivate private(set) var marketTotals: [Set<Int64>: Int32] = [:]
+        /// The room the screen's Stars switch takes at the bottom: "Clear Filters" stands above it.
+        fileprivate var bottomPanelHeight: CGFloat = 0.0
         
         private var starGiftsDisposable: Disposable?
         fileprivate var starGiftsContext: ResaleGiftsContext?
@@ -170,6 +175,21 @@ public final class GiftStoreContentComponent: Component {
             } else {
                 return nil
             }
+        }
+        
+        /// With few gifts or none "Clear Filters" stands below the content's own bounds and would get no touches.
+        override public func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            if let view = self.clearFilters.view, view.superview === self, view.frame.contains(point) {
+                return true
+            }
+            return super.point(inside: point, with: event)
+        }
+        
+        private var hasFilters: Bool {
+            guard let state = self.starGiftsState else {
+                return false
+            }
+            return !state.filterAttributes.isEmpty || !state.collectionIds.isEmpty || !state.query.isEmpty
         }
         
         private var effectiveIsLoading: Bool {
@@ -456,20 +476,14 @@ public final class GiftStoreContentComponent: Component {
                 containerSize: CGSize(width: availableWidth - 44.0 * 2.0, height: 100.0)
             )
             
-            var showClearFilters = false
-            if let filterAttributes = self.starGiftsState?.filterAttributes, !filterAttributes.isEmpty {
-                showClearFilters = true
-            }
-            if let state = self.starGiftsState, !state.collectionIds.isEmpty || !state.query.isEmpty {
-                showClearFilters = true
-            }
+            let showClearFilters = self.hasFilters
             
             let bottomInset: CGFloat = component.safeInsets.bottom
             
             var emptyResultsActionFrame = CGRect(
                 origin: CGPoint(
                     x: floorToScreenPixels((availableWidth - emptyResultsActionSize.width) / 2.0),
-                    y: max(self.contentHeight - 70.0, availableHeight - bottomInset - emptyResultsActionSize.height - 16.0)
+                    y: max(self.contentHeight - 70.0, availableHeight - bottomInset - emptyResultsActionSize.height - 16.0) - self.bottomPanelHeight
                 ),
                 size: emptyResultsActionSize
             )
@@ -1139,6 +1153,9 @@ public final class GiftStoreContentComponent: Component {
                     let previousDataState = self.starGiftsState?.dataState
                     let previousItems = self.starGiftsState?.gifts
                     self.starGiftsState = state
+                    if component.resaleGiftsContext.isMarket, state.query.isEmpty, state.filterAttributes.isEmpty, state.currencyFilter.isEmpty || state.currencyFilter.isSuperset(of: [.stars, .ton]), case .ready = state.dataState, let count = state.count, count > 0 {
+                        self.marketTotals[Set(state.collectionIds)] = count
+                    }
                     
                     // Loading the next page keeps the list on screen, so no shimmer. A currency filter change goes
                     // straight to `.loading` too, from a state that still has an offset, but with the list emptied.
@@ -1396,6 +1413,9 @@ public final class GiftStoreContentComponent: Component {
             
             contentHeight += bottomContentInset
             contentHeight += component.safeInsets.bottom
+            if self.hasFilters {
+                contentHeight += self.bottomPanelHeight
+            }
             
             self.contentHeight = contentHeight
                         
@@ -1783,7 +1803,7 @@ final class GiftStoreScreenComponent: Component {
             var subtitleText = effectiveCount == 0 ? environment.strings.Gift_Store_ForResaleNoResults : environment.strings.Gift_Store_ForResale(effectiveCount)
             if isMarket, let contentView = self.content.view as? GiftStoreContentComponent.View, let state = contentView.starGiftsState {
                 // "12 of 3,400 on sale": what was found, of everything on sale in the collections searched.
-                let listed = contentView.collections.reduce(into: Int64(0), { result, gift in
+                let listed = contentView.marketTotals[Set(state.collectionIds)].flatMap(Int64.init) ?? contentView.collections.reduce(into: Int64(0), { result, gift in
                     if state.collectionIds.isEmpty || state.collectionIds.contains(gift.id) {
                         result += gift.availability?.resale ?? 0
                     }
@@ -1832,6 +1852,7 @@ final class GiftStoreScreenComponent: Component {
                 )
                 self.starsFilterLayout = (starsFilterSize, availableSize, environment.safeInsets.bottom)
                 self.updateStarsFilterFrame(transition: transition)
+                (self.content.view as? GiftStoreContentComponent.View)?.bottomPanelHeight = starsFilterSize.height + 16.0
             }
             
             let previousBounds = self.scrollView.bounds

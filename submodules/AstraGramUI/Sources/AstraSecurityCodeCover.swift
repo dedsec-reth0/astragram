@@ -177,7 +177,8 @@ private final class AstraSecurityCodeCoverView: UIView {
         self.addSubview(scrollView)
         scrollView.addSubview(stack)
         let width = stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -64.0)
-        width.priority = .defaultHigh
+        // Above the texts' own compression resistance, or a long text pushes the margins off the screen.
+        width.priority = UILayoutPriority(999.0)
         let centered = stack.centerYAnchor.constraint(equalTo: scrollView.frameLayoutGuide.centerYAnchor)
         centered.priority = .defaultLow
         NSLayoutConstraint.activate([
