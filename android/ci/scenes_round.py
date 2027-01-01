@@ -63,7 +63,11 @@ def choose():
     press('Маска на лицо')
     d.shot('round_bar')
     for name in MASKS[1:]:
-        press(name)
+        try:
+            press(name, 0.5)
+        except AssertionError:  # the bar closes by itself, and the emulator is slow
+            press('Маска на лицо', 0.5)
+            press(name, 0.5)
         d.shot('round_' + str(MASKS.index(name)))
     time.sleep(5)
     d.shot('round_bar_gone')

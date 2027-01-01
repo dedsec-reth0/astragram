@@ -9191,7 +9191,7 @@ index fa1b7bb1..35884945 100644
          for (int a = 0, N = contacts.size(); a < N; a++) {
              TLObject object = contacts.get(a);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java
-index edd17253..8cae4fa2 100644
+index edd17253..8d955b67 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java
 @@ -56,6 +56,7 @@ import androidx.annotation.NonNull;
@@ -9226,7 +9226,7 @@ index edd17253..8cae4fa2 100644
              }
          });
          addView(shapeIsland, LayoutHelper.createFrame(VideoMessageShapeIsland.OPEN_DP + 6, ISLAND + 6, Gravity.LEFT | Gravity.TOP));
-+        addView(maskBar, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, MASK_BAR, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
++        addView(maskBar, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, MASK_BAR, Gravity.LEFT | Gravity.TOP, 10, 0, 0, 0));
  
          flipGlyph = new VideoMessageGlyph(VideoMessageGlyph.FLIP);
          flipGlyph.setFrameDriven(true);

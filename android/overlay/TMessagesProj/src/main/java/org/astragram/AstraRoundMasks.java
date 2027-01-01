@@ -88,7 +88,7 @@ public final class AstraRoundMasks {
     }
 
     public static final class Bar extends LinearLayout {
-        private static final long OPEN_MS = 5000;
+        private static final long OPEN_MS = 7000;
         private final TextView[] items;
         private final Utilities.Callback<Integer> chosen;
         private final Runnable close = () -> setOpen(false);
@@ -104,6 +104,8 @@ public final class AstraRoundMasks {
             back.setColor(0xE6202124);
             back.setCornerRadius(dp(20));
             setBackground(back);
+            // the play-once button stands on the right at the same height
+            final boolean narrow = Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) < dp(385);
             final String[] names = names();
             items = new TextView[names.length];
             for (int i = 0; i < names.length; i++) {
@@ -113,8 +115,8 @@ public final class AstraRoundMasks {
                 item.setSingleLine();
                 item.setGravity(Gravity.CENTER);
                 item.setTypeface(AndroidUtilities.bold());
-                item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-                item.setPadding(dp(10), 0, dp(10), 0);
+                item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, narrow ? 12 : 13);
+                item.setPadding(dp(narrow ? 7 : 9), 0, dp(narrow ? 7 : 9), 0);
                 item.setOnClickListener(v -> {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     setSelected(mask);
