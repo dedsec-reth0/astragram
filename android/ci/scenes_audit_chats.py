@@ -45,6 +45,7 @@ def hidden_pickers():
 
 def ghost_schedule_backup():
     """The switches the schedule turned on are off again once it is turned off."""
+    do('json:hideTyping=false')  # there are no settings before the first change
     before = {k: settings().get(k) for k in ('hideTyping', 'hideOnlineStatus')}
     do('json:ghostScheduleStart=0', 'json:ghostScheduleEnd=1439', 'json:ghostScheduleEnabled=true')
     d.fresh()

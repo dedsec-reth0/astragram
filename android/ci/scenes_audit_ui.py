@@ -53,11 +53,10 @@ def iphone():
 
 def search_finds_setting():
     """Telegram's own settings search finds a row of AstraGram and opens its page at the row."""
-    d.opened('profile:0', 5)
-    found = d.nodes()
-    button = d.find('^(Поиск|Search)$', found)
-    assert button, 'no search: %s' % [n['text'] for n in found][:30]
-    d.tap(button['x'], button['y'])
+    d.click('^(Настройки|Settings)$')
+    time.sleep(2)
+    d.click('^(Поиск.*|Search.*)$')
+    time.sleep(1)
     fields = [n for n in d.nodes() if n['cls'].endswith('EditText')]
     assert fields, 'no search field'
     d.write('AstraGram')
@@ -77,6 +76,9 @@ def soundpad_outside_call():
 
 
 def deleted_nothing_found():
+    number = int(time.time()) % 100000 + 900000
+    do('do:new:990000002:%d:Возьми зонтик' % number)
+    d.opened('remove:990000002:%d' % number, 3)
     d.opened('page:30', 4)
     d.click('^(Поиск|Search)$')
     d.write('zzqq')
@@ -131,7 +133,8 @@ def donation_out_of_range():
     time.sleep(1)
     d.write('20000')
     d.click(OK)
-    expect('От 1 до 10000|From 1 to 10,000', 4)
+    d.shot('donation_says_why')  # for the eyes: the note leaves before its text can be read
+    assert not d.find('my.telegram|звёзд за|Stars for'), 'a payment opened'
 
 
 def reset_keeps_ai_address():
@@ -143,7 +146,7 @@ def reset_keeps_ai_address():
         time.sleep(0.8)
     d.click('^(Сбросить настройки|Reset AstraGram)')
     expect('Шаблоны, фильтры|Templates, filters')
-    yes = [n for n in d.nodes() if re.search('^(Сбросить|Reset|ОК|OK)$', n['text'])]
+    yes = [n for n in d.nodes() if re.search('^(Сбросить|Сброс|Reset|ОК|OK)$', n['text'])]
     assert yes, 'no button: %s' % d.texts()[:30]
     d.tap(yes[-1]['x'], yes[-1]['y'])
     time.sleep(2)

@@ -253,6 +253,7 @@ def wrong_codes():
 
     def answer(code):
         d.tap(row['x'], row['y'])
+        time.sleep(1)  # a code typed before the field is there would not count as a try
         d.write(code)
         d.shell('input keyevent 66')
 
@@ -260,6 +261,7 @@ def wrong_codes():
     time.sleep(0.6)
     d.shot('wrong_code')
     answer('9999')
+    time.sleep(1)
     # The wait is five seconds long, so the third wrong one and the right one go in one command.
     one = 'input tap %d %d; sleep 0.8; input text %s; input keyevent 66'
     took = d.shell('A=$(date +%s%N); ' + one % (row['x'], row['y'], '9999') + '; B=$(date +%s%N); sleep 0.6; ' + one % (row['x'], row['y'], PIN) + '; C=$(date +%s%N); echo $(( (C - B) / 1000000 ))')

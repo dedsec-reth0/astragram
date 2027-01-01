@@ -15653,7 +15653,7 @@ index c1c038f..5c77e96 100644
          });
          builder.show();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index 6c90195..62c27ef 100644
+index 6c90195..257fd27 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 @@ -180,7 +180,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
@@ -15692,7 +15692,15 @@ index 6c90195..62c27ef 100644
                  super.dispatchDraw(canvas);
                  glassEngine.invalidate();
                  if (!hasMainTabs) {
-@@ -331,6 +344,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -306,6 +319,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+             }
+         });
+         searchItem.setSearchFieldHint(getString(R.string.Search));
++        searchItem.setContentDescription(getString(R.string.SearchInSettings));
+ 
+         otherItem = menu.addItem(1, R.drawable.ic_ab_other);
+         otherItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
+@@ -331,6 +345,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                  updateActionBarVisible();
                  updateAvatarHide();
@@ -15702,7 +15710,7 @@ index 6c90195..62c27ef 100644
                  if (listView.scrollingByUser) {
                      AndroidUtilities.hideKeyboard(fragmentView);
                  }
-@@ -398,7 +414,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -398,7 +415,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
  
          avatarDrawable = new AvatarDrawable();
          avatarView = new BackupImageView(context);
@@ -15711,7 +15719,7 @@ index 6c90195..62c27ef 100644
          avatarContainer.addView(avatarView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
  
          avatarProgressView = new RadialProgressView(context) {
-@@ -440,13 +456,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -440,13 +457,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          cameraButton.setPivotY(0);
          contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(34, 34, Gravity.LEFT | Gravity.TOP));
  
@@ -15729,7 +15737,7 @@ index 6c90195..62c27ef 100644
  
          subtitleView = new TextView(context);
          subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-@@ -455,6 +470,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -455,6 +471,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          subtitleView.setEllipsize(TextUtils.TruncateAt.END);
          topView.addView(subtitleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 168 - 12, 0, 0));
  
@@ -15738,7 +15746,7 @@ index 6c90195..62c27ef 100644
          versionView = new TextView(context);
          versionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
          ThemeBind.textColor(versionView, Theme.key_windowBackgroundWhiteGrayText4, getResourceProvider());
-@@ -494,6 +511,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -494,6 +512,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      @Override
      public void onFragmentDestroy() {
          super.onFragmentDestroy();
@@ -15746,7 +15754,7 @@ index 6c90195..62c27ef 100644
          if (observersGroup != null) {
              observersGroup.removeAllObservers();
              observersGroup = null;
-@@ -526,14 +544,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -526,14 +545,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
  
          avatarDrawable.setInfo(user);
          avatarView.setForUserOrChat(user, avatarDrawable);
@@ -15772,7 +15780,7 @@ index 6c90195..62c27ef 100644
          }
          subtitleView.setText(sb);
  
-@@ -608,6 +632,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -608,6 +633,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      @Override
      public void onResume() {
          super.onResume();
@@ -15783,7 +15791,7 @@ index 6c90195..62c27ef 100644
          if (listView.adapter != null) {
              listView.adapter.update(false);
          }
-@@ -713,6 +741,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -713,6 +742,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      }
  
      private ArrayList<Integer> accountNumbers = new ArrayList<>();
@@ -15794,7 +15802,7 @@ index 6c90195..62c27ef 100644
      private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
          if (searchItem.isSearchFieldVisible2()) {
              items.add(UItem.asSpace(ActionBar.getCurrentActionBarHeight()));
-@@ -720,7 +752,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -720,7 +753,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              return;
          }
  
@@ -15803,7 +15811,7 @@ index 6c90195..62c27ef 100644
  
          accountNumbers.clear();
          for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-@@ -753,7 +785,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -753,7 +786,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              items.add(UItem.asShadow(null));
          } else if (suggestions.contains("VALIDATE_PHONE_NUMBER") && getUserConfig().getCurrentUser() != null) {
              items.add(SuggestionCell.Factory.of(
@@ -15812,7 +15820,7 @@ index 6c90195..62c27ef 100644
                  replaceSingleTag(getString(R.string.CheckPhoneNumberInfo), () -> {
                      Browser.openUrl(getContext(), getString(R.string.CheckPhoneNumberLearnMoreUrl));
                  }),
-@@ -794,6 +826,38 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -794,6 +827,38 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              items.add(UItem.asShadow(null));
          }
  
@@ -15851,7 +15859,7 @@ index 6c90195..62c27ef 100644
          items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));
          items.add(SettingCell.Factory.of(2, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_chat, getString(R.string.SettingsChat), getString(R.string.SettingsChatInfo)));
          items.add(SettingCell.Factory.of(3, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), getString(R.string.SettingsPrivacySecurityInfo)));
-@@ -804,6 +868,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -804,6 +869,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          items.add(SettingCell.Factory.of(9, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.settings_power, getString(R.string.SettingsPowerSaving), getString(R.string.SettingsPowerSavingInfo)));
          items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));
  
@@ -15860,7 +15868,7 @@ index 6c90195..62c27ef 100644
          items.add(UItem.asShadow(null));
          if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
              final GramWallet wallet = GramWallet.getInstance(currentAccount);
-@@ -814,14 +880,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -814,14 +881,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          if (!getMessagesController().premiumFeaturesBlocked()) {
              items.add(SettingCell.Factory.of(11, 0xFFB659FF, 0xFF617CFF, R.drawable.settings_premium, getString(R.string.TelegramPremium)));
          }
@@ -15881,7 +15889,7 @@ index 6c90195..62c27ef 100644
              items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, StarsIntroActivity.formatStarsAmount(tonBalance, 0.85f, ' ')));
          }
  
-@@ -868,6 +938,33 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -868,6 +939,33 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      }
  
      private void onClick(UItem item, View view, int position, float x, float y) {
@@ -15915,7 +15923,7 @@ index 6c90195..62c27ef 100644
          if (item.object instanceof TLRPC.TL_attachMenuBot) {
              TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
              if (attachMenuBot.inactive || attachMenuBot.side_menu_disclaimer_needed) {
-@@ -939,10 +1036,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -939,10 +1037,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                  presentSettingFragment(new PremiumPreviewFragment("settings"));
                  break;
              case 12:
@@ -15928,7 +15936,7 @@ index 6c90195..62c27ef 100644
                  break;
              case 25:
                  presentSettingFragment(new WalletActivity());
-@@ -1082,7 +1179,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1082,7 +1180,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
  
              avatarDrawable = new AvatarDrawable();
              avatarView = new BackupImageView(context);
@@ -15937,7 +15945,7 @@ index 6c90195..62c27ef 100644
  
              textView = new SimpleTextView(context);
              textView.setTextSize(15);
-@@ -1257,6 +1354,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1257,6 +1355,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      public static class SettingCell extends LinearLayout implements Theme.Colorable {
  
          private final Theme.ResourcesProvider resourcesProvider;
@@ -15945,7 +15953,7 @@ index 6c90195..62c27ef 100644
          private final Background iconBackground;
          private final FrameLayout iconLayout;
          private final ImageView iconView;
-@@ -1289,7 +1387,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1289,7 +1388,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              textLayout.setOrientation(VERTICAL);
  
              titleView = new TextView(context);
@@ -15954,7 +15962,7 @@ index 6c90195..62c27ef 100644
              textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0));
  
              subtitleView = new TextView(context);
-@@ -1297,7 +1395,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1297,7 +1396,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
  
              valueView = new TextView(context);
@@ -15963,7 +15971,7 @@ index 6c90195..62c27ef 100644
              if (LocaleController.isRTL) {
                  addView(valueView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
                  addView(textLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, 20, 0, mini ? 12 : 18, 0));
-@@ -1314,7 +1412,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1314,7 +1413,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          public void updateColors() {
              titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
              subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
@@ -15975,7 +15983,7 @@ index 6c90195..62c27ef 100644
              iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
          }
          @Override
-@@ -1324,6 +1425,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1324,6 +1426,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              colors.add(Theme.key_windowBackgroundWhiteBlueText);
          }
  
@@ -15990,7 +15998,7 @@ index 6c90195..62c27ef 100644
          private boolean twoLines;
  
          public void set(
-@@ -1355,7 +1464,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1355,7 +1465,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
              super.onMeasure(
                  MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
@@ -15999,7 +16007,7 @@ index 6c90195..62c27ef 100644
              );
          }
  
-@@ -1372,7 +1481,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1372,7 +1482,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              }
  
              public void setColor(int topColor, int bottomColor) {
@@ -16008,7 +16016,7 @@ index 6c90195..62c27ef 100644
                  paint.setShader(gradient);
              }
  
-@@ -1757,6 +1866,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1757,6 +1867,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          return getBaseSimpleGlass().getFrostedGlassSource();
      }
  
