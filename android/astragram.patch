@@ -5648,6 +5648,19 @@ index a6f4de58..134e54d6 100644
          } else {
              imageView.setVisibility(INVISIBLE);
          }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/Messages/ChatItemType.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/Messages/ChatItemType.java
+index ed5077bf..02d50141 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/Messages/ChatItemType.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/Messages/ChatItemType.java
+@@ -67,7 +67,7 @@ public enum ChatItemType {
+     }
+ 
+     public static ChatItemType of(int viewType) {
+-        return values[viewType];
++        return viewType >= 0 && viewType < values.length ? values[viewType] : HIDDEN; // AstraMessageFilter.VIEW_TYPE is none of them
+     }
+ 
+     /** A service message's row, with a card or without. */
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/Messages/ChatWalletActionCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/Messages/ChatWalletActionCell.java
 index 64787491..d6469651 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/Messages/ChatWalletActionCell.java
