@@ -408,6 +408,8 @@ final class AstraKeyboardThemeCard: UIView {
         let preview = AstraKeyboardView(theme: theme, isPreview: true)
         preview.translatesAutoresizingMaskIntoConstraints = false
         preview.isUserInteractionEnabled = false
+        // VoiceOver read every key of every theme.
+        preview.accessibilityElementsHidden = true
         preview.layer.cornerRadius = 16.0
         preview.layer.cornerCurve = .continuous
         preview.clipsToBounds = true
