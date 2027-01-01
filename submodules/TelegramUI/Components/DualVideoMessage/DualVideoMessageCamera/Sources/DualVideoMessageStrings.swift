@@ -68,7 +68,7 @@ public struct DualVideoMessageStrings {
         self.off = strings.VoiceOver_Common_Off
         self.playOnce = text(strings.DualVideo_PlayOnce, "Один просмотр")
         self.playOnceEnabled = strings.Chat_PlayVideoMessageOnceTooltip
-        self.playOnceHint = text(strings.DualVideo_PlayOnceHint, "Нажмите, чтобы кружок посмотрели **только один раз**")
+        self.playOnceHint = text(strings.DualVideo_PlayOnceHint, "Кружок посмотрят **только один раз**")
         self.showSignOrTap = text(strings.DualVideo_ShowSignOrTap, "Покажите жест камере или нажмите на него")
         self.continueRecording = text(strings.DualVideo_ContinueRecording, "Продолжить запись")
         self.premiumRequired = text(strings.DualVideo_Premium_Required, "Нужен Telegram Premium")

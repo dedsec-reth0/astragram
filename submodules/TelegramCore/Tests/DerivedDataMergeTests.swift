@@ -8,7 +8,7 @@ final class DerivedDataMergeTests: XCTestCase {
     func testDerivedDataSurvivesServerUpdateWithoutIt() {
         let previous: [EngineMessage.Attribute] = [DerivedDataMessageAttribute(data: ["dualRoundVideo": EngineCodableEntry(data: Data([1, 2, 3]))])]
         var updated: [EngineMessage.Attribute] = [TextEntitiesMessageAttribute(entities: [])]
-        telegramPostboxSeedConfiguration.mergeMessageAttributes(previous, "", &updated, "")
+        telegramPostboxSeedConfiguration.mergeMessageAttributes(previous, &updated)
         XCTAssertEqual((updated.first(where: { $0 is DerivedDataMessageAttribute }) as? DerivedDataMessageAttribute)?.data["dualRoundVideo"]?.data, Data([1, 2, 3]))
     }
 
