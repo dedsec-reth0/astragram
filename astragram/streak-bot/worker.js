@@ -1954,6 +1954,71 @@ async function plusClosePost(env, tgId, label) {
   }
 }
 
+// Once, for the posts sent before plus_media kept their message: goes back through the inbox group from its newest
+// message, PLUS_SWEEP_STEP a minute, closes the posts of backgrounds that are gone and notes the message of those still
+// up, so that they close by themselves later. A bot can read an old message only by forwarding it: silently to the
+// admin's chat, and deleted there at once. kv `plus_posts`: {next, left, closed, kept, done}, no names or IDs of people.
+const PLUS_SWEEP_STEP = 12;
+const PLUS_SWEEP_MAX = 4000;
+const PLUS_SWEEP_SINCE = 1798326000;   // 27 December 2026: no backgrounds before it
+const PLUS_POST = /^🖼 Фон профиля Plus: [^\n]* \(id (\d{1,20})\)$/u;
+
+const plusPostFile = (m) => (m.photo || []).slice(-1)[0] || m.animation || m.video || m.document;
+
+async function plusSweepPosts(env) {
+  const state = JSON.parse((await kvGet(env, 'plus_posts')) || '{}');
+  if (state.done) return;
+  const box = await inbox(env);
+  if (!box || !box.donate) return;
+  if (!state.next) {
+    // The newest message's number: of a message sent for that and deleted.
+    const probe = await tg(env, 'sendMessage', { chat_id: box.chat, message_thread_id: box.donate, text: '…', disable_notification: true });
+    if (!probe.ok) return;
+    await tg(env, 'deleteMessage', { chat_id: box.chat, message_id: probe.result.message_id });
+    Object.assign(state, { next: probe.result.message_id - 1, left: PLUS_SWEEP_MAX, closed: 0, kept: 0 });
+  }
+  const copies = [];
+  try {
+    for (let i = 0; i < PLUS_SWEEP_STEP && !state.done; i++) {
+      const res = await tg(env, 'forwardMessage', { chat_id: ADMIN_ID, from_chat_id: box.chat, message_id: state.next, disable_notification: true });
+      if (!res.ok && (!res.error_code || res.error_code === 429 || res.error_code >= 500)) break;   // the same one again next minute
+      if (res.ok) {
+        copies.push(res.result.message_id);
+        if (!(await plusSweepPost(env, box.chat, state, res.result))) break;
+        if (((res.result.forward_origin || {}).date || Infinity) < PLUS_SWEEP_SINCE) state.done = true;
+      }
+      state.next--;
+      state.left--;
+      if (state.next < 1 || state.left < 1) state.done = true;
+    }
+  } finally {
+    if (copies.length) await tg(env, 'deleteMessages', { chat_id: ADMIN_ID, message_ids: copies }).catch(() => null);
+    await kvSet(env, 'plus_posts', JSON.stringify(state));
+  }
+}
+
+// False: Telegram did not say, so this message is to be looked at again.
+async function plusSweepPost(env, chat, state, m) {
+  const [, id] = PLUS_POST.exec(m.caption || '') || [];
+  const file = plusPostFile(m);
+  const from = (m.forward_origin || {}).sender_user;
+  if (!id || !file || !from || String(from.id) !== env.BOT_TOKEN.split(':')[0]) return true;
+  const row = await env.DB.prepare('SELECT id, file_id, chat_id, message_id FROM plus_media WHERE tg_id = ? AND id IS NOT NULL').bind(Number(id)).first();
+  if (row && row.chat_id === chat && row.message_id === state.next) return true;
+  if (row && !row.message_id) {
+    const current = await tg(env, 'getFile', { file_id: row.file_id });
+    if (!current.ok) return false;
+    if (current.result.file_unique_id === file.file_unique_id) {
+      await env.DB.prepare('UPDATE plus_media SET chat_id = ?, message_id = ? WHERE id = ? AND message_id = 0').bind(chat, state.next, row.id).run();
+      state.kept++;
+      return true;
+    }
+  }
+  const edit = await tg(env, 'editMessageCaption', { chat_id: chat, message_id: state.next, caption: `${m.caption}\n${row ? '♻️ Заменён новым' : '✖️ Фона больше нет в профиле'}` });
+  if (edit.ok) state.closed++;
+  return edit.ok || edit.error_code === 400;
+}
+
 async function plusDropMedia(env, tgId, id, t) {
   const gone = await env.DB.prepare("UPDATE plus_media SET id = NULL, file_id = '' WHERE tg_id = ?1 AND id = COALESCE(?2, id) RETURNING tg_id").bind(tgId, id || null).first();
   const { media, ...rest } = storedLook(await plusRow(env, tgId));
@@ -3914,6 +3979,11 @@ export default {
         if (!(await drainUndo(env))) await drainBroadcast(env);
       } catch (error) {
         console.error('undo or broadcast failed', error && error.message);
+      }
+      try {
+        await plusSweepPosts(env);
+      } catch (error) {
+        console.error('old background posts not checked', error && error.message);
       }
       if (minute === 8) {
         try {
