@@ -10,6 +10,7 @@ import PresentationDataUtils
 import AvatarNode
 import TelegramStringFormatting
 import AccountContext
+import AstraGramUI
 import PeerOnlineMarkerNode
 import LocalizedPeerData
 import PeerPresenceStatusManager
@@ -850,12 +851,15 @@ func chatListOpaqueWhiteIcon(_ image: UIImage, sourceAlpha: CGFloat) -> UIImage?
     return UIImage(cgImage: output, scale: image.scale, orientation: image.imageOrientation)
 }
 
-/// AstraGram: what stands in the list in place of the last message: of a chat locked with Face ID, or of a message the chat
-/// does not show (filters, blocked users, hidden by hand). Nil when the message itself is shown.
+/// AstraGram: what stands in the list in place of the last message: of a chat locked with Face ID, of a login-code chat
+/// during a call or screen recording, or of a message the chat does not show (filters, blocked users, hidden by hand). Nil when the message itself is shown.
 private func astraChatListPreviewReplacement(peerId: EnginePeer.Id, accountPeerId: EnginePeer.Id, messages: [EngineMessage], strings: PresentationStrings) -> String? {
     let russian = strings.baseLanguageCode.astraUsesRussianTexts
     if AstraGramSettings.current.lockedChats.contains(peerId.toInt64()) {
         return russian ? "Чат заблокирован" : "Chat is locked"
+    }
+    if AstraSecurityCodeChat.isHiddenNow && AstraSecurityCodeChat.isProtected(peerId) {
+        return russian ? "Скрыто во время звонка или записи экрана" : "Hidden during calls and screen recording"
     }
     if messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage(), accountPeerId: accountPeerId) }) {
         return russian ? "Сообщение скрыто" : "Message hidden"
@@ -1821,6 +1825,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     let messageValue = groupReferenceData.message
                     if let message = messageValue, let peer = peers.first?.peer {
                         let messages = [message]
+                        if let astraPreviewReplacement = astraChatListPreviewReplacement(peerId: message.id.peerId, accountPeerId: item.context.account.peerId, messages: messages, strings: item.presentationData.strings) {
+                            return astraPreviewReplacement
+                        }
                         var result = ""
                         if message.flags.contains(.Incoming) {
                             result += item.presentationData.strings.VoiceOver_ChatList_Message
@@ -2932,10 +2939,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             if case let .chat(lockedItemPeer) = contentPeer, AstraGramSettings.current.lockedChats.contains(lockedItemPeer.peerId.toInt64()) {
                 astraChatLocked = true
             }
-            // AstraGram: a message the chat does not show (filters, blocked users, hidden by hand) is not previewed either.
+            // AstraGram: a message the chat does not show (filters, blocked users, hidden by hand) is not previewed either,
+            // nor is a login code during a call or screen recording.
             var astraMessageHidden = false
-            if !astraChatLocked, case .chat = contentPeer {
-                astraMessageHidden = messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage(), accountPeerId: item.context.account.peerId) })
+            if !astraChatLocked, case let .chat(hiddenItemPeer) = contentPeer {
+                astraMessageHidden = (AstraSecurityCodeChat.isHiddenNow && AstraSecurityCodeChat.isProtected(hiddenItemPeer.peerId)) || messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage(), accountPeerId: item.context.account.peerId) })
             }
 
             var hideAuthor = false

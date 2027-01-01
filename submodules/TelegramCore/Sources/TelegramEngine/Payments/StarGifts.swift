@@ -4589,7 +4589,7 @@ public extension StarGift.UniqueGift {
 private final class ResaleGiftsContextImpl {
     private let queue: Queue
     private let account: Account
-    private let giftId: Int64
+    private let giftId: Int64?
     private let forCrafting: Bool
     private let onchainFixedSalesOnly: Bool
     private let ownListingsExcluded: Bool
@@ -4599,6 +4599,9 @@ private final class ResaleGiftsContextImpl {
     private var sorting: ResaleGiftsContext.Sorting = .value
     private var filterAttributes: [ResaleGiftsContext.Attribute] = []
     private var currencyFilter: ResaleGiftsContext.CurrencyFilter = []
+    /// The whole market only (`giftId` nil): the collections searched, all of them while empty, and the text looked for.
+    private var collectionIds: [Int64] = []
+    private var query: String = ""
     
     private var gifts: [StarGift] = []
     private var attributes: [StarGift.UniqueGift.Attribute] = []
@@ -4621,7 +4624,7 @@ private final class ResaleGiftsContextImpl {
     init(
         queue: Queue,
         account: Account,
-        giftId: Int64,
+        giftId: Int64?,
         forCrafting: Bool,
         currencyFilter: ResaleGiftsContext.CurrencyFilter,
         onchainFixedSalesOnly: Bool,
@@ -4633,7 +4636,7 @@ private final class ResaleGiftsContextImpl {
         self.forCrafting = forCrafting
         self.onchainFixedSalesOnly = onchainFixedSalesOnly
         self.ownListingsExcluded = ownListingsExcluded
-        self.currencyFilter = currencyFilter.intersection(ResaleGiftsContext.CurrencyFilter.supported(forCrafting: forCrafting, onchainFixedSalesOnly: onchainFixedSalesOnly))
+        self.currencyFilter = currencyFilter.intersection(ResaleGiftsContext.CurrencyFilter.supported(forCrafting: forCrafting, onchainFixedSalesOnly: onchainFixedSalesOnly, isMarket: giftId == nil))
         
         self.loadMore()
     }
@@ -4658,7 +4661,15 @@ private final class ResaleGiftsContextImpl {
         let forCrafting = self.forCrafting
         let onchainFixedSalesOnly = self.onchainFixedSalesOnly
         let ownListingsExcluded = self.ownListingsExcluded
-        let filterAttributes = self.filterAttributes
+        // Across several collections the server ignores the models.
+        let filterAttributes = self.filterAttributes.filter { attribute in
+            if case .model = attribute, giftId == nil, self.collectionIds.count != 1 {
+                return false
+            }
+            return true
+        }
+        let collectionIds = self.collectionIds
+        let query = self.query
         let currentAttributesHash = self.attributesHash
         
         let dataState = self.dataState
@@ -4708,7 +4719,19 @@ private final class ResaleGiftsContextImpl {
             let attributesHash = currentAttributesHash ?? 0
             flags |= (1 << 0)
             
-            let signal = network.request(Api.functions.payments.getResaleStarGifts(flags: flags, attributesHash: attributesHash, giftId: giftId, attributes: apiAttributes, offset: initialNextOffset ?? "", limit: 36))
+            let request: Signal<Api.payments.ResaleStarGifts, MTRpcError>
+            if let giftId {
+                request = network.request(Api.functions.payments.getResaleStarGifts(flags: flags, attributesHash: attributesHash, giftId: giftId, attributes: apiAttributes, offset: initialNextOffset ?? "", limit: 36))
+            } else {
+                // The flags it shares with the request above have the same bits; it has no crafting and no Fragment.
+                var mergedFlags = flags & ~((1 << 4) | (1 << 7))
+                if !query.isEmpty {
+                    mergedFlags |= (1 << 7)
+                }
+                request = network.request(Api.functions.payments.getResaleStarGiftsMerged(flags: mergedFlags, attributesHash: attributesHash, giftIds: collectionIds, attributes: apiAttributes, query: query.isEmpty ? nil : query, offset: initialNextOffset ?? "", limit: 36))
+            }
+            
+            let signal = request
             |> map(Optional.init)
             |> `catch` { _ -> Signal<Api.payments.ResaleStarGifts?, NoError> in
                 return .single(nil)
@@ -4846,6 +4869,45 @@ private final class ResaleGiftsContextImpl {
         self.loadMore()
     }
     
+    /// The market's collections; their attributes differ, so the attribute filters start over.
+    func updateCollections(_ collectionIds: [Int64]) {
+        guard self.giftId == nil, self.collectionIds != collectionIds else {
+            return
+        }
+        self.collectionIds = collectionIds
+        self.filterAttributes = []
+        self.restart()
+    }
+    
+    func updateQuery(_ query: String) {
+        guard self.giftId == nil, self.query != query else {
+            return
+        }
+        self.query = query
+        self.restart()
+    }
+    
+    /// Every filter of the market and the text, off.
+    func clearSearch() {
+        guard !self.collectionIds.isEmpty || !self.filterAttributes.isEmpty || !self.query.isEmpty else {
+            return
+        }
+        self.collectionIds = []
+        self.filterAttributes = []
+        self.query = ""
+        self.restart()
+    }
+    
+    private func restart() {
+        self.attributesHash = nil
+        self.attributes = []
+        self.attributeCount = [:]
+        self.gifts = []
+        self.count = nil
+        self.dataState = .ready(canLoadMore: true, nextOffset: nil)
+        self.loadMore()
+    }
+    
     func removeStarGift(gift: TelegramCore.StarGift) {
         // A unique gift is found by its slug: the caller's copy may differ from the list's (a changed price).
         let previousCount = self.gifts.count
@@ -4878,7 +4940,7 @@ private final class ResaleGiftsContextImpl {
     }
     
     func updateCurrencyFilter(_ filter: ResaleGiftsContext.CurrencyFilter) {
-        let filter = filter.intersection(ResaleGiftsContext.CurrencyFilter.supported(forCrafting: self.forCrafting, onchainFixedSalesOnly: self.onchainFixedSalesOnly))
+        let filter = filter.intersection(ResaleGiftsContext.CurrencyFilter.supported(forCrafting: self.forCrafting, onchainFixedSalesOnly: self.onchainFixedSalesOnly, isMarket: self.giftId == nil))
         guard self.currencyFilter != filter else {
             return
         }
@@ -4974,7 +5036,9 @@ private final class ResaleGiftsContextImpl {
             attributes: self.attributes,
             attributeCount: self.attributeCount,
             count: self.count,
-            dataState: self.dataState
+            dataState: self.dataState,
+            collectionIds: self.collectionIds,
+            query: self.query
         )
         self._state = state
         self.stateValue.set(.single(state))
@@ -4993,8 +5057,8 @@ public final class ResaleGiftsContext {
         public static let ton = CurrencyFilter(rawValue: 1 << 6)
         public static let fragment = CurrencyFilter(rawValue: 1 << 7)
 
-        static func supported(forCrafting: Bool, onchainFixedSalesOnly: Bool = false) -> CurrencyFilter {
-            return forCrafting || onchainFixedSalesOnly ? [.stars, .ton] : [.stars, .ton, .fragment]
+        static func supported(forCrafting: Bool, onchainFixedSalesOnly: Bool = false, isMarket: Bool = false) -> CurrencyFilter {
+            return forCrafting || onchainFixedSalesOnly || isMarket ? [.stars, .ton] : [.stars, .ton, .fragment]
         }
 
         func requestFlags(forCrafting: Bool) -> Int32 {
@@ -5031,6 +5095,8 @@ public final class ResaleGiftsContext {
         public var attributeCount: [Attribute: Int32]
         public var count: Int32?
         public var dataState: ResaleGiftsContext.State.DataState
+        public var collectionIds: [Int64]
+        public var query: String
     }
     
     private let queue: Queue = .mainQueue()
@@ -5051,20 +5117,24 @@ public final class ResaleGiftsContext {
     }
     
     public let forCrafting: Bool
+    /// The whole market, every collection at once, with a text search.
+    public let isMarket: Bool
     
     /// `currencyFilter` is the filter the first page loads with. `onchainFixedSalesOnly` leaves out the on-chain lots
     /// that are not fixed sales (Fragment listings), which can only be bought into the user's own wallet: a catalog
     /// of gifts for someone else sets it. `ownListingsExcluded` leaves out the user's own lots, which they cannot buy:
-    /// that catalog sets it too, while the user's own catalog keeps them to be unlisted from there.
+    /// that catalog sets it too, while the user's own catalog keeps them to be unlisted from there. Without a `giftId`
+    /// the context is the whole market.
     public init(
         account: Account,
-        giftId: Int64,
+        giftId: Int64?,
         forCrafting: Bool,
         currencyFilter: ResaleGiftsContext.CurrencyFilter = [],
         onchainFixedSalesOnly: Bool = false,
         ownListingsExcluded: Bool = false
     ) {
         self.forCrafting = forCrafting
+        self.isMarket = giftId == nil
         
         let queue = self.queue
         self.impl = QueueLocalObject(queue: queue, generate: {
@@ -5087,6 +5157,24 @@ public final class ResaleGiftsContext {
     public func updateFilterAttributes(_ attributes: [ResaleGiftsContext.Attribute]) {
         self.impl.with { impl in
             impl.updateFilterAttributes(attributes)
+        }
+    }
+    
+    public func updateCollections(_ collectionIds: [Int64]) {
+        self.impl.with { impl in
+            impl.updateCollections(collectionIds)
+        }
+    }
+    
+    public func updateQuery(_ query: String) {
+        self.impl.with { impl in
+            impl.updateQuery(query)
+        }
+    }
+    
+    public func clearSearch() {
+        self.impl.with { impl in
+            impl.clearSearch()
         }
     }
     

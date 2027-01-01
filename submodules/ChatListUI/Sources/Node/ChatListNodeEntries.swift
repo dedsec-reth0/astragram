@@ -4,6 +4,7 @@ import TelegramCore
 import TelegramPresentationData
 import MergeLists
 import AccountContext
+import AstraGramUI
 
 public enum ChatListNodeEntryId: Hashable {
     case Header
@@ -126,6 +127,8 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
         public internal(set) var displayAsTopicList: Bool
         /// AstraGram: the AstraGram badge and the streak count come from outside the peer; a new revision redraws the row.
         public internal(set) var astraRevision: Int = AstraMarks.revision
+        /// AstraGram: a login-code chat during a call or screen recording: its row hides the code.
+        let astraCodeHidden: Bool
         
         init(
             index: EngineChatList.Item.Index,
@@ -185,6 +188,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
             self.storyState = storyState
             self.requiresPremiumForMessaging = requiresPremiumForMessaging
             self.displayAsTopicList = displayAsTopicList
+            self.astraCodeHidden = AstraSecurityCodeChat.isHiddenNow && AstraSecurityCodeChat.isProtected(peer.peerId)
         }
         
         /// The chat side list's "All Messages" row (`ChatListItemContent.PeerData.isSideListAllThreadsItem`).
@@ -334,6 +338,9 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
             if lhs.astraRevision != rhs.astraRevision {
                 return false
             }
+            if lhs.astraCodeHidden != rhs.astraCodeHidden {
+                return false
+            }
             return true
         }
     }
@@ -375,6 +382,8 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
         public internal(set) var hiddenByDefault: Bool
         public internal(set) var appearsPinned: Bool
         public internal(set) var storyState: ChatListNodeState.StoryState?
+        /// AstraGram: the row previews a login-code chat during a call or screen recording.
+        let astraCodeHidden: Bool
         
         init(
             index: EngineChatList.Item.Index,
@@ -400,6 +409,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
             self.hiddenByDefault = hiddenByDefault
             self.appearsPinned = appearsPinned
             self.storyState = storyState
+            self.astraCodeHidden = AstraSecurityCodeChat.isHiddenNow && message.flatMap { AstraSecurityCodeChat.isProtected($0.id.peerId) } == true
         }
         
         public static func ==(lhs: GroupReferenceEntryData, rhs: GroupReferenceEntryData) -> Bool {
@@ -434,6 +444,9 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
                 return false
             }
             if lhs.storyState != rhs.storyState {
+                return false
+            }
+            if lhs.astraCodeHidden != rhs.astraCodeHidden {
                 return false
             }
             

@@ -7,6 +7,7 @@ import SwiftSignalKit
 import TelegramPresentationData
 import PresentationDataUtils
 import AccountContext
+import AstraGramUI
 import MergeLists
 import ItemListUI
 import ContextUI
@@ -1787,6 +1788,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
     private var enqueuedTransitions: [(ChatListSearchContainerTransition, Bool)] = []
 
     private var presentationDataDisposable: Disposable?
+    private var astraCodesHiddenDisposable: Disposable?
     private let updatedRecentPeersDisposable = MetaDisposable()
     private let recentDisposable = MetaDisposable()
 
@@ -4924,6 +4926,18 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
             }
         }))
 
+        // AstraGram: found messages of the login-code chats hide their text during a call or screen recording. Rows are
+        // compared by their presentation data object, so a new one redraws them.
+        var codesWereHidden = AstraSecurityCodeChat.isHiddenNow
+        self.astraCodesHiddenDisposable = (AstraSecurityCodeChat.isHidden(context: context)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] hidden in
+            guard let self, codesWereHidden != hidden else {
+                return
+            }
+            codesWereHidden = hidden
+            self.presentationDataPromise.set(.single(ChatListPresentationData(theme: self.presentationData.theme, fontSize: self.presentationData.listsFontSize, strings: self.presentationData.strings, dateTimeFormat: self.presentationData.dateTimeFormat, nameSortOrder: self.presentationData.nameSortOrder, nameDisplayOrder: self.presentationData.nameDisplayOrder, disableAnimations: true)))
+        })
+
         self.presentationDataDisposable = ((updatedPresentationData?.signal ?? context.sharedContext.presentationData)
         |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData in
             if let strongSelf = self {
@@ -5063,6 +5077,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
 
     deinit {
         self.presentationDataDisposable?.dispose()
+        self.astraCodesHiddenDisposable?.dispose()
         self.searchDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
         self.mediaStatusDisposable?.dispose()
