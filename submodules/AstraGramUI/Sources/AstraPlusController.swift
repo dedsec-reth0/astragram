@@ -135,6 +135,9 @@ private final class AstraPlusModel {
     /// Ends the wait for a payment when another one starts or the screen goes.
     private var paymentWait = 0
     private var isBusy = false
+    private var isLoading = false
+    /// What was changed before the server's first answer: it goes over the look that comes with it.
+    private var earlyChanges: [(inout AstraPlusLook) -> Void] = []
 
     init(context: AccountContext) {
         self.context = context
@@ -191,9 +194,18 @@ private final class AstraPlusModel {
         } else if wasActive == nil {
             var look = state.look
             look.isFirst = nil
+            let changes = self.earlyChanges
+            self.earlyChanges = []
             if state.isActive || !look.isEmpty {
+                for change in changes {
+                    change(&look)
+                }
                 self.draft = look
                 self.draftPromise.set(look)
+                if state.isActive && !changes.isEmpty {
+                    self.save()
+                    self.upload()
+                }
             }
         }
     }
@@ -203,10 +215,15 @@ private final class AstraPlusModel {
             self.isLinked.set(false)
             return
         }
+        if self.isLoading {
+            return
+        }
+        self.isLoading = true
         self.request([:], completion: { [weak self] state, _, status in
             guard let self else {
                 return
             }
+            self.isLoading = false
             if let state {
                 self.apply(state)
             } else if status == 401 {
@@ -223,7 +240,13 @@ private final class AstraPlusModel {
             guard let self else {
                 return
             }
-            AstraStreakBot.linkSilently(context: self.context, completion: { [weak self] _ in
+            AstraStreakBot.linkSilently(context: self.context, completion: { [weak self] linked in
+                guard linked else {
+                    if let self {
+                        astraToast(context: self.context, self.strings.plusFailed)
+                    }
+                    return
+                }
                 // The server may take a moment to know the new token.
                 Queue.mainQueue().after(5.0, {
                     self?.load()
@@ -239,7 +262,7 @@ private final class AstraPlusModel {
     }
 
     /// Shows a change at once; with Plus others see it too.
-    func change(_ f: (inout AstraPlusLook) -> Void) {
+    func change(_ f: @escaping (inout AstraPlusLook) -> Void) {
         self.tryOn(f)
         AstraHaptics.toggle()
         self.saveIfActive()
@@ -254,13 +277,19 @@ private final class AstraPlusModel {
     }
 
     /// Shows a change on this screen only, such as a colour still being picked.
-    func tryOn(_ f: (inout AstraPlusLook) -> Void) {
+    func tryOn(_ f: @escaping (inout AstraPlusLook) -> Void) {
+        if self.state == nil {
+            self.earlyChanges.append(f)
+        }
         f(&self.draft)
         self.draftPromise.set(self.draft)
     }
 
     func saveIfActive() {
-        if self.state?.isActive == true {
+        if self.state == nil {
+            // It goes with the answer (`apply`).
+            self.load()
+        } else if self.state?.isActive == true {
             self.save()
         }
     }

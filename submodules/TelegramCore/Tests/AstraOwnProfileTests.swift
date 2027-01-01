@@ -214,6 +214,70 @@ final class AstraOwnProfileTests: XCTestCase {
         XCTAssertTrue(AstraOwnProfile.drawn(peerId: self.peer(5), accountPeerId: account).isEmpty)
     }
 
+    private func forget(_ account: EnginePeer.Id) {
+        let suffix = ".\(account.toInt64())"
+        AstraOwnProfile.update(accountPeerId: account, { $0 = AstraOwnProfileValues() })
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("astragram.") && key.hasSuffix(suffix) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    /// The own values go to the server once after a change, and again only while there is no answer.
+    func testOnlyChangesAreSent() {
+        let account = self.peer(987654341)
+        self.forget(account)
+        AstraOwnProfile.update(accountPeerId: account, { $0.tag = "a" })
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account)?.tag, "a")
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account)?.tag, "a")
+        AstraOwnProfile.noteProfileSent(AstraSharedProfile(tag: "a"), accountPeerId: account)
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
+        // Nothing is sent after a new connection but what the server lost.
+        AstraSentValues.noteConnected(accountPeerId: account)
+        XCTAssertFalse(AstraOwnProfile.noteAnswer(hasRating: false, hasProfile: true, accountPeerId: account).profile)
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
+        AstraSentValues.noteConnected(accountPeerId: account)
+        XCTAssertTrue(AstraOwnProfile.noteAnswer(hasRating: false, hasProfile: false, accountPeerId: account).profile)
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account)?.tag, "a")
+        self.forget(account)
+    }
+
+    /// The first answer on a new device gives what another one set, where nothing is set here, and nothing is sent back.
+    func testRestore() {
+        let account = self.peer(987654342)
+        self.forget(account)
+        let card = [AstraCardGift(ref: "r3", x: 0.5, y: 0.3, angle: 0.0, scale: 0.75, isColor: false)]
+        let shared = AstraSharedProfile(wallet: 50, isChecked: true, usernames: ["free_name"], awards: ["boost": 7], tag: "Hero", checkStyle: "crown", card: card)
+        XCTAssertFalse(AstraOwnProfile.isRestored(accountPeerId: account))
+        XCTAssertTrue(AstraOwnProfile.restore(rating: 9, profile: shared, accountPeerId: account))
+        XCTAssertTrue(AstraOwnProfile.isRestored(accountPeerId: account))
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).rating, 9)
+        var expected = shared
+        expected.card = nil
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).shared, expected)
+        XCTAssertEqual(AstraOwnProfile.cardGifts(accountPeerId: account), card)
+        XCTAssertTrue(AstraOwnProfile.ratingToSend(accountPeerId: account) == nil)
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account))
+        // Only once.
+        XCTAssertFalse(AstraOwnProfile.restore(rating: 5, profile: nil, accountPeerId: account))
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).rating, 9)
+        // A card not moved here stays the other device's; a moved one is sent.
+        AstraOwnProfile.update(accountPeerId: account, { $0.wallet = 60 })
+        XCTAssertNil(AstraOwnProfile.profileToSend(accountPeerId: account)?.card)
+        AstraOwnProfile.setCardGifts([], accountPeerId: account)
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account)?.card, [])
+        self.forget(account)
+    }
+
+    /// What was set here stays, and goes to the server together with what came from there.
+    func testRestoreKeepsOwnValues() {
+        let account = self.peer(987654343)
+        self.forget(account)
+        AstraOwnProfile.update(accountPeerId: account, { $0.tag = "Mine" })
+        XCTAssertFalse(AstraOwnProfile.restore(rating: nil, profile: AstraSharedProfile(isChecked: true, tag: "Hero"), accountPeerId: account))
+        XCTAssertEqual(AstraOwnProfile.profileToSend(accountPeerId: account), AstraSharedProfile(isChecked: true, tag: "Mine"))
+        self.forget(account)
+    }
+
     func testCardGifts() {
         let account = self.peer(987654327)
         func gift(_ ref: String, x: Double = 0.5, y: Double = 0.3, scale: Double = 0.75, isColor: Bool = false) -> AstraCardGift {

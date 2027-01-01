@@ -3515,7 +3515,7 @@ public class ShareWithPeersScreen: ViewControllerComponentContainer {
             
             var closeFriendsSubtitle = presentationData.strings.Story_Privacy_EditList
             if let peers = stateContext.stateValue?.closeFriendsPeers, !peers.isEmpty {
-                if peers.count > 2 {
+                if peers.count > 2 || astraWithoutHiddenChats(peers, context: context).count != peers.count {
                     closeFriendsSubtitle = presentationData.strings.Story_Privacy_People(Int32(peers.count))
                 } else {
                     closeFriendsSubtitle = String(peers.map { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) }.joined(separator: ", "))

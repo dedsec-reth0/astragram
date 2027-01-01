@@ -7,23 +7,38 @@ public enum AstraHiddenMessages {
     private static let defaultsKey = "ayugram.hiddenMessages.v1"
     private static let ids = Atomic<Set<String>>(value: Set(UserDefaults.standard.stringArray(forKey: AstraHiddenMessages.defaultsKey) ?? []))
 
-    private static func key(_ id: MessageId) -> String {
-        return "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
+    /// Private chats and basic groups number their messages per account, so the account is a part of the key. Messages
+    /// hidden by 1.0.137 and older have a key without it, which counts in every account.
+    private static func key(_ id: MessageId, accountPeerId: PeerId?) -> String {
+        let key = "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
+        return accountPeerId.map { "\($0.toInt64())|\(key)" } ?? key
     }
 
-    public static func contains(_ id: MessageId) -> Bool {
-        let key = AstraHiddenMessages.key(id)
-        return AstraHiddenMessages.ids.with { $0.contains(key) }
+    /// Without an account: whether the message is hidden in any.
+    public static func contains(_ id: MessageId, accountPeerId: PeerId?) -> Bool {
+        return AstraHiddenMessages.ids.with { ids -> Bool in
+            if ids.isEmpty {
+                return false
+            }
+            let key = AstraHiddenMessages.key(id, accountPeerId: nil)
+            if ids.contains(key) {
+                return true
+            }
+            guard let accountPeerId = accountPeerId else {
+                return ids.contains(where: { $0.hasSuffix("|" + key) })
+            }
+            return ids.contains(AstraHiddenMessages.key(id, accountPeerId: accountPeerId))
+        }
     }
 
     public static var count: Int {
         return AstraHiddenMessages.ids.with { $0.count }
     }
 
-    fileprivate static func add(_ id: MessageId) {
+    fileprivate static func add(_ id: MessageId, accountPeerId: PeerId) {
         let updated = AstraHiddenMessages.ids.modify { current in
             var current = current
-            current.insert(AstraHiddenMessages.key(id))
+            current.insert(AstraHiddenMessages.key(id, accountPeerId: accountPeerId))
             return current
         }
         UserDefaults.standard.set(Array(updated), forKey: AstraHiddenMessages.defaultsKey)
@@ -61,7 +76,7 @@ public enum AstraMessageActions {
     /// "Hide message": hides the messages (one, or an album) on this device only.
     public static func hideLocally(account: Account, ids: [MessageId]) -> Signal<Void, NoError> {
         for id in ids {
-            AstraHiddenMessages.add(id)
+            AstraHiddenMessages.add(id, accountPeerId: account.peerId)
         }
         // Rewriting the messages unchanged makes open chats rebuild their history, which now leaves them out.
         return account.postbox.transaction { transaction -> Void in

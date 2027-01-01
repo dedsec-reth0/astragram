@@ -300,16 +300,6 @@ public enum AstraOwnProfile {
         return "astragram.ownProfile.\(accountPeerId.toInt64())"
     }
 
-    /// Set while the server may hold a rating of this account that came from this device.
-    private static func ratingSentKey(_ accountPeerId: PeerId) -> String {
-        return "astragram.ownProfile.ratingSent.\(accountPeerId.toInt64())"
-    }
-
-    /// The same for the rest others see (`AstraSharedProfile`).
-    private static func profileSentKey(_ accountPeerId: PeerId) -> String {
-        return "astragram.ownProfile.profileSent.\(accountPeerId.toInt64())"
-    }
-
     public static func values(accountPeerId: PeerId) -> AstraOwnProfileValues {
         if let values = AstraOwnProfile.cached.with({ $0[accountPeerId] }) {
             return values
@@ -360,16 +350,11 @@ public enum AstraOwnProfile {
         if values == previous {
             return
         }
+        AstraOwnProfile.prepareToSend(accountPeerId: accountPeerId)
         if values.isEmpty {
             UserDefaults.standard.removeObject(forKey: AstraOwnProfile.valuesKey(accountPeerId))
         } else if let data = try? JSONEncoder().encode(values) {
             UserDefaults.standard.set(data, forKey: AstraOwnProfile.valuesKey(accountPeerId))
-        }
-        if values.rating != nil {
-            UserDefaults.standard.set(true, forKey: AstraOwnProfile.ratingSentKey(accountPeerId))
-        }
-        if !values.shared.isEmpty {
-            UserDefaults.standard.set(true, forKey: AstraOwnProfile.profileSentKey(accountPeerId))
         }
         let _ = AstraOwnProfile.cached.modify { current in
             var current = current
@@ -412,44 +397,154 @@ public enum AstraOwnProfile {
         return "\(AstraOwnProfile.groupedGramsText(nanotons, groupingSeparator: groupingSeparator, decimalSeparator: decimalSeparator)) TON · AstraGram"
     }
 
-    // MARK: The rating on the server
+    // MARK: The own values on the server
 
-    /// What the server should be told: nil: nothing (this device never set a rating, another one may have);
-    /// `.some(nil)`: the rating was taken off.
-    public static func ratingToSend(accountPeerId: PeerId) -> Int32?? {
-        if let rating = AstraOwnProfile.values(accountPeerId: accountPeerId).rating {
-            return .some(rating)
-        }
-        if UserDefaults.standard.bool(forKey: AstraOwnProfile.ratingSentKey(accountPeerId)) {
-            return .some(nil)
-        }
-        return nil
+    private static func ratingValue(_ rating: Int32?) -> String {
+        return rating.map { "\($0)" } ?? ""
     }
 
-    /// The server took `rating`: one taken off is not sent again.
-    public static func noteRatingSent(_ rating: Int32?, accountPeerId: PeerId) {
-        if rating == nil && AstraOwnProfile.values(accountPeerId: accountPeerId).rating == nil {
-            UserDefaults.standard.removeObject(forKey: AstraOwnProfile.ratingSentKey(accountPeerId))
+    private static func profileValue(_ profile: AstraSharedProfile) -> String {
+        guard !profile.isEmpty else {
+            return ""
         }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(profile)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
-    // MARK: The rest others see
-
-    /// What the server should be told; nil: nothing (this device never drew anything others see); an empty one: it was
-    /// taken off.
-    public static func profileToSend(accountPeerId: PeerId) -> AstraSharedProfile? {
+    private static func sharedProfile(accountPeerId: PeerId) -> AstraSharedProfile {
         var profile = AstraOwnProfile.values(accountPeerId: accountPeerId).shared
-        if profile.wallet != nil {
+        // Nobody touched the card on this device: the server keeps the one from another.
+        if profile.wallet != nil, UserDefaults.standard.object(forKey: AstraOwnProfile.cardGiftsKey(accountPeerId)) != nil, !UserDefaults.standard.bool(forKey: AstraOwnProfile.cardRestoredKey(accountPeerId)) {
             profile.card = AstraOwnProfile.cardGifts(accountPeerId: accountPeerId)
         }
-        if !profile.isEmpty || UserDefaults.standard.bool(forKey: AstraOwnProfile.profileSentKey(accountPeerId)) {
-            return profile
+        return profile
+    }
+
+    /// Versions up to 1.0.137 set these while the server could hold a value of this device.
+    private static func wasSent(_ kind: AstraSentValues.Kind, accountPeerId: PeerId) -> Bool {
+        return UserDefaults.standard.bool(forKey: "astragram.ownProfile.\(kind.rawValue)Sent.\(accountPeerId.toInt64())")
+    }
+
+    /// Called before every change of what others see.
+    private static func prepareToSend(accountPeerId: PeerId) {
+        // Taken off on the earlier version, and the server had not heard of it.
+        for (kind, isEmpty) in [(AstraSentValues.Kind.rating, AstraOwnProfile.values(accountPeerId: accountPeerId).rating == nil), (AstraSentValues.Kind.profile, AstraOwnProfile.sharedProfile(accountPeerId: accountPeerId).isEmpty)] {
+            if isEmpty && AstraOwnProfile.wasSent(kind, accountPeerId: accountPeerId) {
+                AstraSentValues.prepareUnknown(kind, accountPeerId: accountPeerId)
+            }
         }
-        return nil
+        AstraSentValues.prepare(.rating, value: AstraOwnProfile.ratingValue(AstraOwnProfile.values(accountPeerId: accountPeerId).rating), accountPeerId: accountPeerId)
+        AstraSentValues.prepare(.profile, value: AstraOwnProfile.profileValue(AstraOwnProfile.sharedProfile(accountPeerId: accountPeerId)), accountPeerId: accountPeerId)
+    }
+
+    /// What the server should be told; nil: nothing (the rating was not changed on this device since the server took it);
+    /// `.some(nil)`: the rating was taken off.
+    public static func ratingToSend(accountPeerId: PeerId) -> Int32?? {
+        AstraOwnProfile.prepareToSend(accountPeerId: accountPeerId)
+        let rating = AstraOwnProfile.values(accountPeerId: accountPeerId).rating
+        guard AstraSentValues.isChanged(.rating, value: AstraOwnProfile.ratingValue(rating), accountPeerId: accountPeerId) else {
+            return nil
+        }
+        return .some(rating)
+    }
+
+    public static func noteRatingSent(_ rating: Int32?, accountPeerId: PeerId) {
+        AstraSentValues.noteTaken(.rating, value: AstraOwnProfile.ratingValue(rating), accountPeerId: accountPeerId)
+    }
+
+    /// The rest others see, as `ratingToSend`; an empty one: it was taken off.
+    public static func profileToSend(accountPeerId: PeerId) -> AstraSharedProfile? {
+        AstraOwnProfile.prepareToSend(accountPeerId: accountPeerId)
+        let profile = AstraOwnProfile.sharedProfile(accountPeerId: accountPeerId)
+        return AstraSentValues.isChanged(.profile, value: AstraOwnProfile.profileValue(profile), accountPeerId: accountPeerId) ? profile : nil
+    }
+
+    public static func noteProfileSent(_ profile: AstraSharedProfile, accountPeerId: PeerId) {
+        AstraSentValues.noteTaken(.profile, value: AstraOwnProfile.profileValue(profile), accountPeerId: accountPeerId)
+    }
+
+    /// The server's answer to the account's own connection: whether the rating and the profile set here are to be sent after
+    /// all (`AstraSentValues.isLost`).
+    public static func noteAnswer(hasRating: Bool, hasProfile: Bool, accountPeerId: PeerId) -> (rating: Bool, profile: Bool) {
+        return (
+            AstraSentValues.isLost(.rating, value: AstraOwnProfile.ratingValue(AstraOwnProfile.values(accountPeerId: accountPeerId).rating), isOnServer: hasRating, accountPeerId: accountPeerId),
+            AstraSentValues.isLost(.profile, value: AstraOwnProfile.profileValue(AstraOwnProfile.sharedProfile(accountPeerId: accountPeerId)), isOnServer: hasProfile, accountPeerId: accountPeerId)
+        )
+    }
+
+    private static func restoredKey(_ accountPeerId: PeerId) -> String {
+        return "astragram.ownProfile.restored.\(accountPeerId.toInt64())"
+    }
+
+    /// Whether this device has heard from the server what the account's other devices set. Until then nothing of the own
+    /// values is sent: it would take the place of theirs.
+    public static func isRestored(accountPeerId: PeerId) -> Bool {
+        return UserDefaults.standard.bool(forKey: AstraOwnProfile.restoredKey(accountPeerId))
+    }
+
+    static func noteRestored(accountPeerId: PeerId) {
+        UserDefaults.standard.set(true, forKey: AstraOwnProfile.restoredKey(accountPeerId))
+    }
+
+    /// The server's first answer on this device (a new or reinstalled app): what the account set on another device is taken
+    /// over where nothing is set here. What this device shared before stays its own. True when the balance came from there.
+    public static func restore(rating: Int32?, profile: AstraSharedProfile?, accountPeerId: PeerId) -> Bool {
+        guard !AstraOwnProfile.isRestored(accountPeerId: accountPeerId) else {
+            return false
+        }
+        AstraOwnProfile.noteRestored(accountPeerId: accountPeerId)
+        let previous = AstraOwnProfile.values(accountPeerId: accountPeerId)
+        if let rating, AstraOwnProfile.isValid(rating: rating), previous.rating == nil, !AstraOwnProfile.wasSent(.rating, accountPeerId: accountPeerId) {
+            AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.rating = rating })
+            AstraOwnProfile.noteRatingSent(rating, accountPeerId: accountPeerId)
+        }
+        guard let profile = AstraOwnProfile.valid(profile), !AstraOwnProfile.wasSent(.profile, accountPeerId: accountPeerId) else {
+            return false
+        }
+        let wasEmpty = AstraOwnProfile.sharedProfile(accountPeerId: accountPeerId).isEmpty
+        if let card = profile.card, !card.isEmpty, UserDefaults.standard.object(forKey: AstraOwnProfile.cardGiftsKey(accountPeerId)) == nil, let data = try? JSONEncoder().encode(card) {
+            UserDefaults.standard.set(true, forKey: AstraOwnProfile.cardRestoredKey(accountPeerId))
+            UserDefaults.standard.set(data, forKey: AstraOwnProfile.cardGiftsKey(accountPeerId))
+        }
+        AstraOwnProfile.update(accountPeerId: accountPeerId, { values in
+            if values.wallet == nil {
+                values.wallet = profile.wallet
+            }
+            if values.isChecked == nil && profile.isChecked {
+                values.isChecked = true
+                values.checkStyle = profile.checkStyle
+            }
+            if values.usernames == nil && !profile.usernames.isEmpty {
+                values.usernames = profile.usernames
+                values.freeUsernames = profile.usernames
+            }
+            if values.tag == nil {
+                values.tag = profile.tag
+            }
+            if let awards = profile.awards {
+                values.awards = awards.merging(values.awards ?? [:], uniquingKeysWith: { _, own in own })
+            }
+        })
+        if wasEmpty {
+            // The server has it already.
+            AstraOwnProfile.noteProfileSent(AstraOwnProfile.sharedProfile(accountPeerId: accountPeerId), accountPeerId: accountPeerId)
+        }
+        return previous.wallet == nil && profile.wallet != nil
     }
 
     private static func cardGiftsKey(_ accountPeerId: PeerId) -> String {
         return "astragram.moneyCardGifts.\(accountPeerId.toInt64())"
+    }
+
+    /// Set while the card is as it came from the server, not moved here: it is not sent back.
+    private static func cardRestoredKey(_ accountPeerId: PeerId) -> String {
+        return "astragram.moneyCardGifts.restored.\(accountPeerId.toInt64())"
+    }
+
+    /// The card for a transfer file; nil when nothing was ever put on it here.
+    static func cardGiftsToTransfer(accountPeerId: PeerId) -> [AstraCardGift]? {
+        return UserDefaults.standard.object(forKey: AstraOwnProfile.cardGiftsKey(accountPeerId)) == nil ? nil : AstraOwnProfile.cardGifts(accountPeerId: accountPeerId)
     }
 
     /// The gifts the user put on the own balance's card.
@@ -461,15 +556,10 @@ public enum AstraOwnProfile {
     }
 
     public static func setCardGifts(_ gifts: [AstraCardGift], accountPeerId: PeerId) {
+        AstraOwnProfile.prepareToSend(accountPeerId: accountPeerId)
         if let data = try? JSONEncoder().encode(gifts) {
+            UserDefaults.standard.removeObject(forKey: AstraOwnProfile.cardRestoredKey(accountPeerId))
             UserDefaults.standard.set(data, forKey: AstraOwnProfile.cardGiftsKey(accountPeerId))
-        }
-    }
-
-    /// The server took `profile`: one taken off is not sent again.
-    public static func noteProfileSent(_ profile: AstraSharedProfile, accountPeerId: PeerId) {
-        if profile.isEmpty && AstraOwnProfile.values(accountPeerId: accountPeerId).shared.isEmpty {
-            UserDefaults.standard.removeObject(forKey: AstraOwnProfile.profileSentKey(accountPeerId))
         }
     }
 
@@ -527,10 +617,11 @@ public enum AstraOwnProfile {
         return profile.isEmpty ? nil : profile
     }
 
-    /// Everybody `accountPeerId` asked the server about: who is not in `profiles` drew nothing.
-    public static func setOthersProfiles(_ profiles: [Int64: AstraSharedProfile], accountPeerId: PeerId) {
-        AstraOwnProfile.updateOthersProfiles(accountPeerId: accountPeerId, { _ in
-            var result: [String: AstraSharedProfile] = [:]
+    /// Everybody `accountPeerId` asked the server about: who is not in `profiles` drew nothing. `keeping`: the people the
+    /// server did not answer about.
+    public static func setOthersProfiles(_ profiles: [Int64: AstraSharedProfile], keeping: Set<Int64> = [], accountPeerId: PeerId) {
+        AstraOwnProfile.updateOthersProfiles(accountPeerId: accountPeerId, { current in
+            var result: [String: AstraSharedProfile] = current.filter { keeping.contains(Int64($0.key) ?? 0) }
             for (user, profile) in profiles {
                 result["\(user)"] = AstraOwnProfile.valid(profile)
             }
@@ -599,9 +690,9 @@ public enum AstraOwnProfile {
     }
 
     /// Everybody `accountPeerId` asked the server about (by Telegram ID): who is not in `ratings` has none.
-    public static func setOthersRatings(_ ratings: [Int64: Int32], accountPeerId: PeerId) {
-        AstraOwnProfile.updateOthers(accountPeerId: accountPeerId, { _ in
-            var result: [String: Int32] = [:]
+    public static func setOthersRatings(_ ratings: [Int64: Int32], keeping: Set<Int64> = [], accountPeerId: PeerId) {
+        AstraOwnProfile.updateOthers(accountPeerId: accountPeerId, { current in
+            var result: [String: Int32] = current.filter { keeping.contains(Int64($0.key) ?? 0) }
             for (user, rating) in ratings where AstraOwnProfile.isValid(rating: rating) {
                 result["\(user)"] = rating
             }

@@ -32,14 +32,20 @@ public struct AstraTransferAccount: Equatable {
     public var look: AstraTransferLook?
     /// Local Premium was on where the file comes from.
     public var isLookKept: Bool
+    /// The gifts on the balance's card.
+    public var card: [AstraCardGift]?
+    /// The AstraGram gifts in Telegram's gift collections: the refs, in order, by the collection's ID.
+    public var collections: [String: [String]]?
 
-    public init(own: AstraOwnProfileValues? = nil, stars: [AstraStarsOperation]? = nil, gram: [AstraGramOperation]? = nil, lastIncomingId: Int64? = nil, look: AstraTransferLook? = nil, isLookKept: Bool = false) {
+    public init(own: AstraOwnProfileValues? = nil, stars: [AstraStarsOperation]? = nil, gram: [AstraGramOperation]? = nil, lastIncomingId: Int64? = nil, look: AstraTransferLook? = nil, isLookKept: Bool = false, card: [AstraCardGift]? = nil, collections: [String: [String]]? = nil) {
         self.own = own
         self.stars = stars
         self.gram = gram
         self.lastIncomingId = lastIncomingId
         self.look = look
         self.isLookKept = isLookKept
+        self.card = card
+        self.collections = collections
     }
 }
 
@@ -70,6 +76,9 @@ public enum AstraDeviceTransfer {
     private static let maxChannelId: Int64 = 999_999_999_999
     private static let maxNameLength = 128
     private static let maxGiftPrices = 1000
+    private static let maxCollections = 200
+    /// No account has more AstraGram gifts: 100 of its own and as many as others may give.
+    private static let maxCollectionGifts = 2000
 
     /// The transfer file `message` carries, when the account itself put it in its Saved Messages: nothing forwarded there,
     /// from anybody, is taken.
@@ -98,7 +107,7 @@ public enum AstraDeviceTransfer {
 
     /// What this device keeps for the account. `look` is `AstraLocalPremium.sharedLook`. People and channels hidden with
     /// either passcode are not named.
-    public static func accountObject(accountPeerId: PeerId, look: [String: Any]?) -> [String: Any] {
+    public static func accountObject(accountPeerId: PeerId, look: [String: Any]?, collections: [String: [String]]? = nil) -> [String: Any] {
         AstraGramTransfer.settle(accountPeerId: accountPeerId)
         let gram = AstraGramTransfer.stored(accountPeerId)
         let account = AstraTransferAccount(
@@ -107,7 +116,9 @@ public enum AstraDeviceTransfer {
             gram: gram.operations,
             lastIncomingId: gram.lastIncomingId,
             look: look.map { AstraDeviceTransfer.readLook($0, now: 0) },
-            isLookKept: AstraGramSettings.current.localPremium
+            isLookKept: AstraGramSettings.current.localPremium,
+            card: AstraOwnProfile.cardGiftsToTransfer(accountPeerId: accountPeerId),
+            collections: collections
         )
         return AstraDeviceTransfer.object(account, accountPeerId: accountPeerId, isHidden: { peerId in
             return AstraHiddenChats.isHiddenByAnyPasscode(peerId.toInt64(), accountPeerId: accountPeerId.toInt64())
@@ -156,6 +167,15 @@ public enum AstraDeviceTransfer {
                 gram["lastIncomingId"] = NSNumber(value: lastIncomingId)
             }
             object["gram"] = gram
+        }
+        if let card = account.card {
+            // As the server has it.
+            object["card"] = card.map { gift -> [String: Any] in
+                return ["ref": gift.ref, "x": gift.x, "y": gift.y, "angle": gift.angle, "scale": gift.scale, "color": gift.isColor]
+            }
+        }
+        if let collections = account.collections {
+            object["collections"] = collections
         }
         if let look = account.look {
             var value: [String: Any] = [:]
@@ -252,8 +272,40 @@ public enum AstraDeviceTransfer {
             gram: (gram?["operations"] as? [Any]).map { Array($0.compactMap { AstraDeviceTransfer.readGram($0) }.prefix(AstraGramTransfer.maxOperations)) },
             lastIncomingId: AstraDeviceTransfer.number(gram?["lastIncomingId"], in: 0 ... Int64.max),
             look: (object["look"] as? [String: Any]).map { AstraDeviceTransfer.readLook($0, now: now) },
-            isLookKept: AstraDeviceTransfer.isTrue(object["lookKept"])
+            isLookKept: AstraDeviceTransfer.isTrue(object["lookKept"]),
+            card: (object["card"] as? [Any]).map { AstraCardGift.valid($0.compactMap { AstraDeviceTransfer.readCardGift($0) }) },
+            collections: (object["collections"] as? [String: Any]).map { AstraDeviceTransfer.readCollections($0) }
         )
+    }
+
+    /// "o" and a gift's ID, or "r" and the server's ID of a given one.
+    private static func ref(_ value: Any?) -> String? {
+        guard let ref = value as? String, let kind = ref.first, kind == "o" || kind == "r", let id = Int64(ref.dropFirst()), id != 0, ref == "\(kind)\(id)" else {
+            return nil
+        }
+        return ref
+    }
+
+    private static func readCardGift(_ value: Any) -> AstraCardGift? {
+        guard let object = value as? [String: Any], let ref = AstraDeviceTransfer.ref(object["ref"]), let x = (object["x"] as? NSNumber)?.doubleValue, let y = (object["y"] as? NSNumber)?.doubleValue, let angle = (object["angle"] as? NSNumber)?.doubleValue, let scale = (object["scale"] as? NSNumber)?.doubleValue else {
+            return nil
+        }
+        return AstraCardGift(ref: ref, x: x, y: y, angle: angle, scale: scale, isColor: AstraDeviceTransfer.isTrue(object["color"]))
+    }
+
+    private static func readCollections(_ object: [String: Any]) -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        for (id, value) in object {
+            guard result.count < AstraDeviceTransfer.maxCollections, let number = Int32(id), number > 0, "\(number)" == id else {
+                continue
+            }
+            var seen = Set<String>()
+            let refs = (value as? [Any] ?? []).compactMap { AstraDeviceTransfer.ref($0) }.filter { seen.insert($0).inserted }
+            if !refs.isEmpty {
+                result[id] = Array(refs.prefix(AstraDeviceTransfer.maxCollectionGifts))
+            }
+        }
+        return result
     }
 
     private static func readOwn(_ object: [String: Any]) -> AstraOwnProfileValues {
@@ -368,8 +420,13 @@ public enum AstraDeviceTransfer {
         // First, so that nothing kept waiting is put on the balance from the file.
         AstraGramTransfer.settle(accountPeerId: accountPeerId)
         let incoming = AstraGramTransfer.stored(accountPeerId).incoming
+        if let card = account.card {
+            AstraOwnProfile.setCardGifts(card, accountPeerId: accountPeerId)
+        }
         if let own = account.own {
             AstraOwnProfile.update(accountPeerId: accountPeerId, { $0 = own })
+            // The server's are not taken over these.
+            AstraOwnProfile.noteRestored(accountPeerId: accountPeerId)
         }
         if let stars = account.stars {
             AstraStarsHistory.replace(stars, accountPeerId: accountPeerId)

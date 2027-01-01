@@ -264,7 +264,7 @@ private func astraGiveVisualGift(context: AccountContext, to peer: EnginePeer, g
         case .given:
             astraNoteStars(.given, gift.price, user: peer.id, gift: gift.title, giftId: gift.id, accountPeerId: accountPeerId)
             AstraHaptics.success()
-            text = isRussian ? "Подарок для \(name) уже в профиле" : "The gift is on \(name)'s profile"
+            text = isRussian ? "Подарок уже в профиле получателя: \(name)" : "The gift is on \(name)'s profile"
         case .limit:
             text = isRussian ? "Сейчас подарить нельзя: можно до 20 подарков в день, до 10 одному человеку и до 100 в одном профиле" : "Can't give it now: up to 20 gifts a day, 10 to one person and 100 on one profile"
         case .failed:
@@ -594,15 +594,12 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         let fromPeer = item.fromPeer
         if let received = entry.received, entry.meta.unique == nil, let amount = item.convertStars, amount > 0 {
             action.convert = { completion in
-                AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { removed in
+                AstraVisualGifts.convertReceived(context: context, id: received.id, amount: amount, title: astraGiftName(item.gift), completion: { removed in
                     guard removed else {
                         astraChangeFailed(context: context, .failed, isRussian: isRussian)
                         completion(false)
                         return
                     }
-                    AstraChatTheme.removeGift(ref: entry.ref, accountPeerId: accountPeerId)
-                    AstraVisualStars.giveBack(amount, accountPeerId: accountPeerId)
-                    astraNoteStars(.returned, amount, gift: astraGiftName(item.gift), isExchange: true, accountPeerId: accountPeerId)
                     AstraHaptics.success()
                     completion(true)
                 })
@@ -708,7 +705,7 @@ private func astraTakeBackVisualGift(context: AccountContext, peerId: EnginePeer
         astraConfirm(
             context: context,
             title: isRussian ? "Забрать подарок?" : "Take the gift back?",
-            text: isRussian ? "Подарок исчезнет из профиля \(name), а звёзды вернутся вам. Сообщение о подарке останется в чате." : "The gift leaves \(name)'s profile, and its Stars come back to you. The message about it stays in the chat.",
+            text: isRussian ? "Подарок исчезнет из профиля получателя, а звёзды вернутся вам. Сообщение о подарке останется в чате." : "The gift leaves \(name)'s profile, and its Stars come back to you. The message about it stays in the chat.",
             action: isRussian ? "Забрать" : "Take Back",
             confirmed: {
                 AstraVisualGifts.takeBack(context: context, peerId: peerId, received: received, completion: { result in
@@ -1101,14 +1098,14 @@ private func astraTransferVisualGift(context: AccountContext, entry: AstraVisual
                 context: context,
                 peer: peer,
                 item: item,
-                title: isRussian ? "Передать подарок \(name)?" : "Transfer the gift to \(name)?",
-                message: isRussian ? "Подарок уйдёт из вашего профиля в профиль \(name). В чат с \(name) уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s. A message about it goes to your chat with \(name).",
+                title: isRussian ? "Передать подарок? Получатель: \(name)" : "Transfer the gift to \(name)?",
+                message: isRussian ? "Подарок уйдёт из вашего профиля в профиль получателя. В чат с ним уйдёт сообщение о подарке." : "The gift leaves your profile for \(name)'s. A message about it goes to your chat with \(name).",
                 isRussian: isRussian,
                 done: { text, anonymous in
                     AstraVisualGifts.transfer(context: context, entry: entry, to: peer.id, text: text, anonymous: anonymous, completion: { result in
                         if case .done = result {
                             AstraHaptics.success()
-                            astraToast(context: context, isRussian ? "Подарок передан \(name)" : "The gift went to \(name)")
+                            astraToast(context: context, isRussian ? "Подарок передан. Получатель: \(name)" : "The gift went to \(name)")
                             astraOpenGiftChat(context: context, peer: peer)
                         } else {
                             astraChangeFailed(context: context, result, isRussian: isRussian)

@@ -743,12 +743,48 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.glassMaterial = max(0, min(2, self.glassMaterial))
     }
 
-    /// Back to the defaults, except what protects the user or cannot be typed again easily: the AI key, the chats
-    /// locked with Face ID, Face ID for these settings and the choice about AstraGram's server.
+    /// The chat lists of a settings file as this app's peer IDs. AstraGram for Android up to 1.0.134 wrote its own numbers:
+    /// a minus before the ID of a group or a channel, without telling which. Both are kept then: one of them is no chat.
+    public static func convertingAndroidPeerIds(_ settings: [String: Any]) -> [String: Any] {
+        var settings = settings
+        for key in ["lockedChats", "ghostExceptions", "onlineAlertPeerIds"] {
+            guard let numbers = settings[key] as? [NSNumber] else {
+                continue
+            }
+            settings[key] = numbers.flatMap { number -> [NSNumber] in
+                let value = number.int64Value
+                let namespaces: [PeerId.Namespace]
+                if value > 0 {
+                    // A secret chat is only on the device that made it.
+                    guard value & 0x4000000000000000 == 0 else {
+                        return []
+                    }
+                    namespaces = [Namespaces.Peer.CloudUser]
+                } else {
+                    namespaces = [Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel]
+                }
+                // More than 40 bits is no ID of Telegram's.
+                guard value != 0, value.magnitude < 1 << 40 else {
+                    return []
+                }
+                return namespaces.map { namespace in
+                    return NSNumber(value: PeerId(namespace: namespace, id: PeerId.Id._internalFromInt64Value(Int64(value.magnitude))).toInt64())
+                }
+            }
+        }
+        return settings
+    }
+
+    /// Back to the defaults, except what protects the user or cannot be typed again easily: the AI key
+    /// with its server and model, the chats locked with Face ID, Face ID for these settings and the choice about AstraGram's server.
     mutating func reset() {
         let previous = self
         self = .default
         self.aiApiKey = previous.aiApiKey
+        // The key belongs to this server: with the default address it would go to somebody else's.
+        self.aiEndpoint = previous.aiEndpoint
+        self.aiModel = previous.aiModel
+        self.aiConsentEndpoint = previous.aiConsentEndpoint
         self.lockedChats = previous.lockedChats
         self.biometricForAstraGram = previous.biometricForAstraGram
         self.serverConnection = previous.serverConnection
@@ -1161,10 +1197,19 @@ public enum AstraLocalPremium {
 
     /// `user` with the emoji status picked on this device, when Local Premium shows it as Premium.
     static func applyingEmojiStatus(_ user: TelegramUser) -> TelegramUser {
-        guard AstraLocalPremium.isLocalOnly(user), let stored = AstraLocalPremium.loadedEmojiStatus(accountPeerId: user.id), stored.status != user.emojiStatus else {
+        guard AstraLocalPremium.isLocalOnly(user), let stored = AstraLocalPremium.loadedEmojiStatus(accountPeerId: user.id) else {
             return user
         }
-        return user.withUpdatedEmojiStatus(stored.status)
+        let status = AstraLocalPremium.current(stored.status, now: Int32(Date().timeIntervalSince1970))
+        return status == user.emojiStatus ? user : user.withUpdatedEmojiStatus(status)
+    }
+
+    /// Nil once the status has ended. Telegram takes it off by its own clock, which may be a little ahead of the iPhone's.
+    static func current(_ status: PeerEmojiStatus?, now: Int32) -> PeerEmojiStatus? {
+        if let until = status?.expirationDate, Int64(until) <= Int64(now) + 5 {
+            return nil
+        }
+        return status
     }
 
     // MARK: The name and profile colors
@@ -1259,6 +1304,33 @@ public enum AstraLocalPremium {
             }
         }
         return look
+    }
+
+    private static func lookValue(_ look: [String: Any]?) -> String {
+        guard let look, let data = try? JSONSerialization.data(withJSONObject: look, options: .sortedKeys) else {
+            return ""
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Before the first change on this version: `look` (`sharedLook` now) counts as sent.
+    public static func prepareLook(_ look: [String: Any]?, accountPeerId: PeerId) {
+        AstraSentValues.prepare(.look, value: AstraLocalPremium.lookValue(look), accountPeerId: accountPeerId)
+    }
+
+    /// Nil: `look` (`sharedLook` now) was not changed on this device since the server took it, and is not to be sent.
+    /// `.some(nil)`: it was taken off.
+    public static func lookToSend(_ look: [String: Any]?, accountPeerId: PeerId) -> [String: Any]?? {
+        return AstraSentValues.isChanged(.look, value: AstraLocalPremium.lookValue(look), accountPeerId: accountPeerId) ? .some(look) : nil
+    }
+
+    public static func noteLookSent(_ look: [String: Any]?, accountPeerId: PeerId) {
+        AstraSentValues.noteTaken(.look, value: AstraLocalPremium.lookValue(look), accountPeerId: accountPeerId)
+    }
+
+    /// As `AstraOwnProfile.noteAnswer`.
+    public static func noteAnswer(hasLook: Bool, look: [String: Any]?, accountPeerId: PeerId) -> Bool {
+        return AstraSentValues.isLost(.look, value: AstraLocalPremium.lookValue(look), isOnServer: hasLook, accountPeerId: accountPeerId)
     }
 
     /// The look from another device of the user (`AstraDeviceTransfer`) in place of the one kept here. Tells what was kept

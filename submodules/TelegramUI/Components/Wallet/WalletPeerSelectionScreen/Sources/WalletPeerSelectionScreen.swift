@@ -61,7 +61,7 @@ func walletPeerSelectionIsEligiblePeer(_ peer: EnginePeer, accountPeerId: Engine
     guard case let .user(user) = peer else {
         return false
     }
-    return user.isGenericUser && !peer.isService && peer.id != accountPeerId
+    return user.isGenericUser && !peer.isService && peer.id != accountPeerId && !AstraHiddenChats.isHidden(peer.id.toInt64(), accountPeerId: accountPeerId.toInt64())
 }
 
 private final class WalletPeerSelectionClearRecentSource: ContextReferenceContentSource {

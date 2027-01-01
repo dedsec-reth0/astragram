@@ -117,6 +117,14 @@ enum AstraCardGifts {
         })
     }
 
+    static func forget(_ ref: String, accountPeerId: EnginePeer.Id) {
+        let gifts = AstraCardGifts.list(accountPeerId: accountPeerId)
+        if gifts.contains(where: { $0.ref == ref }) {
+            AstraOwnProfile.setCardGifts(gifts.filter { $0.ref != ref }, accountPeerId: accountPeerId)
+            AstraCardGifts.changed.set(0)
+        }
+    }
+
     /// The list with the gift on the card (on a free place), or nil when the card is full.
     static func adding(_ ref: String, isColor: Bool, to gifts: [AstraCardGift]) -> [AstraCardGift]? {
         var gifts = gifts
@@ -209,7 +217,9 @@ private func astraCardMenuItems(context: AccountContext, ref: String) -> [Contex
     let isColor = current?.isColor ?? false
 
     func add(isColor: Bool) {
-        guard let gifts = AstraCardGifts.adding(ref, isColor: isColor, to: AstraCardGifts.list(accountPeerId: accountPeerId)) else {
+        // Gifts given away since take no place.
+        let owned = Set(AstraVisualGifts.entries(accountPeerId: accountPeerId, peerId: accountPeerId).map { $0.ref })
+        guard let gifts = AstraCardGifts.adding(ref, isColor: isColor, to: AstraCardGifts.list(accountPeerId: accountPeerId).filter { owned.contains($0.ref) }) else {
             astraToast(context: context, strings.moneyCardFull(AstraCardGifts.limit))
             return
         }

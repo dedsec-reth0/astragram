@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import TelegramPresentationData
 import TelegramCore
 
@@ -11,9 +12,21 @@ public struct AstraStrings {
         self.isRussian = code.hasPrefix("ru") || code.hasPrefix("uk") || code.hasPrefix("be")
     }
 
+    init(isRussian: Bool) {
+        self.isRussian = isRussian
+    }
+
     private func t(_ ru: String, _ en: String) -> String {
         return self.isRussian ? ru : en
     }
+
+    /// What this device calls it.
+    static let biometry: String = {
+        let context = LAContext()
+        // The type is known only after this call.
+        let _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return context.biometryType == .touchID ? "Touch ID" : "Face ID"
+    }()
 
     /// A file size in the app's language (`ByteCountFormatter` follows the device's).
     public func fileSize(_ size: Int64) -> String {
@@ -128,10 +141,12 @@ public struct AstraStrings {
     // About
     public var aboutHeader: String { t("О ПРИЛОЖЕНИИ", "ABOUT") }
     public var resetSettings: String { t("Сбросить настройки AstraGram", "Reset AstraGram Settings") }
-    public var resetConfirm: String { t("Все настройки AstraGram вернутся к стандартным. Ключ AI, чаты под Face ID, Face ID для настроек и выбор подключения к серверу AstraGram останутся.", "All AstraGram settings return to their defaults. The AI key, chats locked with Face ID, Face ID for these settings and your AstraGram server connection choice stay.") }
+    public var resetConfirm: String { t("Все настройки AstraGram вернутся к стандартным. Сотрутся шаблоны, фильтры сообщений, слова для уведомлений, исключения режима призрака и список «Уведомлять, когда в сети». Ключ и адрес AI, чаты под \(AstraStrings.biometry), \(AstraStrings.biometry) для настроек и выбор подключения к серверу AstraGram останутся.", "All AstraGram settings return to their defaults. Message templates, message filters, keyword alerts, ghost mode exceptions and the people in Notify When Online are erased. The AI key and address, chats locked with \(AstraStrings.biometry), \(AstraStrings.biometry) for these settings and your AstraGram server connection choice stay.") }
+    public var notificationsDenied: String { t("Уведомления AstraGram выключены в настройках iPhone: без них не придёт ничего. Включите их: Настройки → Уведомления → AstraGram.", "AstraGram's notifications are off in the iPhone's settings, so nothing arrives. Turn them on in Settings → Notifications → AstraGram.") }
     public var resetDone: String { t("Настройки AstraGram сброшены", "AstraGram settings reset") }
 
     // Deleted messages screen
+    public var nothingFound: String { t("Ничего не найдено.", "Nothing found.") }
     public var noDeletedMessages: String { t("Здесь появятся сообщения, которые были удалены.", "Deleted messages will appear here.") }
     public var allChats: String { t("Все чаты", "All Chats") }
     public var copyText: String { t("Копировать текст", "Copy Text") }
@@ -226,6 +241,8 @@ public struct AstraStrings {
     public var pluginsInstalled: String { t("УСТАНОВЛЕННЫЕ", "INSTALLED") }
     public var pluginsEmpty: String { t("Плагинов пока нет. Готовые есть в магазине. Свой плагин — это файл .js с описанием в начале.", "No plugins yet. The store has ready ones. A plugin of your own is a .js file with a header.") }
     public var pluginsDelete: String { t("Удалить", "Delete") }
+    public var pluginsDeleteTitle: String { t("Удалить плагин?", "Delete the Plugin?") }
+    public func pluginsDeleteText(_ name: String) -> String { t("Плагин «\(name)» и всё, что он сохранил, удалятся с этого устройства.", "“\(name)” and everything it kept will be deleted from this device.") }
     public var pluginsInvalid: String { t("Не удалось загрузить плагин", "Could not load the plugin") }
     public var pluginsNoSource: String { t("Буфер обмена пуст или iOS не дала его прочитать. Скопируйте код плагина и при запросе разрешите вставку.", "The clipboard is empty or iOS did not let AstraGram read it. Copy the plugin's code and allow pasting when asked.") }
     public var pluginsNoHeader: String { t("Это не плагин AstraGram: в первых строках нет «// @id …». Пример — в разделе «Как писать плагины».", "This is not an AstraGram plugin: its first lines have no \"// @id …\". See Writing Plugins for an example.") }
@@ -262,6 +279,7 @@ public struct AstraStrings {
     public var wideMessages: String { t("Широкие сообщения", "Wide Messages") }
     public var channelBadge: String { t("Значок ◆ у постов от каналов", "◆ for Posts as Channel") }
     public var checkForUpdates: String { t("Проверять обновления", "Check for Updates") }
+    public var checkingUpdates: String { t("Проверяем обновления…", "Checking for updates…") }
     public var checkUpdatesNow: String { t("Проверить обновления сейчас", "Check for Updates Now") }
     public var notificationsHeader: String { t("УВЕДОМЛЕНИЯ", "NOTIFICATIONS") }
     public var backgroundNotifications: String { t("Уведомления без push", "Notifications Without Push") }
@@ -287,6 +305,7 @@ public struct AstraStrings {
     public var aiHeader: String { t("OPENAI-СОВМЕСТИМЫЙ API", "OPENAI-COMPATIBLE API") }
     public var aiKey: String { t("Ключ", "Key") }
     public var aiModel: String { t("Модель", "Model") }
+    public var aiTesting: String { t("Проверяем…", "Testing…") }
     public var aiTest: String { t("Проверить подключение", "Test Connection") }
     public var aiFooter: String { t("Без ключа работает бесплатный сервис Pollinations (1 запрос в 45 секунд). Со своим ключом ограничений нет. Текст уходит в сервис только по вашему действию.", "Without a key, the free Pollinations service is used (1 request per 45 s). With your own key there are no limits. Text is sent only when you choose an AI action.") }
     public var bookmarks: String { t("Закладки", "Bookmarks") }
@@ -302,11 +321,13 @@ public struct AstraStrings {
         }
         return t("Перенесено в «Избранное»: \(moved). Осталось здесь: \(kept)", "Moved to Saved Messages: \(moved). Still here: \(kept)")
     }
+    public var bookmarkRemove: String { t("Удалить закладку", "Delete Bookmark") }
     public var bookmarksClear: String { t("Удалить все закладки", "Delete All Bookmarks") }
     public var bookmarksClearConfirm: String { t("Удалить все закладки? Сами сообщения останутся в чатах.", "Delete all bookmarks? The messages stay in their chats.") }
     public var toolsHeader: String { t("ИНСТРУМЕНТЫ", "TOOLS") }
     public var aiSettings: String { t("AI", "AI") }
     public var templates: String { t("Шаблоны сообщений", "Message Templates") }
+    public var templateInvalid: String { t("Нужен знак «=»: имя = текст", "Write it as name = text, with the = sign") }
     public var templatePlaceholder: String { t("имя = текст", "name = text") }
     public var templatesFooter: String { t("Шаблон пишется как «имя = текст» (\\n — перенос строки). Отправьте «;имя», и вместо этого уйдёт текст шаблона.", "Write a template as \"name = text\" (\\n is a line break). Send \";name\" and the template text is sent instead.") }
     public var keywordAlerts: String { t("Уведомления по словам", "Keyword Alerts") }
@@ -334,7 +355,9 @@ public struct AstraStrings {
     public var backupExport: String { t("Экспорт настроек AstraGram", "Export AstraGram Settings") }
     public var backupImport: String { t("Импорт настроек AstraGram", "Import AstraGram Settings") }
     public var backupDone: String { t("Настройки восстановлены", "Settings restored") }
-    public var backupInvalid: String { t("Это не резервная копия AstraGram", "This is not an AstraGram backup") }
+    public var backupInvalid: String { t("Это не резервная копия AstraGram или файл повреждён", "This is not an AstraGram backup, or the file is damaged") }
+    public var backupImportConfirm: String { t("Настройки AstraGram заменятся настройками из файла. Закладки добавятся к вашим. Плагины из файла будут выключены: включите нужные сами.", "AstraGram settings are replaced with the ones in the file. Bookmarks are added to yours. Plugins from the file arrive turned off: turn on the ones you need.") }
+    public var backupImportAction: String { t("Восстановить", "Restore") }
     public var mediaHeader: String { t("ФИЛЬТРЫ МЕДИА", "MEDIA FILTERS") }
     public var hideStickers: String { t("Скрывать стикеры других", "Hide Stickers from Others") }
     public var hideGifs: String { t("Скрывать GIF других", "Hide GIFs from Others") }
@@ -400,7 +423,7 @@ public struct AstraStrings {
     public var hideReactionsPrivate: String { t("Скрыть реакции в личных чатах", "Hide Reactions in Private Chats") }
     public var hideReactionsGroups: String { t("Скрыть реакции в группах", "Hide Reactions in Groups") }
     public var hideReactionsChannels: String { t("Скрыть реакции в каналах", "Hide Reactions in Channels") }
-    public var removeBubbleTail: String { t("Пузыри без «хвостика»", "No Bubble Tails") }
+    public var removeBubbleTail: String { t("Пузыри без «хвостика» (с перезапуска)", "No Bubble Tails (After Restart)") }
     public var exactNumbers: String { t("Точные числа вместо 12K", "Exact Numbers (12,345, Not 12K)") }
     public var hideComposeButton: String { t("Скрыть кнопку «Новое сообщение»", "Hide \u{201C}New Message\u{201D} Button") }
     public var alwaysSendHD: String { t("Всегда отправлять фото в HD", "Always Send Photos in HD") }
@@ -431,6 +454,8 @@ public struct AstraStrings {
     public var soundpadInCalls: String { t("Саундпад в звонках", "Soundpad in Calls") }
     public var soundpadHint: String { t("Нажмите, и звук услышат все в звонке. Свой звук можно удержать, чтобы изменить.", "Tap, and everyone in the call hears it. Hold a sound of your own to change it.") }
     public var soundpadHintOwn: String { t("Нажмите, и звук услышат все в звонке. Свой звук: удерживайте голосовое в чате → AstraGram → «В саундпад».", "Tap, and everyone in the call hears it. For a sound of your own, hold a voice message in a chat → AstraGram → Add to Soundpad.") }
+    public var soundpadPreviewHint: String { t("Здесь звук слышите только вы, в звонке его услышат все. Свой звук можно удержать, чтобы изменить.", "Here only you hear the sound, in a call everyone does. Hold a sound of your own to change it.") }
+    public var soundpadPreviewHintOwn: String { t("Здесь звук слышите только вы, в звонке его услышат все. Свой звук: удерживайте голосовое в чате → AstraGram → «В саундпад».", "Here only you hear the sound, in a call everyone does. For a sound of your own, hold a voice message in a chat → AstraGram → Add to Soundpad.") }
     public var soundpadMuted: String { t("Включите микрофон: без него звук никто не услышит.", "Turn your microphone on: nobody hears the sound without it.") }
     public var soundpadVolume: String { t("Громкость звука", "Sound Volume") }
     public var soundpadAdd: String { t("В саундпад", "Add to Soundpad") }
@@ -441,8 +466,8 @@ public struct AstraStrings {
     public var soundpadSave: String { t("Сохранить", "Save") }
     public var soundpadRename: String { t("Переименовать", "Rename") }
     public var soundpadDelete: String { t("Удалить", "Delete") }
-    public var soundpadAdded: String { t("Добавлено. Звук ждёт на кнопке «Саундпад» во время звонка.", "Added. The sound is on the Soundpad button during a call.") }
-    public var soundpadFull: String { t("В саундпаде уже 24 своих звука. Удалите лишний во время звонка.", "The soundpad already has 24 sounds of yours. Delete one during a call.") }
+    public var soundpadAdded: String { t("Добавлено. Звук ждёт на кнопке «Саундпад» во время звонка и в настройках AstraGram → «Инструменты».", "Added. The sound is on the Soundpad button during a call and in AstraGram settings → Tools.") }
+    public var soundpadFull: String { t("В саундпаде уже 24 своих звука. Удалите лишний: настройки AstraGram → «Инструменты» → «Саундпад».", "The soundpad already has 24 sounds of yours. Delete one in AstraGram settings → Tools → Soundpad.") }
     public var soundpadFailed: String { t("Не удалось взять звук из этого сообщения", "The sound of this message could not be used") }
     public var dimDeletedMessages: String { t("Удалённые — полупрозрачные", "Dim Deleted Messages") }
     public var revealSpoilers: String { t("Показывать спойлеры сразу", "Reveal Spoilers") }
@@ -463,7 +488,7 @@ public struct AstraStrings {
     public var astraBadgeNothing: String { t("В имени нет метки AstraGram, значок выключен", "Your name has no AstraGram mark; the badge is off") }
     public var securityHeader: String { t("БЕЗОПАСНОСТЬ", "SECURITY") }
     public var securityCheck: String { t("Проверка безопасности", "Security Check") }
-    public var lockedChats: String { t("Чаты под Face ID", "Chats Locked with Face ID") }
+    public var lockedChats: String { t("Чаты под \(AstraStrings.biometry)", "Chats Locked with \(AstraStrings.biometry)") }
     public var bulkSave: String { t("Сохранить медиа и файлы", "Save Media and Files") }
     public var installation: String { t("Установка и подпись", "Installation and Signing") }
     public var hiddenChats: String { t("Скрытые чаты", "Hidden Chats") }
@@ -474,14 +499,14 @@ public struct AstraStrings {
     public var unhideChat: String { t("Показать чат", "Unhide Chat") }
     public var unhideChatConfirm: String { t("Вернуть чат в список и поиск? Уведомления снова будут зависеть от настроек чата.", "Show this chat in the list and search again? Its usual notification settings will apply.") }
     public var secondPasscode: String { t("Второй код-пароль", "Second Passcode") }
-    public var secondPasscodeOn: String { t("вкл", "On") }
-    public var secondPasscodeOff: String { t("выкл", "Off") }
+    public var secondPasscodeOn: String { self.valueOn }
+    public var secondPasscodeOff: String { self.valueOff }
     public var secondPasscodeNeedsMain: String { t("Сначала включите обычный код-пароль: Настройки → Конфиденциальность → «Код-пароль».", "Turn on the ordinary passcode first: Settings → Privacy and Security → Passcode.") }
     public var secondPasscodeChange: String { t("Изменить второй код", "Change Second Passcode") }
     public var secondPasscodeNote: String { t("Введите его на экране блокировки вместо обычного, и AstraGram откроется без выбранных чатов. Вернуть их может только обычный код.", "Enter it on the lock screen instead of the ordinary one, and AstraGram opens without the chosen chats. Only the ordinary passcode brings them back.") }
     public var secondPasscodeChats: String { t("Скрываемые чаты", "Chats to Hide") }
     public var secondPasscodeChatsNote: String { t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных. Виджет, Siri и поиск iPhone не показывают эти чаты никогда.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too. The widget, Siri and iPhone search never show these chats.") }
-    public var secondPasscodeRules: String { t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, Face ID не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду Face ID работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает iPhone.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, Face ID does not open AstraGram, as it would show every chat. After the second passcode is entered, Face ID works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: iPhone displays it.") }
+    public var secondPasscodeRules: String { t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, \(AstraStrings.biometry) не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду \(AstraStrings.biometry) работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает iPhone.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, \(AstraStrings.biometry) does not open AstraGram, as it would show every chat. After the second passcode is entered, \(AstraStrings.biometry) works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: iPhone displays it.") }
     public var secondPasscodeSame: String { t("Второй код совпадает с обычным. Придумайте другой.", "The second passcode is the same as the ordinary one. Choose another.") }
     public var secondPasscodeFailed: String { t("Не получилось сохранить. Попробуйте ещё раз.", "Could not save. Please try again.") }
     public var secondPasscodeTurnOff: String { t("Выключить второй код", "Turn Off Second Passcode") }
@@ -489,7 +514,7 @@ public struct AstraStrings {
     public var hiddenChatsEdit: String { t("Изменить список", "Edit list") }
     public var lockedChatsNone: String { t("Нет", "None") }
     public var lockedChatsReason: String { t("Изменить список защищённых чатов", "Change the list of locked chats") }
-    public var biometricForAstraGram: String { t("Face ID для настроек AstraGram", "Face ID for AstraGram Settings") }
+    public var biometricForAstraGram: String { t("\(AstraStrings.biometry) для настроек AstraGram", "\(AstraStrings.biometry) for AstraGram Settings") }
     public var hideInAppSwitcher: String { t("Скрывать в переключателе", "Hide in App Switcher") }
     public var blockThirdPartyKeyboards: String { t("Запретить сторонние клавиатуры", "Block Third-Party Keyboards") }
     public var botWidgets: String { t("Интерактивные сообщения ботов", "Interactive Bot Messages") }
@@ -498,13 +523,17 @@ public struct AstraStrings {
     public var clipboardExpire: String { t("Очищать буфер через минуту", "Clear Clipboard in a Minute") }
     public var clipboardLocalOnly: String { t("Буфер только на этом устройстве", "Local-Only Clipboard") }
     public var telegramPrivacy: String { t("Конфиденциальность Telegram", "Telegram Privacy") }
-    public var securityFooter: String { t("Чаты под Face ID скрывают текст в списке. Сторонние клавиатуры видят всё, что вы набираете.", "Chats locked with Face ID hide their text in the chat list. Third-party keyboards see everything you type.") }
+    public var securityFooter: String { t("Чаты под \(AstraStrings.biometry) скрывают текст в списке. Сторонние клавиатуры видят всё, что вы набираете.", "Chats locked with \(AstraStrings.biometry) hide their text in the chat list. Third-party keyboards see everything you type.") }
     public var pluginInstallTitle: String { t("Установить плагин?", "Install the Plugin?") }
     /// A new plugin takes the id of one already installed: it replaces it.
     public func pluginReplaceWarning(oldName: String, oldAuthor: String, newName: String, newAuthor: String) -> String {
         let sameAuthor = oldAuthor == newAuthor
-        let old = oldAuthor.isEmpty ? "«\(oldName)»" : "«\(oldName)» (\(oldAuthor))"
-        let new = newAuthor.isEmpty ? "«\(newName)»" : "«\(newName)» (\(newAuthor))"
+        func quoted(_ name: String, _ author: String) -> String {
+            let name = self.t("«\(name)»", "“\(name)”")
+            return author.isEmpty ? name : "\(name) (\(author))"
+        }
+        let old = quoted(oldName, oldAuthor)
+        let new = quoted(newName, newAuthor)
         if self.isRussian {
             return "Этот плагин заменит установленный \(old) на \(new)." + (sameAuthor ? "" : " Автор другой: данные старого плагина будут удалены.") + "\n\n" + self.pluginInstallWarning
         }
@@ -922,6 +951,7 @@ public struct AstraStrings {
     public var moneyEmpty: String { t("Сначала пополните баланс", "Add funds first") }
     public var moneyNotEnough: String { t("На балансе столько нет", "The balance does not have that much") }
     public var moneyFailed: String { t("Не получилось отправить, Gram вернулись на баланс. Проверьте интернет и попробуйте ещё раз", "Couldn't send, the Gram is back on the balance. Check the connection and try again") }
+    public var moneyUnconfirmed: String { t("Сервер пока не ответил. Перевод уйдёт, когда появится связь, или Gram вернутся на баланс", "No answer from the server yet. The transfer goes through once there is a connection, or the Gram comes back to the balance") }
     public var moneyLimit: String { t("Сегодня уже 30 переводов, больше можно завтра", "30 transfers today already, more tomorrow") }
     public var moneyConnectTitle: String { t("Подключить сервер AstraGram?", "Connect the AstraGram server?") }
     public func moneyConnectText(bot: String, name: String) -> String { t("Перевод идёт через бота огоньков @\(bot) (без сообщений в его чат). Сервер получит ваш Telegram ID, ID \(name) и сумму.", "The transfer goes through the streak bot @\(bot) (with no message in its chat). The server gets your Telegram ID, \(name)'s ID and the amount.") }

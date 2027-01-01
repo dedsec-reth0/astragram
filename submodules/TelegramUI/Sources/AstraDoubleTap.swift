@@ -37,6 +37,12 @@ extension ChatControllerImpl {
         case 3:
             self.forwardMessages(messageIds: [message.id])
         case 4:
+            // A message from a chat that forbids forwarding is saved only as a copy, with "Remove copy restrictions" on.
+            guard !(self.presentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()) else {
+                let text = self.presentationData.strings.baseLanguageCode.astraUsesRussianTexts ? "В этом чате запрещено сохранять сообщения" : "This chat does not allow saving messages"
+                self.controllerInteraction?.displayUndo(.info(title: nil, text: text, timeout: 2.0, customUndoText: nil))
+                return true
+            }
             let _ = enqueueMessages(account: self.context.account, peerId: self.context.account.peerId, messages: [
                 .forward(source: message.id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
             ]).startStandalone()

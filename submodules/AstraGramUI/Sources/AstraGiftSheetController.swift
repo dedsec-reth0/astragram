@@ -323,7 +323,9 @@ final class AstraGiftSheetController: UIViewController, UITextFieldDelegate {
                 displaysProgress: self.inProgress,
                 action: { [weak self] in
                     self?.proceed()
-                }
+                },
+                // The "#" is drawn as a star.
+                accessibility: ComponentAccessibility(label: title.replacingOccurrences(of: "# ", with: "⭐️ "))
             )),
             environment: {},
             containerSize: CGSize(width: width, height: 52.0)

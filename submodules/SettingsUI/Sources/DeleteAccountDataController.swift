@@ -267,7 +267,7 @@ func deleteAccountDataController(context: AccountContext, mode: DeleteAccountDat
                 context.engine.peers.recentPeers()
                 |> map { recentPeers -> [EnginePeer] in
                     if case let .peers(peers) = recentPeers {
-                        return peers.map { EnginePeer($0) }
+                        return peers.map { EnginePeer($0) }.filter { !AstraHiddenChats.isHidden($0.id.toInt64(), accountPeerId: context.account.peerId.toInt64()) }
                     } else {
                         return []
                     }

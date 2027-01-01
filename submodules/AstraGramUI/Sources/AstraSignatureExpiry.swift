@@ -97,6 +97,7 @@ public enum AstraSignatureExpiry {
             AstraSignatureExpiry.openSigningApp()
         }))
         alert.addAction(UIAlertAction(title: AstraSignatureExpiry.t("Позже", "Later"), style: .cancel))
+        alert.astraFollowTheme()
         controller.present(alert, animated: true)
     }
 

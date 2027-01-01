@@ -87,7 +87,7 @@ public enum AstraDeviceTransferUI {
         let accountPeerId = context.account.peerId
         var object = AstraBackup.exportObject(isForTransfer: true)
         object["transfer"] = AstraDeviceTransfer.originObject(AstraTransferOrigin(device: AstraDeviceTransferUI.deviceId, platform: "ios", date: Int32(Date().timeIntervalSince1970)))
-        object["account"] = AstraDeviceTransfer.accountObject(accountPeerId: accountPeerId, look: look)
+        object["account"] = AstraDeviceTransfer.accountObject(accountPeerId: accountPeerId, look: look, collections: AstraVisualGifts.collectionsToTransfer(accountPeerId: accountPeerId))
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else {
             astraToast(context: context, strings.transferSendFailed)
             return
@@ -338,6 +338,9 @@ public enum AstraDeviceTransferUI {
             return
         }
         AstraDeviceTransfer.replaceValues(with: account, accountPeerId: accountPeerId)
+        if let collections = account.collections {
+            AstraVisualGifts.replaceCollections(collections, accountPeerId: accountPeerId)
+        }
         let _ = (AstraDeviceTransfer.replaceLook(with: account, account: context.account)
         |> take(1)
         |> deliverOnMainQueue).startStandalone(next: { _ in

@@ -762,7 +762,10 @@ static int has_decode_delay_been_guessed(AVStream *st)
     if (st->codecpar->codec_id != AV_CODEC_ID_H264) return 1;
     if (!sti->info) // if we have left find_stream_info then nb_decoded_frames won't increase anymore for stream copy
         return 1;
-    av_assert0(sti->avctx->codec_id == AV_CODEC_ID_H264 || (sti->avctx->codec_id == AV_CODEC_ID_NONE && !avcodec_is_open(sti->avctx)));
+    /* A demuxer can change the codec and then fail before flagging it. */
+    if (sti->avctx->codec_id != AV_CODEC_ID_H264 &&
+        (sti->avctx->codec_id != AV_CODEC_ID_NONE || avcodec_is_open(sti->avctx)))
+        return 1;
 #if CONFIG_H264_DECODER
     if (sti->avctx->has_b_frames && avcodec_is_open(sti->avctx) &&
         avpriv_h264_has_num_reorder_frames(sti->avctx) == sti->avctx->has_b_frames)
@@ -1401,6 +1404,10 @@ static int read_frame_internal(AVFormatContext *s, AVPacket *pkt)
         if (ret < 0) {
             if (ret == AVERROR(EAGAIN))
                 return ret;
+            /* A stream may have changed without a packet following it. */
+            int err = update_stream_avctx(s);
+            if (err < 0)
+                return err;
             /* flush the parsers */
             for (unsigned i = 0; i < s->nb_streams; i++) {
                 AVStream *const st  = s->streams[i];

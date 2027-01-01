@@ -53,7 +53,9 @@ final class AstraDeviceTransferTests: XCTestCase {
             gram: [AstraGramOperation(kind: .sent, amount: 3, date: 1_700_000_000, user: 777, isDice: true, isWithdrawal: true, comment: "Hi"), AstraGramOperation(kind: .topUp, amount: 9, date: 1_600_000_000)],
             lastIncomingId: 42,
             look: AstraTransferLook(status: 5_170_233_102_089_322_756, statusUntil: 2_000_000_000, nameColor: 5, backgroundEmoji: -6, profileColor: 7, profileBackgroundEmoji: 8),
-            isLookKept: true
+            isLookKept: true,
+            card: [AstraCardGift(ref: "o5170233102089322756", x: 0.5, y: 0.25, angle: -0.5, scale: 0.75, isColor: true), AstraCardGift(ref: "r12", x: 0.0, y: 1.0, angle: 0.0, scale: 1.0, isColor: false)],
+            collections: ["3": ["r12", "o5170233102089322756"]]
         )
     }
 
@@ -155,6 +157,21 @@ final class AstraDeviceTransferTests: XCTestCase {
         XCTAssertNil(histories.lastIncomingId)
         XCTAssertEqual(histories.look, AstraTransferLook())
         XCTAssertFalse(histories.isLookKept)
+    }
+
+    /// The card and the collections: what no app could have written is dropped, and a file without them says nothing of them.
+    func testCardAndCollections() throws {
+        let account = self.peer(987654711)
+        let value = try XCTUnwrap(self.read(#"""
+        {"id": "987654711",
+         "card": [{"ref": "o5", "x": 0.5, "y": 0.5, "angle": 0, "scale": 9, "color": true}, {"ref": "o5", "x": 0.1, "y": 0.1, "angle": 0, "scale": 1}, {"ref": "x1", "x": 0.5, "y": 0.5, "angle": 0, "scale": 1}, {"ref": "r6", "x": 2, "y": 0.5, "angle": 0, "scale": 1}, {"ref": "r7", "x": 0.5}, 5],
+         "collections": {"1": ["o5", "o5", "r0", "rx", 7, "r6"], "0": ["o5"], "x": ["o5"], "2": [], "3": "o5"}}
+        """#, account: account))
+        XCTAssertEqual(value.card, [AstraCardGift(ref: "o5", x: 0.5, y: 0.5, angle: 0.0, scale: 1.1, isColor: true)])
+        XCTAssertEqual(value.collections, ["1": ["o5", "r6"]])
+        let old = try XCTUnwrap(self.read(#"{"id": "987654711"}"#, account: account))
+        XCTAssertNil(old.card)
+        XCTAssertNil(old.collections)
     }
 
     /// Nobody hidden with a passcode is named in the file.

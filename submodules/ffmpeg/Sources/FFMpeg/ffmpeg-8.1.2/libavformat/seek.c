@@ -132,8 +132,10 @@ int av_add_index_entry(AVStream *st, int64_t pos, int64_t timestamp,
 int ff_index_search_timestamp(const AVIndexEntry *entries, int nb_entries,
                               int64_t wanted_timestamp, int flags)
 {
-    int a, b, m;
+    int a, b, m, first;
     int64_t timestamp;
+    // entries from run_start up to run_end are known to be all discarded
+    int run_start = nb_entries, run_end = -1;
 
     a = -1;
     b = nb_entries;
@@ -145,13 +147,20 @@ int ff_index_search_timestamp(const AVIndexEntry *entries, int nb_entries,
     while (b - a > 1) {
         m         = (a + b) >> 1;
 
+        first     = m;
+
         // Search for the next non-discarded packet.
         while ((entries[m].flags & AVINDEX_DISCARD_FRAME) && m < b && m < nb_entries - 1) {
-            m++;
+            // inside that run the walk would only reach its end, so go there
+            m = (m >= run_start && b <= run_end) ? FFMIN(b, nb_entries - 1) : m + 1;
             if (m == b && entries[m].timestamp >= wanted_timestamp) {
                 m = b - 1;
                 break;
             }
+        }
+        if (entries[m].flags & AVINDEX_DISCARD_FRAME) {
+            run_start = first;
+            run_end   = b;
         }
 
         timestamp = entries[m].timestamp;
@@ -380,7 +389,8 @@ int ff_find_last_ts(AVFormatContext *s, int stream_index, int64_t *ts, int64_t *
                                          &tmp_pos, INT64_MAX, read_timestamp_func);
         if (tmp_ts == AV_NOPTS_VALUE)
             break;
-        av_assert0(tmp_pos > pos_max);
+        if (tmp_pos <= pos_max)
+            return -1;
         ts_max  = tmp_ts;
         pos_max = tmp_pos;
         if (tmp_pos >= filesize)
@@ -440,7 +450,8 @@ int64_t ff_gen_search(AVFormatContext *s, int stream_index, int64_t target_ts,
         av_log(s, AV_LOG_TRACE,
                 "pos_min=0x%"PRIx64" pos_max=0x%"PRIx64" dts_min=%s dts_max=%s\n",
                 pos_min, pos_max, av_ts2str(ts_min), av_ts2str(ts_max));
-        av_assert0(pos_limit <= pos_max);
+        if (pos_limit > pos_max)
+            return -1;
 
         if (no_change == 0) {
             int64_t approximate_keyframe_distance = pos_max - pos_limit;

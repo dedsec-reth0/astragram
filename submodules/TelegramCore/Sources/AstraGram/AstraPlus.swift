@@ -333,11 +333,11 @@ public enum AstraPlus {
 
     /// Everybody `accountPeerId` asked the server about: who is not in `looks` has none. The account's own stays when
     /// another account's connection asked (`isOwn` false).
-    public static func setLooks(_ looks: [Int64: AstraPlusLook], isOwn: Bool, accountPeerId: PeerId) {
+    public static func setLooks(_ looks: [Int64: AstraPlusLook], isOwn: Bool, keeping: Set<Int64> = [], accountPeerId: PeerId) {
         let ownKey = "\(accountPeerId.id._internalGetInt64Value())"
         AstraPlus.update(accountPeerId: accountPeerId, { list in
             let own = list[ownKey]
-            list = [:]
+            list = list.filter { keeping.contains(Int64($0.key) ?? 0) }
             for (user, look) in looks {
                 list["\(user)"] = AstraPlus.valid(look)
             }

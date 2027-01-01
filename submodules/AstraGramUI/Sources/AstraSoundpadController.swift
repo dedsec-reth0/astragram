@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import SwiftSignalKit
+import TelegramAudio
 import TelegramPresentationData
 
 /// The soundpad over a call: a tap on a button plays its sound to everyone in the call. Always dark, as calls are.
@@ -11,6 +12,7 @@ public final class AstraSoundpadController: UIViewController, UICollectionViewDa
     private let cancelTitle: String
     private let isMuted: Signal<Bool, NoError>
     private let ended: Signal<Bool, NoError>
+    private let preview: AstraSoundpadPreview?
     private var isMutedDisposable: Disposable?
     private var endedDisposable: Disposable?
 
@@ -23,12 +25,14 @@ public final class AstraSoundpadController: UIViewController, UICollectionViewDa
     private let collectionView: UICollectionView
     private let volumeSlider = UISlider()
 
-    /// `ended` turns true when the call is over: the sound stops and the panel closes.
-    public init(strings: PresentationStrings, isMuted: Signal<Bool, NoError>, ended: Signal<Bool, NoError>) {
+    /// `ended` turns true when the call is over: the sound stops and the panel closes. `previewAudioSession`: there is no
+    /// call, the user listens to the sounds alone.
+    public init(strings: PresentationStrings, isMuted: Signal<Bool, NoError>, ended: Signal<Bool, NoError>, previewAudioSession: ManagedAudioSession? = nil) {
         self.strings = AstraStrings(strings)
         self.cancelTitle = strings.Common_Cancel
         self.isMuted = isMuted
         self.ended = ended
+        self.preview = previewAudioSession.map { AstraSoundpadPreview(audioSession: $0) }
         self.sounds = AstraSoundpad.sounds(isRussian: self.strings.isRussian)
         let layout = UICollectionViewFlowLayout()
         layout.minimumInteritemSpacing = 10.0
@@ -89,6 +93,7 @@ public final class AstraSoundpadController: UIViewController, UICollectionViewDa
                 return
             }
             AstraSoundpad.volume = self.volumeSlider.value
+            self.preview?.setVolume(self.volumeSlider.value)
         }), for: .valueChanged)
 
         for view in [self.hintLabel, self.collectionView, self.volumeSlider] as [UIView] {
@@ -140,7 +145,12 @@ public final class AstraSoundpadController: UIViewController, UICollectionViewDa
             self.hintLabel.text = self.strings.soundpadMuted
             self.hintLabel.textColor = UIColor(rgb: 0xff9f0a)
         } else {
-            self.hintLabel.text = self.sounds.contains(where: { $0.isOwn }) ? self.strings.soundpadHint : self.strings.soundpadHintOwn
+            let hasOwn = self.sounds.contains(where: { $0.isOwn })
+            if self.preview != nil {
+                self.hintLabel.text = hasOwn ? self.strings.soundpadPreviewHint : self.strings.soundpadPreviewHintOwn
+            } else {
+                self.hintLabel.text = hasOwn ? self.strings.soundpadHint : self.strings.soundpadHintOwn
+            }
             self.hintLabel.textColor = UIColor(white: 1.0, alpha: 0.6)
         }
     }
@@ -155,6 +165,7 @@ public final class AstraSoundpadController: UIViewController, UICollectionViewDa
 
     private func stopPlaying() {
         AstraSoundpad.stop()
+        self.preview?.stop()
         self.setPlaying(nil)
     }
 
@@ -220,7 +231,7 @@ public final class AstraSoundpadController: UIViewController, UICollectionViewDa
             self.stopPlaying()
             return
         }
-        AstraSoundpad.play(sound, started: { [weak self] started in
+        AstraSoundpad.play(sound, preview: self.preview, started: { [weak self] started in
             guard let self else {
                 return
             }

@@ -3048,7 +3048,7 @@ static int decode_slice_data(HEVCContext *s, const HEVCLayerContext *l,
     if (s->avctx->hwaccel)
         return FF_HW_CALL(s->avctx, decode_slice, nal->raw_data, nal->raw_size);
 
-    if (s->avctx->profile == AV_PROFILE_HEVC_SCC) {
+    if (s->avctx->profile == AV_PROFILE_HEVC_SCC || pps->pps_curr_pic_ref_enabled_flag) {
         av_log(s->avctx, AV_LOG_ERROR,
                "SCC profile is not yet implemented in hevc native decoder.\n");
         return AVERROR_PATCHWELCOME;
@@ -3064,6 +3064,8 @@ static int decode_slice_data(HEVCContext *s, const HEVCLayerContext *l,
     }
 
     s->local_ctx[0].first_qp_group = !s->sh.dependent_slice_segment_flag;
+    if (!s->sh.dependent_slice_segment_flag)
+        s->local_ctx[0].qPy_pred = s->sh.slice_qp;
 
     if (!pps->cu_qp_delta_enabled_flag)
         s->local_ctx[0].qp_y = s->sh.slice_qp;
@@ -3543,6 +3545,12 @@ static int decode_slice(HEVCContext *s, unsigned nal_idx, GetBitContext *gb)
         (s->nuh_layer_id > 0 && !(s->layers_active_decode & (1 << layer_idx))))
         return 0;
 
+    // the next frame thread may already be copying what a frame start changes
+    if (nal_idx > s->finish_setup_nal_idx && show_bits1(gb)) {
+        av_log(s->avctx, AV_LOG_ERROR, "Frame start after the thread setup.\n");
+        return AVERROR_INVALIDDATA;
+    }
+
     ret = hls_slice_header(&s->sh, s, gb);
     // Once hls_slice_header has been called, the context is inconsistent with the slice header
     // until the context is reinitialized according to the contents of the new slice header
@@ -3606,6 +3614,17 @@ static int decode_nal_unit(HEVCContext *s, unsigned nal_idx)
     s->nal_unit_type = nal->type;
     s->nuh_layer_id  = nal->nuh_layer_id;
     s->temporal_id   = nal->temporal_id;
+
+    // the next frame thread may already be copying what these would change
+    if (nal_idx > s->finish_setup_nal_idx &&
+        (s->nal_unit_type == HEVC_NAL_VPS ||
+         s->nal_unit_type == HEVC_NAL_SPS ||
+         s->nal_unit_type == HEVC_NAL_PPS ||
+         s->nal_unit_type == HEVC_NAL_SEI_PREFIX)) {
+        av_log(s->avctx, AV_LOG_DEBUG,
+               "Skipping late NAL unit %d\n", s->nal_unit_type);
+        return 0;
+    }
 
     if (FF_HW_HAS_CB(s->avctx, decode_params) &&
         (s->nal_unit_type == HEVC_NAL_VPS ||
@@ -3701,6 +3720,7 @@ static int decode_nal_units(HEVCContext *s, const uint8_t *buf, int length)
     s->last_eos = s->eos;
     s->eos = 0;
     s->slice_initialized = 0;
+    s->finish_setup_nal_idx = UINT_MAX;
     if (s->last_eos)
         decode_reset_recovery_point(s);
 

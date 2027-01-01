@@ -791,7 +791,8 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
         // AstraForward: forwards from chats that forbid forwarding are sent as copies.
         return AstraForward.prepare(account: account, messages: astraTransformedMessages)
         |> mapToSignal { astraPreparedMessages -> Signal<[MessageId?], NoError> in
-            return astraEnqueuePreparedMessages(account: account, peerId: peerId, messages: astraPreparedMessages)
+            let astraTimedMessages = AstraAutoScheduledMessages.rescheduleCopies(account: account, peerId: peerId, original: astraTransformedMessages, prepared: astraPreparedMessages)
+            return astraEnqueuePreparedMessages(account: account, peerId: peerId, messages: astraTimedMessages)
         }
     }
 }

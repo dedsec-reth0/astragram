@@ -28,6 +28,7 @@
    `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `STREAK_BOT_TOKEN`.
 5. Actions → Streak Bot → Run workflow. Или локально: `npx wrangler login`, `npx wrangler deploy`,
    `npx wrangler secret put BOT_TOKEN`, затем открыть `<адрес сервера>/setup` — сервер сам подключит бота.
+   Открыть так можно один раз; потом `/setup` нужен секрет вебхука в заголовке `x-telegram-bot-api-secret-token`, как в `streak-bot.yml`.
    Username бота и адрес сервера прописаны в `AstraStreakBot` (`AstraStreakController.swift`).
 
 Сейчас запущены бот @infoastragram_bot и сервер https://astragram-streak-bot.dedsec-reth0.workers.dev.

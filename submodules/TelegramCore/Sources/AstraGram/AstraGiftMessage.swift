@@ -212,7 +212,7 @@ public enum AstraGiftMessage {
         if let dice = AstraDiceStake.displayed(message, accountPeerId: accountPeerId) {
             return dice
         }
-        guard message.media.isEmpty, !message.text.isEmpty, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
+        guard message.media.isEmpty, !message.text.isEmpty, message.forwardInfo == nil, let id = AstraGiftMessage.giftId(in: message.text), let gift = AstraGiftMessage.gift(id: id) else {
             return nil
         }
         if message.effectivelyIncoming(accountPeerId), !AstraGiftMessage.isConfirmed(message, gift: id, accountPeerId: accountPeerId) {

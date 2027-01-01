@@ -60,7 +60,9 @@ static int theora_header(AVFormatContext *s, int idx)
         GetBitContext gb;
         AVRational timebase;
 
-        init_get_bits(&gb, os->buf + os->pstart, os->psize * 8);
+        err = init_get_bits8(&gb, os->buf + os->pstart, os->psize);
+        if (err < 0)
+            return err;
 
         /* 0x80"theora" */
         skip_bits_long(&gb, 7 * 8);

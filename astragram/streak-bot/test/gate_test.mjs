@@ -73,6 +73,34 @@ check('and stop after it', telegram.filter((x) => x[0] === 'editUserStarSubscrip
 check('opened with one press', [(await admin('app_open')).closed, await status(), (await post('/api/hello', {}, USER)).status], [false, { blocked: false }, 200]);
 await admin('app_close', { word: 'ЗАКРЫТЬ' });
 check('data can still be deleted while closed', (await post('/api/delete', {}, USER)).status, 200);
+// /setup: open until the bot is set up once, then only with the webhook's secret. Donation links: 30 an hour from an address.
+const setup = async (headers = {}) => (await worker.fetch(new Request('https://bot.test/setup', { headers }), env, {})).status;
+const before = telegram.length;
+check('setup: the first time it is open', [await setup(), telegram.length > before], [200, true]);
+const after = telegram.length;
+check('setup: then it is closed and asks Telegram nothing', [await setup(), await setup({ 'x-telegram-bot-api-secret-token': 'no' }), telegram.length - after], [403, 403, 0]);
+check('setup: the deploy has the secret', await setup({ 'x-telegram-bot-api-secret-token': sha('x:webhook').slice(0, 48) }), 200);
+await admin('app_open');
+const donate = async (ip) => (await worker.fetch(new Request('https://bot.test/api/donate', { method: 'POST', body: '{"stars":5}', headers: { 'cf-connecting-ip': ip } }), env, {})).status;
+const asked = [];
+for (let i = 0; i < 31; i++) asked.push(await donate('1.2.3.4'));
+check('donate: 30 an hour, others go on', [asked.filter((x) => x !== 429).length, asked[30], await donate('1.2.3.5') !== 429], [30, 429, true]);
+
+// What the cleanup keeps and drops.
+const has = (table) => db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c;
+const clean = async () => { const work = []; await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 0, 8) }, env, { waitUntil: (p) => work.push(p) }); await Promise.all(work); };
+db.prepare('INSERT INTO owners (token_hash, tg_id, name, created_at, last_sync) VALUES (?, 300, ?, ?, ?)').run(sha('c'.repeat(48)), 'x', t, t);
+for (const [table, column, value] of [['custom_rating', 'level', 5], ['custom_profile', 'data', '{"wallet":"5"}'], ['premium_look', 'look', '{}']]) db.prepare(`INSERT INTO ${table} (tg_id, ${column}, updated_at) VALUES (300, ?, ?)`).run(value, t - 89 * 86400);
+db.prepare("INSERT INTO gram_transfers (id, to_id, from_id, amount, created_at) VALUES (7, 300, 1, '5', ?)").run(t - 364 * 86400);
+db.prepare('INSERT INTO visual_gift_taken (gift_row, from_id, created_at) VALUES (1, 300, ?), (2, 300, ?)').run(t, t - 31 * 86400);
+const own = (await post('/api/gifts', { gramSeen: 7, check: [] }, 'c'.repeat(48))).body;
+check('an own request renews what the account drew', [own.ratings[300], own.profiles[300], own.gramSeen, ...['custom_rating', 'custom_profile', 'premium_look'].map((x) => db.prepare(`SELECT updated_at FROM ${x}`).get().updated_at >= t)], [5, { wallet: '5' }, 7, true, true, true]);
+await clean();
+check('cleanup: the confirmed number stays with its transfers', [has('gram_seen'), has('visual_gift_taken')], [1, 1]);
+db.prepare('UPDATE gram_transfers SET created_at = ?').run(t - 366 * 86400);
+await clean();
+check('cleanup: and goes with them', [has('gram_transfers'), has('gram_seen')], [0, 0]);
+
 broken = true;
 const down = await worker.fetch(new Request('https://bot.test/api/status'), env, {}).then((r) => r.status, () => 500);
 check('a broken database never says closed', down, 500);

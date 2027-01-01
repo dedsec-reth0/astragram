@@ -74,7 +74,7 @@ private enum AstraStarsHistoryEntry: ItemListNodeEntry {
             case .bought, .given, .returned, .number:
                 icon = PresentationResourcesSettings.premiumGift
             }
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? icon : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: detail, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: peer == nil ? icon : nil, context: arguments.context, iconPeer: peer, title: title, label: amount, additionalDetailLabel: detail, additionalDetailLabelLines: 2, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.open(operation, peer)
             })
         case let .totalsHeader(text):
@@ -199,7 +199,7 @@ public func astraStarsHistoryController(context: AccountContext) -> ViewControll
                 details.insert(gift, at: 0)
             }
             let title = operation.user == nil ? strings.starsOperation(operation) : (peer?.compactDisplayTitle ?? "ID \(operation.user ?? 0)")
-            entries.append(.operation(index: index, title: title, amount: astraStarsText(operation), detail: details.joined(separator: " · "), peer: peer, operation: operation))
+            entries.append(.operation(index: index, title: title, amount: astraStarsText(operation), detail: details.joined(separator: "\n"), peer: peer, operation: operation))
         }
         if operations.isEmpty {
             entries.append(.empty(text: allOperations.isEmpty ? strings.starsHistoryEmpty : strings.starsHistoryNone))

@@ -1,7 +1,9 @@
 import Foundation
+import AVFoundation
 import CoreMedia
 import SwiftSignalKit
 import AppBundle
+import TelegramAudio
 import UniversalMediaPlayer
 import AstraVoice
 
@@ -131,8 +133,9 @@ public enum AstraSoundpad {
         }
     }
 
-    /// `started` is false when the sound could not be read, and is not called when another tap came first.
-    static func play(_ sound: AstraSound, started: @escaping (Bool) -> Void) {
+    /// `started` is false when the sound could not be read, and is not called when another tap came first. With `preview`
+    /// only the user hears the sound, and no call is needed.
+    static func play(_ sound: AstraSound, preview: AstraSoundpadPreview? = nil, started: @escaping (Bool) -> Void) {
         playGeneration += 1
         let generation = playGeneration
         let finish: (Data?) -> Void = { data in
@@ -141,6 +144,10 @@ public enum AstraSoundpad {
             }
             guard let data, data.count >= 2 else {
                 started(false)
+                return
+            }
+            if let preview {
+                started(preview.play(samples: data, sampleRate: sampleRate, volume: volume))
                 return
             }
             started(data.withUnsafeBytes { buffer -> Bool in
@@ -302,5 +309,84 @@ public enum AstraSoundpad {
             samples[i] = Int16(clamping: Int(Double(samples[i]) * gain * fadeOut))
         }
         return samples
+    }
+}
+
+/// Plays the sounds to the user alone, for the soundpad opened outside a call. Main queue only.
+final class AstraSoundpadPreview {
+    private let audioSession: ManagedAudioSession
+    private let sessionDisposable = MetaDisposable()
+    private var player: AVAudioPlayer?
+
+    init(audioSession: ManagedAudioSession) {
+        self.audioSession = audioSession
+    }
+
+    deinit {
+        self.player?.stop()
+        self.sessionDisposable.dispose()
+    }
+
+    func play(samples: Data, sampleRate: Double, volume: Float) -> Bool {
+        self.stop()
+        guard let player = try? AVAudioPlayer(data: AstraSoundpadPreview.wave(samples: samples, sampleRate: sampleRate)) else {
+            return false
+        }
+        player.volume = volume
+        self.player = player
+        self.sessionDisposable.set(self.audioSession.push(audioSessionType: .play(mixWithOthers: true), activate: { [weak self] _ in
+            Queue.mainQueue().async {
+                if let self, self.player === player {
+                    player.play()
+                }
+            }
+        }, deactivate: { _ in
+            return Signal<Void, NoError> { subscriber in
+                Queue.mainQueue().async {
+                    player.stop()
+                    subscriber.putCompletion()
+                }
+                return EmptyDisposable
+            }
+        }))
+        Queue.mainQueue().after(player.duration + 1.0, { [weak self] in
+            if let self, self.player === player {
+                self.stop()
+            }
+        })
+        return true
+    }
+
+    func setVolume(_ volume: Float) {
+        self.player?.volume = volume
+    }
+
+    func stop() {
+        self.player?.stop()
+        self.player = nil
+        self.sessionDisposable.set(nil)
+    }
+
+    /// Mono 16-bit samples as a WAV file.
+    private static func wave(samples: Data, sampleRate: Double) -> Data {
+        func bytes(_ value: UInt32, count: Int = 4) -> [UInt8] {
+            return (0 ..< count).map { UInt8(truncatingIfNeeded: value >> UInt32($0 * 8)) }
+        }
+        let rate = UInt32(sampleRate)
+        var result = Data("RIFF".utf8)
+        result.append(contentsOf: bytes(UInt32(36 + samples.count)))
+        result.append(contentsOf: Array("WAVEfmt ".utf8))
+        result.append(contentsOf: bytes(16))
+        // PCM, one channel.
+        result.append(contentsOf: bytes(1, count: 2))
+        result.append(contentsOf: bytes(1, count: 2))
+        result.append(contentsOf: bytes(rate))
+        result.append(contentsOf: bytes(rate * 2))
+        result.append(contentsOf: bytes(2, count: 2))
+        result.append(contentsOf: bytes(16, count: 2))
+        result.append(contentsOf: Array("data".utf8))
+        result.append(contentsOf: bytes(UInt32(samples.count)))
+        result.append(samples)
+        return result
     }
 }

@@ -109,9 +109,10 @@ public enum AstraUpdateChecker {
         })
     }
 
-    /// "Check for Updates" in AstraGram settings.
-    public static func checkNow(from controller: UIViewController) {
+    /// "Check for Updates" in AstraGram settings. `completion` is called before the answer shows.
+    public static func checkNow(from controller: UIViewController, completion: @escaping () -> Void = {}) {
         AstraUpdateChecker.fetchLatest(completion: { release in
+            completion()
             if let release = release, release.build > AstraUpdateChecker.currentBuild {
                 AstraUpdateChecker.presentUpdate(release, from: controller, allowSkip: false)
             } else {
@@ -121,6 +122,7 @@ public enum AstraUpdateChecker {
                 alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Добавить источник в AltStore", "Add Source to AltStore"), style: .default, handler: { _ in
                     AstraUpdateChecker.openSideStoreSource()
                 }))
+                alert.astraFollowTheme()
                 controller.present(alert, animated: true)
             }
         })
@@ -144,6 +146,7 @@ public enum AstraUpdateChecker {
             }))
         }
         alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Позже", "Later"), style: .cancel))
+        alert.astraFollowTheme()
         controller.present(alert, animated: true)
     }
 
@@ -176,6 +179,7 @@ public enum AstraUpdateChecker {
             }))
         }
         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        alert.astraFollowTheme()
         controller.present(alert, animated: true)
     }
 
@@ -248,6 +252,7 @@ public enum AstraUpdateChecker {
                     }
                 }))
                 alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+                alert.astraFollowTheme()
                 controller.present(alert, animated: true)
             }
         }).resume()
@@ -285,6 +290,15 @@ public enum AstraUpdateChecker {
         let urls = ["altstore://source?url=\(sourceUrl)", "sidestore://source?url=\(sourceUrl)"].compactMap(URL.init(string:))
         AstraUpdateChecker.openFirst(urls, fallback: {
             UIPasteboard.general.string = AstraUpdateChecker.sourceUrl
+            let alert = UIAlertController(title: AstraUpdateChecker.t("Адрес источника скопирован", "Source Address Copied"), message: AstraUpdateChecker.t("AltStore или SideStore на этом iPhone не нашлись. Установите одно из них и добавьте источник по этому адресу.", "Neither AltStore nor SideStore was found on this iPhone. Install one of them and add the source with this address."), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Страница установки", "Installation Page"), style: .default, handler: { _ in
+                if let url = URL(string: AstraLinks.installPage(russian: AstraUpdateChecker.isRussian)) {
+                    UIApplication.shared.open(url)
+                }
+            }))
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            alert.astraFollowTheme()
+            astraTopViewController()?.present(alert, animated: true)
         })
     }
 }

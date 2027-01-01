@@ -10,10 +10,25 @@ private func astraIsRussian(_ context: AccountContext) -> Bool {
     return context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
 }
 
+/// The app's theme, for alerts and sheets shown without an account. Main thread.
+public enum AstraInterfaceTheme {
+    /// nil before the first theme is applied: the iPhone's then.
+    public static var isDark: Bool?
+}
+
 extension UIAlertController {
     /// Follows the app's theme: on its own a system alert takes the iPhone's, and came up dark over a light app.
     func astraFollowTheme(_ context: AccountContext) {
         self.overrideUserInterfaceStyle = context.sharedContext.currentPresentationData.with({ $0 }).theme.overallDarkAppearance ? .dark : .light
+    }
+}
+
+extension UIViewController {
+    /// The same without an account.
+    func astraFollowTheme() {
+        if let isDark = AstraInterfaceTheme.isDark {
+            self.overrideUserInterfaceStyle = isDark ? .dark : .light
+        }
     }
 }
 
@@ -179,7 +194,7 @@ func astraBuyOwnVisualGift(context: AccountContext, gift: StarGift.Gift, complet
         let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId)
         if !ids.contains(gift.id) {
             AstraVisualGifts.forgetGone(accountPeerId: accountPeerId, gift: gift.id)
-            AstraVisualGifts.setMine(context: context, ids: ids + [gift.id], completion: { _ in })
+            AstraVisualGifts.addMine(context: context, gift: gift.id, price: gift.price)
             astraNoteStars(.bought, gift.price, gift: gift.title, giftId: gift.id, accountPeerId: accountPeerId)
             AstraHaptics.success()
             completion(true)

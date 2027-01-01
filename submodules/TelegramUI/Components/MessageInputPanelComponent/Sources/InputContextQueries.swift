@@ -210,7 +210,7 @@ private func updatedContextQueryResultStateForQuery(context: AccountContext, cha
                 |> map { recentPeers -> (ChatPresentationInputQueryResult?) -> ChatPresentationInputQueryResult? in
                     if case let .peers(peers) = recentPeers {
                         let peers = peers.filter { peer in
-                            return peer.addressName != nil
+                            return peer.addressName != nil && !AstraHiddenChats.isHidden(peer.id.toInt64(), accountPeerId: context.account.peerId.toInt64())
                         }.compactMap { EnginePeer($0) }
                         return { _ in return .mentions(peers) }
                     } else {
@@ -224,7 +224,7 @@ private func updatedContextQueryResultStateForQuery(context: AccountContext, cha
                 |> map { peersAndPresences -> (ChatPresentationInputQueryResult?) -> ChatPresentationInputQueryResult? in
                     let peers = peersAndPresences.filter { peer in
                         if let peer = peer.peer, case .user = peer, peer.addressName != nil {
-                            return true
+                            return !AstraHiddenChats.isHidden(peer.id.toInt64(), accountPeerId: context.account.peerId.toInt64())
                         } else {
                             return false
                         }

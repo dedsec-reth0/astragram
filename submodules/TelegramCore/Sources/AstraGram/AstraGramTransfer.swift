@@ -51,6 +51,25 @@ public struct AstraIncomingGram: Codable, Equatable {
     }
 }
 
+/// A transfer taken off the balance whose answer has not come yet.
+public struct AstraPendingGram: Codable, Equatable {
+    /// The app's own ID of it: the server makes one transfer for it, however often it is asked.
+    public var key: String
+    public var to: Int64
+    /// In nanograms.
+    public var amount: Int64
+    public var comment: String?
+    public var date: Int32
+
+    public init(key: String, to: Int64, amount: Int64, comment: String?, date: Int32) {
+        self.key = key
+        self.to = to
+        self.amount = amount
+        self.comment = comment
+        self.date = date
+    }
+}
+
 /// AstraGram: play Gram one user sends another from the Money screen. No money: only the balance each of them set for
 /// their own profile (`AstraOwnProfileValues.wallet`) changes. The sender's app sends a plain text message that says so,
 /// with the transfer's ID and amount in invisible characters; AstraGram draws it as Telegram's transfer card with
@@ -229,6 +248,10 @@ public enum AstraGramTransfer {
         var lastIncomingId: Int64 = 0
         /// Received while the account had no balance, as versions up to 1.0.101 kept it: `settle` puts it on the balance.
         var waiting: Int64 = 0
+        /// Whether transfers are counted here yet; false: a new installation that waits for the server's first answer, which
+        /// says what the account's other devices counted. Nil (until `prepareCounting`) counts, as versions up to 1.0.137.
+        var isCounting: Bool?
+        var pending: [AstraPendingGram]?
     }
 
     static let maxOperations = 200
@@ -298,12 +321,49 @@ public enum AstraGramTransfer {
         })
     }
 
+    /// At launch, before the server's first answer: whether this installation counted transfers before. `isExisting`: there
+    /// is anything else of the account from an earlier run.
+    public static func prepareCounting(isExisting: Bool, accountPeerId: PeerId) {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        guard stored.isCounting == nil else {
+            return
+        }
+        stored.isCounting = isExisting || UserDefaults.standard.object(forKey: AstraGramTransfer.key(accountPeerId)) != nil || !AstraOwnProfile.values(accountPeerId: accountPeerId).isEmpty
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+    }
+
+    /// A new installation that the server has not answered yet.
+    public static func isNew(accountPeerId: PeerId) -> Bool {
+        return AstraGramTransfer.stored(accountPeerId).isCounting == false
+    }
+
+    /// The newest transfer on this device's balance, for the server; nil when there is none.
+    public static func countedId(accountPeerId: PeerId) -> Int64? {
+        let stored = AstraGramTransfer.stored(accountPeerId)
+        return stored.isCounting != false && stored.lastIncomingId > 0 ? stored.lastIncomingId : nil
+    }
+
     /// Takes the server's list of transfers to the account (main queue). New ones raise the balance, also of an account
-    /// that had none. True when the balance changed.
-    public static func takeIncoming(_ transfers: [AstraIncomingGram], accountPeerId: PeerId) -> Bool {
+    /// that had none. True when the balance changed. `seen`: the newest one any device of the account counted (0 or nil:
+    /// not known); only a new installation starts from it. `isWalletRestored`: the balance has just come from another
+    /// device (`AstraOwnProfile.restore`), with what was counted there.
+    public static func takeIncoming(_ transfers: [AstraIncomingGram], seen: Int64? = nil, isWalletRestored: Bool = false, accountPeerId: PeerId) -> Bool {
         let isSettled = AstraGramTransfer.settle(accountPeerId: accountPeerId)
         let transfers = transfers.filter { $0.id > 0 && $0.from > 0 && $0.amount > 0 && $0.amount <= AstraGramTransfer.maxAmount }.sorted(by: { $0.id > $1.id })
-        let previous = AstraGramTransfer.stored(accountPeerId)
+        var previous = AstraGramTransfer.stored(accountPeerId)
+        if previous.isCounting == false || isWalletRestored {
+            var start = seen ?? 0
+            if isWalletRestored && start <= 0 {
+                start = transfers.first?.id ?? 0
+            }
+            // Only listed.
+            for transfer in transfers.reversed() where transfer.id > previous.lastIncomingId && transfer.id <= start {
+                previous.operations.insert(AstraGramOperation(kind: .received, amount: transfer.amount, date: transfer.date, user: transfer.from), at: 0)
+            }
+            previous.lastIncomingId = max(previous.lastIncomingId, start)
+            previous.isCounting = true
+            AstraGramTransfer.store(previous, accountPeerId: accountPeerId)
+        }
         // An answer older than one already taken.
         guard transfers != previous.incoming, (transfers.first?.id ?? 0) >= (previous.incoming.first?.id ?? 0) || transfers.isEmpty else {
             return isSettled
@@ -349,6 +409,56 @@ public enum AstraGramTransfer {
     /// Puts back what `take` took for a transfer that was not sent.
     public static func giveBack(_ amount: Int64, accountPeerId: PeerId) {
         AstraOwnProfile.update(accountPeerId: accountPeerId, { $0.wallet = AstraOwnProfile.addingGrams($0.wallet ?? 0, amount) })
+    }
+
+    /// Takes `amount` off the balance and remembers the transfer until the server's answer; nil when there is not enough.
+    public static func begin(_ amount: Int64, to user: Int64, comment: String?, date: Int32, accountPeerId: PeerId) -> AstraPendingGram? {
+        let pending = AstraPendingGram(key: UUID().uuidString, to: user, amount: amount, comment: comment, date: date)
+        guard AstraGramTransfer.take(amount, accountPeerId: accountPeerId) else {
+            return nil
+        }
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        stored.pending = (stored.pending ?? []) + [pending]
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        return pending
+    }
+
+    public static func pending(accountPeerId: PeerId) -> [AstraPendingGram] {
+        return AstraGramTransfer.stored(accountPeerId).pending ?? []
+    }
+
+    private static func removePending(_ key: String, accountPeerId: PeerId) -> AstraPendingGram? {
+        var stored = AstraGramTransfer.stored(accountPeerId)
+        guard let index = stored.pending?.firstIndex(where: { $0.key == key }), let pending = stored.pending?.remove(at: index) else {
+            return nil
+        }
+        if stored.pending?.isEmpty == true {
+            stored.pending = nil
+        }
+        AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
+        return pending
+    }
+
+    /// The server made the transfer. False when that was known already: its message is sent once.
+    public static func finish(_ key: String, accountPeerId: PeerId) -> Bool {
+        guard let pending = AstraGramTransfer.removePending(key, accountPeerId: accountPeerId) else {
+            return false
+        }
+        AstraGramTransfer.noteSent(pending.amount, to: pending.to, comment: pending.comment, date: pending.date, accountPeerId: accountPeerId)
+        return true
+    }
+
+    /// The server did not make it: the Gram comes back. False when that was known already.
+    @discardableResult
+    public static func cancel(_ key: String, accountPeerId: PeerId) -> Bool {
+        guard let pending = AstraGramTransfer.removePending(key, accountPeerId: accountPeerId) else {
+            return false
+        }
+        // The balance may have been taken off meanwhile.
+        if AstraOwnProfile.values(accountPeerId: accountPeerId).wallet != nil {
+            AstraGramTransfer.giveBack(pending.amount, accountPeerId: accountPeerId)
+        }
+        return true
     }
 
     public static func noteSent(_ amount: Int64, to user: Int64, comment: String?, date: Int32, accountPeerId: PeerId) {
@@ -400,6 +510,7 @@ public enum AstraGramTransfer {
         if let lastIncomingId {
             stored.lastIncomingId = lastIncomingId
             stored.incoming = []
+            stored.isCounting = true
         }
         AstraGramTransfer.store(stored, accountPeerId: accountPeerId)
     }

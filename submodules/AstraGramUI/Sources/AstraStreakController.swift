@@ -119,6 +119,7 @@ public enum AstraStreakBot {
         // A new connection: the server may have dropped this account's gifts while it was off (an unlink deletes
         // them), and its empty list must not replace the gifts still on this device: they are sent to it instead.
         AstraVisualGifts.markUnsentAfterLink(accountPeerId: accountPeerId)
+        AstraSentValues.noteConnected(accountPeerId: accountPeerId)
         var attributes = query
         attributes[kSecValueData as String] = token.data(using: .utf8)
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -139,6 +140,12 @@ public enum AstraStreakBot {
         AstraStreakBot.setToken(token, accountPeerId: context.account.peerId)
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: "\(AstraStreakBot.link)?start=l\(token)", forceExternal: false, presentationData: presentationData, navigationController: navigationController, dismissInput: {})
+    }
+
+    /// When the server last took a login. Versions up to 1.0.137 wrote "relinked" also when it had not, and then waited a
+    /// day: that one is not read.
+    private static func relinkedKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astragram.register.loggedIn.\(accountPeerId.toInt64())"
     }
 
     private static var registerLastTry: [EnginePeer.Id: CFAbsoluteTime] = [:]
@@ -166,7 +173,7 @@ public enum AstraStreakBot {
         let relink = {
             // Noted only once it worked: a try that failed (the network of an account not on screen is still coming up
             // on a return to the app) kept the account off the server for a day.
-            let key = "astragram.register.relinked.\(peerId.toInt64())"
+            let key = AstraStreakBot.relinkedKey(peerId)
             let lastRelink = UserDefaults.standard.double(forKey: key)
             if lastRelink > 0.0, t - lastRelink < 86400.0, t >= lastRelink {
                 return
@@ -211,7 +218,8 @@ public enum AstraStreakBot {
 
     /// Connects the bot without leaving the app and without any message in the bot's chat: AstraGram asks Telegram for
     /// the bot's web-app data (signed by Telegram, naming this account) and hands it to the server with a new token.
-    /// Should that fail, it falls back to sending the bot "/start l<token>", what pressing Start on the link would send.
+    /// Should that fail, the account is not connected: the bot takes "/start l<token>" only with the person's own press
+    /// there (`link`), so a token sent that way would only look connected here.
     static func linkSilently(context: AccountContext, completion: @escaping (Bool) -> Void) {
         var bytes = [UInt8](repeating: 0, count: 24)
         guard AstraStreakBot.isAvailable, SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
@@ -250,20 +258,6 @@ public enum AstraStreakBot {
                 return
             }
             found = true
-            let fallback = {
-                AstraStreakBot.setToken(token, accountPeerId: account.peerId)
-                // messages.startBot, not a sent message: the token must not pass through the plugins' outgoing hook
-                // (a plugin could read it or put its own token in its place). The bot still gets "/start l<token>".
-                // Connected only once Telegram took the start: without that the server does not know the token.
-                let _ = (engine.messages.requestStartBot(botPeerId: peer.id, payload: "l\(token)")
-                |> map { _ -> Bool in true }
-                |> then(.single(true))
-                |> take(1)
-                |> timeout(10.0, queue: Queue.mainQueue(), alternate: .single(false))
-                |> deliverOnMainQueue).startStandalone(next: { started in
-                    finish(started)
-                })
-            }
             var base = AstraStreakBot.serverURL
             while base.hasSuffix("/") {
                 base.removeLast()
@@ -277,7 +271,7 @@ public enum AstraStreakBot {
             |> take(1)
             |> deliverOnMainQueue).start(next: { result in
                 guard let result = result, let initData = AstraStreakBot.webAppData(url: result.url) else {
-                    fallback()
+                    finish(false)
                     return
                 }
                 AstraStreakBot.request(path: "/api/login", token: token, body: ["initData": initData], statusCompletion: { object, _ in
@@ -286,7 +280,7 @@ public enum AstraStreakBot {
                             AstraStreakBot.setToken(token, accountPeerId: account.peerId)
                             finish(true)
                         } else {
-                            fallback()
+                            finish(false)
                         }
                     }
                 })
@@ -347,30 +341,34 @@ public enum AstraStreakBot {
     }
 
     /// "Delete my data": the server forgets everything about the account (every table, every device's link), proven by
-    /// its token or, without one, by Telegram's signed data. The local token goes too. Main queue.
-    static func deleteServerData(context: AccountContext, completion: @escaping (Bool) -> Void) {
+    /// its token or, without one, by Telegram's signed data. The local token goes too. Main queue. `isRenewalPending`:
+    /// Telegram has not turned off the monthly renewal of Plus yet.
+    static func deleteServerData(context: AccountContext, completion: @escaping (_ ok: Bool, _ isRenewalPending: Bool) -> Void) {
         let peerId = context.account.peerId
-        let finish: (Bool) -> Void = { ok in
+        let finish: ([String: Any]?) -> Void = { object in
+            let ok = object?["ok"] as? Bool == true
+            let isRenewalPending = object?["renewalPending"] as? Bool == true
             Queue.mainQueue().async {
                 if ok {
                     AstraStreakBot.setToken(nil, accountPeerId: peerId)
+                    AstraVisualGifts.giveBackGrams(accountPeerId: peerId)
                     AstraStreakBot.removePendingUnlinks(accountPeerId: peerId)
                     AstraStreakBot.forgetRegister(accountPeerId: peerId)
                 }
-                completion(ok)
+                completion(ok, isRenewalPending)
             }
         }
         if let token = AstraStreakBot.token(accountPeerId: peerId) {
             AstraStreakBot.request(path: "/api/delete", token: token, body: [:], statusCompletion: { object, status in
                 if object?["ok"] as? Bool == true {
-                    finish(true)
+                    finish(object)
                 } else if status == 401 || status == 403 {
                     // The server no longer knows the token: prove the account with Telegram's signed data instead.
                     Queue.mainQueue().async {
                         AstraStreakBot.deleteWithSignedData(context: context, completion: finish)
                     }
                 } else {
-                    finish(false)
+                    finish(nil)
                 }
             })
         } else {
@@ -378,14 +376,14 @@ public enum AstraStreakBot {
         }
     }
 
-    private static func deleteWithSignedData(context: AccountContext, completion: @escaping (Bool) -> Void) {
+    private static func deleteWithSignedData(context: AccountContext, completion: @escaping ([String: Any]?) -> Void) {
         AstraStreakBot.signedData(context: context, completion: { data in
             guard let data = data else {
-                completion(false)
+                completion(nil)
                 return
             }
             AstraStreakBot.request(path: "/api/delete", token: "", body: ["initData": data], statusCompletion: { object, _ in
-                completion(object?["ok"] as? Bool == true)
+                completion(object)
             })
         })
     }
@@ -428,6 +426,7 @@ public enum AstraStreakBot {
             AstraStreakBot.addPendingUnlink(token: token, accountPeerId: accountPeerId)
         }
         AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+        AstraVisualGifts.giveBackGrams(accountPeerId: accountPeerId)
         AstraStreakBot.forgetRegister(accountPeerId: accountPeerId)
         AstraStreakBot.sendPendingUnlinks(now: true)
     }
@@ -488,6 +487,7 @@ public enum AstraStreakBot {
     private static func dataWasDeleted(token: String) {
         for accountPeerId in AstraStreakBot.linkedAccounts() where AstraStreakBot.token(accountPeerId: accountPeerId) == token {
             AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+            AstraVisualGifts.giveBackGrams(accountPeerId: accountPeerId)
             AstraStreakBot.forgetRegister(accountPeerId: accountPeerId)
             AstraBotGate.markDone(accountPeerId: accountPeerId)
             AstraBotGate.markDeclined(accountPeerId: accountPeerId)
@@ -506,7 +506,7 @@ public enum AstraStreakBot {
 
     /// Turned on again, the account connects at once, not a day after its last link.
     private static func forgetRegister(accountPeerId: EnginePeer.Id) {
-        UserDefaults.standard.removeObject(forKey: "astragram.register.relinked.\(accountPeerId.toInt64())")
+        UserDefaults.standard.removeObject(forKey: AstraStreakBot.relinkedKey(accountPeerId))
         Queue.mainQueue().async {
             AstraStreakBot.registerLastTry[accountPeerId] = nil
             AstraStreakBot.registerFailures[accountPeerId] = nil
@@ -610,6 +610,21 @@ public enum AstraStreakBot {
         })
     }
 
+    private static func apiKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astragram.serverApi.\(accountPeerId.toInt64())"
+    }
+
+    /// What the server could do when it last answered (`VisualGiftsResult.api`); 0 before any answer.
+    static func api(accountPeerId: EnginePeer.Id) -> Int {
+        return UserDefaults.standard.integer(forKey: AstraStreakBot.apiKey(accountPeerId))
+    }
+
+    private static func noteApi(_ api: Int, accountPeerId: EnginePeer.Id) {
+        if AstraStreakBot.api(accountPeerId: accountPeerId) != api {
+            UserDefaults.standard.set(api, forKey: AstraStreakBot.apiKey(accountPeerId))
+        }
+    }
+
     struct VisualGiftsResult {
         /// The visual gifts the people asked about put on their own profiles, by Telegram ID.
         var users: [Int64: [Int64]]
@@ -658,6 +673,14 @@ public enum AstraStreakBot {
         var gramReaches: Bool?
         /// The play Gram others sent this account; nil when another account's token asked, or from an older server.
         var gramIn: [AstraIncomingGram]?
+        /// What the server can do (2: `own`, a Gram transfer's key, `takeBackAgain`, `gramSeen`); 1 from one before that.
+        var api: Int = 1
+        /// Whether `own` changed the list; nil when it was not asked, or from a server before `own`.
+        var ownChanged: Bool?
+        /// The newest play Gram transfer any device of the account counted (0: none told).
+        var gramSeen: Int64?
+        /// The people asked about that the answer says nothing of: their part of a long list did not come.
+        var unanswered = Set<Int64>()
         /// The HTTP status of a refused call (429: the day's gifts are used up; 409: too many pinned).
         var status: Int = 200
     }
@@ -666,6 +689,8 @@ public enum AstraStreakBot {
     struct VisualGiftsChange {
         /// Replaces the account's own list.
         var set: [Int64]?
+        /// Puts one gift on the account's own list, or takes it off; not together with `set`.
+        var own: (gift: Int64, isAdded: Bool)?
         /// Gives a gift, with a caption and the giver's name hidden from everyone but the recipient.
         var send: (to: Int64, gift: Int64, text: String, anonymous: Bool)?
         /// Takes received gifts off for good.
@@ -680,8 +705,8 @@ public enum AstraStreakBot {
         var upgradeNumber: Int32?
         /// The user's own number for an upgraded gift of theirs.
         var number: (ref: String, n: Int32)?
-        /// Sends play Gram (nanograms) to someone.
-        var gram: (to: Int64, amount: Int64)?
+        /// Sends play Gram (nanograms) to someone; `key` is the app's own ID of the transfer.
+        var gram: (to: Int64, amount: Int64, key: String)?
         /// Asks whether AstraGram is seen at this person's, before play Gram is sent to them (`gramReaches`).
         var gramTo: Int64?
         /// Crafts the first of these upgraded gifts into the look given, using up the others.
@@ -690,6 +715,10 @@ public enum AstraStreakBot {
         var transfer: (ref: String, to: Int64, text: String, anonymous: Bool)?
         /// Takes back a gift the account gave (the server's ID of it).
         var takeBack: Int64?
+        /// The same was asked before and no answer came.
+        var isTakeBackRepeated = false
+        /// The newest play Gram transfer on this device's balance; sent only with the account's own connection.
+        var gramSeen: Int64?
         /// Wears a gift as the status (`.some(nil)` takes it off).
         var wear: String??
         /// The account's Local Premium look (`.some(nil)` takes it off); sent only with the account's own connection.
@@ -700,12 +729,13 @@ public enum AstraStreakBot {
         var profile: AstraSharedProfile?
 
         var changesOwnData: Bool {
-            return self.set != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || !self.pinOrder.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.takeBack != nil || self.wear != nil || self.number != nil || self.gram != nil
+            return self.set != nil || self.own != nil || self.send != nil || !self.hide.isEmpty || !self.meta.isEmpty || !self.pinOrder.isEmpty || self.upgrade != nil || self.craft != nil || self.transfer != nil || self.takeBack != nil || self.wear != nil || self.number != nil || self.gram != nil
         }
     }
 
-    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, rating: Int32?? = nil, profile: AstraSharedProfile? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
+    static func visualGifts(accountPeerId: EnginePeer.Id, set: [Int64]?, send: (to: Int64, gift: Int64)? = nil, hide: [Int64] = [], premiumLook: [String: Any]?? = nil, rating: Int32?? = nil, profile: AstraSharedProfile? = nil, gramSeen: Int64? = nil, check: [Int64], completion: @escaping (VisualGiftsResult?) -> Void) {
         var change = VisualGiftsChange()
+        change.gramSeen = gramSeen
         change.premiumLook = premiumLook
         change.rating = rating
         change.profile = profile
@@ -734,6 +764,9 @@ public enum AstraStreakBot {
         var body: [String: Any] = ["check": check.map { NSNumber(value: $0) }]
         if let set = change.set {
             body["gifts"] = set.map { "\($0)" }
+        }
+        if let own = change.own {
+            body["own"] = [(own.isAdded ? "add" : "remove"): "\(own.gift)"]
         }
         if let send = change.send {
             body["send"] = ["to": NSNumber(value: send.to), "gift": "\(send.gift)", "text": send.text, "anonymous": send.anonymous]
@@ -767,7 +800,7 @@ public enum AstraStreakBot {
             body["number"] = ["ref": number.ref, "n": NSNumber(value: number.n)] as [String: Any]
         }
         if let gram = change.gram {
-            body["gram"] = ["to": NSNumber(value: gram.to), "amount": "\(gram.amount)"] as [String: Any]
+            body["gram"] = ["to": NSNumber(value: gram.to), "amount": "\(gram.amount)", "key": gram.key] as [String: Any]
         }
         if let gramTo = change.gramTo {
             body["gramTo"] = NSNumber(value: gramTo)
@@ -780,6 +813,9 @@ public enum AstraStreakBot {
         }
         if let takeBack = change.takeBack {
             body["takeBack"] = NSNumber(value: takeBack)
+            if change.isTakeBackRepeated {
+                body["takeBackAgain"] = true
+            }
         }
         if let wear = change.wear {
             body["wear"] = wear.map { ["ref": $0] as Any } ?? NSNull()
@@ -826,6 +862,9 @@ public enum AstraStreakBot {
             var body = body
             if isOwn, let premiumLook = change.premiumLook {
                 body["premiumLook"] = premiumLook.map { $0 as Any } ?? NSNull()
+            }
+            if isOwn, let gramSeen = change.gramSeen {
+                body["gramSeen"] = NSNumber(value: gramSeen)
             }
             if isOwn, let rating = change.rating {
                 body["rating"] = rating.map { NSNumber(value: $0) as Any } ?? NSNull()
@@ -988,6 +1027,12 @@ public enum AstraStreakBot {
                     }
                 }
                 result.takenBack = int64(object["takenBack"])
+                result.api = (object["api"] as? NSNumber)?.intValue ?? 1
+                if isOwn {
+                    AstraStreakBot.noteApi(result.api, accountPeerId: accountPeerId)
+                }
+                result.ownChanged = (object["own"] as? [String: Any])?["changed"] as? Bool
+                result.gramSeen = int64(object["gramSeen"])
                 completion(result)
             })
         }
@@ -1658,6 +1703,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         alert.addAction(UIAlertAction(title: actionTitle, style: destructive ? .destructive : .default, handler: { _ in
             action()
         }))
+        alert.astraFollowTheme(context)
         top.present(alert, animated: true)
     }
 
@@ -1712,9 +1758,9 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                 }
                 let name = peer.compactDisplayTitle
                 let alert = UIAlertController(
-                    title: isRussian ? "Начать огонёк с \(name)?" : "Start a streak with \(name)?",
+                    title: isRussian ? "Начать огонёк · \(name)?" : "Start a streak with \(name)?",
                     message: isRussian
-                        ? "У \(name) обычный Telegram, поэтому счёт \(name) увидит в боте @\(AstraStreakBot.username). AstraGram сам подключит бота с вашей стороны и отправит \(name) ссылку на бота — \(name) достаточно один раз нажать в нём «Старт». Боту уходят только числа: счёт и сколько сообщений написано сегодня, тексты — никогда."
+                        ? "У собеседника обычный Telegram, поэтому счёт он увидит в боте @\(AstraStreakBot.username). AstraGram сам подключит бота с вашей стороны и отправит в чат ссылку на бота: собеседнику достаточно один раз нажать в нём «Старт». Боту уходят только числа: счёт и сколько сообщений написано сегодня, тексты — никогда."
                         : "\(name) uses plain Telegram, so \(name) sees the count in the bot @\(AstraStreakBot.username). AstraGram connects the bot on your side and sends \(name) a link to it; \(name) only presses Start in it once. The bot gets only numbers: the count and how many messages were written today, never texts.",
                     preferredStyle: .alert
                 )
@@ -1743,6 +1789,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                     AstraHaptics.success()
                 }))
                 alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel, handler: nil))
+                alert.astraFollowTheme(context)
                 top.present(alert, animated: true)
             })
         },
@@ -1787,7 +1834,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         },
         unlinkBot: {
             let isRussian = astraIsRussian(context)
-            showAlert(title: isRussian ? "Отключить бота?" : "Disconnect the bot?", text: isRussian ? "Подключение к серверу AstraGram выключится: сервер удалит ваши огоньки, значок, подарки и оформление, и приложение больше ничего туда не отправит — аккаунт сам не подключится снова. Подарки AstraGram и значок тоже перестанут работать, а подарки, которые вы дарили друзьям, пропадут и у них. Удалить всё, включая имя: «Конфиденциальность и данные»." : "The AstraGram server connection turns off: the server deletes your streaks, badge, gifts and look, and the app sends it nothing more — the account won't connect again by itself. AstraGram gifts and the badge stop working too, and the gifts you gave friends disappear from their profiles. To delete everything, including your name: Privacy & Data.", actionTitle: isRussian ? "Отключить" : "Disconnect", destructive: true, action: {
+            showAlert(title: isRussian ? "Отключить бота?" : "Disconnect the bot?", text: isRussian ? "Подключение к серверу AstraGram выключится: сервер удалит ваши огоньки, значок, подарки и оформление, и приложение больше ничего туда не отправит — аккаунт сам не подключится снова. Подарки AstraGram и значок тоже перестанут работать, а подарки, которые вы дарили друзьям, пропадут и у них. Удалить всё, включая имя: «Конфиденциальность и данные».\(astraPlusKeepsText(accountPeerId: accountPeerId, isRussian: isRussian))" : "The AstraGram server connection turns off: the server deletes your streaks, badge, gifts and look, and the app sends it nothing more — the account won't connect again by itself. AstraGram gifts and the badge stop working too, and the gifts you gave friends disappear from their profiles. To delete everything, including your name: Privacy & Data.\(astraPlusKeepsText(accountPeerId: accountPeerId, isRussian: isRussian))", actionTitle: isRussian ? "Отключить" : "Disconnect", destructive: true, action: {
                 // The badge needs the bot: left on, it would connect the bot again.
                 AstraGramSettings.update {
                     $0.astraBadge = false
@@ -1897,7 +1944,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         }
 
         if isOn {
-            entries.append(.header(1, 0, isRussian ? "ОГОНЁК С \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
+            entries.append(.header(1, 0, isRussian ? "ОГОНЁК · \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
             if let state = state {
                 entries.append(.row(2, 0, AstraStreakIcons.flame, nil, isRussian ? "Огонёк" : "Streak", astraDaysText(state.displayCount, isRussian: isRussian), .none))
                 entries.append(.row(3, 0, AstraStreakIcons.calendar, nil, isRussian ? "Осталось восстановлений" : "Restores Left", isRussian ? "\(state.restoresLeft) из \(AstraStreak.restoresPerWeek)" : "\(state.restoresLeft) of \(AstraStreak.restoresPerWeek)", .none))
@@ -1916,7 +1963,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                     formatter.locale = Locale(identifier: isRussian ? "ru_RU" : "en_US")
                     formatter.setLocalizedDateFormatFromTemplate("d MMMM")
                     let dateText = formatter.string(from: AstraStreak.date(ofDay: lastBreak.day))
-                    entries.append(.footer(6, 0, isRussian ? "Огонёк прервался \(dateText): сообщений от вас \(lastBreak.mine), от \(name) \(lastBreak.theirs), а нужно по \(need). Один пропущенный день можно вернуть в течение недели." : "The streak broke on \(dateText): \(lastBreak.mine) messages from you, \(lastBreak.theirs) from \(name), \(need) each are needed. One missed day can be brought back within a week."))
+                    entries.append(.footer(6, 0, isRussian ? "Огонёк прервался \(dateText): сообщений от вас \(lastBreak.mine), от собеседника \(lastBreak.theirs), а нужно по \(need). Один пропущенный день можно вернуть в течение недели." : "The streak broke on \(dateText): \(lastBreak.mine) messages from you, \(lastBreak.theirs) from \(name), \(need) each are needed. One missed day can be brought back within a week."))
                 }
 
                 entries.append(.header(10, 1, isRussian ? "СЕГОДНЯ" : "TODAY"))
@@ -1956,19 +2003,19 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
 
             if AstraStreakBot.isAvailable, let peer = peer, !peer.astraUsesAstraGram {
                 entries.append(.header(30, 3, isRussian ? "БОТ ОГОНЬКОВ" : "STREAK BOT"))
-                entries.append(.button(31, 3, isRussian ? "Пригласить \(name) в бота" : "Invite \(name) to the Bot", .generic, .invite))
+                entries.append(.button(31, 3, isRussian ? "Пригласить собеседника в бота" : "Invite \(name) to the Bot", .generic, .invite))
                 if botLinked {
                     entries.append(.button(32, 3, isRussian ? "Отключить бота" : "Disconnect Bot", .destructive, .unlinkBot))
                 } else {
                     entries.append(.button(32, 3, isRussian ? "Подключить бота" : "Connect Bot", .generic, .linkBot))
                 }
-                entries.append(.footer(39, 3, isRussian ? "У \(name) нет AstraGram: счёт, напоминания и восстановление — в боте @\(AstraStreakBot.username). Боту уходят только числа." : "\(name) doesn't use AstraGram: the count, reminders and restores are in the bot @\(AstraStreakBot.username). The bot gets only numbers."))
+                entries.append(.footer(39, 3, isRussian ? "У собеседника нет AstraGram: счёт, напоминания и восстановление — в боте @\(AstraStreakBot.username). Боту уходят только числа." : "\(name) doesn't use AstraGram: the count, reminders and restores are in the bot @\(AstraStreakBot.username). The bot gets only numbers."))
             }
 
             entries.append(.button(40, 4, isRussian ? "Выключить огонёк" : "Turn Off Streak", .destructive, .stop))
             entries.append(.footer(49, 4, isRussian ? "Пропущенный день можно восстановить на следующий день — до \(AstraStreak.restoresPerWeek) раз в неделю." : "A missed day can be restored the next day — up to \(AstraStreak.restoresPerWeek) times a week."))
         } else {
-            entries.append(.header(1, 0, isRussian ? "ОГОНЁК С \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
+            entries.append(.header(1, 0, isRussian ? "ОГОНЁК · \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
             entries.append(.row(2, 0, AstraStreakIcons.flame, nil, isRussian ? "Начать огонёк" : "Start a Streak", "", .start))
             entries.append(.footer(9, 0, isRussian ? "Пишите друг другу каждый день хотя бы по \(need) сообщения — огонёк будет расти, а Серийчик в чате взрослеть. Работает и с теми, у кого нет AstraGram." : "Write at least \(need) messages each every day — the streak grows and the buddy in the chat grows up. Works with people without AstraGram too."))
         }
@@ -2077,13 +2124,18 @@ public func astraStreaksListController(context: AccountContext) -> ViewControlle
         )
         alert.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel, handler: nil))
         alert.addAction(UIAlertAction(title: isRussian ? "Подключить" : "Connect", style: .default, handler: { _ in
+            astraToast(context: context, isRussian ? "Подключаем…" : "Connecting…")
             AstraStreakBot.linkSilently(context: context, completion: { linked in
                 if linked {
                     botLinked.set(true)
                     AstraStreakManager.forAccount(accountPeerId)?.refresh()
+                    astraToast(context: context, isRussian ? "Синхронизация огоньков включена" : "Streak sync is on")
+                } else {
+                    astraToast(context: context, isRussian ? "Не получилось подключиться. Проверьте интернет и попробуйте ещё раз" : "Couldn't connect. Check the connection and try again")
                 }
             })
         }))
+        alert.astraFollowTheme(context)
         top.present(alert, animated: true)
     }
 
@@ -2100,15 +2152,19 @@ public func astraStreaksListController(context: AccountContext) -> ViewControlle
     }
 
     let arguments = AstraStreaksListArguments(context: context, open: open, syncDevices: syncDevices)
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, peers, states, botLinked.get())
-    |> map { presentationData, peers, states, botLinked -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, peers, states, botLinked.get(), AstraHiddenChats.changes)
+    |> map { presentationData, peers, states, botLinked, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let isRussian = presentationData.strings.baseLanguageCode.astraUsesRussianTexts
+        // A hidden or locked chat is not named here either.
+        let concealedPeerIds = astraConcealedPeerIds()
+        let peers = peers.filter { !concealedPeerIds.contains($0.id) }
         let sorted = peers.sorted { (states[$0.id]?.displayCount ?? 0) > (states[$1.id]?.displayCount ?? 0) }
         var entries: [AstraStreaksListEntry] = []
         // Streaks to save today first, then the burning ones, then the ones that have only started.
         let atRisk = sorted.filter { states[$0.id]?.restorableDay != nil }
         let burning = sorted.filter { states[$0.id]?.restorableDay == nil && (states[$0.id]?.displayCount ?? 0) > 0 }
-        let starting = sorted.filter { states[$0.id]?.restorableDay == nil && (states[$0.id]?.displayCount ?? 0) == 0 }
+        let starting = sorted.filter { peer in states[peer.id].map { $0.restorableDay == nil && $0.displayCount == 0 } ?? false }
+        let counting = sorted.filter { states[$0.id] == nil }
         var id: Int32 = 0
         func add(_ section: Int32, _ title: String, _ list: [EnginePeer]) {
             guard !list.isEmpty else {
@@ -2118,12 +2174,13 @@ public func astraStreaksListController(context: AccountContext) -> ViewControlle
             entries.append(.header(id, section, title))
             for peer in list {
                 id += 1
-                entries.append(.streak(id, section, peer, astraStreakSummary(states[peer.id], isRussian: isRussian)))
+                entries.append(.streak(id, section, peer, states[peer.id].map { astraStreakSummary($0, isRussian: isRussian) } ?? ""))
             }
         }
         add(0, isRussian ? "НУЖНО ВОССТАНОВИТЬ" : "NEEDS A RESTORE", atRisk)
         add(1, isRussian ? "ГОРЯТ" : "BURNING", burning)
         add(2, isRussian ? "НАЧАТЫ" : "JUST STARTED", starting)
+        add(5, isRussian ? "СЧИТАЕМ…" : "COUNTING…", counting)
         id += 1
         if sorted.isEmpty {
             entries.append(.footer(id, 3, isRussian ? "Огоньков пока нет. Откройте профиль собеседника → «Огонёк» → «Начать огонёк»." : "No streaks yet. Open someone's profile → Streak → Start a Streak."))

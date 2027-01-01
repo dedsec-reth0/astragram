@@ -281,6 +281,10 @@ public func astraAskController(context: AccountContext, peerId: EnginePeer.Id? =
             }
         }))
     }
+    // Where Plus is not on sale there is nothing to offer after the free questions.
+    let offersPlus: () -> Bool = {
+        return AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: accountPeerId)
+    }
     let ask: () -> Void = {
         let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
         let question = AstraAskQuestion(stateValue.with { $0.text }.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -289,7 +293,9 @@ public func astraAskController(context: AccountContext, peerId: EnginePeer.Id? =
             return
         }
         dismissInputImpl?()
-        if !AstraPlus.isActive(accountPeerId: accountPeerId), AstraAskTrial.left(accountPeerId: accountPeerId) > 0 {
+        if !offersPlus() {
+            search(question, false)
+        } else if !AstraPlus.isActive(accountPeerId: accountPeerId), AstraAskTrial.left(accountPeerId: accountPeerId) > 0 {
             search(question, true)
         } else {
             astraWithPlus(context: context, title: strings.askChats, text: strings.askNeedsPlus, action: {
@@ -350,7 +356,7 @@ public func astraAskController(context: AccountContext, peerId: EnginePeer.Id? =
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, statePromise.get(), reader.progress.get(), readCount)
     |> map { presentationData, state, progress, readCount -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
-        let trialLeft = AstraPlus.isActive(accountPeerId: accountPeerId) ? nil : AstraAskTrial.left(accountPeerId: accountPeerId)
+        let trialLeft = AstraPlus.isActive(accountPeerId: accountPeerId) || !offersPlus() ? nil : AstraAskTrial.left(accountPeerId: accountPeerId)
         let entries = astraAskEntries(state: state, progress: progress, readCount: readCount, trialLeft: trialLeft, oneChat: peerId != nil, strings: strings)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(peerId == nil ? strings.askChats : strings.askThisChat), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)

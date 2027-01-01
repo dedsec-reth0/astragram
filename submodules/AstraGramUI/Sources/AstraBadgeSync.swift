@@ -331,6 +331,7 @@ public enum AstraBadgeSync {
         alert.addAction(UIAlertAction(title: isRussian ? "Показывать" : "Show", style: .default, handler: { _ in
             AstraGramSettings.update { $0.astraBadgeAsked = true; $0.astraBadge = true }
         }))
+        alert.astraFollowTheme()
         top.present(alert, animated: true)
     }
 }

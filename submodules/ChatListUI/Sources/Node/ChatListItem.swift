@@ -852,12 +852,12 @@ func chatListOpaqueWhiteIcon(_ image: UIImage, sourceAlpha: CGFloat) -> UIImage?
 
 /// AstraGram: what stands in the list in place of the last message: of a chat locked with Face ID, or of a message the chat
 /// does not show (filters, blocked users, hidden by hand). Nil when the message itself is shown.
-private func astraChatListPreviewReplacement(peerId: EnginePeer.Id, messages: [EngineMessage], strings: PresentationStrings) -> String? {
+private func astraChatListPreviewReplacement(peerId: EnginePeer.Id, accountPeerId: EnginePeer.Id, messages: [EngineMessage], strings: PresentationStrings) -> String? {
     let russian = strings.baseLanguageCode.astraUsesRussianTexts
     if AstraGramSettings.current.lockedChats.contains(peerId.toInt64()) {
         return russian ? "Чат заблокирован" : "Chat is locked"
     }
-    if messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage()) }) {
+    if messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage(), accountPeerId: accountPeerId) }) {
         return russian ? "Сообщение скрыто" : "Message hidden"
     }
     return nil
@@ -1855,7 +1855,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     }
                 case let .peer(peerData):
                     // AstraGram: VoiceOver reads what the row shows, not the message behind it.
-                    if let astraPreviewReplacement = astraChatListPreviewReplacement(peerId: peerData.peer.peerId, messages: peerData.messages, strings: item.presentationData.strings) {
+                    if let astraPreviewReplacement = astraChatListPreviewReplacement(peerId: peerData.peer.peerId, accountPeerId: item.context.account.peerId, messages: peerData.messages, strings: item.presentationData.strings) {
                         return astraPreviewReplacement
                     }
                     if let message = peerData.messages.last {
@@ -2935,7 +2935,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             // AstraGram: a message the chat does not show (filters, blocked users, hidden by hand) is not previewed either.
             var astraMessageHidden = false
             if !astraChatLocked, case .chat = contentPeer {
-                astraMessageHidden = messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage()) })
+                astraMessageHidden = messages.contains(where: { AstraGramSettings.shouldHideMessage($0._asMessage(), accountPeerId: item.context.account.peerId) })
             }
 
             var hideAuthor = false
@@ -2976,7 +2976,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         break
                     }
                     
-                    if let astraPreviewReplacement = astraChatListPreviewReplacement(peerId: itemPeer.peerId, messages: messages, strings: item.presentationData.strings) {
+                    if let astraPreviewReplacement = astraChatListPreviewReplacement(peerId: itemPeer.peerId, accountPeerId: item.context.account.peerId, messages: messages, strings: item.presentationData.strings) {
                         initialHideAuthor = true
                         messageText = astraPreviewReplacement
                         messageEntities = []

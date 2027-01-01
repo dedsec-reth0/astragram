@@ -358,6 +358,8 @@ typedef struct MOVContext {
     int use_tfdt;
     MOVFragmentIndex frag_index;
     int atom_depth;
+    int64_t overread;       ///< bytes read past the end of atoms
+    int64_t unlisted;       ///< samples that no table lists, in all tracks
     unsigned int aax_mode;  ///< 'aax' file has been detected
     uint8_t file_key[20];
     uint8_t file_iv[20];

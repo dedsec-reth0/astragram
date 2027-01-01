@@ -164,6 +164,7 @@ ogm_dshow_header(AVFormatContext *s, int idx)
         st->codecpar->sample_rate = AV_RL32(p + 128);
         st->codecpar->bit_rate = AV_RL32(p + 132) * 8;
     }
+    ffstream(st)->need_context_update = 1;
 
     return 1;
 }

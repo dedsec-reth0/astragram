@@ -83,6 +83,8 @@ final class AstraBotGateController: UIViewController {
     private let dimView = UIView()
     private let card = UIView()
     private let animationNode: AnimatedStickerNode = DefaultAnimatedStickerNodeImpl()
+    /// The title and the text: they scroll where they do not fit (landscape, large display zoom).
+    private let textScrollView = UIScrollView()
     private let titleLabel = UILabel()
     private let textLabel = UILabel()
     private let button = UIButton(type: .system)
@@ -135,7 +137,10 @@ final class AstraBotGateController: UIViewController {
         self.titleLabel.textAlignment = .center
         self.titleLabel.numberOfLines = 0
         self.titleLabel.textColor = theme.list.itemPrimaryTextColor
-        self.card.addSubview(self.titleLabel)
+        self.textScrollView.alwaysBounceVertical = false
+        self.textScrollView.contentInsetAdjustmentBehavior = .never
+        self.card.addSubview(self.textScrollView)
+        self.textScrollView.addSubview(self.titleLabel)
 
         let bot = "@" + AstraStreakBot.username
         self.textLabel.text = self.t(
@@ -146,7 +151,7 @@ final class AstraBotGateController: UIViewController {
         self.textLabel.textAlignment = .center
         self.textLabel.numberOfLines = 0
         self.textLabel.textColor = theme.list.itemSecondaryTextColor
-        self.card.addSubview(self.textLabel)
+        self.textScrollView.addSubview(self.textLabel)
 
         self.button.setTitle(self.t("Включить", "Turn On"), for: .normal)
         self.button.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
@@ -231,15 +236,21 @@ final class AstraBotGateController: UIViewController {
         let animationSize: CGFloat = 132.0
         let titleSize = self.titleLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
         let textSize = self.textLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude))
-        let blockHeight = animationSize + 28.0 + ceil(titleSize.height) + 12.0 + ceil(textSize.height)
+        let textsHeight = ceil(titleSize.height) + 12.0 + ceil(textSize.height)
         let top = safe.top + 24.0
+        let showsAnimation = animationSize + 28.0 + textsHeight <= bottom - 12.0 - top
+        self.animationNode.view.isHidden = !showsAnimation
+        let blockHeight = (showsAnimation ? animationSize + 28.0 : 0.0) + textsHeight
         var y = max(top, floor(top + (bottom - 24.0 - top - blockHeight) / 2.0))
         self.animationNode.view.frame = CGRect(x: floor((bounds.width - animationSize) / 2.0), y: y, width: animationSize, height: animationSize)
         self.animationNode.updateLayout(size: CGSize(width: animationSize, height: animationSize))
-        y += animationSize + 28.0
-        self.titleLabel.frame = CGRect(x: left, y: y, width: inner, height: ceil(titleSize.height))
-        y += ceil(titleSize.height) + 12.0
-        self.textLabel.frame = CGRect(x: left, y: y, width: inner, height: ceil(textSize.height))
+        if showsAnimation {
+            y += animationSize + 28.0
+        }
+        self.textScrollView.frame = CGRect(x: left, y: y, width: inner, height: max(0.0, min(textsHeight, bottom - 12.0 - y)))
+        self.textScrollView.contentSize = CGSize(width: inner, height: textsHeight)
+        self.titleLabel.frame = CGRect(x: 0.0, y: 0.0, width: inner, height: ceil(titleSize.height))
+        self.textLabel.frame = CGRect(x: 0.0, y: ceil(titleSize.height) + 12.0, width: inner, height: ceil(textSize.height))
     }
 
     @objc private func policyPressed() {

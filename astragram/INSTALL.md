@@ -51,7 +51,7 @@ gh run watch --repo dedsec-reth0/astragram
 
    Рядом лежит `playcover-itunes.json` — иконка и описание для PlayCover (в форме ответа iTunes-поиска). PlayCover
    показывает только последнюю сборку и предлагает обновление, когда её `version` новее установленной (сверяется
-   `CFBundleShortVersionString`, `13.2.<сборка>`). Файл несёт SHA-256 (`digest` ассета релиза), который PlayCover
+   `CFBundleShortVersionString`, `13.5.<сборка>`). Файл несёт SHA-256 (`digest` ассета релиза), который PlayCover
    сверяет со скачанным IPA.
 
 Описание сборки для релиза, AltStore и PlayCover берётся из [WHATSNEW.md](WHATSNEW.md): его правят вместе с изменениями.

@@ -61,6 +61,27 @@ jobs:
         with:
           node-version: '22'
 
+      # Every test but ready_test.py, which needs macOS. None touches the network; all at once, each with its own output.
+      - name: Tests
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: astragram/streak-bot/test
+        run: |
+          set -uo pipefail
+          LOGS=$(mktemp -d)
+          python3 run_sync_test.py > "$LOGS/sync_test.mjs" 2>&1 &
+          declare -A RUNS=([sync_test.mjs]=$!)
+          for FILE in *_test.mjs; do
+            [ "$FILE" != sync_test.mjs ] || continue
+            node "$FILE" > "$LOGS/$FILE" 2>&1 &
+            RUNS[$FILE]=$!
+          done
+          FAILED=""
+          for FILE in "${!RUNS[@]}"; do
+            wait "${RUNS[$FILE]}" || FAILED="$FAILED $FILE"
+            echo "::group::$FILE"; cat "$LOGS/$FILE"; echo "::endgroup::"
+          done
+          [ -z "$FAILED" ] || { echo "::error::Tests failed, nothing was deployed:$FAILED"; exit 1; }
+
       - name: Database
         if: steps.secrets.outputs.ready == 'true'
         working-directory: astragram/streak-bot
@@ -81,6 +102,11 @@ jobs:
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_payments ADD COLUMN from_id INTEGER NOT NULL DEFAULT 0" || true
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_media ADD COLUMN chat_id INTEGER NOT NULL DEFAULT 0" || true
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_media ADD COLUMN message_id INTEGER NOT NULL DEFAULT 0" || true
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_payments ADD COLUMN stop_wanted INTEGER NOT NULL DEFAULT 0" || true
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE broadcast_queue ADD COLUMN tries INTEGER NOT NULL DEFAULT 0" || true
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE gram_transfers ADD COLUMN client_key TEXT NOT NULL DEFAULT ''" || true
+          # An ALTER can also fail for another reason; the worker must not go out without its columns.
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "SELECT (SELECT COUNT(stop_wanted) FROM plus_payments) + (SELECT COUNT(tries) FROM broadcast_queue) + (SELECT COUNT(client_key) FROM gram_transfers) AS ok"
 
       - name: Deploy worker
         if: steps.secrets.outputs.ready == 'true'
@@ -104,8 +130,10 @@ jobs:
           set -euo pipefail
           SECRET=$(printf '%s' "$BOT_TOKEN:webhook" | sha256sum | cut -c1-48)
           API="https://api.telegram.org/bot$BOT_TOKEN"
+          # What came during the deploy or an outage is kept: people's questions and payments are in it, and the worker knows
+          # what is too late to answer (LATE_MESSAGE).
           curl -fsS "$API/setWebhook" -H 'content-type: application/json' \
-            -d "{\"url\":\"$URL/tg\",\"secret_token\":\"$SECRET\",\"allowed_updates\":[\"message\",\"callback_query\",\"pre_checkout_query\"],\"drop_pending_updates\":true}" > /dev/null
+            -d "{\"url\":\"$URL/tg\",\"secret_token\":\"$SECRET\",\"allowed_updates\":[\"message\",\"callback_query\",\"pre_checkout_query\"],\"drop_pending_updates\":false}" > /dev/null
           # Everything is on the bot's site, so there is no list of commands to offer.
           curl -fsS "$API/deleteMyCommands" > /dev/null
           curl -fsS "$API/setMyDescription" -H 'content-type: application/json' \
@@ -113,7 +141,7 @@ jobs:
           curl -fsS "$API/setMyShortDescription" -H 'content-type: application/json' \
             -d '{"short_description":"Новости AstraGram, огоньки и поддержка. Всё открывается кнопкой AstraGram."}' > /dev/null
           # The button beside the message field, which opens the clients' site (the admin's site in the admin's chat), set by the worker's /setup.
-          curl -fsS "$URL/setup" > setup.json || true
+          curl -fsS "$URL/setup" -H "x-telegram-bot-api-secret-token: $SECRET" > setup.json || true
           [ "$(jq -r .menuButton setup.json 2>/dev/null)" = true ] || echo "::warning::The button that opens the bot's site was not set"
           USERNAME=$(curl -fsS "$API/getMe" | jq -r .result.username)
           {

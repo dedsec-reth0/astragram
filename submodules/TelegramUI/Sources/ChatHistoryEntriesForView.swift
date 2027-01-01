@@ -185,9 +185,9 @@ func chatHistoryEntriesForView(
             continue
         }
         // AstraGram message filters.
-        if AstraGramSettings.shouldHideMessage(message) {
+        if AstraGramSettings.shouldHideMessage(message, accountPeerId: context.account.peerId) {
             // A photo hidden by hand hides alone; albums hidden by hand have every message in that list.
-            if let groupingKey = message.groupingKey, !AstraHiddenMessages.contains(message.id) {
+            if let groupingKey = message.groupingKey, !AstraHiddenMessages.contains(message.id, accountPeerId: context.account.peerId) {
                 astraHiddenGroupingKeys.insert(groupingKey)
             }
             continue

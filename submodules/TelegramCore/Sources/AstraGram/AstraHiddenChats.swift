@@ -222,8 +222,25 @@ public enum AstraHiddenChats {
 
     /// For the notification service: whether a push of this chat may name neither the chat nor the text now.
     public static func hidesNotificationInAppGroup(_ peerId: Int64, accountPeerId: Int64) -> Bool {
+        return namelessNotificationPeersInAppGroup(accountPeerId: accountPeerId).contains(peerId)
+    }
+
+    /// The chats `hidesNotificationInAppGroup` is true for.
+    public static func namelessNotificationPeersInAppGroup(accountPeerId: Int64) -> [Int64] {
         let hidden = decode(AstraHiddenChats.groupDefaults?.object(forKey: AstraHiddenChats.key))
-        return hidden[accountPeerId]?.contains(peerId) ?? false || AstraGramSettings.current.lockedChats.contains(peerId)
+        return (hidden[accountPeerId] ?? []) + AstraGramSettings.current.lockedChats
+    }
+
+    /// For the notification service: whether a push of the supergroup `peerId` comes from one of these basic groups,
+    /// upgraded while the app was closed (the app adds the new id to the lists, `migrate`). The upgrade itself may not
+    /// be known on the phone yet; the supergroup keeps the name, which is then all there is to go by.
+    public static func isUpgrade(of groups: [(title: String, migratedTo: Int64?)], peerId: Int64, title: String?) -> Bool {
+        return groups.contains(where: { group in
+            if let migratedTo = group.migratedTo {
+                return migratedTo == peerId
+            }
+            return !group.title.isEmpty && group.title == title
+        })
     }
 
     /// For Siri: whether a chat is hidden or locked, so that nothing of it may be read out without Face ID.

@@ -15,6 +15,14 @@ final class AstraTextChecksTests: XCTestCase {
         XCTAssertFalse(AstraAIAnswer.isRefusal(String(repeating: "Long answer. ", count: 60) + "i cannot assist", to: "text"))
     }
 
+    func testSearchInDeletedMessages() {
+        XCTAssertTrue(AstraMessageStore.matches(["Встретимся в ПАРКЕ", nil], query: "парке"))
+        XCTAssertTrue(AstraMessageStore.matches([nil, "Report.PDF"], query: "report"))
+        XCTAssertTrue(AstraMessageStore.matches(["Ещё один"], query: "еще"))
+        XCTAssertFalse(AstraMessageStore.matches(["Hello", nil], query: "bye"))
+        XCTAssertFalse(AstraMessageStore.matches([], query: "bye"))
+    }
+
     private func bold(_ range: Range<Int>) -> MessageTextEntity {
         return MessageTextEntity(range: range, type: .Bold)
     }

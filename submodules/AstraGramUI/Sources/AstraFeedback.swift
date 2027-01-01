@@ -65,6 +65,9 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
         self.includeLabel.textColor = theme.list.itemPrimaryTextColor
         self.includeLabel.numberOfLines = 0
         self.includeAccount.isOn = false
+        // The switch of iOS 26 is wider: squeezed by a long label it stuck out of the margin.
+        self.includeAccount.setContentCompressionResistancePriority(.required, for: .horizontal)
+        self.includeAccount.setContentHuggingPriority(.required, for: .horizontal)
 
         self.noteLabel.font = UIFont.systemFont(ofSize: 13.0)
         self.noteLabel.textColor = theme.list.freeTextColor
@@ -83,13 +86,25 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
         stack.axis = .vertical
         stack.spacing = 14.0
         stack.translatesAutoresizingMaskIntoConstraints = false
-        self.view.addSubview(stack)
+        let scrollView = UIScrollView()
+        scrollView.alwaysBounceVertical = true
+        scrollView.keyboardDismissMode = .interactive
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(scrollView)
+        scrollView.addSubview(stack)
         self.placeholder.translatesAutoresizingMaskIntoConstraints = false
         self.textView.addSubview(self.placeholder)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 16.0),
-            stack.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 16.0),
-            stack.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -16.0),
+            scrollView.topAnchor.constraint(equalTo: self.view.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor),
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 16.0),
+            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -16.0),
+            // Without a content width nothing scrolls to a field or to what VoiceOver reads.
+            scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+            stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16.0),
+            stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16.0),
             self.textView.heightAnchor.constraint(equalToConstant: 200.0),
             self.placeholder.topAnchor.constraint(equalTo: self.textView.topAnchor, constant: 12.0),
             self.placeholder.leadingAnchor.constraint(equalTo: self.textView.leadingAnchor, constant: 13.0),
@@ -109,7 +124,17 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
             : self.text("Что случилось? Что вы делали перед этим и что ожидали увидеть?", "What happened? What did you do before, and what did you expect?")
     }
 
+    /// The server's message to the developer holds no more (with what it adds).
+    private static let maxLength = 3000
+
     func textViewDidChange(_ textView: UITextView) {
+        // Not while a keyboard still composes a character.
+        if textView.markedTextRange == nil {
+            let text = textView.text as NSString
+            if text.length > AstraFeedbackController.maxLength {
+                textView.text = text.substring(to: text.rangeOfComposedCharacterSequence(at: AstraFeedbackController.maxLength).location)
+            }
+        }
         self.placeholder.isHidden = !textView.text.isEmpty
         self.navigationItem.rightBarButtonItem?.isEnabled = textView.text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 && !self.isSending
     }
@@ -166,6 +191,7 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
                         if self.viewIfLoaded?.window != nil {
                             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
                             alert.addAction(UIAlertAction(title: "OK", style: .default))
+                            alert.astraFollowTheme()
                             self.present(alert, animated: true)
                             return
                         }
@@ -199,6 +225,7 @@ public func astraOpenFeedback(context: AccountContext, idea: Bool) {
     }
     let navigation = UINavigationController(rootViewController: AstraFeedbackController(context: context, idea: idea))
     navigation.modalPresentationStyle = .pageSheet
+    navigation.astraFollowTheme()
     top.present(navigation, animated: true)
 }
 
@@ -231,6 +258,7 @@ public func astraOpenDonation(context: AccountContext, navigationController: Nav
                 astraRequestDonation(context: context, stars: value, navigationController: navigationController)
             }
         }))
+        input.astraFollowTheme()
         astraTopViewController()?.present(input, animated: true)
     }))
     sheet.addAction(UIAlertAction(title: isRussian ? "Отмена" : "Cancel", style: .cancel, handler: nil))
@@ -239,6 +267,7 @@ public func astraOpenDonation(context: AccountContext, navigationController: Nav
         popover.sourceView = top.view
         popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1.0, height: 1.0)
     }
+    sheet.astraFollowTheme()
     top.present(sheet, animated: true)
 }
 

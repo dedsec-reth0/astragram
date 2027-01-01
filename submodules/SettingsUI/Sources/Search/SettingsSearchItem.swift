@@ -71,6 +71,8 @@ extension SettingsSearchableItemIcon {
                 return PresentationResourcesSettings.premiumGift
             case .powerSaving:
                 return PresentationResourcesSettings.powerSaving
+            case .astraGram:
+                return PresentationResourcesSettings.astraGram
         }
     }
 }

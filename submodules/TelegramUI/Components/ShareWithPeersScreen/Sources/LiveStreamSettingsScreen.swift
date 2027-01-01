@@ -437,7 +437,7 @@ final class LiveStreamSettingsScreenComponent: Component {
                 
                 var closeFriendsSubtitle = environment.strings.Story_Privacy_EditList
                 if !screenState.closeFriendsPeers.isEmpty {
-                    if screenState.closeFriendsPeers.count > 2 {
+                    if screenState.closeFriendsPeers.count > 2 || astraWithoutHiddenChats(screenState.closeFriendsPeers, context: component.context).count != screenState.closeFriendsPeers.count {
                         closeFriendsSubtitle = environment.strings.Story_Privacy_People(Int32(screenState.closeFriendsPeers.count))
                     } else {
                         closeFriendsSubtitle = String(screenState.closeFriendsPeers.map { $0.displayTitle(strings: environment.strings, displayOrder: presentationData.nameDisplayOrder) }.joined(separator: ", "))
@@ -1431,7 +1431,7 @@ public class LiveStreamSettingsScreen: ViewControllerComponentContainer {
                     pin: pin,
                     paidMessageStars: paidMessageStars,
                     sendAsPeers: sendAsPeers,
-                    peersMap: peersMap,
+                    peersMap: peersMap.filter { !AstraHiddenChats.isHidden($0.key.toInt64(), accountPeerId: context.account.peerId.toInt64()) },
                     savedSelectedPeers: savedSelectedPeers,
                     participants: participants,
                     closeFriendsPeers: closeFriends,

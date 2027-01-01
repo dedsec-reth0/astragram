@@ -8,7 +8,7 @@ const here = new URL('./', import.meta.url);
 const source = (await readFile(new URL('../worker.js', here), 'utf8'))
   .replace("import KNOWLEDGE from './knowledge.txt';", "const KNOWLEDGE = '';")
   .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';")
-  + '\nexport { handlePreCheckout, handleSuccessfulPayment, siteUserAction, plusReconcile, recomputePlus, plusRow, plusState, plusRecord, cleanup, ADMIN_ID };\n';
+  + '\nexport { handlePreCheckout, handleSuccessfulPayment, siteUserAction, plusReconcile, recomputePlus, plusRow, plusState, plusRecord, cleanup, PLUS_PAYER, ADMIN_ID };\n';
 const copy = new URL('./worker.plusgift.mjs', here);
 await writeFile(copy, source);
 const bot = await import(copy.href);
@@ -167,6 +167,85 @@ answer = (method, body) => method === 'getStarTransactions' ? { ok: true, result
 await bot.plusReconcile(env);
 answer = null;
 check('a refund elsewhere takes it back', (await bot.plusRow(env, 7)).until, 0);
+
+// A year over a running month, written down by the hourly check before the bot's message: the month is stopped, and both hear
+// of it, once.
+connect(20, 'Ира'); connect(21, 'Лев'); connect(22, 'Оля');
+const first = (n) => ({ is_recurring: true, is_first_recurring: true, subscription_expiration_date: t + n * D });
+const stops = () => calls.filter((c) => c.method === 'editUserStarSubscription').map((c) => c.telegram_payment_charge_id);
+const hourly = async () => { const work = []; await bot.default.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 0, 9) }, env, { waitUntil: (p) => work.push(p) }); await Promise.all(work); };
+const lost = (list) => { db.prepare("DELETE FROM kv WHERE key = 'plus_tx_offset'").run(); return (method, body) => method === 'getStarTransactions' ? { ok: true, result: { transactions: list.slice(body.offset) } } : null; };
+await pay(user(20, 'Ира'), 'plus:month:100', 100, 'i1', first(20));
+answer = lost([{ id: 'i2', amount: 250, date: t, source: { type: 'user', user: user(20, 'Ира'), invoice_payload: 'plus:year:250' } }]);
+calls = [];
+await hourly();
+check('the month is stopped, both are told', [stops(), sentTo(20).length, sentTo(bot.ADMIN_ID).filter((x) => x.includes('12 месяцев')).length], [['i1'], 1, 1]);
+answer = null; calls = [];
+await pay(user(20, 'Ира'), 'plus:year:250', 250, 'i2');
+check('the message that comes late says nothing more', calls.length, 0);
+answer = lost([{ id: 'i3', amount: 250, date: t - 10 * D, source: { type: 'user', user: user(21, 'Лев'), invoice_payload: 'plus:year:250' } }]);
+calls = [];
+await hourly();
+check('an old payment is written down quietly', [await days(21), sentTo(21).length], [355, 0]);
+
+// An attempt that died after the record.
+await pay(user(22, 'Оля'), 'plus:month:100', 100, 'o1', first(20));
+await bot.plusRecord(env, { charge: 'o2', tgId: 22, kind: 'year', stars: 250, date: t });
+answer = null; calls = [];
+await pay(user(22, 'Оля'), 'plus:year:250', 250, 'o2');
+check('a repeated message still stops the month', stops(), ['o1']);
+
+// Telegram does not stop it: the server asks every hour, also after the data is deleted, and touches no other subscription.
+connect(23, 'Юра');
+await pay(user(23, 'Юра'), 'plus:month:100', 100, 'u1', first(20));
+answer = (method) => { if (method === 'editUserStarSubscription') throw new Error('network'); return null; };
+const deleted = await bot.default.fetch(new Request('https://bot.test/api/delete', { method: 'POST', headers: { authorization: `Bearer ${token(23)}` }, body: '{}' }), env, {});
+check('deleted, and the app hears that Plus still renews', [await deleted.json(), db.prepare("SELECT stop_wanted FROM plus_payments WHERE charge_id = 'u1'").get().stop_wanted], [{ ok: true, renewalPending: true }, 1]);
+await hourly();
+await bot.plusRecord(env, { charge: 'u2', tgId: 23, kind: 'month', stars: 100, expires: t + 30 * D, date: t + 60 });
+answer = null; calls = [];
+await hourly();
+check('the next hour it is off, the later one stays', [stops(), db.prepare("SELECT charge_id, canceled, stop_wanted FROM plus_payments WHERE tg_id = 23 ORDER BY charge_id").all().map((x) => [x.canceled, x.stop_wanted])], [['u1'], [[1, 0], [0, 0]]]);
+calls = [];
+await hourly();
+check('and no more', stops(), []);
+connect(24, 'Ян');
+check('nothing to stop: nothing is said', await (await bot.default.fetch(new Request('https://bot.test/api/delete', { method: 'POST', headers: { authorization: `Bearer ${token(24)}` }, body: '{}' }), env, {})).json(), { ok: true });
+
+// A late repeat about a refunded year does not stop the month bought after it.
+connect(25, 'Зоя');
+await pay(user(25, 'Зоя'), 'plus:year:250', 250, 'year251');
+db.prepare("UPDATE plus_payments SET refunded = 2 WHERE charge_id = 'year251'").run();
+await bot.plusRecord(env, { charge: 'year252', tgId: 25, kind: 'month', stars: 100, expires: t + 30 * D, date: t + 60 });
+calls = [];
+await pay(user(25, 'Зоя'), 'plus:year:250', 250, 'year251');
+check('a repeat about an older year leaves the newer month', stops(), []);
+
+// Many lost payments, a broadcast and subscriptions to stop in one run: under Telegram's 50 requests, and all are told in time.
+const many = Array.from({ length: 20 }, (_, i) => ({ id: `many${i}`, amount: 250, date: t, source: { type: 'user', user: user(300 + i), invoice_payload: 'plus:year:250' } }));
+for (let i = 0; i < 20; i++) {
+  await bot.plusRecord(env, { charge: `manyold${i}`, tgId: 300 + i, kind: 'month', stars: 100, expires: t + 20 * D, date: t - 10 * D });
+  await bot.plusRecord(env, { charge: `wanted${i}`, tgId: 400 + i, kind: 'month', stars: 100, expires: t + 20 * D, date: t - 10 * D });
+  db.prepare('UPDATE plus_payments SET stop_wanted = 1 WHERE charge_id = ?').run(`wanted${i}`);
+  db.prepare('INSERT INTO broadcast_queue (broadcast_id, chat_id, from_chat, msg_id, created_at) VALUES (0, ?, 1, 1, ?)').run(500 + i, t);
+}
+answer = lost(many);
+const requests = [], thanked = new Set();
+for (let i = 0; i < 6; i++) {
+  calls = [];
+  await hourly();
+  requests.push(calls.length);
+  for (const c of calls) if (c.method === 'sendMessage' && c.chat_id >= 300 && c.chat_id < 320) thanked.add(c.chat_id);
+}
+check('never 50 requests, nobody forgotten', [Math.max(...requests) < 50, thanked.size, db.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE charge_id LIKE 'many%' AND kind = 'year'").get().c, db.prepare("SELECT COUNT(*) AS c FROM plus_payments WHERE canceled = 0 AND (charge_id LIKE 'manyold%' OR charge_id LIKE 'wanted%')").get().c], [true, 20, 20, 0]);
+answer = null;
+
+// No full reads where an account or a broadcast is looked up.
+const plan = (sql) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((x) => x.detail).join(' | ');
+check('indexes', [
+  `SELECT 1 FROM plus_payments WHERE ${bot.PLUS_PAYER} = ?1 AND refunded = 2`, 'DELETE FROM restore_requests WHERE owner_id = 1 OR friend_id = 1',
+  'SELECT COUNT(*) FROM broadcast_queue WHERE broadcast_id = 1', 'SELECT COUNT(*) FROM feedback WHERE verified = 0 AND created_at > 1', 'DELETE FROM visual_gift_taken WHERE from_id = 1',
+].map((sql) => /SCAN/.test(plan(sql))), [false, false, false, false, false]);
 
 // Sales off: no new gifts, and the old ones run.
 db.prepare("UPDATE kv SET value = '' WHERE key = 'plus_sales'").run();
