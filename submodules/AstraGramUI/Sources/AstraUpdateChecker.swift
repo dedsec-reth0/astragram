@@ -115,6 +115,15 @@ public enum AstraUpdateChecker {
         })
     }
 
+    /// "Update" under a message this version cannot show, and every other place of Telegram's that leads to its App Store
+    /// page: AstraGram's own update, not the official Telegram.
+    public static func openUpdate(window: UIWindow?) {
+        guard let controller = AstraUpdateChecker.topViewController(window), !(controller is UIAlertController) else {
+            return
+        }
+        AstraUpdateChecker.checkNow(from: controller)
+    }
+
     /// "Check for Updates" in AstraGram settings. `completion` is called before the answer shows.
     public static func checkNow(from controller: UIViewController, completion: @escaping () -> Void = {}) {
         AstraUpdateChecker.fetchLatest(completion: { release in
