@@ -29,18 +29,25 @@ def record():
     chat(LEV)
     y = record.y = d.find_field()['y']
     if not record.video:
-        d.tap(1010, y)
+        d.tap(505, y)
         record.video = True
         time.sleep(1)
-    d.shell('input motionevent DOWN 1010 %d' % y)
+    d.shell('input motionevent DOWN 505 %d' % y)
     time.sleep(1.5)
     for step in range(1, 9):
-        d.shell('input motionevent MOVE 1010 %d' % (y - 60 * step))
-    d.shell('input motionevent UP 1010 %d' % (y - 480))
+        d.shell('input motionevent MOVE 505 %d' % (y - 30 * step))
+    d.shell('input motionevent UP 505 %d' % (y - 240))
     time.sleep(3)
 
 
 record.video = False
+
+
+def frames(what):
+    """How often the preview got a picture, as the app itself counts it: the emulator draws without a graphics card."""
+    log = d.adb('logcat', '-d').decode('utf-8', 'replace').split('\n')
+    counts = [line.split('callbackFps=')[1].split(',')[0] for line in log if 'callbackFps=' in line]
+    d.results.append((True, 'frames ' + what, ' '.join(counts[-6:])))
 
 
 def cancel():
@@ -67,7 +74,9 @@ def choose():
     """The button opens the bar, each mask is chosen in it and seen at once."""
     d.opened('mask:0', 2)
     record()
+    time.sleep(8)
     d.shot('round_row')
+    frames('without a mask')
     press('Маска на лицо')
     d.shot('round_bar')
     for name in MASKS[1:]:
@@ -79,6 +88,7 @@ def choose():
         d.shot('round_' + str(MASKS.index(name)))
     time.sleep(5)
     d.shot('round_bar_gone')
+    frames('with masks')
     cancel()
 
 
@@ -89,7 +99,7 @@ def sent():
     d.shot('round_remembered')
     time.sleep(12)  # the emulator takes seconds to begin, and a short recording is not sent
     before = files()
-    d.tap(1010, record.y)  # the locked recording's own button, where the microphone was
+    d.tap(505, record.y)  # the locked recording's own button, where the microphone was
     time.sleep(8)
     d.shot('round_sent')
     new = [f for f in files() if f not in before] or files()
@@ -112,6 +122,8 @@ def run(drive):
     d = drive
     s.d = drive
     d.shell('svc power stayon true; settings put system screen_off_timeout 1800000')
+    d.shell('wm size 540x1200; wm density 210')  # a quarter of the pixels to draw
+    time.sleep(3)
     for name in ('CAMERA', 'RECORD_AUDIO'):
         d.shell('pm grant %s android.permission.%s' % (d.APP, name))
     for each in (scene(search), scene(choose), scene(sent)):
