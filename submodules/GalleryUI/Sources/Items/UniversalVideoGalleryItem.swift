@@ -1657,7 +1657,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 }
                 if let file = file {
                     for attribute in file.attributes {
-                        if case let .Video(duration, _, _, _, _, _) = attribute, duration >= 30 {
+                        if case let .Video(duration, _, _, _, _, _, _) = attribute, duration >= 30 {
                             hintSeekable = true
                             break
                         }
@@ -3667,7 +3667,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                             }
                             if displayDebugInfo, let content = item.content as? HLSVideoContent, let qualitySet = HLSQualitySet(baseFile: content.fileReference, codecConfiguration: HLSCodecConfiguration(context: strongSelf.context)), let qualityFile = qualitySet.qualityFiles[quality] {
                                 for attribute in qualityFile.media.attributes {
-                                    if case let .Video(_, _, _, _, _, videoCodec) = attribute, let videoCodec {
+                                    if case let .Video(_, _, _, _, _, videoCodec, _) = attribute, let videoCodec {
                                         qualityDebugText += " \(videoCodec)"
                                         if videoCodec == "av1" || videoCodec == "av01" {
                                             qualityDebugText += internal_isHardwareAv1Supported ? " (HW)" : " (SW)"

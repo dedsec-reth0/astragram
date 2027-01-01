@@ -48,7 +48,7 @@ enum ParsedFeedMessages {
 #if TELEGRAM_NEWS_FEED_API
 func parseFeedMessages(_ result: Api.feed.FeedMessages) -> ParsedFeedMessages {
     switch result {
-    case .feedMessagesNotModified:
+    case .feedMessagesNotModified(_):
         return .notModified
     case let .feedMessages(data):
         return .page(ParsedFeedPage(

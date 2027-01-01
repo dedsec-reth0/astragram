@@ -297,7 +297,7 @@ func messageMediaEditingOptions(message: EngineRawMessage) -> MessageMediaEditin
                 switch attribute {
                     case .Sticker:
                         return []
-                    case let .Video(_, _, flags, _, _, _):
+                    case let .Video(_, _, flags, _, _, _, _):
                         if flags.contains(.instantRoundVideo) {
                             return []
                         }

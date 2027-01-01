@@ -174,6 +174,8 @@ final class AuthorizedApplicationContext {
         let _ = context.sharedContextImpl.latchChatListV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
         // Before the root controller too: its Settings tab follows this decision.
         let _ = context.sharedContextImpl.latchSettingsV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
+        // Before any chat: whether stored dual round videos play dual is decided once, from this configuration.
+        DualRoundVideoPlaybackSwitch.latch(appConfiguration: context.currentAppConfiguration.with { $0 })
         
         self.notificationController = NotificationContainerController(context: context)
         

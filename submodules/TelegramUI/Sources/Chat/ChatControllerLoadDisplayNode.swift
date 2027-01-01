@@ -116,6 +116,7 @@ import MediaEditorScreen
 import WallpaperGalleryScreen
 import WallpaperGridScreen
 import VideoMessageCameraScreen
+import DualVideoMessageCamera
 import TopMessageReactions
 import AudioWaveform
 import PeerNameColorScreen
@@ -3194,6 +3195,7 @@ extension ChatControllerImpl {
             })
             
             if let updatedMode = updatedMode, updatedMode == .video {
+                strongSelf.prepareDualVideoRecorder()
                 let _ = ApplicationSpecificNotice.incrementChatMediaMediaRecordingTips(accountManager: strongSelf.context.sharedContext.accountManager, count: 3).startStandalone()
             }
             
@@ -4951,7 +4953,10 @@ extension ChatControllerImpl {
             }
         }, chatController: { [weak self] in
             return self
-        }, statuses: ChatPanelInterfaceInteractionStatuses(editingMessage: self.editingMessage.get(), startingBot: self.startingBot.get(), unblockingPeer: self.unblockingPeer.get(), searching: self.searching.get(), loadingMessage: self.loadingMessage.get(), inlineSearch: self.performingInlineSearch.get()))
+        }, statuses: ChatPanelInterfaceInteractionStatuses(editingMessage: self.editingMessage.get(), startingBot: self.startingBot.get(), unblockingPeer: self.unblockingPeer.get(), searching: self.searching.get(), loadingMessage: self.loadingMessage.get(), inlineSearch: self.performingInlineSearch.get()), updateMediaRecordingTranslation: { [weak self] translation in
+            // The dual round video's screen follows the finger itself (lock at 90 pt up, cancel at 150 pt left).
+            self?.dualVideoRecorderValue?.updateRecordingGesture(translation: translation)
+        })
         
         interfaceInteraction.replaceVoiceDraft = { [weak self] mediaDraft, textState, transition in
             guard let self else {

@@ -10,7 +10,7 @@ private let getForumTopicsByID = "messages.getForumTopicsByID"
 
 /// Api values only these tests need.
 private enum ForumFillApi {
-    /// `message#7600b9d3` in supergroup `channelId` from user `fromUserId`: `from_id` flags.8,
+    /// `message#f901a47e` in supergroup `channelId` from user `fromUserId`: `from_id` flags.8,
     /// `reply_to` flags.3. A reply header without `forum_topic` puts it in the forum's General topic,
     /// as a message with no reply does (`threadId = 1`, StoreMessage_Telegram.swift).
     static func groupMessage(id: Int32, channelId: Int64, fromUserId: Int64, date: Int32, replyToMessageId: Int32? = nil) -> Api.Message {
@@ -18,7 +18,7 @@ private enum ForumFillApi {
         if replyToMessageId != nil {
             flags |= 1 << 3
         }
-        return .message(.init(flags: flags, flags2: 0, id: id, fromId: StateSyncApi.peerUser(fromUserId), fromBoostsApplied: nil, fromRank: nil, peerId: StateSyncApi.peerChannel(channelId), savedPeerId: nil, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { StateSyncApi.replyHeader(toMessageId: $0) }, date: date, message: "text", media: nil, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: nil, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
+        return .message(.init(flags: flags, flags2: 0, id: id, fromId: StateSyncApi.peerUser(fromUserId), fromBoostsApplied: nil, fromRank: nil, peerId: StateSyncApi.peerChannel(channelId), savedPeerId: nil, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { StateSyncApi.replyHeader(toMessageId: $0) }, date: date, message: "text", transcriptionTimestamps: nil, media: nil, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: nil, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
     }
 }
 

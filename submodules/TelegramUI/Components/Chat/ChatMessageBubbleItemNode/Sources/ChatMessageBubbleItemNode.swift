@@ -9097,6 +9097,14 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         self.forceStopAnimations = forceStopAnimations
         self.updateVisibility(isScroll: false)
     }
+
+    override public func updateRoundVideoAutoplaySuspended(_ isSuspended: Bool) {
+        for contentNode in self.contentNodes {
+            if let contentNode = contentNode as? ChatMessageInstantVideoBubbleContentNode {
+                contentNode.interactiveVideoNode.isAutoplaySuspended = isSuspended
+            }
+        }
+    }
     
     private func toggleSummarization() {
         guard let item = self.item else {

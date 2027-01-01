@@ -119,7 +119,7 @@ enum TruthApi {
         }
     }
 
-    /// `message#7600b9d3`: `out` flags.1; `from_id` flags.8 on a private chat's incoming message and on every group
+    /// `message#f901a47e`: `out` flags.1; `from_id` flags.8 on a private chat's incoming message and on every group
     /// and megagroup message; `post` flags.14, and no `from_id`, on a broadcast post; `edit_date` flags.15 on an
     /// edited message. In a forum (M5c) a message in a topic replies to its root with `forum_topic`, and a topic's root
     /// is `messageService` with `messageActionTopicCreate`; a saved message carries `saved_peer_id` flags.28.
@@ -193,7 +193,7 @@ enum TruthApi {
         if media != nil {
             flags |= 1 << 9
         }
-        return .message(.init(flags: flags, flags2: 0, id: message.id, fromId: fromId, fromBoostsApplied: nil, fromRank: nil, peerId: self.peer(message.chat), savedPeerId: message.savedPeer.map { .peerUser(.init(userId: $0)) }, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyTo, date: message.date, message: message.text, media: media, replyMarkup: nil, entities: TruthApi.customEmojiEntities(message), views: nil, forwards: nil, replies: nil, editDate: message.editDate, postAuthor: nil, groupedId: nil, reactions: reactions, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
+        return .message(.init(flags: flags, flags2: 0, id: message.id, fromId: fromId, fromBoostsApplied: nil, fromRank: nil, peerId: self.peer(message.chat), savedPeerId: message.savedPeer.map { .peerUser(.init(userId: $0)) }, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyTo, date: message.date, message: message.text, transcriptionTimestamps: nil, media: media, replyMarkup: nil, entities: TruthApi.customEmojiEntities(message), views: nil, forwards: nil, replies: nil, editDate: message.editDate, postAuthor: nil, groupedId: nil, reactions: reactions, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
     }
 
     /// Unread counters: a reacted message's reactions, one 👍 by its reactor, a recent reaction `unread` (flags.1) until

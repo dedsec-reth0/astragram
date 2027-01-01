@@ -218,7 +218,7 @@ public final class ChatMessageAccessibilityData {
                                         text = item.presentationData.strings.VoiceOver_Chat_MusicTitle(title, performer).string
                                         text.append(item.presentationData.strings.VoiceOver_Chat_Duration(durationString).string)
                                     }
-                                case let .Video(duration, _, flags, _, _, _):
+                                case let .Video(duration, _, flags, _, _, _, _):
                                     isSpecialFile = true
                                     if isSelected == nil {
                                         hint = item.presentationData.strings.VoiceOver_Chat_PlayHint
@@ -876,6 +876,11 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
     }
     
     open func updateStickerSettings(forceStopAnimations: Bool) {
+    }
+
+    /// A video message recorder covers the chat (or no longer does): its round videos' muted autoplay holds still
+    /// meanwhile.
+    open func updateRoundVideoAutoplaySuspended(_ isSuspended: Bool) {
     }
     
     open func playMediaWithSound() -> ((Double?) -> Void, Bool, Bool, Bool, ASDisplayNode?)? {

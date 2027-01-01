@@ -419,6 +419,8 @@ final class ReplayContext {
                     self.applyDeleteMessagesWithGlobalIds(ids)
                 case let .DeleteMessages(ids):
                     self.applyDeleteMessages(ids)
+                case let .DeleteMessagesUpTo(id, threadId):
+                    self.applyDeleteMessagesUpTo(id, threadId: threadId)
                 case let .UpdateMinAvailableMessage(id):
                     self.applyUpdateMinAvailableMessage(id)
                 case let .UpdatePeerChatInclusion(peerId, groupId, changedGroup):

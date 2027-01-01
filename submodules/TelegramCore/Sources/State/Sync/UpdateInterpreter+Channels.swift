@@ -73,6 +73,31 @@ extension UpdateInterpreter {
         }
     }
     
+    /// Everything up to a message (of a topic, when one is named) was deleted at once (layer 239). In a channel its pts is
+    /// checked as a deletion's is; elsewhere it is the account's, checked with the account's other updates.
+    mutating func applyDeleteMessagesUpTo(_ updateDeleteMessagesUpToData: Api.Update.Cons_updateDeleteMessagesUpTo) {
+        let (peer, topMsgId, maxId, pts, ptsCount) = (updateDeleteMessagesUpToData.peer, updateDeleteMessagesUpToData.topMsgId, updateDeleteMessagesUpToData.maxId, updateDeleteMessagesUpToData.pts, updateDeleteMessagesUpToData.ptsCount)
+        let peerId = peer.peerId
+        guard peerId.namespace == Namespaces.Peer.CloudChannel else {
+            updatedState.deleteMessagesUpTo(MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: maxId), threadId: topMsgId.flatMap(Int64.init))
+            return
+        }
+        if let previousState = updatedState.channelStates[peerId] {
+            if previousState.pts >= pts {
+                Logger.shared.log("State", "channel \(peerId) skip old delete up to update")
+            } else if previousState.pts + ptsCount == pts {
+                updatedState.deleteMessagesUpTo(MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: maxId), threadId: topMsgId.flatMap(Int64.init))
+                updatedState.updateChannelState(peerId, pts: pts)
+            } else {
+                if channelRecovery.markGap(peerId) {
+                    Logger.shared.log("State", "channel \(peerId) delete up to pts hole \(previousState.pts) + \(ptsCount) != \(pts)")
+                }
+            }
+        } else {
+            channelRecovery.noteUnknownChannelState(peerId)
+        }
+    }
+    
     mutating func applyEditChannelMessage(_ updateEditChannelMessageData: Api.Update.Cons_updateEditChannelMessage) {
         let (apiMessage, pts, ptsCount) = (updateEditChannelMessageData.message, updateEditChannelMessageData.pts, updateEditChannelMessageData.ptsCount)
         var peerIsForum = false

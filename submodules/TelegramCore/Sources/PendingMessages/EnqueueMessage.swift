@@ -446,7 +446,31 @@ func forwardCopyRequestedAttributes(sourceAttributes: [MessageAttribute], forwar
             return false
         }
     }
-    return contentAttributes + forwardAttributes
+    return contentAttributes + forwardedDerivedData(sourceAttributes) + forwardAttributes
+}
+
+extension DerivedDataMessageAttribute {
+    /// The entries a message sent (a forward, a resend, the send itself) keeps: a dual round video's layout, without
+    /// which it is not drawn as recorded. Everything else derived (a transcript, a summary) is the message's own, and
+    /// before dual round videos an outgoing message stored none of it.
+    static let forwardedKeys: Set<String> = ["dualRoundVideo"]
+
+    /// The attribute with only those entries; nil when it has none.
+    var narrowedToSentEntries: DerivedDataMessageAttribute? {
+        let data = self.data.filter { DerivedDataMessageAttribute.forwardedKeys.contains($0.key) }
+        return data.isEmpty ? nil : DerivedDataMessageAttribute(data: data)
+    }
+}
+
+/// What a forward stores of the source's derived data: an attribute with the entries forwards keep, when it has any.
+private func forwardedDerivedData(_ sourceAttributes: [MessageAttribute]) -> [MessageAttribute] {
+    for attribute in sourceAttributes {
+        guard let attribute = attribute as? DerivedDataMessageAttribute else {
+            continue
+        }
+        return attribute.narrowedToSentEntries.map { [$0] } ?? []
+    }
+    return []
 }
 
 /// The attributes a forwarded message stores from the forward's request and from its source: one of

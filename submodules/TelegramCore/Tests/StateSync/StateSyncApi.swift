@@ -69,7 +69,7 @@ enum StateSyncApi {
         return .messageReplyHeader(.init(flags: 1 << 4, replyToMsgId: toMessageId, replyToPeerId: nil, replyFrom: nil, replyMedia: nil, replyToTopId: nil, quoteText: nil, quoteEntities: nil, quoteOffset: nil, todoItemId: nil, pollOption: nil, quoteRich: nil))
     }
 
-    /// `message#7600b9d3` in a private chat with `peerUserId`. Incoming unless `outgoing`
+    /// `message#f901a47e` in a private chat with `peerUserId`. Incoming unless `outgoing`
     /// (`out` flags.1). `from_id` flags.8 when `fromUserId` is set; `reply_to` flags.3.
     /// `mentioned` sets `mentioned` (flags.4) and `media_unread` (flags.5): an unseen mention of the account.
     /// `edit_date` flags.15.
@@ -93,7 +93,7 @@ enum StateSyncApi {
         if replyToMessageId != nil {
             flags |= 1 << 3
         }
-        return .message(.init(flags: flags, flags2: 0, id: id, fromId: fromUserId.flatMap { self.peerUser($0) }, fromBoostsApplied: nil, fromRank: nil, peerId: self.peerUser(peerUserId), savedPeerId: nil, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { self.replyHeader(toMessageId: $0) }, date: date, message: text, media: media, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: editDate, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
+        return .message(.init(flags: flags, flags2: 0, id: id, fromId: fromUserId.flatMap { self.peerUser($0) }, fromBoostsApplied: nil, fromRank: nil, peerId: self.peerUser(peerUserId), savedPeerId: nil, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { self.replyHeader(toMessageId: $0) }, date: date, message: text, transcriptionTimestamps: nil, media: media, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: editDate, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
     }
 
     /// widget-sandbox v0.2: a message widget with the bot's state (`messageMediaWidget`: the shared state flags.3, the
@@ -144,7 +144,7 @@ enum StateSyncApi {
         if fromUserId != nil {
             flags |= 1 << 8
         }
-        return .message(.init(flags: flags, flags2: 0, id: id, fromId: fromUserId.flatMap { self.peerUser($0) }, fromBoostsApplied: nil, fromRank: nil, peerId: self.peerChannel(channelId), savedPeerId: nil, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { self.replyHeader(toMessageId: $0) }, date: date, message: text, media: nil, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: editDate, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
+        return .message(.init(flags: flags, flags2: 0, id: id, fromId: fromUserId.flatMap { self.peerUser($0) }, fromBoostsApplied: nil, fromRank: nil, peerId: self.peerChannel(channelId), savedPeerId: nil, fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { self.replyHeader(toMessageId: $0) }, date: date, message: text, transcriptionTimestamps: nil, media: nil, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: editDate, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
     }
 
     /// `encryptedMessageService#23734b06`. `bytes` must be non-empty (MemoryBuffer(Buffer) mallocs
@@ -167,10 +167,10 @@ enum StateSyncApi {
         return .updateDeleteChannelMessages(.init(channelId: channelId, messages: messages, pts: pts, ptsCount: ptsCount))
     }
 
-    /// `updateChannelTooLong#f4e4e5a`: `pts` flags.0; `top` (the channel's newest message: `last_msg_id`,
+    /// `updateChannelTooLong#54dec275`: `pts` flags.0; `top` (the channel's newest message: `last_msg_id`,
     /// `last_msg_date`) flags.1.
     static func updateChannelTooLong(channelId: Int64, pts: Int32?, top: (id: Int32, date: Int32)? = nil) -> Api.Update {
-        return .updateChannelTooLong(.init(flags: (pts != nil ? (1 << 0) : 0) | (top != nil ? (1 << 1) : 0), channelId: channelId, pts: pts, lastMsgId: top?.id, lastMsgDate: top?.date))
+        return .updateChannelTooLong(.init(flags: (pts != nil ? (1 << 0) : 0) | (top != nil ? (1 << 1) : 0), channelId: channelId, pts: pts, lastMsgId: top?.id, lastMsgDate: top?.date, lastMessage: nil, readInboxMaxId: nil, readOutboxMaxId: nil))
     }
 
     /// `updatePinnedForumTopics#def143d0`: without `order` (flags.0) the update only says the pinned topics changed;
