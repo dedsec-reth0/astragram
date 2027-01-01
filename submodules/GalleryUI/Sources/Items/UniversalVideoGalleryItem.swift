@@ -39,6 +39,9 @@ import BundleIconComponent
 import VideoPlaybackControlsComponent
 import PhotoResources
 import GlassBackgroundComponent
+import VideoCaptions
+import ChatInputDictation
+import SpeechToTextSettingsScreen
 
 public enum UniversalVideoGalleryItemContentInfo {
     case message(Message, GalleryMediaSubject?)
@@ -235,6 +238,8 @@ private final class UniversalVideoGalleryItemOverlayNode: GalleryOverlayContentN
     var performAction: ((GalleryControllerInteractionTapAction) -> Void)?
     var presentPremiumDemo: (() -> Void)?
     var openMoreMenu: ((UIView, Message) -> Void)?
+    /// The height of the ad on screen, 0 without one.
+    var adHeightUpdated: ((CGFloat) -> Void)?
     
     private var validLayout: (size: CGSize, metrics: LayoutMetrics, insets: UIEdgeInsets, isHidden: Bool)?
         
@@ -408,6 +413,7 @@ private final class UniversalVideoGalleryItemOverlayNode: GalleryOverlayContentN
                 environment: {},
                 containerSize: CGSize(width: maxWidth, height: 200.0)
             )
+            self.adHeightUpdated?(adSize.height)
             if let adView = self.adView.view {
                 if adView.superview == nil {
                     self.view.addSubview(adView)
@@ -418,6 +424,7 @@ private final class UniversalVideoGalleryItemOverlayNode: GalleryOverlayContentN
                 transition.updateFrame(view: adView, frame: CGRect(origin: CGPoint(x: insets.left + floor((size.width - insets.left - insets.right - adSize.width) / 2.0), y: size.height - adSize.height - insets.bottom), size: adSize))
             }
         } else if let adView = self.adView.view, !self.isAnimatingOut {
+            self.adHeightUpdated?(0.0)
             self.isAnimatingOut = true
             adView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.25, removeOnCompletion: false)
             adView.layer.animatePosition(from: .zero, to: CGPoint(x: 0.0, y: 64.0), duration: 0.4, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: false, additive: true, completion: { _ in
@@ -747,6 +754,8 @@ private final class NativePictureInPictureContentImpl: NSObject, AVPictureInPict
     private let expand: (@escaping () -> Void) -> Void
     private var pictureInPictureTimer: SwiftSignalKit.Timer?
     private var didExpand: Bool = false
+    /// Set by `close()` until Picture in Picture stops: the stop does not bring the gallery back.
+    private(set) var isClosing: Bool = false
 
     private var hiddenMediaManagerIndex: Int?
 
@@ -852,6 +861,7 @@ private final class NativePictureInPictureContentImpl: NSObject, AVPictureInPict
     }
 
     public func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        self.isClosing = false
         self.node.setCanPlaybackWithoutHierarchy(true)
         
         if let hiddenMedia = self.hiddenMedia, let mediaManager = self.mediaManager, !"".isEmpty {
@@ -887,9 +897,15 @@ private final class NativePictureInPictureContentImpl: NSObject, AVPictureInPict
             self.hiddenMediaManagerIndex = nil
         }
         self.didEnd(self)
+        self.isClosing = false
     }
 
     public func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        if self.isClosing {
+            // Closed by the app (`close()`): the gallery stays closed.
+            completionHandler(false)
+            return
+        }
         self.expand { [weak self] in
             guard let strongSelf = self else {
                 return
@@ -906,6 +922,15 @@ private final class NativePictureInPictureContentImpl: NSObject, AVPictureInPict
     }
     
     public func stop() {
+        self.pictureInPictureController?.stopPictureInPicture()
+    }
+
+    /// Stops Picture in Picture with the video paused and without bringing the gallery back. A stop the app makes has the
+    /// system ask to restore the interface, which `stop()` and `requestExpand()` answer by presenting the gallery again:
+    /// under SIM binding's frozen screen it would play there, hidden.
+    public func close() {
+        self.isClosing = true
+        self.node.pause()
         self.pictureInPictureController?.stopPictureInPicture()
     }
 }
@@ -1007,6 +1032,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     
     private var isAnimatingOut: Bool = false
     
+    private var captionsController: VideoCaptionsController?
+    private weak var captionsDownloadToast: UndoOverlayController?
+    
     private var isLivePhoto = false
     private var didAutoplayLivePhotoOnce = false
     private var isLivePhotoPlaybackActive = false
@@ -1038,6 +1066,10 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
         super.init()
 
         self.clipsToBounds = true
+        
+        self.overlayContentNode.adHeightUpdated = { [weak self] height in
+            self?.footerContentNode.captionsObstructionHeight = height
+        }
         
         self.footerContentNode.shareMediaParameters = { [weak self] in
             guard let self, let playerStatusValue = self.playerStatusValue else {
@@ -2116,6 +2148,136 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
         self.updateLivePhotoButton()
     }
     
+    /// The video's file and duration when it can have live captions: a file of ours with sound, played by our players.
+    private func captionsSource() -> (fileId: EngineMedia.Id, source: VideoCaptionsAudioSource, duration: Double)? {
+        guard let item = self.item, !self.isLivePhoto, VideoCaptionsController.isOffered(context: self.context) else {
+            return nil
+        }
+        if case let .message(message, _) = item.contentInfo, message.adAttribute != nil {
+            return nil
+        }
+        let file: FileMediaReference
+        let userLocation: MediaResourceUserLocation
+        var hls: VideoCaptionsAudioSource.HLS?
+        if let content = item.content as? NativeVideoContent {
+            file = content.fileReference
+            userLocation = content.userLocation
+        } else if let content = item.content as? HLSVideoContent {
+            file = content.fileReference
+            userLocation = content.userLocation
+            if let qualitySet = HLSQualitySet(baseFile: content.fileReference, codecConfiguration: HLSCodecConfiguration(context: self.context)), let quality = qualitySet.qualityFiles.keys.min(), let qualityFile = qualitySet.qualityFiles[quality], let playlistFile = qualitySet.playlistFiles[quality] {
+                hls = VideoCaptionsAudioSource.HLS(file: qualityFile, playlist: playlistFile)
+            }
+        } else {
+            return nil
+        }
+        var duration = file.media.duration ?? 0.0
+        if duration <= 0.0, let status = self.playerStatusValue {
+            duration = status.duration
+        }
+        guard !file.media.isAnimated, file.media.size != nil, duration > 0.0 else {
+            return nil
+        }
+        return (file.media.fileId, VideoCaptionsAudioSource(engine: self.context.engine, userLocation: userLocation, file: file, hls: hls), duration)
+    }
+    
+    /// Starts or stops the captions: they run for the central video while they are on. `isRequested`: they were turned on
+    /// just now, so missing models download and what stands in the way is said.
+    private func updateCaptions(isEnabled: Bool, isRequested: Bool) {
+        guard isEnabled, self.isCentral == true, !self.isAnimatingOut, let (fileId, source, duration) = self.captionsSource() else {
+            self.captionsController = nil
+            self.footerContentNode.captionsView = nil
+            return
+        }
+        if self.captionsController != nil && !isRequested {
+            return
+        }
+        
+        let captionsController = VideoCaptionsController(context: self.context, fileId: fileId, source: source, duration: duration, allowsDownload: isRequested)
+        self.captionsController = captionsController
+        
+        let captionsView = VideoCaptionsView()
+        captionsView.update(words: captionsController.words)
+        captionsView.currentTime = { [weak self, weak captionsController] in
+            guard let self, let status = self.playerStatusValue, self.pictureInPictureNode == nil else {
+                return nil
+            }
+            var timestamp = status.timestamp
+            if status.generationTimestamp > 0.0, case .playing = status.status {
+                timestamp += (CACurrentMediaTime() - status.generationTimestamp) * status.baseRate
+            }
+            captionsController?.update(position: timestamp)
+            return timestamp
+        }
+        captionsController.wordsUpdated = { [weak captionsController, weak captionsView] in
+            if let captionsController, let captionsView {
+                captionsView.update(words: captionsController.words)
+            }
+        }
+        if isRequested {
+            captionsController.problemFound = { [weak self] problem in
+                guard let self else {
+                    return
+                }
+                let strings = self.presentationData.strings
+                let text: String
+                switch problem {
+                case .noSpeech:
+                    text = strings.Story_Editor_Captions_NoSpeech
+                case .unsupportedLanguage:
+                    text = strings.Story_Editor_Captions_UnsupportedLanguage
+                case .failed:
+                    text = strings.Login_UnknownError
+                }
+                self.presentCaptionsToast(text: text, undo: nil)
+            }
+            captionsController.downloadProgress = { [weak self] progress in
+                guard let self else {
+                    return
+                }
+                if progress != nil {
+                    if self.captionsDownloadToast == nil {
+                        self.captionsDownloadToast = self.presentCaptionsToast(text: self.presentationData.strings.Gallery_LiveCaptions_Downloading, undo: { [weak self] in
+                            self?.setCaptionsEnabled(false)
+                        })
+                    }
+                } else {
+                    self.captionsDownloadToast?.dismissWithCommitAction()
+                    self.captionsDownloadToast = nil
+                }
+            }
+        }
+        self.footerContentNode.captionsView = captionsView
+        
+        if let status = self.playerStatusValue {
+            captionsController.update(position: status.timestamp)
+        }
+    }
+    
+    private func setCaptionsEnabled(_ isEnabled: Bool) {
+        let _ = updateSpeechRecognitionSettingsInteractively(accountManager: self.context.sharedContext.accountManager, { settings in
+            var settings = settings
+            settings.videoCaptions = isEnabled
+            return settings
+        }).startStandalone()
+        self.updateCaptions(isEnabled: isEnabled, isRequested: isEnabled)
+    }
+    
+    @discardableResult
+    private func presentCaptionsToast(text: String, undo: (() -> Void)?) -> UndoOverlayController? {
+        guard let controller = self.galleryController() else {
+            return nil
+        }
+        let toast = UndoOverlayController(presentationData: self.presentationData.withUpdated(theme: defaultDarkColorPresentationTheme), content: .info(title: nil, text: text, timeout: nil, customUndoText: undo == nil ? nil : self.presentationData.strings.Undo_Undo), elevatedLayout: false, animateInAsReplacement: false, action: { action in
+            if case .undo = action {
+                undo?()
+            }
+            return true
+        })
+        controller.present(toast, in: .window(.root))
+        return toast
+    }
+    
     override func controlsVisibilityUpdated(isVisible: Bool, animated: Bool) {
         self.areControlsVisible = isVisible
         self.controlsVisiblePromise.set(isVisible)
@@ -2297,6 +2459,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     nativePictureInPictureContent.updateIsCentral(isCentral: isCentral)
                 }
             }
+            
+            self.updateCaptions(isEnabled: ChatInputDictationModels.speechSettings.videoCaptions, isRequested: false)
         }
     }
     
@@ -3187,7 +3351,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     return
                 }
                 let _ = self
-            }, didEnd: { [weak self] _ in
+            }, didEnd: { [weak self] content in
                 guard let self else {
                     return
                 }
@@ -3204,7 +3368,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     self.activePictureInPictureController = nil
                     self.activePictureInPictureNavigationController = nil
                     
-                    self.context.engine.accountData.addAppLogEvent(type: "pip_close_btn")
+                    if !content.isClosing {
+                        self.context.engine.accountData.addAppLogEvent(type: "pip_close_btn")
+                    }
                 }
             }, expand: { [weak self] completion in
                 didExpand = true
@@ -3700,6 +3866,30 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         }
                     }
                 }
+                
+                if strongSelf.captionsSource() != nil {
+                    let isEnabled = strongSelf.captionsController != nil
+                    items.append(.separator)
+                    items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_LiveCaptions_Title, textLayout: .secondLineWithValue(isEnabled ? strongSelf.presentationData.strings.Gallery_LiveCaptions_Enabled : strongSelf.presentationData.strings.Gallery_LiveCaptions_Disabled), icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Settings/Dictation/FeatureCaptions"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.default)
+                        self?.setCaptionsEnabled(!isEnabled)
+                    })))
+                    items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_LiveCaptions_Settings, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Settings"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.default)
+                        guard let self, let navigationController = self.baseNavigationController() else {
+                            return
+                        }
+                        self.beginCustomDismiss(.simpleAnimation)
+                        navigationController.pushViewController(SpeechToTextSettingsScreen(context: self.context))
+                        Queue.mainQueue().after(0.3) {
+                            self.completeCustomDismiss(false)
+                        }
+                    })))
+                }
             } else {
                 if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_MenuSaveToGallery, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { c, _ in
@@ -3944,6 +4134,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         f(.default)
                     })))
                 }
+                
                 
                 if strongSelf.canDelete() {
                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Common_Delete, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { _, f in
