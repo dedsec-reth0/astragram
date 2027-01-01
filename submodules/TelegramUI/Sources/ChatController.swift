@@ -161,6 +161,7 @@ import PeerInfoData
 import PeerInfoCommon
 import AstraGramUI
 import PeerInfoVisualMediaPaneNode
+import UIKitRuntimeUtils
 
 /// "через 12 секунд", "через 21 секунду", "через 23 секунды".
 private func astraSecondsText(_ value: Int32, isRussian: Bool) -> String {

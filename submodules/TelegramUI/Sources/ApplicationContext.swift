@@ -33,6 +33,7 @@ import PhoneNumberFormat
 import AttachmentUI
 import MinimizedContainer
 import BrowserUI
+import ChatMessageInteractiveInstantVideoNode
 
 final class UnauthorizedApplicationContext {
     let sharedContext: SharedAccountContextImpl
