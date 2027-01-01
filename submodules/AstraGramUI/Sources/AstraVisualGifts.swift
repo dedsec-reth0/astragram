@@ -421,7 +421,7 @@ public enum AstraVisualGifts {
     /// Tells the server the waiting changes of the own list, one after another (main queue); true when none is left.
     private static func sendMine(context: AccountContext, completion: @escaping (Bool) -> Void) {
         let accountPeerId = context.account.peerId
-        guard !AstraVisualGifts.listChanges(accountPeerId: accountPeerId).isEmpty || AstraVisualGifts.isUnsent(accountPeerId) else {
+        guard !AstraVisualGifts.listChanges(accountPeerId: accountPeerId).isEmpty || AstraVisualGifts.isUnsent(accountPeerId) || UserDefaults.standard.bool(forKey: AstraVisualGifts.mergeKey(accountPeerId)) else {
             completion(true)
             return
         }
@@ -481,15 +481,18 @@ public enum AstraVisualGifts {
             })
         }
         func next() {
-            if AstraVisualGifts.isUnsent(accountPeerId) {
+            let isUnsent = AstraVisualGifts.isUnsent(accountPeerId)
+            if isUnsent || UserDefaults.standard.bool(forKey: AstraVisualGifts.mergeKey(accountPeerId)) {
                 // A list from a version that sent it whole, or one the server lost: it is put together with the server's.
+                // After a new connection only a server with none gets it, before any change: the answer to a change would
+                // have that one gift and take the others off here.
                 ask(AstraStreakBot.VisualGiftsChange(), completion: { result in
                     guard let result, result.status == 200, let server = result.mine else {
                         finish(false)
                         return
                     }
                     let added = Set(AstraVisualGifts.listChanges(accountPeerId: accountPeerId).filter { $0.isAdded }.map { $0.gift })
-                    let missing = AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { !server.contains($0) && !added.contains($0) }
+                    let missing = isUnsent || server.isEmpty ? AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { !server.contains($0) && !added.contains($0) } : []
                     let taken: () -> Void = {
                         UserDefaults.standard.removeObject(forKey: AstraVisualGifts.unsentKey(accountPeerId))
                         UserDefaults.standard.removeObject(forKey: AstraVisualGifts.mergeKey(accountPeerId))
@@ -748,8 +751,12 @@ public enum AstraVisualGifts {
     /// visual stars come back.
     static func takeBack(context: AccountContext, peerId: EnginePeer.Id, received: AstraReceivedGift, completion: @escaping (TakeBackResult) -> Void) {
         let accountPeerId = context.account.peerId
-        let gift = AstraGiftMessage.gift(id: received.gift)
-        let item = Return(id: received.id, user: peerId.id._internalGetInt64Value(), amount: gift?.price ?? 0, title: gift?.title)
+        // Without Telegram's catalog the gift's price is not known, and no Stars would come back.
+        guard let gift = AstraGiftMessage.gift(id: received.gift) else {
+            completion(.failed)
+            return
+        }
+        let item = Return(id: received.id, user: peerId.id._internalGetInt64Value(), amount: gift.price, title: gift.title)
         AstraVisualGifts.takeBack(context: context, item, completion: { result in
             if let result {
                 completion(result)
@@ -1220,7 +1227,13 @@ public enum AstraVisualGifts {
             Queue.mainQueue().async {
                 AstraVisualGifts.gramsInFlight.remove(pending.key)
                 guard let result else {
-                    completion(.unknown)
+                    // Not connected, or disconnected meanwhile: nobody will ask for it again with this key.
+                    if !AstraStreakBot.isLinked(accountPeerId: accountPeerId) {
+                        AstraGramTransfer.cancel(pending.key, accountPeerId: accountPeerId)
+                        completion(.failed)
+                    } else {
+                        completion(.unknown)
+                    }
                     return
                 }
                 let outcome: GramResult
@@ -1231,8 +1244,9 @@ public enum AstraVisualGifts {
                     }
                     outcome = .sent
                 } else if result.status == 409 {
-                    AstraGramTransfer.drop(pending.key, accountPeerId: accountPeerId)
-                    outcome = .unknown
+                    // The server made a transfer with this key: it counts as sent, without the message that needs its ID.
+                    let _ = AstraGramTransfer.finish(pending.key, accountPeerId: accountPeerId)
+                    outcome = .sent
                 } else {
                     AstraGramTransfer.cancel(pending.key, accountPeerId: accountPeerId)
                     AstraVisualGifts.sendProfile(context: context)
@@ -1244,6 +1258,14 @@ public enum AstraVisualGifts {
                 completion(outcome)
             }
         })
+    }
+
+    /// The account is disconnected and the server deletes its transfers with their keys: asked again after a new
+    /// connection, it would make a second one. Those without an answer come back; one under way waits for its answer.
+    static func giveBackGrams(accountPeerId: EnginePeer.Id) {
+        for pending in AstraGramTransfer.pending(accountPeerId: accountPeerId) where !AstraVisualGifts.gramsInFlight.contains(pending.key) {
+            AstraGramTransfer.cancel(pending.key, accountPeerId: accountPeerId)
+        }
     }
 
     /// Finds out how the transfers without an answer went. `api`: of the server's last answer, nil to ask for one. Only a
@@ -2452,6 +2474,15 @@ public enum AstraVisualGifts {
     static func start(context: AccountContext) {
         let peerId = context.account.peerId
         AstraVisualGifts.prepareCounting(peerId)
+        if !AstraGramTransfer.isNew(accountPeerId: peerId) {
+            // Before the look can be changed here: what there is now counts as sent.
+            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+            |> deliverOnMainQueue).start(next: { peer in
+                if case let .user(user)? = peer {
+                    AstraLocalPremium.prepareLook(AstraLocalPremium.sharedLook(account: user), accountPeerId: peerId)
+                }
+            })
+        }
         // For the account shown last.
         if let activeObserver = AstraVisualGifts.activeObserver {
             NotificationCenter.default.removeObserver(activeObserver)

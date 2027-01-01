@@ -1313,6 +1313,11 @@ public enum AstraLocalPremium {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Before the first change on this version: `look` (`sharedLook` now) counts as sent.
+    public static func prepareLook(_ look: [String: Any]?, accountPeerId: PeerId) {
+        AstraSentValues.prepare(.look, value: AstraLocalPremium.lookValue(look), accountPeerId: accountPeerId)
+    }
+
     /// Nil: `look` (`sharedLook` now) was not changed on this device since the server took it, and is not to be sent.
     /// `.some(nil)`: it was taken off.
     public static func lookToSend(_ look: [String: Any]?, accountPeerId: PeerId) -> [String: Any]?? {

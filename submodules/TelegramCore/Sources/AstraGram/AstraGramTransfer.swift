@@ -461,11 +461,6 @@ public enum AstraGramTransfer {
         return true
     }
 
-    /// The server knows the key from another transfer: this one is neither repeated nor given back.
-    public static func drop(_ key: String, accountPeerId: PeerId) {
-        let _ = AstraGramTransfer.removePending(key, accountPeerId: accountPeerId)
-    }
-
     public static func noteSent(_ amount: Int64, to user: Int64, comment: String?, date: Int32, accountPeerId: PeerId) {
         var stored = AstraGramTransfer.stored(accountPeerId)
         stored.operations.insert(AstraGramOperation(kind: .sent, amount: amount, date: date, user: user, comment: comment), at: 0)

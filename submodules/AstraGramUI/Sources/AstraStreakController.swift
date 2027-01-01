@@ -351,6 +351,7 @@ public enum AstraStreakBot {
             Queue.mainQueue().async {
                 if ok {
                     AstraStreakBot.setToken(nil, accountPeerId: peerId)
+                    AstraVisualGifts.giveBackGrams(accountPeerId: peerId)
                     AstraStreakBot.removePendingUnlinks(accountPeerId: peerId)
                     AstraStreakBot.forgetRegister(accountPeerId: peerId)
                 }
@@ -425,6 +426,7 @@ public enum AstraStreakBot {
             AstraStreakBot.addPendingUnlink(token: token, accountPeerId: accountPeerId)
         }
         AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+        AstraVisualGifts.giveBackGrams(accountPeerId: accountPeerId)
         AstraStreakBot.forgetRegister(accountPeerId: accountPeerId)
         AstraStreakBot.sendPendingUnlinks(now: true)
     }
@@ -485,6 +487,7 @@ public enum AstraStreakBot {
     private static func dataWasDeleted(token: String) {
         for accountPeerId in AstraStreakBot.linkedAccounts() where AstraStreakBot.token(accountPeerId: accountPeerId) == token {
             AstraStreakBot.setToken(nil, accountPeerId: accountPeerId)
+            AstraVisualGifts.giveBackGrams(accountPeerId: accountPeerId)
             AstraStreakBot.forgetRegister(accountPeerId: accountPeerId)
             AstraBotGate.markDone(accountPeerId: accountPeerId)
             AstraBotGate.markDeclined(accountPeerId: accountPeerId)
