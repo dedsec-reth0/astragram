@@ -13,6 +13,7 @@ fi
 git -C "$DIR" fetch -q --depth 1 origin "$COMMIT"
 git -C "$DIR" checkout -q -f "$COMMIT"
 git -C "$DIR" submodule update -q --init --recursive --depth 1 --jobs 8
+bash "$HERE/ffmpeg.sh" "$DIR"
 if [ -s "$HERE/astragram.patch" ]; then
   git -C "$DIR" apply --whitespace=nowarn "$HERE/astragram.patch"
 fi
