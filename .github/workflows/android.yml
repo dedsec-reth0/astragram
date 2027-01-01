@@ -27,7 +27,7 @@ env:
 
 jobs:
   build:
-    if: "!contains(github.event.head_commit.message, '[apk]')"
+    if: "!contains(github.event.head_commit.message, '[apk]') && !(github.event_name == 'workflow_dispatch' && inputs.phone)"
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -128,7 +128,7 @@ jobs:
           retention-days: 7
 
   release:
-    if: contains(github.event.head_commit.message, '[apk]')
+    if: contains(github.event.head_commit.message, '[apk]') || (github.event_name == 'workflow_dispatch' && inputs.phone)
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
