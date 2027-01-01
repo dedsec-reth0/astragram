@@ -16,6 +16,11 @@ for i in 1 2 3 4 5 6; do # the first tries may come before the system is ready
 done
 # Telegram's own Russian texts: the app gets them from Telegram's server, which does not always answer the emulator.
 curl -sfL -m 60 -o /tmp/ru.xml https://translations.telegram.org/ru/android/export; ls -la /tmp/ru.xml; head -c 300 /tmp/ru.xml
+if [ "${PART:-}" = scenes-round ]; then # paintings with a face, for the search of faces
+  curl -sfL -m 60 -A 'ci-check/1.0' -o /tmp/mona.jpg 'https://commons.wikimedia.org/wiki/Special:FilePath/Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF_retouched.jpg?width=640'
+  curl -sfL -m 60 -A 'ci-check/1.0' -o /tmp/pearl.jpg 'https://commons.wikimedia.org/wiki/Special:FilePath/1665_Girl_with_a_Pearl_Earring.jpg?width=640'
+  ls -la /tmp/*.jpg
+fi
 python3 android/ci/drive.py
 CODE=$?
 timeout 90 adb logcat -d > /tmp/logcat.txt

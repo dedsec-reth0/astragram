@@ -9190,6 +9190,144 @@ index fa1b7bb1..35884945 100644
          long selfId = UserConfig.getInstance(currentAccount).clientUserId;
          for (int a = 0, N = contacts.size(); a < N; a++) {
              TLObject object = contacts.get(a);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java
+index edd17253..8cae4fa2 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/InstantCameraView2.java
+@@ -56,6 +56,7 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.RequiresApi;
+ import androidx.core.graphics.ColorUtils;
+ 
++import org.astragram.AstraRoundMasks;
+ import org.telegram.messenger.AndroidUtilities;
+ import org.telegram.messenger.ApplicationLoader;
+ import org.telegram.messenger.FileLoader;
+@@ -368,6 +369,19 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+         dualButton.setOnClickListener(v -> toggleDual());
+         buttonsLayout.addView(dualButton, LayoutHelper.createLinear(island, island, ROW_GAP - 6, 0, 0, 0));
+         ScaleStateListAnimator.apply(dualButton, .08f, 1.4f);
++        // AstraGram: masks on the face
++        maskBar = new AstraRoundMasks.Bar(context, this::setFaceMask);
++        maskIcon = new AstraRoundMasks.Icon(resourcesProvider != null && resourcesProvider.isDark());
++        maskButton = new ImageView(context);
++        maskButton.setScaleType(ImageView.ScaleType.CENTER);
++        maskButton.setImageDrawable(maskIcon);
++        maskButton.setContentDescription(AstraRoundMasks.title());
++        maskButton.setOnClickListener(v -> {
++            shapeIsland.setOpen(false);
++            maskBar.setOpen(!maskBar.isOpen());
++        });
++        buttonsLayout.addView(maskButton, LayoutHelper.createLinear(island, island, ROW_GAP - 6, 0, 0, 0));
++        ScaleStateListAnimator.apply(maskButton, .08f, 1.4f);
+         // shapes: an island before the stop, opening to the left into the shapes
+         shapeIsland = new VideoMessageShapeIsland(context);
+         if (resourcesProvider != null && resourcesProvider.isDark()) shapeIsland.setColors(0xFFD0D0D0, 0xFFF2F2F2);
+@@ -392,6 +406,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+             }
+         });
+         addView(shapeIsland, LayoutHelper.createFrame(VideoMessageShapeIsland.OPEN_DP + 6, ISLAND + 6, Gravity.LEFT | Gravity.TOP));
++        addView(maskBar, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, MASK_BAR, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+ 
+         flipGlyph = new VideoMessageGlyph(VideoMessageGlyph.FLIP);
+         flipGlyph.setFrameDriven(true);
+@@ -437,7 +452,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+         shapeGlass = factory.create(shapeIsland, colorProvider);
+         shapeGlass.setPadding(0);
+         shapeIsland.setGlass(shapeGlass);
+-        for (View button : new View[]{flashButton, switchCameraButton, dualButton}) {
++        for (View button : new View[]{flashButton, switchCameraButton, dualButton, maskButton}) {
+             BlurredBackgroundDrawable island = factory.create(button, colorProvider);
+             island.setPadding(dp(3));
+             island.setRadius(dp(ISLAND / 2f));
+@@ -662,6 +677,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+             currentShape = RoundVideoShapes.CIRCLE;
+         }
+         session.setDisplayShape(currentShape);
++        maskBar.setSelected(AstraRoundMasks.last());
++        setFaceMask(maskBar.selected());
+         shapeIsland.setVisibility(plainRound ? GONE : VISIBLE);
+         shapeIsland.setOpen(false);
+         shapeIsland.setSelected(currentShape);
+@@ -849,6 +866,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+             child.animate().cancel();
+             child.animate().alpha(0f).setStartDelay(0).setDuration(120L).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
+         }
++        maskBar.setOpen(false);
+         shapeIsland.setOpen(false);
+         shapeIsland.animate().cancel();
+         shapeIsland.animate().alpha(0f).setStartDelay(0).setDuration(120L).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
+@@ -886,6 +904,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+         final boolean fromPreview = isPaused(); // deleted from the preview (the trash), not cancelled
+         if (session == null || !session.cancel()) return;
+         closing = true;
++        maskBar.setOpen(false);
+         cancelledFromPreview = fromPreview;
+         cancelledBySlide = byGesture && !fromPreview;
+         closeMouthShift = cancelledBySlide ? Math.min(0f, delegate.getRecordButtonSlide()) : Float.NaN;
+@@ -959,8 +978,31 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+ 
+     private boolean anywhereZoom, shapeCloseGesture;
+ 
++    // AstraGram: the mask on the face
++    private static final int MASK_BAR = 40;
++    private final ImageView maskButton;
++    private final AstraRoundMasks.Icon maskIcon;
++    private final AstraRoundMasks.Bar maskBar;
++
++    private void setFaceMask(int mask) {
++        maskIcon.setOn(mask != 0);
++        if (session != null) session.setFaceMask(mask);
++    }
++
++    private boolean maskBarTouched(MotionEvent event) {
++        final float x = event.getX() - maskBar.getX(), y = event.getY() - maskBar.getY();
++        return x >= 0 && y >= 0 && x < maskBar.getWidth() && y < maskBar.getHeight();
++    }
++
+     @Override
+     public boolean dispatchTouchEvent(MotionEvent event) {
++        // so does the masks' bar
++        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && maskBar.isOpen() && !maskBarTouched(event)
++                && !hitsChild(buttonsLayout, event.getX(), event.getY())) {
++            maskBar.setOpen(false);
++            shapeCloseGesture = true;
++            return true;
++        }
+         // the open shapes island closes on a touch anywhere else; off the controls that touch does nothing more
+         if (event.getActionMasked() == MotionEvent.ACTION_DOWN && shapeIsland.isOpen()) {
+             shapeIsland.getHitRect(shapeHit);
+@@ -2030,6 +2072,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+         if (show == rowShown) return;
+         rowShown = show;
+         if (!show) zoomDial.setShown(false);
++        if (!show) maskBar.setOpen(false);
+         animateArcFade(show);
+         if (!show && lastBitmap != null && !lastBitmap.isRecycled()) {
+             // the preview strip shows this frame, blurred, until the file's own thumbnails are ready: never an empty strip
+@@ -2106,6 +2149,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+         if (!delegate.getRecordControlsAnchor(anchorLoc)) {
+             buttonsLayout.setTranslationX(dp(16) - dp(3));
+             buttonsLayout.setTranslationY(getMeasuredHeight() - getPaddingBottom() - dp(ISLAND + 3 + 40));
++            maskBar.setTranslationY(buttonsLayout.getTranslationY() - dp(MASK_BAR + 7));
+             shapeIsland.setVisibility(GONE);
+             return;
+         }
+@@ -2116,13 +2160,14 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
+         rowBaseX = rowLeft - dp(3);
+         buttonsLayout.setTranslationX(rowBaseX + (shapeIsland.isOpen() ? -(dp(VideoMessageShapeIsland.OPEN_DP) - dp(VideoMessageShapeIsland.CLOSED_DP)) : 0));
+         buttonsLayout.setTranslationY(y);
++        maskBar.setTranslationY(y - dp(MASK_BAR + 7));
+         // equal gaps along the row up to the stop: the islands spread out when there are fewer of them
+         final int lockLeft = lockCx - anchorLoc[0] - dp(ISLAND / 2f);
+         int n = 0;
+         for (int i = 0; i < buttonsLayout.getChildCount(); i++) {
+             if (buttonsLayout.getChildAt(i).getVisibility() != GONE) n++;
+         }
+-        final int gap = Math.max(dp(12), (lockLeft - rowLeft - (n + 1) * dp(ISLAND)) / Math.max(1, n + 1));
++        final int gap = Math.max(dp(6), (lockLeft - rowLeft - (n + 1) * dp(ISLAND)) / Math.max(1, n + 1));
+         // the shapes island's closed circle right before the stop, the view reaching left for the open one
+         shapeIsland.setTranslationX(lockLeft - gap - shapeIsland.getLayoutParams().width + dp(3));
+         shapeIsland.setTranslationY(buttonsLayout.getTranslationY());
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/InviteMembersBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/InviteMembersBottomSheet.java
 index 5d2d52c2..646a844d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/InviteMembersBottomSheet.java
@@ -21846,6 +21984,33 @@ index 8a53e6b1..2fec0f8d 100644
              org.telegram.messenger.VoiceLiveTap.feed(chunk, bytesRead, SAMPLE_RATE, org.telegram.messenger.VoiceLiveTap.SOURCE_V2); // [VOICE-LIVE] live transcript tap (no-op without a sink)
              long sum = 0L;
              int sampleCount = bytesRead / 2;
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java
+index c9fdbdbf..ddd484d8 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java
+@@ -481,6 +481,14 @@ final class RoundVideoCameraController {
+     /** The preview's shape (null: the circle). */
+     private volatile float[] shapeRadii;
+ 
++    private volatile int faceMask;
++
++    void setFaceMask(int mask) {
++        faceMask = mask;
++        final RoundVideoGlProcessor processor = glProcessor;
++        if (processor != null) processor.setFaceMask(mask);
++    }
++
+     void setShapeRadii(float[] radii) {
+         shapeRadii = radii;
+         final RoundVideoGlProcessor processor = glProcessor;
+@@ -984,6 +992,7 @@ final class RoundVideoCameraController {
+             glProcessor.setDisplay(frameHeight, displayState, displayLog, segmentRecorder::requestSyncFrame);
+         }
+         glProcessor.setShapeRadii(shapeRadii);
++        glProcessor.setFaceMask(faceMask);
+         glProcessor.setPreviewShapeByView(previewShapeByView);
+         final long keyframeOffsetUs = timelineOffsetUs;
+         glProcessor.setKeyframeListener(AndroidUtilities.dp(56),
 diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java
 index 6e60c07a..c69fe985 100644
 --- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java
@@ -21858,6 +22023,196 @@ index 6e60c07a..c69fe985 100644
                  if (audioBasePtsUs == Long.MIN_VALUE) {
                      audioBasePtsUs = resolveAudioBasePtsUs(framesRead);
                      diagnostics.log("first audio input: basePtsUs=" + audioBasePtsUs
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java
+index fcdf7c23..8eac976d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java
+@@ -110,8 +110,55 @@ final class RoundVideoGlProcessor {
+     private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
+     private EGLSurface previewEglSurface = EGL14.EGL_NO_SURFACE;
+ 
++    /** What is drawn for each input: the camera's own texture, or the one with the face mask in it. */
+     private int textureId;
+     private int secondaryTextureId;
++    // AstraGram: the face masks, see RoundVideoFaceMask
++    private int cameraTextureId, secondaryCameraTextureId;
++    private EGLConfig eglConfig;
++    private final RoundVideoFaceMask[] faceMasks = new RoundVideoFaceMask[2];
++    private boolean faceMaskFailed;
++    private volatile int faceMask;
++
++    /** One of RoundVideoFaceMask's masks, from the next frame. */
++    void setFaceMask(int mask) {
++        faceMask = mask;
++    }
++
++    private void forgetFaces() {
++        for (RoundVideoFaceMask mask : faceMasks) {
++            if (mask != null) mask.onCameraChanged();
++        }
++    }
++
++    /** The input's new frame with the chosen mask: {@code matrix} becomes the one to draw the returned texture with. */
++    private int applyFaceMask(boolean secondary, int cameraTexture, @NonNull float[] matrix) {
++        final int mask = faceMask, input = secondary ? 1 : 0;
++        int texture = cameraTexture;
++        if (mask != RoundVideoFaceMask.NONE && !faceMaskFailed) {
++            if (faceMasks[input] == null) {
++                faceMasks[input] = RoundVideoFaceMask.createOrNull(eglDisplay, eglContext, eglConfig);
++                faceMaskFailed = faceMasks[input] == null;
++            }
++            if (faceMasks[input] != null) {
++                try {
++                    if (faceMasks[input].draw(mask, cameraTexture, matrix, secondary ? secondaryInputSize : primaryInputSize, displayRotation)) {
++                        texture = faceMasks[input].textureId();
++                    }
++                } finally {
++                    makeCurrent();
++                }
++            }
++        } else if (faceMasks[input] != null && mask == RoundVideoFaceMask.NONE) {
++            faceMasks[input].onCameraChanged();
++        }
++        if (secondary) {
++            secondaryTextureId = texture;
++        } else {
++            textureId = texture;
++        }
++        return texture;
++    }
+     private volatile boolean secondaryInputActive;
+     private int outputWidth;
+     private int outputHeight;
+@@ -988,6 +1035,7 @@ final class RoundVideoGlProcessor {
+                 return;
+             }
+             overlayRenderer.captureSwitchFrame(textureId, textureMatrix, false);
++            forgetFaces();
+             hasNewCameraFrame = false;
+             newCameraSessionReady = false;
+             switchOldBlurRadiusPx = 0f;
+@@ -1021,6 +1069,7 @@ final class RoundVideoGlProcessor {
+         Handler currentHandler = handler;
+         if (!started || currentHandler == null) return;
+         currentHandler.post(() -> {
++            if (!dualInputEnabled) forgetFaces();
+             if (switchState != SWITCH_NONE) {
+                 newCameraSessionReady = true;
+             }
+@@ -1079,6 +1128,7 @@ final class RoundVideoGlProcessor {
+                     );
+                 }
+                 setInputTextureFilter();
++                forgetFaces();
+                 if (overlayRenderer != null) {
+                     overlayRenderer.updateInputConfiguration(size, cropSize);
+                 }
+@@ -1135,8 +1185,8 @@ final class RoundVideoGlProcessor {
+                             size.getHeight()
+                     );
+                 }
+-                if (secondaryTextureId != 0) {
+-                    setInputTextureFilter(secondaryTextureId, cropSize);
++                if (secondaryCameraTextureId != 0) {
++                    setInputTextureFilter(secondaryCameraTextureId, cropSize);
+                 }
+                 diagnostics.log("GL secondary input configured: input=" + size
+                         + ", crop=" + cropSize
+@@ -1192,6 +1242,7 @@ final class RoundVideoGlProcessor {
+             throw new IllegalStateException("Unable to choose EGL config");
+         }
+ 
++        eglConfig = configs[0];
+         int[] contextAttributes = {
+                 EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
+                 EGL14.EGL_NONE
+@@ -1251,7 +1302,7 @@ final class RoundVideoGlProcessor {
+     private void createInputSurface() {
+         int[] textures = new int[dualInputEnabled ? 2 : 1];
+         GLES20.glGenTextures(textures.length, textures, 0);
+-        textureId = textures[0];
++        textureId = cameraTextureId = textures[0];
+         configureExternalTexture(textureId);
+ 
+         inputSurfaceTexture = new SurfaceTexture(textureId);
+@@ -1262,7 +1313,7 @@ final class RoundVideoGlProcessor {
+         );
+         cameraSurface = new Surface(inputSurfaceTexture);
+         if (dualInputEnabled) {
+-            secondaryTextureId = textures[1];
++            secondaryTextureId = secondaryCameraTextureId = textures[1];
+             configureExternalTexture(secondaryTextureId);
+             secondaryInputSurfaceTexture = new SurfaceTexture(secondaryTextureId);
+             secondaryInputSurfaceTexture.setDefaultBufferSize(
+@@ -1293,9 +1344,9 @@ final class RoundVideoGlProcessor {
+     }
+ 
+     private void setInputTextureFilter() {
+-        setInputTextureFilter(textureId, primarySourceCropSize);
+-        if (secondaryTextureId != 0) {
+-            setInputTextureFilter(secondaryTextureId, secondarySourceCropSize);
++        setInputTextureFilter(cameraTextureId, primarySourceCropSize);
++        if (secondaryCameraTextureId != 0) {
++            setInputTextureFilter(secondaryCameraTextureId, secondarySourceCropSize);
+         }
+     }
+ 
+@@ -1323,9 +1374,9 @@ final class RoundVideoGlProcessor {
+         }
+         try {
+             float[] matrix = secondary ? secondaryTextureMatrix : textureMatrix;
+-            int cameraTexture = secondary ? secondaryTextureId : textureId;
+             surfaceTexture.updateTexImage();
+             surfaceTexture.getTransformMatrix(matrix);
++            final int cameraTexture = applyFaceMask(secondary, secondary ? secondaryCameraTextureId : cameraTextureId, matrix);
+             long timestamp = surfaceTexture.getTimestamp();
+             inputFrames++;
+             long inputCount;
+@@ -2180,13 +2231,21 @@ final class RoundVideoGlProcessor {
+             overlayRenderer.release();
+             overlayRenderer = null;
+         }
+-        if (textureId != 0) {
+-            GLES20.glDeleteTextures(1, new int[]{textureId}, 0);
+-            textureId = 0;
++        for (int i = 0; i < faceMasks.length; i++) {
++            if (faceMasks[i] == null) continue;
++            try {
++                faceMasks[i].release();
++            } catch (RuntimeException ignore) {
++            }
++            faceMasks[i] = null;
++        }
++        if (cameraTextureId != 0) {
++            GLES20.glDeleteTextures(1, new int[]{cameraTextureId}, 0);
++            textureId = cameraTextureId = 0;
+         }
+-        if (secondaryTextureId != 0) {
+-            GLES20.glDeleteTextures(1, new int[]{secondaryTextureId}, 0);
+-            secondaryTextureId = 0;
++        if (secondaryCameraTextureId != 0) {
++            GLES20.glDeleteTextures(1, new int[]{secondaryCameraTextureId}, 0);
++            secondaryTextureId = secondaryCameraTextureId = 0;
+         }
+ 
+         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoSession.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoSession.java
+index ab1e98f5..a57f104c 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoSession.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoSession.java
+@@ -889,6 +889,12 @@ public final class RoundVideoSession {
+         cameraController.armFlip();
+     }
+ 
++    /** AstraGram: the mask on the face, one of RoundVideoFaceMask's, shown and recorded from the next frame. */
++    @MainThread
++    public void setFaceMask(int mask) {
++        cameraController.setFaceMask(mask);
++    }
++
+     /** The preview's shape (RoundVideoShapes radii, a new array per change; null: circle). */
+     @MainThread
+     public void setShapeRadii(@Nullable float[] radii) {
 diff --git a/TMessagesProj/src/main/res/mipmap-anydpi-v26/ic_launcher.xml b/TMessagesProj/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
 index 5a996b47..3300e28d 100644
 --- a/TMessagesProj/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
