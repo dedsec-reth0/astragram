@@ -253,22 +253,22 @@ public final class RoundVideoFaceMask {
     private long lastDrawMs;
     private int lastMode;
 
-    private static RoundVideoFaceMask create(EGLDisplay display, EGLContext context, EGLConfig config) {
-        return new RoundVideoFaceMask(display, context, config);
+    private static RoundVideoFaceMask create(EGLDisplay display, EGLContext context, EGLConfig config, Size size) {
+        return new RoundVideoFaceMask(display, context, config, size);
     }
 
     /** Null where the mask's texture cannot be made: the picture stays as the camera gives it. */
     @Nullable
-    static RoundVideoFaceMask createOrNull(@NonNull EGLDisplay display, @NonNull EGLContext context, @NonNull EGLConfig config) {
+    static RoundVideoFaceMask createOrNull(@NonNull EGLDisplay display, @NonNull EGLContext context, @NonNull EGLConfig config, @NonNull Size size) {
         try {
-            return create(display, context, config);
+            return create(display, context, config, size);
         } catch (Throwable e) {
             FileLog.e(e);
             return null;
         }
     }
 
-    private RoundVideoFaceMask(EGLDisplay display, EGLContext context, EGLConfig config) {
+    private RoundVideoFaceMask(EGLDisplay display, EGLContext context, EGLConfig config, Size size) {
         this.display = display;
         this.context = context;
         quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -285,7 +285,9 @@ public final class RoundVideoFaceMask {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
         surfaceTexture = new SurfaceTexture(texture);
-        surfaceTexture.setDefaultBufferSize(16, 16);
+        width = size.getWidth();
+        height = size.getHeight();
+        surfaceTexture.setDefaultBufferSize(width, height);
         surface = new Surface(surfaceTexture);
         eglSurface = EGL14.eglCreateWindowSurface(display, config, surface, new int[]{EGL14.EGL_NONE}, 0);
         if (eglSurface == EGL14.EGL_NO_SURFACE) {
@@ -345,7 +347,11 @@ public final class RoundVideoFaceMask {
         search(now, camera, matrix, aspect, displayRotation);
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
-        GLES20.glViewport(0, 0, width, height);
+        // after a change of the size the first buffer may still be of the old one
+        final int[] side = new int[2];
+        EGL14.eglQuerySurface(display, eglSurface, EGL14.EGL_WIDTH, side, 0);
+        EGL14.eglQuerySurface(display, eglSurface, EGL14.EGL_HEIGHT, side, 1);
+        GLES20.glViewport(0, 0, side[0] > 0 ? side[0] : width, side[1] > 0 ? side[1] : height);
         GLES20.glDisable(GLES20.GL_BLEND);
         GLES20.glUseProgram(program);
         bindQuad(program);

@@ -22024,7 +22024,7 @@ index 6e60c07a..c69fe985 100644
                      audioBasePtsUs = resolveAudioBasePtsUs(framesRead);
                      diagnostics.log("first audio input: basePtsUs=" + audioBasePtsUs
 diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java
-index fcdf7c23..8eac976d 100644
+index fcdf7c23..4f185b08 100644
 --- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java
 +++ b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoGlProcessor.java
 @@ -110,8 +110,55 @@ final class RoundVideoGlProcessor {
@@ -22058,7 +22058,7 @@ index fcdf7c23..8eac976d 100644
 +        int texture = cameraTexture;
 +        if (mask != RoundVideoFaceMask.NONE && !faceMaskFailed) {
 +            if (faceMasks[input] == null) {
-+                faceMasks[input] = RoundVideoFaceMask.createOrNull(eglDisplay, eglContext, eglConfig);
++                faceMasks[input] = RoundVideoFaceMask.createOrNull(eglDisplay, eglContext, eglConfig, secondary ? secondaryInputSize : primaryInputSize);
 +                faceMaskFailed = faceMasks[input] == null;
 +            }
 +            if (faceMasks[input] != null) {

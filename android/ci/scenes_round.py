@@ -9,11 +9,19 @@ d = None
 MASKS = ('Нет', 'Макияж', 'Скрыть', 'Размыть', 'Мем')
 
 
-def press(name, seconds=1.5):
-    d.adb('logcat', '-b', 'main', '-c')
-    d.opened('press:' + name, seconds + 1.3)
-    pressed = [line for line in s.log() if line.startswith('press ')]
-    assert pressed and pressed[-1] == 'press true', 'nothing to press named "%s": %s' % (name, pressed)
+def press(name):
+    def answers():
+        return [line for line in s.log() if line.startswith('press ')]
+    before = len(answers())
+    d.opened('press:' + name, 1)
+    for _ in range(20):
+        new = answers()[before:]
+        if new:
+            time.sleep(1.5)
+            assert new[-1] == 'press true', 'nothing to press named "%s"' % name
+            return
+        time.sleep(0.7)
+    raise AssertionError('no answer about "%s"' % name)
 
 
 def record():
@@ -64,10 +72,10 @@ def choose():
     d.shot('round_bar')
     for name in MASKS[1:]:
         try:
-            press(name, 0.5)
+            press(name)
         except AssertionError:  # the bar closes by itself, and the emulator is slow
-            press('Маска на лицо', 0.5)
-            press(name, 0.5)
+            press('Маска на лицо')
+            press(name)
         d.shot('round_' + str(MASKS.index(name)))
     time.sleep(5)
     d.shot('round_bar_gone')
@@ -79,7 +87,7 @@ def sent():
     d.opened('mask:2', 2)
     record()
     d.shot('round_remembered')
-    time.sleep(3)
+    time.sleep(12)  # the emulator takes seconds to begin, and a short recording is not sent
     before = files()
     d.tap(1010, record.y)  # the locked recording's own button, where the microphone was
     time.sleep(8)
@@ -87,6 +95,7 @@ def sent():
     new = [f for f in files() if f not in before] or files()
     print('files', before, new)
     assert new, 'no file'
+    assert any('Document' in r['view'] for r in s.rows()[-2:]), 'no round video in the chat'
     data = d.adb('exec-out', 'run-as', d.APP, 'cat', new[-1]) if new[-1].startswith('/data') else d.adb('exec-out', 'cat', new[-1])
     with open(d.OUT + '/round.mp4', 'wb') as f:
         f.write(data)
