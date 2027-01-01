@@ -951,6 +951,7 @@ public struct AstraStrings {
     public var moneyEmpty: String { t("Сначала пополните баланс", "Add funds first") }
     public var moneyNotEnough: String { t("На балансе столько нет", "The balance does not have that much") }
     public var moneyFailed: String { t("Не получилось отправить, Gram вернулись на баланс. Проверьте интернет и попробуйте ещё раз", "Couldn't send, the Gram is back on the balance. Check the connection and try again") }
+    public var moneyUnconfirmed: String { t("Сервер пока не ответил. Перевод уйдёт, когда появится связь, или Gram вернутся на баланс", "No answer from the server yet. The transfer goes through once there is a connection, or the Gram comes back to the balance") }
     public var moneyLimit: String { t("Сегодня уже 30 переводов, больше можно завтра", "30 transfers today already, more tomorrow") }
     public var moneyConnectTitle: String { t("Подключить сервер AstraGram?", "Connect the AstraGram server?") }
     public func moneyConnectText(bot: String, name: String) -> String { t("Перевод идёт через бота огоньков @\(bot) (без сообщений в его чат). Сервер получит ваш Telegram ID, ID \(name) и сумму.", "The transfer goes through the streak bot @\(bot) (with no message in its chat). The server gets your Telegram ID, \(name)'s ID and the amount.") }

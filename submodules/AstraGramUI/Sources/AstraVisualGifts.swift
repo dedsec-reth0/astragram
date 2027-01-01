@@ -340,36 +340,230 @@ public enum AstraVisualGifts {
         |> distinctUntilChanged
     }
 
-    /// Puts `ids` on the account's profile (replacing what was there) and sends them to the server.
-    static func setMine(context: AccountContext, ids: [Int64], completion: @escaping (Bool) -> Void) {
-        let accountPeerId = context.account.peerId
-        var seen = Set<Int64>()
-        let unique = Array(ids.filter { seen.insert($0).inserted }.prefix(AstraVisualGifts.maxGifts))
-        var dates = AstraVisualGifts.mineDates(accountPeerId: accountPeerId)
-        let now = Int32(Date().timeIntervalSince1970)
-        for id in unique where dates["\(id)"] == nil {
-            dates["\(id)"] = now
+    /// One gift put on the account's own list or taken off it here that the server has not taken yet. Each is told on its
+    /// own: a whole list would take off what another device of the account put on meanwhile.
+    private struct ListChange: Codable, Equatable {
+        var gift: Int64
+        var isAdded: Bool
+        /// What it cost, to give back when the server has no room for it.
+        var price: Int64?
+        /// The server was asked already, and the answer may have been lost.
+        var isTried: Bool?
+    }
+
+    private static func listChangesKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astra.visualGifts.listChanges.\(accountPeerId.toInt64())"
+    }
+
+    private static func listChanges(accountPeerId: EnginePeer.Id) -> [ListChange] {
+        return AstraVisualGifts.decode([ListChange].self, key: AstraVisualGifts.listChangesKey(accountPeerId)) ?? []
+    }
+
+    private static func setListChanges(_ changes: [ListChange], accountPeerId: EnginePeer.Id) {
+        if changes.isEmpty {
+            UserDefaults.standard.removeObject(forKey: AstraVisualGifts.listChangesKey(accountPeerId))
+        } else {
+            AstraVisualGifts.encode(changes, key: AstraVisualGifts.listChangesKey(accountPeerId))
         }
-        dates = dates.filter { key, _ in unique.contains(where: { "\($0)" == key }) }
+    }
+
+    private static func applying(_ changes: [ListChange], to list: [Int64]) -> [Int64] {
+        var list = list
+        for change in changes {
+            if !change.isAdded {
+                list.removeAll(where: { $0 == change.gift })
+            } else if !list.contains(change.gift) {
+                list.append(change.gift)
+            }
+        }
+        return list
+    }
+
+    private static func storeMine(_ list: [Int64], accountPeerId: EnginePeer.Id) {
+        if list != AstraVisualGifts.mine(accountPeerId: accountPeerId) {
+            UserDefaults.standard.set(list.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
+            AstraVisualGifts.changed()
+        }
+    }
+
+    /// Puts a gift bought for `price` on the account's profile, and tells the server.
+    static func addMine(context: AccountContext, gift: Int64, price: Int64) {
+        let accountPeerId = context.account.peerId
+        var dates = AstraVisualGifts.mineDates(accountPeerId: accountPeerId)
+        dates["\(gift)"] = Int32(Date().timeIntervalSince1970)
         UserDefaults.standard.set(dates.mapValues { NSNumber(value: $0) }, forKey: AstraVisualGifts.mineDatesKey(accountPeerId))
-        UserDefaults.standard.set(unique.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
-        UserDefaults.standard.set(true, forKey: AstraVisualGifts.unsentKey(accountPeerId))
-        AstraVisualGifts.changed()
-        // On its own, asking about nobody: a refresh asks about everyone in the chats, and the server refuses it whole once
-        // the hour's checks are used up. The gift then showed on this device only, and could not be upgraded or crafted.
-        var change = AstraStreakBot.VisualGiftsChange()
-        change.set = unique
-        AstraVisualGifts.change(context: context, change, completion: { result, _ in
-            if case .done = result {
-                completion(true)
-            } else {
-                completion(false)
+        AstraVisualGifts.changeMine(context: context, ListChange(gift: gift, isAdded: true, price: price))
+    }
+
+    /// Takes one of the account's own gifts off its profile.
+    static func removeMine(context: AccountContext, gift: Int64) {
+        AstraVisualGifts.changeMine(context: context, ListChange(gift: gift, isAdded: false))
+    }
+
+    private static func changeMine(context: AccountContext, _ change: ListChange) {
+        let accountPeerId = context.account.peerId
+        AstraVisualGifts.noteOwnChange(accountPeerId)
+        AstraVisualGifts.setListChanges(AstraVisualGifts.listChanges(accountPeerId: accountPeerId) + [change], accountPeerId: accountPeerId)
+        AstraVisualGifts.storeMine(AstraVisualGifts.applying([change], to: AstraVisualGifts.mine(accountPeerId: accountPeerId)), accountPeerId: accountPeerId)
+        AstraVisualGifts.sendMine(context: context, completion: { sent in
+            if !sent {
                 // Right after connecting, the server may not know the token yet: one more try soon, then every half hour.
                 Queue.mainQueue().after(30.0, {
                     AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
                 })
             }
         })
+    }
+
+    /// Who waits for the end of the sending under way, by account.
+    private static var listWaiters: [EnginePeer.Id: [(Bool) -> Void]] = [:]
+
+    /// Tells the server the waiting changes of the own list, one after another (main queue); true when none is left.
+    private static func sendMine(context: AccountContext, completion: @escaping (Bool) -> Void) {
+        let accountPeerId = context.account.peerId
+        guard !AstraVisualGifts.listChanges(accountPeerId: accountPeerId).isEmpty || AstraVisualGifts.isUnsent(accountPeerId) else {
+            completion(true)
+            return
+        }
+        guard AstraStreakBot.isAvailable, AstraStreakBot.isLinked(accountPeerId: accountPeerId) else {
+            completion(false)
+            return
+        }
+        if AstraVisualGifts.listWaiters[accountPeerId] != nil {
+            AstraVisualGifts.listWaiters[accountPeerId]?.append(completion)
+            return
+        }
+        AstraVisualGifts.listWaiters[accountPeerId] = [completion]
+
+        // Bought here while another device already had the same: one more of the kind.
+        var others: [ListChange] = []
+
+        func finish(_ sent: Bool) {
+            for waiter in AstraVisualGifts.listWaiters.removeValue(forKey: accountPeerId) ?? [] {
+                waiter(sent)
+            }
+            for item in others {
+                AstraVisualGifts.addAnother(context: context, gift: item.gift, completion: { result in
+                    switch result {
+                    case .done:
+                        break
+                    case .limit:
+                        AstraVisualGifts.returnStars(context: context, item, isFull: true)
+                    default:
+                        AstraVisualGifts.returnStars(context: context, item, isFull: false)
+                    }
+                })
+            }
+        }
+        func ask(_ change: AstraStreakBot.VisualGiftsChange, completion: @escaping (AstraStreakBot.VisualGiftsResult?) -> Void) {
+            AstraVisualGifts.noteOwnChange(accountPeerId)
+            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [], completion: { result in
+                Queue.mainQueue().async {
+                    AstraVisualGifts.noteOwnChange(accountPeerId)
+                    completion(result)
+                }
+            })
+        }
+        func drop(_ count: Int) {
+            AstraVisualGifts.setListChanges(Array(AstraVisualGifts.listChanges(accountPeerId: accountPeerId).dropFirst(count)), accountPeerId: accountPeerId)
+        }
+        func replaceList(_ list: [Int64], completion: @escaping () -> Void) {
+            var change = AstraStreakBot.VisualGiftsChange()
+            change.set = Array(list.prefix(AstraVisualGifts.maxGifts))
+            ask(change, completion: { result in
+                guard let result, result.status == 200 else {
+                    finish(false)
+                    return
+                }
+                completion()
+                AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false)
+                next()
+            })
+        }
+        func next() {
+            if AstraVisualGifts.isUnsent(accountPeerId) {
+                // A list from a version that sent it whole, or one the server lost: it is put together with the server's.
+                ask(AstraStreakBot.VisualGiftsChange(), completion: { result in
+                    guard let result, result.status == 200, let server = result.mine else {
+                        finish(false)
+                        return
+                    }
+                    let added = Set(AstraVisualGifts.listChanges(accountPeerId: accountPeerId).filter { $0.isAdded }.map { $0.gift })
+                    let missing = AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { !server.contains($0) && !added.contains($0) }
+                    let taken: () -> Void = {
+                        UserDefaults.standard.removeObject(forKey: AstraVisualGifts.unsentKey(accountPeerId))
+                        UserDefaults.standard.removeObject(forKey: AstraVisualGifts.mergeKey(accountPeerId))
+                        UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
+                    }
+                    if missing.isEmpty || server.count >= AstraVisualGifts.maxGifts {
+                        taken()
+                        AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false)
+                        next()
+                    } else {
+                        replaceList(server + missing, completion: taken)
+                    }
+                })
+                return
+            }
+            var changes = AstraVisualGifts.listChanges(accountPeerId: accountPeerId)
+            guard let item = changes.first else {
+                finish(true)
+                return
+            }
+            changes[0].isTried = true
+            AstraVisualGifts.setListChanges(changes, accountPeerId: accountPeerId)
+            var change = AstraStreakBot.VisualGiftsChange()
+            change.own = (gift: item.gift, isAdded: item.isAdded)
+            ask(change, completion: { result in
+                guard let result else {
+                    finish(false)
+                    return
+                }
+                guard result.status == 200 else {
+                    // The list is full.
+                    drop(1)
+                    if item.isAdded {
+                        AstraVisualGifts.storeMine(AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { $0 != item.gift }, accountPeerId: accountPeerId)
+                        AstraVisualGifts.returnStars(context: context, item, isFull: true)
+                    }
+                    next()
+                    return
+                }
+                guard let isChanged = result.ownChanged else {
+                    // A server before `own` did nothing: its list with the changes goes back whole.
+                    let waiting = AstraVisualGifts.listChanges(accountPeerId: accountPeerId)
+                    guard let server = result.mine else {
+                        finish(false)
+                        return
+                    }
+                    replaceList(AstraVisualGifts.applying(waiting, to: server), completion: { drop(waiting.count) })
+                    return
+                }
+                drop(1)
+                if item.isAdded && !isChanged && item.isTried != true {
+                    others.append(item)
+                }
+                AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false)
+                next()
+            })
+        }
+        next()
+    }
+
+    /// The server did not take a gift that was paid for; `isFull`: the profile has no room.
+    private static func returnStars(context: AccountContext, _ item: ListChange, isFull: Bool) {
+        guard let price = item.price, price > 0 else {
+            return
+        }
+        let accountPeerId = context.account.peerId
+        AstraVisualStars.giveBack(price, accountPeerId: accountPeerId)
+        astraNoteStars(.returned, price, gift: AstraGiftMessage.gift(id: item.gift)?.title, giftId: item.gift, accountPeerId: accountPeerId)
+        let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+        if isFull {
+            astraSay(context: context, isRussian ? "В профиле нет места для нового подарка, звёзды вернулись" : "No room on the profile for the new gift, the stars are back")
+            return
+        }
+        astraSay(context: context, isRussian ? "Не получилось купить, звёзды вернулись. Проверьте интернет и попробуйте ещё раз" : "Couldn't buy it, the stars are back. Check the connection and try again")
     }
 
     /// A gift bought anew is not the one of the same kind that was given away: neither its date nor its words, price or
@@ -389,12 +583,6 @@ public enum AstraVisualGifts {
             }
         })
         AstraCardGifts.forget(ref, accountPeerId: accountPeerId)
-    }
-
-    /// Takes one of the account's own gifts off its profile.
-    static func removeMine(context: AccountContext, gift: Int64) {
-        let ids = AstraVisualGifts.mine(accountPeerId: context.account.peerId).filter { $0 != gift }
-        AstraVisualGifts.setMine(context: context, ids: ids, completion: { _ in })
     }
 
     enum GiveResult {
@@ -510,36 +698,182 @@ public enum AstraVisualGifts {
         case failed
     }
 
+    /// The Stars of a gift taken back, or exchanged, whose answer has not come: kept until the server says how it went.
+    private struct Return: Codable, Equatable {
+        /// The server's ID of the gift.
+        var id: Int64
+        /// Who has it; nil: this account, which exchanges it.
+        var user: Int64?
+        var amount: Int64
+        var title: String?
+    }
+
+    private static func returnsKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astra.visualGifts.returns.\(accountPeerId.toInt64())"
+    }
+
+    private static func returns(accountPeerId: EnginePeer.Id) -> [Return] {
+        return AstraVisualGifts.decode([Return].self, key: AstraVisualGifts.returnsKey(accountPeerId)) ?? []
+    }
+
+    private static func addReturn(_ item: Return, accountPeerId: EnginePeer.Id) {
+        AstraVisualGifts.encode(AstraVisualGifts.returns(accountPeerId: accountPeerId).filter { $0.id != item.id } + [item], key: AstraVisualGifts.returnsKey(accountPeerId))
+    }
+
+    @discardableResult
+    private static func removeReturn(_ id: Int64, accountPeerId: EnginePeer.Id) -> Bool {
+        let items = AstraVisualGifts.returns(accountPeerId: accountPeerId)
+        guard items.contains(where: { $0.id == id }) else {
+            return false
+        }
+        AstraVisualGifts.encode(items.filter { $0.id != id }, key: AstraVisualGifts.returnsKey(accountPeerId))
+        return true
+    }
+
+    /// The gifts being asked about now, by the server's ID.
+    private static var returnsInFlight = Set<Int64>()
+
+    private static func payReturn(_ item: Return, accountPeerId: EnginePeer.Id) {
+        if item.user == nil {
+            AstraChatTheme.removeGift(ref: "r\(item.id)", accountPeerId: accountPeerId)
+        }
+        guard item.amount > 0 else {
+            return
+        }
+        AstraVisualStars.giveBack(item.amount, accountPeerId: accountPeerId)
+        astraNoteStars(.returned, item.amount, user: item.user.map { EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0)) }, gift: item.title, isExchange: item.user == nil ? true : nil, accountPeerId: accountPeerId)
+    }
+
     /// Takes back a gift this account gave `peerId` (the server lets only the giver): it leaves their profile, and its
     /// visual stars come back.
     static func takeBack(context: AccountContext, peerId: EnginePeer.Id, received: AstraReceivedGift, completion: @escaping (TakeBackResult) -> Void) {
         let accountPeerId = context.account.peerId
-        var change = AstraStreakBot.VisualGiftsChange()
-        change.takeBack = received.id
-        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [], completion: { result in
-            Queue.mainQueue().async {
-                guard let result else {
+        let gift = AstraGiftMessage.gift(id: received.gift)
+        let item = Return(id: received.id, user: peerId.id._internalGetInt64Value(), amount: gift?.price ?? 0, title: gift?.title)
+        AstraVisualGifts.takeBack(context: context, item, completion: { result in
+            if let result {
+                completion(result)
+                return
+            }
+            // Asked once more: the answer may have been lost on the way.
+            Queue.mainQueue().after(3.0, {
+                guard AstraStreakBot.api(accountPeerId: accountPeerId) >= 2 else {
                     completion(.failed)
                     return
                 }
-                let isTaken = result.takenBack == received.id
+                AstraVisualGifts.takeBack(context: context, item, completion: { completion($0 ?? .failed) })
+            })
+        })
+    }
+
+    /// Nil: no answer. The Stars then wait in `returns`.
+    private static func takeBack(context: AccountContext, _ item: Return, completion: @escaping (TakeBackResult?) -> Void) {
+        let accountPeerId = context.account.peerId
+        guard let user = item.user, AstraVisualGifts.returnsInFlight.insert(item.id).inserted else {
+            completion(.failed)
+            return
+        }
+        var change = AstraStreakBot.VisualGiftsChange()
+        change.takeBack = item.id
+        change.isTakeBackRepeated = AstraVisualGifts.returns(accountPeerId: accountPeerId).contains(where: { $0.id == item.id })
+        // Before the request: the app may be closed while it waits.
+        AstraVisualGifts.addReturn(item, accountPeerId: accountPeerId)
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [], completion: { result in
+            Queue.mainQueue().async {
+                AstraVisualGifts.returnsInFlight.remove(item.id)
+                guard let result else {
+                    completion(nil)
+                    return
+                }
+                let isTaken = result.takenBack == item.id
+                // Refused for now (too many requests): what came of an earlier request is still not known.
+                if isTaken || result.status == 400 || result.status == 409 || !change.isTakeBackRepeated {
+                    AstraVisualGifts.removeReturn(item.id, accountPeerId: accountPeerId)
+                }
                 guard isTaken || result.status == 400 else {
                     completion(result.status == 409 ? .upgraded : .failed)
                     return
                 }
-                let user = peerId.id._internalGetInt64Value()
                 var all = AstraVisualGifts.received(accountPeerId: accountPeerId)
-                all[user] = (all[user] ?? []).filter { $0.id != received.id }
+                all[user] = (all[user] ?? []).filter { $0.id != item.id }
                 AstraVisualGifts.storeReceived(all, accountPeerId: accountPeerId)
-                if isTaken, let gift = AstraGiftMessage.gift(id: received.gift) {
-                    AstraVisualStars.giveBack(gift.price, accountPeerId: accountPeerId)
-                    astraNoteStars(.returned, gift.price, user: peerId, gift: gift.title, accountPeerId: accountPeerId)
+                if isTaken {
+                    AstraVisualGifts.payReturn(item, accountPeerId: accountPeerId)
                 }
                 // The recipient may have worn it.
                 AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
                 completion(isTaken ? .taken : .gone)
             }
         })
+    }
+
+    /// Exchanges a gift given to this account for visual stars: the gift goes, `amount` comes.
+    static func convertReceived(context: AccountContext, id: Int64, amount: Int64, title: String?, completion: @escaping (Bool) -> Void) {
+        let accountPeerId = context.account.peerId
+        guard AstraVisualGifts.returnsInFlight.insert(id).inserted else {
+            completion(false)
+            return
+        }
+        let item = Return(id: id, user: nil, amount: amount, title: title)
+        AstraVisualGifts.addReturn(item, accountPeerId: accountPeerId)
+        AstraVisualGifts.hide(context: context, id: id, completion: { isGone in
+            AstraVisualGifts.returnsInFlight.remove(id)
+            // Without an answer `settleReturns` finds out.
+            if isGone != nil, AstraVisualGifts.removeReturn(id, accountPeerId: accountPeerId), isGone == true {
+                AstraVisualGifts.payReturn(item, accountPeerId: accountPeerId)
+            }
+            completion(isGone == true)
+        })
+    }
+
+    /// A refresh says how the changes without an answer went. `asked`: the people it was about.
+    private static func settleReturns(context: AccountContext, result: AstraStreakBot.VisualGiftsResult, asked: Set<Int64>, isOwnCurrent: Bool) {
+        let accountPeerId = context.account.peerId
+        for item in AstraVisualGifts.returns(accountPeerId: accountPeerId) where !AstraVisualGifts.returnsInFlight.contains(item.id) {
+            if let user = item.user {
+                // Still there: it was not taken back, and is not without the user. Gone: the server knows by whom.
+                if result.api >= 2, asked.contains(user), !(result.received[user] ?? []).contains(where: { $0.id == item.id }) {
+                    AstraVisualGifts.takeBack(context: context, item, completion: { _ in })
+                }
+            } else if isOwnCurrent, let list = result.mineReceived {
+                AstraVisualGifts.removeReturn(item.id, accountPeerId: accountPeerId)
+                if !list.contains(where: { $0.id == item.id }) {
+                    AstraVisualGifts.payReturn(item, accountPeerId: accountPeerId)
+                }
+            }
+        }
+    }
+
+    /// No answer came to a change of the account's own gifts: asks what it has now. Nil: no answer again.
+    private static func checkOwn(context: AccountContext, completion: @escaping (AstraStreakBot.VisualGiftsResult?) -> Void) {
+        let accountPeerId = context.account.peerId
+        Queue.mainQueue().after(2.0, {
+            let ownChanges = AstraVisualGifts.ownChanges[accountPeerId]
+            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, check: [], completion: { result in
+                Queue.mainQueue().async {
+                    guard let result, result.status == 200, result.isOwn else {
+                        completion(nil)
+                        return
+                    }
+                    AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false, isOwnCurrent: ownChanges == AstraVisualGifts.ownChanges[accountPeerId])
+                    completion(result)
+                }
+            })
+        })
+    }
+
+    private static func has(_ entry: Entry, in result: AstraStreakBot.VisualGiftsResult) -> Bool {
+        if let received = entry.received {
+            return result.mineReceived?.contains(where: { $0.id == received.id }) == true
+        }
+        return result.mine?.contains(entry.gift) == true
+    }
+
+    private static func look(of entry: Entry, in result: AstraStreakBot.VisualGiftsResult) -> AstraUniqueLook? {
+        if let received = entry.received {
+            return result.mineReceived?.first(where: { $0.id == received.id })?.meta?.unique
+        }
+        return result.mineMeta?[entry.gift]?.unique
     }
 
     /// The gift of a gift message this account sent to `peerId`, while it can be taken back: the message does not name
@@ -567,22 +901,40 @@ public enum AstraVisualGifts {
 
     /// Takes a gift someone gave this account off its profile.
     static func hideReceived(context: AccountContext, id: Int64, completion: @escaping (Bool) -> Void) {
+        AstraVisualGifts.hide(context: context, id: id, completion: { completion($0 == true) })
+    }
+
+    /// True: the gift is gone; false: it is still there; nil: no answer.
+    private static func hide(context: AccountContext, id: Int64, completion: @escaping (Bool?) -> Void) {
         let accountPeerId = context.account.peerId
         let current = AstraVisualGifts.mineReceived(accountPeerId: accountPeerId)
         AstraVisualGifts.noteOwnChange(accountPeerId)
         AstraVisualGifts.storeMineReceived(current.filter { $0.id != id }, accountPeerId: accountPeerId)
         AstraVisualGifts.changed()
+        // Still on the server: it comes back to its place.
+        let putBack: () -> Void = {
+            var list = AstraVisualGifts.mineReceived(accountPeerId: accountPeerId)
+            if let index = current.firstIndex(where: { $0.id == id }), !list.contains(where: { $0.id == id }) {
+                list.insert(current[index], at: min(index, list.count))
+                AstraVisualGifts.storeMineReceived(list, accountPeerId: accountPeerId)
+                AstraVisualGifts.changed()
+            }
+        }
         AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, hide: [id], check: [], completion: { result in
             Queue.mainQueue().async {
                 AstraVisualGifts.noteOwnChange(accountPeerId)
-                guard let result, result.status == 200 else {
-                    // Still on the server: it comes back to its place.
-                    var list = AstraVisualGifts.mineReceived(accountPeerId: accountPeerId)
-                    if let index = current.firstIndex(where: { $0.id == id }), !list.contains(where: { $0.id == id }) {
-                        list.insert(current[index], at: min(index, list.count))
-                        AstraVisualGifts.storeMineReceived(list, accountPeerId: accountPeerId)
-                        AstraVisualGifts.changed()
-                    }
+                guard let result else {
+                    AstraVisualGifts.checkOwn(context: context, completion: { result in
+                        let isGone = result?.mineReceived.map { list in !list.contains(where: { $0.id == id }) }
+                        if isGone != true {
+                            putBack()
+                        }
+                        completion(isGone)
+                    })
+                    return
+                }
+                guard result.status == 200 else {
+                    putBack()
                     completion(false)
                     return
                 }
@@ -602,12 +954,29 @@ public enum AstraVisualGifts {
     /// them is old.
     private static func storeOwn(_ result: AstraStreakBot.VisualGiftsResult, context: AccountContext, replaceLooks: Bool, isOwnCurrent: Bool = true) {
         let accountPeerId = context.account.peerId
+        let ownId = accountPeerId.id._internalGetInt64Value()
+        let waiting = AstraVisualGifts.listChanges(accountPeerId: accountPeerId)
+        if isOwnCurrent, let server = result.mine, !AstraVisualGifts.isUnsent(accountPeerId) {
+            UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
+            let isMerged = UserDefaults.standard.bool(forKey: AstraVisualGifts.mergeKey(accountPeerId))
+            UserDefaults.standard.removeObject(forKey: AstraVisualGifts.mergeKey(accountPeerId))
+            if isMerged && server.isEmpty && !AstraVisualGifts.mine(accountPeerId: accountPeerId).isEmpty {
+                // The first list after a new connection: the server deleted it on the last disconnect, and gets it back.
+                UserDefaults.standard.set(true, forKey: AstraVisualGifts.unsentKey(accountPeerId))
+                AstraVisualGifts.sendMine(context: context, completion: { _ in })
+            } else {
+                // Another device of this account may have changed it; what waits here stays on top.
+                AstraVisualGifts.storeMine(AstraVisualGifts.applying(waiting, to: server), accountPeerId: accountPeerId)
+            }
+        }
         if isOwnCurrent, let mineReceived = result.mineReceived, mineReceived != AstraVisualGifts.mineReceived(accountPeerId: accountPeerId) {
             AstraVisualGifts.storeMineReceived(mineReceived, accountPeerId: accountPeerId)
             AstraVisualGifts.changed()
         }
         if isOwnCurrent, let mineMeta = result.mineMeta {
-            let stored = Dictionary(uniqueKeysWithValues: mineMeta.map { ("\($0.key)", $0.value) })
+            // What is set on a gift taken off here is not that of the next one of the kind.
+            let removed = Set(waiting.filter { !$0.isAdded }.map { $0.gift })
+            let stored = Dictionary(uniqueKeysWithValues: mineMeta.filter { !removed.contains($0.key) }.map { ("\($0.key)", $0.value) })
             if stored != AstraVisualGifts.mineMeta(accountPeerId: accountPeerId) {
                 AstraVisualGifts.encode(stored, key: AstraVisualGifts.mineMetaKey(accountPeerId))
                 AstraVisualGifts.changed()
@@ -630,24 +999,75 @@ public enum AstraVisualGifts {
             }
             AstraVisualGifts.applyWorn(context: context)
         }
-        if let gramIn = result.gramIn, AstraGramTransfer.takeIncoming(gramIn, accountPeerId: accountPeerId) {
+        AstraVisualGifts.prepareCounting(accountPeerId)
+        var isRatingSent = false
+        var isProfileSent = false
+        var isWalletRestored = false
+        if result.isOwn, let ratings = result.ratings, let profiles = result.profiles, let premiumLooks = result.premiumLooks {
+            if !AstraOwnProfile.isRestored(accountPeerId: accountPeerId) {
+                isWalletRestored = AstraOwnProfile.restore(rating: ratings[ownId], profile: profiles[ownId], accountPeerId: accountPeerId)
+                if let look = premiumLooks[ownId], AstraGramTransfer.isNew(accountPeerId: accountPeerId) {
+                    AstraVisualGifts.restoreLook(look, context: context)
+                }
+                isRatingSent = true
+                isProfileSent = true
+            }
+            let lost = AstraOwnProfile.noteAnswer(hasRating: ratings[ownId] != nil, hasProfile: profiles[ownId] != nil, accountPeerId: accountPeerId)
+            isRatingSent = isRatingSent || lost.rating
+            isProfileSent = isProfileSent || lost.profile
+        }
+        if let gramIn = result.gramIn, AstraGramTransfer.takeIncoming(gramIn, seen: result.gramSeen, isWalletRestored: isWalletRestored, accountPeerId: accountPeerId) {
+            isProfileSent = true
+        }
+        // Only what was changed here.
+        if isRatingSent {
+            AstraVisualGifts.sendRating(context: context)
+        }
+        if isProfileSent {
             AstraVisualGifts.sendProfile(context: context)
         }
         if replaceLooks, let premiumLooks = result.premiumLooks {
-            let _ = AstraPremiumLooks.update(premiumLooks, account: context.account).start()
+            let _ = AstraPremiumLooks.update(premiumLooks, keeping: result.unanswered, account: context.account).start()
         }
         if replaceLooks, let ratings = result.ratings {
-            AstraOwnProfile.setOthersRatings(ratings, accountPeerId: accountPeerId)
+            AstraOwnProfile.setOthersRatings(ratings, keeping: result.unanswered, accountPeerId: accountPeerId)
         }
         if replaceLooks, let profiles = result.profiles {
-            AstraOwnProfile.setOthersProfiles(profiles, accountPeerId: accountPeerId)
+            AstraOwnProfile.setOthersProfiles(profiles, keeping: result.unanswered, accountPeerId: accountPeerId)
         }
         if replaceLooks, let plus = result.plus {
-            AstraPlus.setLooks(plus, isOwn: result.isOwn, accountPeerId: accountPeerId)
+            AstraPlus.setLooks(plus, isOwn: result.isOwn, keeping: result.unanswered, accountPeerId: accountPeerId)
+        }
+        if result.isOwn {
+            AstraVisualGifts.settleGrams(context: context, api: result.api)
         }
         if let plusOffered = result.plusOffered {
             AstraPlus.setOffered(plusOffered, accountPeerId: accountPeerId)
         }
+    }
+
+    /// Decided before the server's first answer is stored: whether this installation is older than it.
+    private static func prepareCounting(_ accountPeerId: EnginePeer.Id) {
+        let keys = [AstraVisualGifts.othersDateKey(accountPeerId), AstraVisualGifts.mineKey(accountPeerId), AstraVisualGifts.mineReceivedKey(accountPeerId)]
+        AstraGramTransfer.prepareCounting(isExisting: keys.contains(where: { UserDefaults.standard.object(forKey: $0) != nil }), accountPeerId: accountPeerId)
+    }
+
+    /// The Local Premium look the account has on another device, on a new installation with none. It turns Local Premium on,
+    /// unless another account on this device was there without it.
+    private static func restoreLook(_ look: AstraPremiumLooks.Look, context: AccountContext) {
+        let accountPeerId = context.account.peerId
+        let _ = (combineLatest(
+            context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId)),
+            context.sharedContext.activeAccountContexts |> take(1)
+        )
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { peer, active in
+            guard case let .user(user)? = peer, AstraLocalPremium.sharedLook(account: user) == nil, AstraGramSettings.current.localPremium || active.accounts.count <= 1 else {
+                return
+            }
+            let transferred = AstraTransferAccount(look: AstraTransferLook(status: look.status, statusUntil: look.statusUntil, nameColor: look.nameColor, backgroundEmoji: look.backgroundEmoji, profileColor: look.profileColor, profileBackgroundEmoji: look.profileBackgroundEmoji), isLookKept: true)
+            let _ = AstraDeviceTransfer.replaceLook(with: transferred, account: context.account).start()
+        })
     }
 
     enum ChangeResult {
@@ -664,27 +1084,33 @@ public enum AstraVisualGifts {
     /// Sends one change of the account's own gifts and stores the answer.
     private static func change(context: AccountContext, _ change: AstraStreakBot.VisualGiftsChange, completion: @escaping (ChangeResult, AstraStreakBot.VisualGiftsResult?) -> Void) {
         let accountPeerId = context.account.peerId
-        var change = change
-        // A list the server has not taken yet goes first (it reads the list before the rest): a gift it does not know
-        // cannot be upgraded, crafted, pinned or passed on.
-        if change.set == nil && AstraVisualGifts.isUnsent(accountPeerId) {
-            change.set = AstraVisualGifts.mine(accountPeerId: accountPeerId)
-        }
-        let sentList = change.set
+        // What the server has not taken yet goes first: a gift it does not know cannot be upgraded, crafted, pinned or
+        // passed on.
+        AstraVisualGifts.sendMine(context: context, completion: { sent in
+            guard sent else {
+                completion(.failed, nil)
+                return
+            }
+            AstraVisualGifts.sendChange(context: context, change, completion: completion)
+        })
+    }
+
+    private static func sendChange(context: AccountContext, _ change: AstraStreakBot.VisualGiftsChange, completion: @escaping (ChangeResult, AstraStreakBot.VisualGiftsResult?) -> Void) {
+        let accountPeerId = context.account.peerId
         AstraVisualGifts.noteOwnChange(accountPeerId)
+        let ownChanges = AstraVisualGifts.ownChanges[accountPeerId]
         AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [], completion: { result in
             Queue.mainQueue().async {
+                let isListCurrent = ownChanges == AstraVisualGifts.ownChanges[accountPeerId]
                 AstraVisualGifts.noteOwnChange(accountPeerId)
-                guard let result else {
+                guard var result else {
                     completion(.failed, nil)
                     return
                 }
                 switch result.status {
                 case 200:
-                    // Unless the list changed again meanwhile.
-                    if let sentList, sentList == AstraVisualGifts.mine(accountPeerId: accountPeerId) {
-                        UserDefaults.standard.removeObject(forKey: AstraVisualGifts.unsentKey(accountPeerId))
-                        UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
+                    if !isListCurrent {
+                        result.mine = nil
                     }
                     AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false)
                     completion(.done, result)
@@ -733,6 +1159,13 @@ public enum AstraVisualGifts {
         var change = AstraStreakBot.VisualGiftsChange()
         change.number = (ref: entry.ref, n: number)
         AstraVisualGifts.change(context: context, change, completion: { result, answer in
+            if case .failed = result {
+                // The answer may have been lost on the way.
+                AstraVisualGifts.checkOwn(context: context, completion: { found in
+                    completion(found.flatMap { AstraVisualGifts.look(of: entry, in: $0) }?.number == number ? .done : .failed)
+                })
+                return
+            }
             guard case .done = result else {
                 completion(result)
                 return
@@ -760,21 +1193,102 @@ public enum AstraVisualGifts {
         })
     }
 
-    /// Sends play Gram to `to`; the server's ID of the transfer when it was made.
-    static func sendGram(context: AccountContext, to: EnginePeer.Id, amount: Int64, completion: @escaping (Int64?, ChangeResult) -> Void) {
+    enum GramResult {
+        case sent
+        /// The day's transfers are used up; the Gram is back.
+        case limit
+        /// Not made; the Gram is back.
+        case failed
+        /// No answer: it is asked again until there is one (`settleGrams`).
+        case unknown
+    }
+
+    private static var gramsInFlight = Set<String>()
+    private static var gramChecks = Set<EnginePeer.Id>()
+
+    /// Makes a transfer taken off the balance (`AstraGramTransfer.begin`), and its message. Asked again, the server makes
+    /// it once.
+    static func sendGram(context: AccountContext, pending: AstraPendingGram, completion: @escaping (GramResult) -> Void) {
+        let accountPeerId = context.account.peerId
+        guard AstraVisualGifts.gramsInFlight.insert(pending.key).inserted else {
+            return
+        }
         var change = AstraStreakBot.VisualGiftsChange()
-        change.gram = (to: to.id._internalGetInt64Value(), amount: amount)
-        AstraVisualGifts.change(context: context, change, completion: { result, answer in
-            guard case .done = result, let id = answer?.gram else {
-                if case .done = result {
-                    completion(nil, .failed)
-                } else {
-                    completion(nil, result)
+        change.gram = (to: pending.to, amount: pending.amount, key: pending.key)
+        let ownChanges = AstraVisualGifts.ownChanges[accountPeerId]
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, change: change, check: [], completion: { result in
+            Queue.mainQueue().async {
+                AstraVisualGifts.gramsInFlight.remove(pending.key)
+                guard let result else {
+                    completion(.unknown)
+                    return
                 }
+                let outcome: GramResult
+                if result.status == 200, let id = result.gram {
+                    if AstraGramTransfer.finish(pending.key, accountPeerId: accountPeerId) {
+                        astraSendGramMessage(context: context, pending, id: id)
+                        AstraVisualGifts.sendProfile(context: context)
+                    }
+                    outcome = .sent
+                } else if result.status == 409 {
+                    AstraGramTransfer.drop(pending.key, accountPeerId: accountPeerId)
+                    outcome = .unknown
+                } else {
+                    AstraGramTransfer.cancel(pending.key, accountPeerId: accountPeerId)
+                    AstraVisualGifts.sendProfile(context: context)
+                    outcome = result.status == 429 ? .limit : .failed
+                }
+                if result.status == 200 {
+                    AstraVisualGifts.storeOwn(result, context: context, replaceLooks: false, isOwnCurrent: ownChanges == AstraVisualGifts.ownChanges[accountPeerId])
+                }
+                completion(outcome)
+            }
+        })
+    }
+
+    /// Finds out how the transfers without an answer went. `api`: of the server's last answer, nil to ask for one. Only a
+    /// server that knows a transfer's key may be asked for it again: an older one would make a second.
+    static func settleGrams(context: AccountContext, api: Int? = nil) {
+        let accountPeerId = context.account.peerId
+        let waiting = AstraGramTransfer.pending(accountPeerId: accountPeerId).filter { !AstraVisualGifts.gramsInFlight.contains($0.key) }
+        guard !waiting.isEmpty else {
+            return
+        }
+        let strings = AstraStrings(context.sharedContext.currentPresentationData.with { $0 }.strings)
+        guard let api else {
+            guard AstraVisualGifts.gramChecks.insert(accountPeerId).inserted else {
                 return
             }
-            completion(id, .done)
-        })
+            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, check: [], completion: { result in
+                Queue.mainQueue().async {
+                    AstraVisualGifts.gramChecks.remove(accountPeerId)
+                    if let result, result.status == 200, result.isOwn {
+                        AstraVisualGifts.settleGrams(context: context, api: result.api)
+                    }
+                }
+            })
+            return
+        }
+        guard api >= 2 else {
+            for pending in waiting {
+                AstraGramTransfer.cancel(pending.key, accountPeerId: accountPeerId)
+            }
+            AstraVisualGifts.sendProfile(context: context)
+            astraToast(context: context, strings.moneyFailed)
+            return
+        }
+        for pending in waiting {
+            AstraVisualGifts.sendGram(context: context, pending: pending, completion: { result in
+                switch result {
+                case .limit:
+                    astraToast(context: context, strings.moneyLimit)
+                case .failed:
+                    astraToast(context: context, strings.moneyFailed)
+                case .sent, .unknown:
+                    break
+                }
+            })
+        }
     }
 
     /// Pins a gift to the top of the account's profile, or unpins it.
@@ -1059,7 +1573,14 @@ public enum AstraVisualGifts {
                 } else if case .limit = result {
                     completion(.busy)
                 } else {
-                    completion(.failed)
+                    // The answer may have been lost on the way.
+                    AstraVisualGifts.checkOwn(context: context, completion: { found in
+                        if let look = found.flatMap({ AstraVisualGifts.look(of: entry, in: $0) }) {
+                            completion(.upgraded(look))
+                        } else {
+                            completion(.failed)
+                        }
+                    })
                 }
             })
         })
@@ -1196,14 +1717,30 @@ public enum AstraVisualGifts {
             var change = AstraStreakBot.VisualGiftsChange()
             change.craft = (refs: [entry.ref] + others.map { $0.ref }, model: picked.name, pattern: passedOn(looks.map { $0.pattern }, all: allPatterns) ?? look.pattern, backdrop: passedOn(looks.map { $0.backdrop }, all: allBackdrops) ?? look.backdrop)
             AstraVisualGifts.change(context: context, change, completion: { result, answer in
+                if case .failed = result {
+                    // The answer may have been lost on the way: then the gifts put in are gone.
+                    AstraVisualGifts.checkOwn(context: context, completion: { found in
+                        guard let found, !others.contains(where: { AstraVisualGifts.has($0, in: found) }) else {
+                            completion(.failed)
+                            return
+                        }
+                        if !AstraVisualGifts.has(entry, in: found) {
+                            completion(.unlucky)
+                        } else if let crafted = AstraVisualGifts.look(of: entry, in: found) {
+                            completion(.crafted(crafted, rarity: picked.rarity))
+                        } else {
+                            completion(.failed)
+                        }
+                    })
+                    return
+                }
                 guard case .done = result, let crafted = answer?.crafted else {
                     completion(.failed)
                     return
                 }
                 let used = crafted == nil ? [entry] + others : others
                 let usedOwn = Set(used.filter { $0.received == nil }.map { $0.gift })
-                let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { !usedOwn.contains($0) }
-                UserDefaults.standard.set(ids.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
+                AstraVisualGifts.storeMine(AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { !usedOwn.contains($0) }, accountPeerId: accountPeerId)
                 if let crafted {
                     AstraVisualGifts.updateMetaLocally(accountPeerId: accountPeerId, entry: entry, { meta in
                         meta.unique = crafted
@@ -1336,16 +1873,29 @@ public enum AstraVisualGifts {
         let accountPeerId = context.account.peerId
         var change = AstraStreakBot.VisualGiftsChange()
         change.transfer = (ref: entry.ref, to: to.id._internalGetInt64Value(), text: text, anonymous: anonymous)
-        AstraVisualGifts.change(context: context, change, completion: { result, answer in
+        let check = AstraVisualGifts.givenCheck(context: context, to: to, gift: entry.gift, anonymous: anonymous)
+        let done: () -> Void = {
+            if entry.received == nil {
+                // An own gift: the list without it (the server took it off already).
+                AstraVisualGifts.storeMine(AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { $0 != entry.gift }, accountPeerId: accountPeerId)
+            }
+            AstraVisualGifts.sendGiftMessage(context: context, to: to, gift: entry.gift, text: text)
+            AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+        }
+        AstraVisualGifts.change(context: context, change, completion: { result, _ in
             if case .done = result {
-                if entry.received == nil {
-                    // An own gift: the list without it (the server took it off already).
-                    let ids = AstraVisualGifts.mine(accountPeerId: accountPeerId).filter { $0 != entry.gift }
-                    UserDefaults.standard.set(ids.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
-                    AstraVisualGifts.changed()
+                done()
+            } else if case .failed = result {
+                // The answer may have been lost on the way.
+                check { found in
+                    guard let found, !AstraVisualGifts.has(entry, in: found) else {
+                        completion(.failed)
+                        return
+                    }
+                    done()
+                    completion(.done)
                 }
-                AstraVisualGifts.sendGiftMessage(context: context, to: to, gift: entry.gift, text: text)
-                AstraVisualGifts.refresh(context: context, sendMine: false, completion: { _ in })
+                return
             }
             completion(result)
         })
@@ -1727,7 +2277,7 @@ public enum AstraVisualGifts {
     /// with the next refresh.
     static func sendRating(context: AccountContext) {
         let accountPeerId = context.account.peerId
-        guard let rating = AstraOwnProfile.ratingToSend(accountPeerId: accountPeerId), AstraStreakBot.isAvailable, AstraStreakBot.isLinked(accountPeerId: accountPeerId) else {
+        guard AstraOwnProfile.isRestored(accountPeerId: accountPeerId), AstraStreakBot.isAvailable, AstraStreakBot.isLinked(accountPeerId: accountPeerId), let rating = AstraOwnProfile.ratingToSend(accountPeerId: accountPeerId) else {
             return
         }
         AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, rating: .some(rating), check: [], completion: { result in
@@ -1745,7 +2295,7 @@ public enum AstraVisualGifts {
     /// The same for the wallet, the check mark and the usernames drawn on the account's profile.
     static func sendProfile(context: AccountContext) {
         let accountPeerId = context.account.peerId
-        guard let profile = AstraOwnProfile.profileToSend(accountPeerId: accountPeerId), AstraStreakBot.isAvailable, AstraStreakBot.isLinked(accountPeerId: accountPeerId) else {
+        guard AstraOwnProfile.isRestored(accountPeerId: accountPeerId), AstraStreakBot.isAvailable, AstraStreakBot.isLinked(accountPeerId: accountPeerId), let profile = AstraOwnProfile.profileToSend(accountPeerId: accountPeerId) else {
             return
         }
         AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, profile: profile, check: [], completion: { result in
@@ -1759,12 +2309,29 @@ public enum AstraVisualGifts {
         }
     }
 
+    /// The Local Premium look, when the server lost it.
+    private static func sendLook(context: AccountContext, look: [String: Any]?) {
+        let accountPeerId = context.account.peerId
+        guard let change = AstraLocalPremium.lookToSend(look, accountPeerId: accountPeerId) else {
+            return
+        }
+        AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, premiumLook: .some(change), check: [], completion: { result in
+            AstraVisualGifts.noteLookTaken(result, look: look, accountPeerId: accountPeerId)
+        })
+    }
+
+    private static func noteLookTaken(_ result: AstraStreakBot.VisualGiftsResult?, look: [String: Any]?, accountPeerId: EnginePeer.Id) {
+        if let result, result.status == 200, result.isOwn, result.premiumLooks != nil {
+            AstraLocalPremium.noteLookSent(look, accountPeerId: accountPeerId)
+        }
+    }
+
     /// The server answers about at most `checkBatch` people a call (MAX_GIFT_CHECK in the worker): the people are asked
     /// about in batches, one after another, and the answers are put together. The account's own list and look go with
-    /// the first call only. Any batch failing fails the whole (a part would drop the others' gifts when stored).
+    /// the first call only. The people of a batch that failed are `unanswered`: what is known of them stays.
     private static let checkBatch = 300
 
-    private static func visualGiftsInBatches(accountPeerId: EnginePeer.Id, set mine: [Int64]?, premiumLook: [String: Any]??, rating: Int32??, profile: AstraSharedProfile?, check: [Int64], completion: @escaping (AstraStreakBot.VisualGiftsResult?) -> Void) {
+    private static func visualGiftsInBatches(accountPeerId: EnginePeer.Id, premiumLook: [String: Any]??, rating: Int32??, profile: AstraSharedProfile?, gramSeen: Int64?, check: [Int64], completion: @escaping (AstraStreakBot.VisualGiftsResult?) -> Void) {
         var batches: [[Int64]] = stride(from: 0, to: check.count, by: AstraVisualGifts.checkBatch).map { Array(check[$0 ..< min($0 + AstraVisualGifts.checkBatch, check.count)]) }
         if batches.isEmpty {
             batches = [[]]
@@ -1772,10 +2339,22 @@ public enum AstraVisualGifts {
         var merged: AstraStreakBot.VisualGiftsResult?
         func step(_ index: Int) {
             let first = index == 0
-            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: first ? mine : nil, premiumLook: first ? premiumLook : nil, rating: first ? rating : nil, profile: first ? profile : nil, check: batches[index], completion: { result in
+            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, premiumLook: first ? premiumLook : nil, rating: first ? rating : nil, profile: first ? profile : nil, gramSeen: first ? gramSeen : nil, check: batches[index], completion: { result in
                 Queue.mainQueue().async {
                     guard let result, result.status == 200 else {
-                        completion(result?.status == 200 ? nil : result)
+                        if var merged {
+                            merged.unanswered = Set(batches[index...].joined())
+                            completion(merged)
+                        } else if result?.status == 429 && !check.isEmpty {
+                            // The hour's checks are used up: the account's own part goes alone.
+                            AstraStreakBot.visualGifts(accountPeerId: accountPeerId, set: nil, premiumLook: premiumLook, rating: rating, profile: profile, gramSeen: gramSeen, check: [], completion: { result in
+                                var result = result
+                                result?.unanswered = Set(check)
+                                completion(result)
+                            })
+                        } else {
+                            completion(result)
+                        }
                         return
                     }
                     if var current = merged {
@@ -1872,6 +2451,7 @@ public enum AstraVisualGifts {
 
     static func start(context: AccountContext) {
         let peerId = context.account.peerId
+        AstraVisualGifts.prepareCounting(peerId)
         // For the account shown last.
         if let activeObserver = AstraVisualGifts.activeObserver {
             NotificationCenter.default.removeObserver(activeObserver)
@@ -1960,19 +2540,24 @@ public enum AstraVisualGifts {
         })
     }
 
-    /// Asks the server for the gifts of the people in the chat list and contacts (and sends the account's own list
-    /// with `sendMine`); `completion` says whether the server answered.
-    /// A list the server has not taken yet (the bot was not connected, or the server not reached) goes with the next
-    /// refresh; until then the server's copy of the account's list is not taken over it.
+    /// Asks the server for the gifts of the people in the chat list and contacts; `completion` says whether the server
+    /// answered. Changes of the account's own list the server has not taken yet go before it, `sendMine` or not.
     static func refresh(context: AccountContext, sendMine: Bool, completion: @escaping (Bool) -> Void) {
         let accountPeerId = context.account.peerId
-        let unsent = AstraVisualGifts.isUnsent(accountPeerId)
-        let send = (sendMine || unsent) && AstraStreakBot.isLinked(accountPeerId: accountPeerId)
-        // Other people's gifts can be asked with another account's connection on this device.
-        guard AstraStreakBot.isAvailable, send || AstraStreakBot.tokenForLookup(accountPeerId: accountPeerId) != nil else {
+        guard AstraStreakBot.isAvailable, AstraStreakBot.tokenForLookup(accountPeerId: accountPeerId) != nil else {
             completion(false)
             return
         }
+        AstraVisualGifts.prepareCounting(accountPeerId)
+        AstraVisualGifts.sendMine(context: context, completion: { sent in
+            AstraVisualGifts.ask(context: context, completion: { answered in
+                completion(answered && (sent || !sendMine))
+            })
+        })
+    }
+
+    private static func ask(context: AccountContext, completion: @escaping (Bool) -> Void) {
+        let accountPeerId = context.account.peerId
         let account = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId))
         let _ = (combineLatest(AstraBadgeSync.candidates(context: context) |> take(1), account) |> deliverOnMainQueue).start(next: { candidates, account in
             // Opened profiles of people outside the chats and contacts go along (AstraVisualGifts.lookUp).
@@ -1980,23 +2565,33 @@ public enum AstraVisualGifts {
             for id in AstraVisualGifts.extraLookups[accountPeerId] ?? [] where !check.contains(id) {
                 check.append(id)
             }
-            let mine: [Int64]? = send ? AstraVisualGifts.mine(accountPeerId: accountPeerId) : nil
             let ownChanges = AstraVisualGifts.ownChanges[accountPeerId]
-            // The account's Local Premium look goes along every time (off: taken off), so others see it.
-            var premiumLook: [String: Any]?? = nil
-            if case let .user(user)? = account {
-                premiumLook = .some(AstraLocalPremium.sharedLook(account: user))
+            // What the account set for itself goes along when it was changed here, and only after the server told what there
+            // is from another device.
+            let isRestored = AstraOwnProfile.isRestored(accountPeerId: accountPeerId)
+            var isLookKnown = false
+            var look: [String: Any]?
+            if isRestored, case let .user(user)? = account {
+                isLookKnown = true
+                look = AstraLocalPremium.sharedLook(account: user)
             }
-            let rating = AstraOwnProfile.ratingToSend(accountPeerId: accountPeerId)
-            let profile = AstraOwnProfile.profileToSend(accountPeerId: accountPeerId)
+            let premiumLook: [String: Any]?? = isLookKnown ? AstraLocalPremium.lookToSend(look, accountPeerId: accountPeerId) : nil
+            let rating: Int32?? = isRestored ? AstraOwnProfile.ratingToSend(accountPeerId: accountPeerId) : nil
+            let profile = isRestored ? AstraOwnProfile.profileToSend(accountPeerId: accountPeerId) : nil
+            let gramSeen = AstraGramTransfer.countedId(accountPeerId: accountPeerId)
             // Opened profiles first, so they are always in the answer.
             let extra = AstraVisualGifts.extraLookups[accountPeerId] ?? []
             check = check.filter { extra.contains($0) } + check.filter { !extra.contains($0) }
-            AstraVisualGifts.visualGiftsInBatches(accountPeerId: accountPeerId, set: mine, premiumLook: premiumLook, rating: rating, profile: profile, check: check, completion: { result in
+            AstraVisualGifts.visualGiftsInBatches(accountPeerId: accountPeerId, premiumLook: premiumLook, rating: rating, profile: profile, gramSeen: gramSeen, check: check, completion: { result in
                 Queue.mainQueue().async {
-                    guard let result = result, result.status == 200 else {
+                    guard var result = result, result.status == 200 else {
                         completion(false)
                         return
+                    }
+                    let asked = Set(check).subtracting(result.unanswered)
+                    AstraVisualGifts.keepUnanswered(&result, accountPeerId: accountPeerId)
+                    if premiumLook != nil {
+                        AstraVisualGifts.noteLookTaken(result, look: look, accountPeerId: accountPeerId)
                     }
                     if let rating {
                         AstraVisualGifts.noteRatingTaken(result, rating: rating, accountPeerId: accountPeerId)
@@ -2026,37 +2621,51 @@ public enum AstraVisualGifts {
                     // A gift bought while the server was being asked is not in the answer, and must not go with it.
                     let isOwnCurrent = ownChanges == AstraVisualGifts.ownChanges[accountPeerId]
                     AstraVisualGifts.storeOwn(result, context: context, replaceLooks: true, isOwnCurrent: isOwnCurrent)
-                    if let mine {
-                        // Unless the list changed again meanwhile.
-                        if mine == AstraVisualGifts.mine(accountPeerId: accountPeerId) {
-                            UserDefaults.standard.removeObject(forKey: AstraVisualGifts.unsentKey(accountPeerId))
-                            UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
-                        }
-                    } else if isOwnCurrent, let serverMine = result.mine, !AstraVisualGifts.isUnsent(accountPeerId) {
-                        UserDefaults.standard.set(true, forKey: AstraVisualGifts.syncedKey(accountPeerId))
-                        let local = AstraVisualGifts.mine(accountPeerId: accountPeerId)
-                        if UserDefaults.standard.bool(forKey: AstraVisualGifts.mergeKey(accountPeerId)), AstraStreakBot.isLinked(accountPeerId: accountPeerId) {
-                            // The first list after a new connection: the device's gifts the server lacks go back to it.
-                            UserDefaults.standard.removeObject(forKey: AstraVisualGifts.mergeKey(accountPeerId))
-                            let merged = serverMine + local.filter { !serverMine.contains($0) }
-                            if merged != serverMine {
-                                AstraVisualGifts.setMine(context: context, ids: merged, completion: { _ in })
-                                completion(!sendMine || send)
-                                return
-                            }
-                        }
-                        if serverMine != local {
-                            // Another device of this account changed the account's own list.
-                            UserDefaults.standard.set(serverMine.map { "\($0)" }, forKey: AstraVisualGifts.mineKey(accountPeerId))
-                            AstraVisualGifts.changed()
-                        }
+                    AstraVisualGifts.settleReturns(context: context, result: result, asked: asked, isOwnCurrent: isOwnCurrent)
+                    if isLookKnown, result.isOwn, let looks = result.premiumLooks, AstraLocalPremium.noteAnswer(hasLook: looks[accountPeerId.id._internalGetInt64Value()] != nil, look: look, accountPeerId: accountPeerId) {
+                        AstraVisualGifts.sendLook(context: context, look: look)
                     }
-                    // Sent only when this account's own connection took it (a lookup with another account's token
-                    // does not send it).
-                    completion(!sendMine || send)
+                    completion(true)
                 }
             })
         })
+    }
+
+    /// Puts what is stored of the people the server did not answer about into its answer, which replaces all of it.
+    private static func keepUnanswered(_ result: inout AstraStreakBot.VisualGiftsResult, accountPeerId: EnginePeer.Id) {
+        guard !result.unanswered.isEmpty else {
+            return
+        }
+        let others = AstraVisualGifts.others(accountPeerId: accountPeerId)
+        let dates = UserDefaults.standard.dictionary(forKey: AstraVisualGifts.othersDateKey(accountPeerId)) ?? [:]
+        let metas = AstraVisualGifts.othersMeta(accountPeerId: accountPeerId)
+        let received = AstraVisualGifts.received(accountPeerId: accountPeerId)
+        let worn = AstraVisualGifts.worn(accountPeerId: accountPeerId)
+        for user in result.unanswered {
+            result.users[user] = others[user]
+            result.usersDate[user] = (dates["\(user)"] as? NSNumber)?.int32Value
+            result.received[user] = received[user]
+            result.worn?[user] = worn[user]
+            if let meta = metas["\(user)"] {
+                var known: [Int64: AstraGiftMeta] = [:]
+                for (gift, value) in meta {
+                    if let gift = Int64(gift) {
+                        known[gift] = value
+                    }
+                }
+                result.usersMeta[user] = known
+            }
+        }
+    }
+
+    /// The gifts in collections, for a transfer file (`AstraDeviceTransfer`), and from one.
+    static func collectionsToTransfer(accountPeerId: EnginePeer.Id) -> [String: [String]] {
+        return AstraVisualGifts.collections(accountPeerId: accountPeerId)
+    }
+
+    static func replaceCollections(_ collections: [String: [String]], accountPeerId: EnginePeer.Id) {
+        AstraVisualGifts.encode(collections, key: AstraVisualGifts.collectionsKey(accountPeerId))
+        AstraVisualGifts.changed()
     }
 }
 

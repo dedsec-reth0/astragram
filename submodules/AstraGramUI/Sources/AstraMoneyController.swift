@@ -213,30 +213,36 @@ private func astraCheckGramRecipient(context: AccountContext, peer: EnginePeer, 
 private func astraSendGram(context: AccountContext, amount: Int64, comment: String?, to peer: EnginePeer) {
     let accountPeerId = context.account.peerId
     let strings = astraMoneyStrings(context)
-    guard AstraGramTransfer.take(amount, accountPeerId: accountPeerId) else {
+    guard let pending = AstraGramTransfer.begin(amount, to: peer.id.id._internalGetInt64Value(), comment: comment, date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId) else {
         astraToast(context: context, strings.moneyNotEnough)
         return
     }
-    AstraVisualGifts.sendGram(context: context, to: peer.id, amount: amount, completion: { id, result in
-        guard let id else {
-            AstraGramTransfer.giveBack(amount, accountPeerId: accountPeerId)
-            if case .limit = result {
-                astraToast(context: context, strings.moneyLimit)
-            } else {
-                astraToast(context: context, strings.moneyFailed)
+    AstraVisualGifts.sendGram(context: context, pending: pending, completion: { result in
+        switch result {
+        case .sent:
+            AstraHaptics.success()
+            if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
+                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
             }
-            return
-        }
-        AstraGramTransfer.noteSent(amount, to: peer.id.id._internalGetInt64Value(), comment: comment, date: Int32(Date().timeIntervalSince1970), accountPeerId: accountPeerId)
-        AstraVisualGifts.sendProfile(context: context)
-        let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
-        let text = AstraGramTransfer.text(id: id, amount: amount, comment: comment, isRussian: isRussian)
-        let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
-        AstraHaptics.success()
-        if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
-            context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), subject: nil, keepStack: .always))
+        case .limit:
+            astraToast(context: context, strings.moneyLimit)
+        case .failed:
+            astraToast(context: context, strings.moneyFailed)
+        case .unknown:
+            astraToast(context: context, strings.moneyUnconfirmed)
+            Queue.mainQueue().after(3.0, {
+                AstraVisualGifts.settleGrams(context: context)
+            })
         }
     })
+}
+
+/// The message of a transfer the server made, in the chat with the recipient.
+func astraSendGramMessage(context: AccountContext, _ transfer: AstraPendingGram, id: Int64) {
+    let isRussian = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.astraUsesRussianTexts
+    let text = AstraGramTransfer.text(id: id, amount: transfer.amount, comment: transfer.comment, isRussian: isRussian)
+    let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(transfer.to))
+    let _ = enqueueMessages(account: context.account, peerId: peerId, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
 }
 
 // MARK: - The screen

@@ -341,30 +341,33 @@ public enum AstraStreakBot {
     }
 
     /// "Delete my data": the server forgets everything about the account (every table, every device's link), proven by
-    /// its token or, without one, by Telegram's signed data. The local token goes too. Main queue.
-    static func deleteServerData(context: AccountContext, completion: @escaping (Bool) -> Void) {
+    /// its token or, without one, by Telegram's signed data. The local token goes too. Main queue. `isRenewalPending`:
+    /// Telegram has not turned off the monthly renewal of Plus yet.
+    static func deleteServerData(context: AccountContext, completion: @escaping (_ ok: Bool, _ isRenewalPending: Bool) -> Void) {
         let peerId = context.account.peerId
-        let finish: (Bool) -> Void = { ok in
+        let finish: ([String: Any]?) -> Void = { object in
+            let ok = object?["ok"] as? Bool == true
+            let isRenewalPending = object?["renewalPending"] as? Bool == true
             Queue.mainQueue().async {
                 if ok {
                     AstraStreakBot.setToken(nil, accountPeerId: peerId)
                     AstraStreakBot.removePendingUnlinks(accountPeerId: peerId)
                     AstraStreakBot.forgetRegister(accountPeerId: peerId)
                 }
-                completion(ok)
+                completion(ok, isRenewalPending)
             }
         }
         if let token = AstraStreakBot.token(accountPeerId: peerId) {
             AstraStreakBot.request(path: "/api/delete", token: token, body: [:], statusCompletion: { object, status in
                 if object?["ok"] as? Bool == true {
-                    finish(true)
+                    finish(object)
                 } else if status == 401 || status == 403 {
                     // The server no longer knows the token: prove the account with Telegram's signed data instead.
                     Queue.mainQueue().async {
                         AstraStreakBot.deleteWithSignedData(context: context, completion: finish)
                     }
                 } else {
-                    finish(false)
+                    finish(nil)
                 }
             })
         } else {
@@ -372,14 +375,14 @@ public enum AstraStreakBot {
         }
     }
 
-    private static func deleteWithSignedData(context: AccountContext, completion: @escaping (Bool) -> Void) {
+    private static func deleteWithSignedData(context: AccountContext, completion: @escaping ([String: Any]?) -> Void) {
         AstraStreakBot.signedData(context: context, completion: { data in
             guard let data = data else {
-                completion(false)
+                completion(nil)
                 return
             }
             AstraStreakBot.request(path: "/api/delete", token: "", body: ["initData": data], statusCompletion: { object, _ in
-                completion(object?["ok"] as? Bool == true)
+                completion(object)
             })
         })
     }
@@ -604,6 +607,21 @@ public enum AstraStreakBot {
         })
     }
 
+    private static func apiKey(_ accountPeerId: EnginePeer.Id) -> String {
+        return "astragram.serverApi.\(accountPeerId.toInt64())"
+    }
+
+    /// What the server could do when it last answered (`VisualGiftsResult.api`); 0 before any answer.
+    static func api(accountPeerId: EnginePeer.Id) -> Int {
+        return UserDefaults.standard.integer(forKey: AstraStreakBot.apiKey(accountPeerId))
+    }
+
+    private static func noteApi(_ api: Int, accountPeerId: EnginePeer.Id) {
+        if AstraStreakBot.api(accountPeerId: accountPeerId) != api {
+            UserDefaults.standard.set(api, forKey: AstraStreakBot.apiKey(accountPeerId))
+        }
+    }
+
     struct VisualGiftsResult {
         /// The visual gifts the people asked about put on their own profiles, by Telegram ID.
         var users: [Int64: [Int64]]
@@ -745,7 +763,7 @@ public enum AstraStreakBot {
             body["gifts"] = set.map { "\($0)" }
         }
         if let own = change.own {
-            body["own"] = [own.isAdded ? "add" : "remove": "\(own.gift)"]
+            body["own"] = [(own.isAdded ? "add" : "remove"): "\(own.gift)"]
         }
         if let send = change.send {
             body["send"] = ["to": NSNumber(value: send.to), "gift": "\(send.gift)", "text": send.text, "anonymous": send.anonymous]
@@ -1007,6 +1025,9 @@ public enum AstraStreakBot {
                 }
                 result.takenBack = int64(object["takenBack"])
                 result.api = (object["api"] as? NSNumber)?.intValue ?? 1
+                if isOwn {
+                    AstraStreakBot.noteApi(result.api, accountPeerId: accountPeerId)
+                }
                 result.ownChanged = (object["own"] as? [String: Any])?["changed"] as? Bool
                 result.gramSeen = int64(object["gramSeen"])
                 completion(result)

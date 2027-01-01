@@ -175,6 +175,7 @@ private enum AstraGramSettingsRootTarget: Equatable {
     case askChats
     case streaks
     case giftShop
+    case money
     case plugins
     case feedback
     case donate
@@ -227,6 +228,7 @@ enum AstraGramSettingsIcons {
     static let plus = symbol("sparkles", UIColor(rgb: 0xB07BFF))
     static let askChats = symbol("text.magnifyingglass", UIColor(rgb: 0x5856D6))
     static let giftShop = symbol("gift.fill", UIColor(rgb: 0xFF2D55))
+    static let money = symbol("creditcard.fill", UIColor(rgb: 0x007AFF))
     static let tools = bundled("AITools", UIColor(rgb: 0xAF52DE))
     static let plugins = bundled("Bot", UIColor(rgb: 0x00C7BE))
     static let about = bundled("Settings", UIColor(rgb: 0x8E8E93))
@@ -533,6 +535,8 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                     arguments.openTool(.streaks)
                 case .giftShop:
                     arguments.openTool(.giftShop)
+                case .money:
+                    arguments.openTool(.money)
                 case .plugins:
                     arguments.openPlugins()
                 case .feedback:
@@ -553,7 +557,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .askChats, .streaks, .giftShop, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .soundpad, .installation:
+            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .askChats, .streaks, .giftShop, .money, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .soundpad, .installation:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -623,6 +627,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case askChats
     case streaks
     case giftShop
+    case money
     case feedback
     case donate
     case shareApp
@@ -637,7 +642,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
 }
 
 /// The main page: one row per part, grouped like Telegram's Settings.
-private func astraGramSettingsRootEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsRootEntries(strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool, balance: Int64?) -> [AstraGramSettingsEntry] {
     var entries: [AstraGramSettingsEntry] = []
     let ghostLabel = settings.isGhostModeFullyEnabled ? strings.valueOn : (settings.isGhostModePartiallyEnabled ? strings.valuePartial : strings.valueOff)
     let deletedLabel = statistics.flatMap { $0.deletedCount > 0 ? "\($0.deletedCount)" : nil } ?? ""
@@ -659,8 +664,9 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     entries.append(.rootRow(id: 1020, section: .rootExtras, icon: AstraGramSettingsIcons.askChats, title: strings.askChats, label: "", target: .askChats))
     entries.append(.rootRow(id: 1021, section: .rootExtras, icon: AstraGramSettingsIcons.streaks, title: strings.pageStreaks, label: "", target: .streaks))
     entries.append(.rootRow(id: 1022, section: .rootExtras, icon: AstraGramSettingsIcons.giftShop, title: strings.pageGiftShop, label: "", target: .giftShop))
-    entries.append(.rootRow(id: 1023, section: .rootExtras, icon: AstraGramSettingsIcons.tools, title: strings.pageTools, label: "", target: .page(.tools)))
-    entries.append(.rootRow(id: 1024, section: .rootExtras, icon: AstraGramSettingsIcons.plugins, title: strings.plugins, label: pluginCount > 0 ? "\(pluginCount)" : "", target: .plugins))
+    entries.append(.rootRow(id: 1023, section: .rootExtras, icon: AstraGramSettingsIcons.money, title: strings.money, label: balance.map { AstraOwnProfile.groupedGramsText($0, groupingSeparator: "\u{00A0}", decimalSeparator: strings.isRussian ? "," : ".") + AstraOwnProfile.markSuffix(isOwn: true) } ?? "", target: .money))
+    entries.append(.rootRow(id: 1024, section: .rootExtras, icon: AstraGramSettingsIcons.tools, title: strings.pageTools, label: "", target: .page(.tools)))
+    entries.append(.rootRow(id: 1025, section: .rootExtras, icon: AstraGramSettingsIcons.plugins, title: strings.plugins, label: pluginCount > 0 ? "\(pluginCount)" : "", target: .plugins))
 
     entries.append(.rootRow(id: 1030, section: .rootAbout, icon: AstraGramSettingsIcons.feedback, title: strings.pageFeedback, label: "", target: .feedback))
     entries.append(.rootRow(id: 1032, section: .rootAbout, icon: AstraGramSettingsIcons.donate, title: strings.pageDonate, label: "", target: .donate))
@@ -673,9 +679,9 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     return entries
 }
 
-private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool, notificationsDenied: Bool = false, isCheckingUpdates: Bool = false) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool, balance: Int64? = nil, notificationsDenied: Bool = false, isCheckingUpdates: Bool = false) -> [AstraGramSettingsEntry] {
     if page == .root {
-        return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics, offersPlus: offersPlus)
+        return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics, offersPlus: offersPlus, balance: balance)
     }
     // A part's page: the rows of its sections. The Plugins and Streaks rows are on the main page.
     return astraGramAllSettingsEntries(strings: strings, settings: settings, statistics: statistics).filter { entry in
@@ -1593,6 +1599,8 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 pushControllerImpl?(astraAskController(context: context))
             case .giftShop:
                 astraOpenGiftShop(context: context)
+            case .money:
+                pushControllerImpl?(astraMoneyController(context: context))
             case .feedback:
                 astraOpenFeedback(context: context, idea: false)
             case .donate:
@@ -1705,7 +1713,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             title = strings.pageAbout
         }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let entries = astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId), notificationsDenied: status.0, isCheckingUpdates: status.1)
+        let entries = astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId), balance: AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet, notificationsDenied: status.0, isCheckingUpdates: status.1)
         var initialScrollToItem: ListViewScrollToItem?
         if let focusedRow, !didFocus, let index = entries.firstIndex(where: { $0.stableId == focusedRow }) {
             focusedIndex = index

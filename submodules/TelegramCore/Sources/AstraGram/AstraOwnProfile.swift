@@ -617,10 +617,11 @@ public enum AstraOwnProfile {
         return profile.isEmpty ? nil : profile
     }
 
-    /// Everybody `accountPeerId` asked the server about: who is not in `profiles` drew nothing.
-    public static func setOthersProfiles(_ profiles: [Int64: AstraSharedProfile], accountPeerId: PeerId) {
-        AstraOwnProfile.updateOthersProfiles(accountPeerId: accountPeerId, { _ in
-            var result: [String: AstraSharedProfile] = [:]
+    /// Everybody `accountPeerId` asked the server about: who is not in `profiles` drew nothing. `keeping`: the people the
+    /// server did not answer about.
+    public static func setOthersProfiles(_ profiles: [Int64: AstraSharedProfile], keeping: Set<Int64> = [], accountPeerId: PeerId) {
+        AstraOwnProfile.updateOthersProfiles(accountPeerId: accountPeerId, { current in
+            var result: [String: AstraSharedProfile] = current.filter { keeping.contains(Int64($0.key) ?? 0) }
             for (user, profile) in profiles {
                 result["\(user)"] = AstraOwnProfile.valid(profile)
             }
@@ -689,9 +690,9 @@ public enum AstraOwnProfile {
     }
 
     /// Everybody `accountPeerId` asked the server about (by Telegram ID): who is not in `ratings` has none.
-    public static func setOthersRatings(_ ratings: [Int64: Int32], accountPeerId: PeerId) {
-        AstraOwnProfile.updateOthers(accountPeerId: accountPeerId, { _ in
-            var result: [String: Int32] = [:]
+    public static func setOthersRatings(_ ratings: [Int64: Int32], keeping: Set<Int64> = [], accountPeerId: PeerId) {
+        AstraOwnProfile.updateOthers(accountPeerId: accountPeerId, { current in
+            var result: [String: Int32] = current.filter { keeping.contains(Int64($0.key) ?? 0) }
             for (user, rating) in ratings where AstraOwnProfile.isValid(rating: rating) {
                 result["\(user)"] = rating
             }

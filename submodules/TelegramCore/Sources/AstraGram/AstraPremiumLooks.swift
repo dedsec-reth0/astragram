@@ -158,7 +158,18 @@ public enum AstraPremiumLooks {
     /// Replaces the looks `account` knows of with `looks` (by Telegram ID) and redraws the users in `account`'s
     /// storage whose look changed. The accounts of this device are left out: their own Local Premium already shows.
     /// The other accounts' lists are kept: each account asks only about the people in its own chats.
-    public static func update(_ looks: [Int64: Look], account: Account) -> Signal<Never, NoError> {
+    /// `keeping`: the people the server did not answer about.
+    public static func update(_ looks: [Int64: Look], keeping: Set<Int64> = [], account: Account) -> Signal<Never, NoError> {
+        var looks = looks
+        if !keeping.isEmpty {
+            let accountKey = "\(account.peerId.id._internalGetInt64Value())"
+            let current = AstraPremiumLooks.state.with { state in
+                return (state.byAccount ?? [accountKey: state.looks])[accountKey] ?? [:]
+            }
+            for user in keeping {
+                looks[user] = current["\(user)"]
+            }
+        }
         return AstraPremiumLooks.apply(looks, account: account)
     }
 

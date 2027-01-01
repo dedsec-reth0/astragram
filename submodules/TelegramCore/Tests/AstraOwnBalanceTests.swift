@@ -81,6 +81,26 @@ final class AstraOwnBalanceTests: XCTestCase {
 
     // MARK: The dice
 
+    /// A stake on a dice still on its way cannot be put again, for a day at most.
+    func testStakesOnTheWay() {
+        var state = AstraDiceStake.State()
+        state.waiting = [AstraDiceStake.Waiting(id: 1, stake: 30, date: 1000), AstraDiceStake.Waiting(id: 2, stake: 50, date: 2000)]
+        XCTAssertEqual(AstraDiceStake.available(state, balance: 100, now: 2000), 20)
+        XCTAssertEqual(AstraDiceStake.available(state, balance: 60, now: 2000), 0)
+        XCTAssertEqual(AstraDiceStake.available(state, balance: 100, now: 1000 + 86400), 50)
+        XCTAssertEqual(AstraDiceStake.rolled(state, id: 2, stake: 50, value: 1).state.waiting?.map { $0.id }, [1])
+    }
+
+    /// An emoji status that has ended is not drawn.
+    func testEndedStatus() {
+        let status = PeerEmojiStatus(content: .emoji(fileId: 5), expirationDate: 100)
+        XCTAssertEqual(AstraLocalPremium.current(status, now: 50), status)
+        XCTAssertNil(AstraLocalPremium.current(status, now: 100))
+        let endless = PeerEmojiStatus(content: .emoji(fileId: 5), expirationDate: nil)
+        XCTAssertEqual(AstraLocalPremium.current(endless, now: Int32.max), endless)
+        XCTAssertNil(AstraLocalPremium.current(nil, now: 0))
+    }
+
     func testReturns() {
         func payout(_ value: Int32) -> Int64 {
             return AstraDiceStake.rolled(AstraDiceStake.State(), id: 1, stake: self.gram, value: value).payout

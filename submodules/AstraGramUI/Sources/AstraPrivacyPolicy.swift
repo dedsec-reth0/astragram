@@ -188,10 +188,10 @@ public func astraPrivacyPolicyController(context: AccountContext) -> ViewControl
                 isDeleting = true
                 deleting.set(true)
                 AstraGramSettings.update { $0.serverConnection = false }
-                AstraStreakBot.deleteServerData(context: context, completion: { ok in
+                AstraStreakBot.deleteServerData(context: context, completion: { ok, isRenewalPending in
                     isDeleting = false
                     deleting.set(false)
-                    showDone(ok ? t("Готово: данные этого аккаунта удалены с сервера AstraGram. Огоньки, которые с вами ведут другие, остаются у них.", "Done: this account's data is deleted from the AstraGram server. Streaks other people keep with you stay with them.") : t("Не получилось связаться с сервером. Проверьте интернет и попробуйте ещё раз.", "Couldn't reach the server. Check the connection and try again."))
+                    showDone(ok ? t("Готово: данные этого аккаунта удалены с сервера AstraGram. Огоньки, которые с вами ведут другие, остаются у них.", "Done: this account's data is deleted from the AstraGram server. Streaks other people keep with you stay with them.") + (isRenewalPending ? t("\n\nПродление Plus пока не отключилось. Проверьте в Telegram: Настройки → «Мои звёзды».", "\n\nThe renewal of Plus is not off yet. Check Telegram Settings → My Stars.") : "") : t("Не получилось связаться с сервером. Проверьте интернет и попробуйте ещё раз.", "Couldn't reach the server. Check the connection and try again."))
                 })
             })
         ]))

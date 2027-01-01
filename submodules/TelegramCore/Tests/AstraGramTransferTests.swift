@@ -134,6 +134,68 @@ final class AstraGramTransferTests: XCTestCase {
         XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 100)
     }
 
+    private func clear(_ account: EnginePeer.Id) {
+        AstraOwnProfile.update(accountPeerId: account, { $0 = AstraOwnProfileValues() })
+        UserDefaults.standard.removeObject(forKey: "astragram.gramTransfers.\(account.toInt64())")
+    }
+
+    /// A new installation starts after what the account's other device counted; one from before the mark counts as it did.
+    func testNewInstallationStartsFromTheServer() {
+        let transfers = [AstraIncomingGram(id: 9, from: 5, amount: 20, date: 2), AstraIncomingGram(id: 7, from: 5, amount: 10, date: 1)]
+        let new = self.peer(987654411)
+        self.clear(new)
+        AstraGramTransfer.prepareCounting(isExisting: false, accountPeerId: new)
+        XCTAssertTrue(AstraGramTransfer.isNew(accountPeerId: new))
+        XCTAssertNil(AstraGramTransfer.countedId(accountPeerId: new))
+        XCTAssertTrue(AstraGramTransfer.takeIncoming(transfers, seen: 7, accountPeerId: new))
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: new).wallet, 20)
+        XCTAssertEqual(AstraGramTransfer.countedId(accountPeerId: new), 9)
+        XCTAssertFalse(AstraGramTransfer.isNew(accountPeerId: new))
+        self.clear(new)
+
+        let existing = self.peer(987654412)
+        self.clear(existing)
+        AstraGramTransfer.prepareCounting(isExisting: true, accountPeerId: existing)
+        XCTAssertTrue(AstraGramTransfer.takeIncoming(transfers, seen: 9, accountPeerId: existing))
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: existing).wallet, 30)
+        self.clear(existing)
+    }
+
+    /// The balance from another device has its transfers in it: they are only listed.
+    func testRestoredBalanceIsNotCountedAgain() {
+        let transfers = [AstraIncomingGram(id: 9, from: 5, amount: 20, date: 2), AstraIncomingGram(id: 7, from: 5, amount: 10, date: 1)]
+        for (id, seen, wallet) in [(Int64(987654413), nil, Int64(100)), (987654414, 7, 120)] as [(Int64, Int64?, Int64)] {
+            let account = self.peer(id)
+            self.clear(account)
+            AstraGramTransfer.prepareCounting(isExisting: false, accountPeerId: account)
+            AstraOwnProfile.update(accountPeerId: account, { $0.wallet = 100 })
+            XCTAssertEqual(AstraGramTransfer.takeIncoming(transfers, seen: seen, isWalletRestored: true, accountPeerId: account), wallet != 100)
+            XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, wallet)
+            XCTAssertEqual(AstraGramTransfer.operations(accountPeerId: account).map { $0.amount }, [20, 10])
+            self.clear(account)
+        }
+    }
+
+    /// A transfer without an answer stays off the balance, and is finished or given back once.
+    func testPendingTransfer() throws {
+        let account = self.peer(987654415)
+        self.clear(account)
+        XCTAssertNil(AstraGramTransfer.begin(10, to: 5, comment: nil, date: 1, accountPeerId: account))
+        AstraOwnProfile.update(accountPeerId: account, { $0.wallet = 100 })
+        let first = try XCTUnwrap(AstraGramTransfer.begin(10, to: 5, comment: "Hi", date: 1, accountPeerId: account))
+        let second = try XCTUnwrap(AstraGramTransfer.begin(20, to: 6, comment: nil, date: 2, accountPeerId: account))
+        XCTAssertNotEqual(first.key, second.key)
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 70)
+        XCTAssertEqual(AstraGramTransfer.pending(accountPeerId: account), [first, second])
+        XCTAssertTrue(AstraGramTransfer.finish(first.key, accountPeerId: account))
+        XCTAssertFalse(AstraGramTransfer.finish(first.key, accountPeerId: account))
+        XCTAssertTrue(AstraGramTransfer.cancel(second.key, accountPeerId: account))
+        XCTAssertFalse(AstraGramTransfer.cancel(second.key, accountPeerId: account))
+        XCTAssertEqual(AstraOwnProfile.values(accountPeerId: account).wallet, 90)
+        XCTAssertEqual(AstraGramTransfer.operations(accountPeerId: account).map { $0.comment }, ["Hi"])
+        self.clear(account)
+    }
+
     func testServiceTextNamesAstraGram() {
         for isRussian in [true, false] {
             for isIncoming in [true, false] {

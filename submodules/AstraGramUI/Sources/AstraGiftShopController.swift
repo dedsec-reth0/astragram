@@ -594,15 +594,12 @@ public func astraVisualGiftAction(context: AccountContext, peerId: EnginePeer.Id
         let fromPeer = item.fromPeer
         if let received = entry.received, entry.meta.unique == nil, let amount = item.convertStars, amount > 0 {
             action.convert = { completion in
-                AstraVisualGifts.hideReceived(context: context, id: received.id, completion: { removed in
+                AstraVisualGifts.convertReceived(context: context, id: received.id, amount: amount, title: astraGiftName(item.gift), completion: { removed in
                     guard removed else {
                         astraChangeFailed(context: context, .failed, isRussian: isRussian)
                         completion(false)
                         return
                     }
-                    AstraChatTheme.removeGift(ref: entry.ref, accountPeerId: accountPeerId)
-                    AstraVisualStars.giveBack(amount, accountPeerId: accountPeerId)
-                    astraNoteStars(.returned, amount, gift: astraGiftName(item.gift), isExchange: true, accountPeerId: accountPeerId)
                     AstraHaptics.success()
                     completion(true)
                 })
