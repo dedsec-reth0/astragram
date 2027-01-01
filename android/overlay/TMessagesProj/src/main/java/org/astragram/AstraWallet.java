@@ -113,7 +113,7 @@ public class AstraWallet extends GramWallet {
 
     @Override
     public Runnable listen() {
-        AstraOwn.endLostGram(currentAccount);
+        AstraOwn.settleGram(currentAccount);
         if (AstraBot.isLinked(currentAccount)) {
             AstraGifts.request(currentAccount, new JSONObject(), new long[0], (object, status) -> {});
         }

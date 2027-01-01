@@ -237,7 +237,10 @@ public class AstraUI {
         EditTextBoldCursor field = field(context, placeholder, value, inputType, maxLength);
         boolean multiline = (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         layout.addView(field, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 0, 24, 10));
-        AlertDialog dialog = new AlertDialog.Builder(context).setTitle(title).setView(layout)
+        // On its side the phone has little room over the keyboard: a long hint scrolls away.
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(layout);
+        AlertDialog dialog = new AlertDialog.Builder(context).setTitle(title).setView(scroll)
             .setPositiveButton(LocaleController.getString(R.string.OK), (d, which) -> callback.run(field.getText().toString().trim()))
             .setNegativeButton(LocaleController.getString(R.string.Cancel), null).create();
         dialog.setOnShowListener(d -> {
@@ -276,6 +279,53 @@ public class AstraUI {
     public static void showText(BaseFragment from, CharSequence title, CharSequence text) {
         if (from != null) {
             from.presentFragment(new AstraTextActivity(title, text));
+        }
+    }
+
+    /** At most `length` characters, none of them half of an emoji. */
+    static String cut(String text, int length) {
+        return text.length() <= length ? text : text.substring(0, Character.isHighSurrogate(text.charAt(length - 1)) ? length - 1 : length);
+    }
+
+    /** Telegram's own spinner over the screen while an answer is awaited; null without a screen. */
+    static AlertDialog spinner(BaseFragment fragment) {
+        if (fragment == null || fragment.getParentActivity() == null) {
+            return null;
+        }
+        AlertDialog dialog = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+        dialog.showDelayed(300);
+        return dialog;
+    }
+
+    static void hide(AlertDialog dialog) {
+        try {
+            if (dialog != null) {
+                dialog.dismiss();
+            }
+        } catch (Exception e) {
+            org.telegram.messenger.FileLog.e(e);
+        }
+    }
+
+    /** A spinner in the middle of a page that is still empty; a quick answer comes before it. */
+    static class Waiting {
+        private final View view;
+        private final Runnable show;
+
+        Waiting(FrameLayout page) {
+            view = new org.telegram.ui.Components.RadialProgressView(page.getContext());
+            view.setVisibility(View.GONE);
+            show = () -> view.setVisibility(View.VISIBLE);
+            page.addView(view, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        }
+
+        void set(boolean waits) {
+            AndroidUtilities.cancelRunOnUIThread(show);
+            if (waits) {
+                AndroidUtilities.runOnUIThread(show, 300);
+            } else {
+                view.setVisibility(View.GONE);
+            }
         }
     }
 

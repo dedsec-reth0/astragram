@@ -26,6 +26,7 @@ class AstraAskReader {
     private final Runnable changed;
     private final ArrayList<MessageObject> left = new ArrayList<>();
     private int run;
+    private boolean missed;
     boolean running;
     int done, total = -1;
     int readBefore;
@@ -84,6 +85,7 @@ class AstraAskReader {
     private void start() {
         int current = ++run;
         running = true;
+        missed = false;
         done = 0;
         total = 0;
         changed.run();
@@ -119,9 +121,19 @@ class AstraAskReader {
         }
         if (index >= chats.size() * 2) {
             java.util.Collections.sort(left, (a, b) -> Integer.compare(b.messageOwner.date, a.messageOwner.date));
+            if (missed && left.isEmpty()) {
+                total = -1; // not "nothing to read": nothing was found out
+                running = false;
+                changed.run();
+                AstraUI.toast(AstraStrings.t("Не удалось найти сообщения. Проверьте подключение к интернету.", "Could not look for messages. Check your connection."));
+                return;
+            }
             total = left.size();
             running = total > 0;
             changed.run();
+            if (missed) {
+                AstraUI.toast(AstraStrings.t("Не все сообщения удалось найти: связь прерывалась.", "Not all messages were found: the connection was interrupted."));
+            }
             next(current);
             return;
         }
@@ -149,6 +161,8 @@ class AstraAskReader {
                         left.add(message);
                     }
                 }
+            } else {
+                missed |= error == null || error.code <= 0 || error.code == 420 || error.code >= 500;
             }
             if (count >= request.limit && had + count < limit) {
                 find(current, chats, index, last, limit, had + count, read);

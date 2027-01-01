@@ -90,7 +90,7 @@ public class AstraGifts {
     private static boolean started;
     private static boolean notifying;
 
-    private static SharedPreferences prefs() {
+    static SharedPreferences prefs() {
         return ApplicationLoader.applicationContext.getSharedPreferences("astragram_gifts", Context.MODE_PRIVATE);
     }
 
@@ -98,7 +98,12 @@ public class AstraGifts {
         return UserConfig.getInstance(account).getClientUserId();
     }
 
-    /** mine, dates, mineMeta, mineReceived, users, usersDate, usersMeta, received, unsent, merge, collections. */
+    /** What the account's server understands: 2 from January 2027 on, 1 before that and until it has answered. */
+    static int api(int account) {
+        return AstraBot.prefs().getInt("api" + self(account), 1);
+    }
+
+    /** queue: own gifts put on or taken off that the server has not confirmed; lost: what may bring Stars back, see {@link #settle}. mine, dates, mineMeta, mineReceived, users, usersDate, usersMeta, received, unsent, merge, collections. */
     static synchronized JSONObject state(int account) {
         long user = self(account);
         JSONObject state = states.get(user);
@@ -107,6 +112,9 @@ public class AstraGifts {
                 state = new JSONObject(prefs().getString("" + user, "{}"));
             } catch (Exception e) {
                 state = new JSONObject();
+            }
+            if (state.optBoolean("unsent")) {
+                put(state, "merge", true); // since then another device may have changed the server's list
             }
             states.put(user, state);
         }
@@ -607,6 +615,46 @@ public class AstraGifts {
         return rest;
     }
 
+    /** For the transfer file: the refs in the order they are shown in, by the collection's ID. */
+    static JSONObject collectionsToTransfer(int account) {
+        JSONObject result = new JSONObject(), all = map(account, "collections");
+        for (Iterator<String> i = all.keys(); i.hasNext(); ) {
+            String id = i.next();
+            ArrayList<String> refs = new ArrayList<>();
+            for (Entry entry : collection(account, self(account), Integer.parseInt(id))) {
+                refs.add(entry.ref());
+            }
+            JSONObject places = map(account, "places").optJSONObject(id);
+            if (places != null) {
+                Collections.sort(refs, (a, b) -> Integer.compare(places.optInt(a, -1), places.optInt(b, -1)));
+            }
+            if (!refs.isEmpty()) {
+                put(result, id, new JSONArray(refs));
+            }
+        }
+        return result;
+    }
+
+    static void replaceCollections(int account, JSONObject from) {
+        JSONObject all = new JSONObject(), places = map(account, "places");
+        for (Iterator<String> i = from.keys(); i.hasNext() && all.length() < 200; ) {
+            String id = i.next();
+            JSONArray refs = from.optJSONArray(id);
+            LinkedHashSet<String> valid = new LinkedHashSet<>();
+            for (int j = 0; refs != null && j < refs.length() && valid.size() < 2000; j++) {
+                if (refs.optString(j).matches("[or][1-9][0-9]{0,18}")) {
+                    valid.add(refs.optString(j));
+                }
+            }
+            if (id.matches("[1-9][0-9]{0,8}") && !valid.isEmpty()) {
+                put(all, id, new JSONArray(valid));
+                places.remove(id);
+            }
+        }
+        put(state(account), "collections", all);
+        save(account);
+    }
+
     // Who gave an upgraded gift: kept on it when the owner asked for that, as on the iPhone, on this device only.
 
     static boolean keepsOriginal(int account, String ref) {
@@ -656,6 +704,7 @@ public class AstraGifts {
                 for (long id : mine(account)) {
                     unsent |= all.size() < MAX && all.add("" + id);
                 }
+                applyQueue(account, all);
                 put(state(account), "mine", new JSONArray(all));
                 put(state(account), "unsent", unsent);
                 state(account).remove("merge");
@@ -665,10 +714,14 @@ public class AstraGifts {
             return;
         }
         int number = ++requests[account], looks = AstraPlus.revision;
-        boolean sendsMine = state.optBoolean("unsent");
+        boolean sendsMine = state.optBoolean("unsent") && !body.has("own") && !body.has("gifts");
         String list = String.valueOf(state.optJSONArray("mine"));
         if (sendsMine) {
             put(body, "gifts", state.optJSONArray("mine") == null ? new JSONArray() : state.optJSONArray("mine"));
+            JSONArray queue = state.optJSONArray("queue");
+            for (int i = 0; queue != null && i < queue.length(); i++) {
+                put(queue.optJSONObject(i), "again", true); // it goes with the list too
+            }
         }
         if (asked.length > 0) {
             JSONArray check = new JSONArray();
@@ -684,7 +737,11 @@ public class AstraGifts {
         AstraBot.request(account, "/api/gifts", body, (object, status) -> {
             if (object != null && self(account) == user) {
                 boolean isNew = false;
-                if (list.equals(String.valueOf(state(account).optJSONArray("mine")))) {
+                if (api(account) != Math.max(1, object.optInt("api"))) {
+                    AstraBot.prefs().edit().putInt("api" + user, Math.max(1, object.optInt("api"))).apply();
+                }
+                // The changes made since are put over the server's list; a list that is unsent as a whole stays.
+                if (!state(account).optBoolean("unsent") || list.equals(String.valueOf(state(account).optJSONArray("mine")))) {
                     if (sendsMine) {
                         put(state(account), "unsent", false);
                         isNew = true;
@@ -704,11 +761,12 @@ public class AstraGifts {
                     AstraOwn.restore(account, object);
                     AndroidUtilities.runOnUIThread(() -> sendProfile(account));
                 }
-                AstraOwn.takeIncoming(account, object.optJSONArray("gramIn"));
+                AstraOwn.takeIncoming(account, object.optJSONArray("gramIn"), object.optLong("gramSeen"));
                 if (isNew && AstraGiftMessages.isWaiting(account)) {
                     AstraGiftMessages.confirmedChanged(account);
                 }
             } else if (object == null && sendsMine) {
+                put(state(account), "merge", true);
                 retryMine(account, user, body);
             }
             callback.run(object, status);
@@ -750,11 +808,12 @@ public class AstraGifts {
             if (answer.optJSONArray(key) != null) {
                 JSONArray list = answer.optJSONArray(key);
                 if (key.equals("mine")) {
-                    JSONArray strings = new JSONArray();
+                    LinkedHashSet<String> strings = new LinkedHashSet<>();
                     for (int i = 0; i < list.length(); i++) {
-                        strings.put(list.optString(i));
+                        strings.add(list.optString(i));
                     }
-                    list = strings;
+                    applyQueue(account, strings);
+                    list = new JSONArray(strings);
                 }
                 isNew |= !isSame(state.opt(key), list);
                 put(state, key, list);
@@ -842,20 +901,31 @@ public class AstraGifts {
             return;
         }
         refreshed.put(account, time);
+        flush(account, null);
         long[] people = people(account, 1200);
         if (people.length == 0) {
             alone.add(account);
         } else {
             alone.remove(account);
         }
+        boolean[] tooMany = new boolean[1];
+        long[][] first = new long[1][];
         for (int from = 0; from == 0 || from < people.length; from += 300) {
             long[] part = java.util.Arrays.copyOfRange(people, from, Math.min(people.length, from + 300));
+            if (from == 0) {
+                first[0] = part;
+            }
             AndroidUtilities.runOnUIThread(() -> request(account, new JSONObject(), part, (object, status) -> {
                 if (object != null) {
                     failures.remove(account);
+                    if (part == first[0]) {
+                        AstraOwn.settleGram(account);
+                        settle(account);
+                    }
                 } else if (status != 429) {
                     again(account, time);
-                } else if (!AstraOwn.isRestored(account)) {
+                } else if (!tooMany[0]) {
+                    tooMany[0] = true;
                     // Too many people were asked about this hour, on all devices: the own values come without them.
                     sendProfile(account);
                 }
@@ -892,6 +962,7 @@ public class AstraGifts {
                 refreshAll();
             }
             AstraBadges.syncIfOld(false);
+            AstraLooks.dropEnded();
             AndroidUtilities.runOnUIThread(this, 60000);
         }
     };
@@ -899,6 +970,7 @@ public class AstraGifts {
     static void start() {
         if (!started) {
             started = true;
+            AstraOwn.startCounting();
             changed();
             AndroidUtilities.runOnUIThread(tick, 6000);
         }
@@ -1030,7 +1102,129 @@ public class AstraGifts {
             done.run(Result.FAILED, null);
             return;
         }
-        request(account, body, asked, (object, status) -> done.run(object != null ? Result.DONE : status == 429 ? Result.LIMIT : status == 409 || status == 400 ? Result.REFUSED : Result.FAILED, object));
+        // The change may be of a gift the server does not have yet.
+        flush(account, () -> request(account, body, asked, (object, status) -> done.run(object != null ? Result.DONE : status == 429 ? Result.LIMIT : status == 409 || status == 400 ? Result.REFUSED : Result.FAILED, object)));
+    }
+
+    // The own list: the server gets each change and not the list, which another device may have changed meanwhile.
+
+    private static final boolean[] flushing = new boolean[UserConfig.MAX_ACCOUNT_COUNT], flushLater = new boolean[UserConfig.MAX_ACCOUNT_COUNT];
+    private static final HashMap<Integer, ArrayList<Runnable>> afterFlush = new HashMap<>();
+
+    private static void applyQueue(int account, LinkedHashSet<String> list) {
+        JSONArray queue = state(account).optJSONArray("queue");
+        for (int i = 0; queue != null && i < queue.length(); i++) {
+            JSONObject each = queue.optJSONObject(i);
+            if (each.has("add")) {
+                list.add(each.optString("add"));
+            } else {
+                list.remove(each.optString("remove"));
+            }
+        }
+    }
+
+    private static void endFlush(int account) {
+        ArrayList<Runnable> waiting = afterFlush.remove(account);
+        for (int i = 0; waiting != null && i < waiting.size(); i++) {
+            waiting.get(i).run();
+        }
+    }
+
+    private static void flushed(int account) {
+        JSONArray queue = state(account).optJSONArray("queue");
+        if (queue != null) {
+            queue.remove(0);
+        }
+        save(account);
+        flush(account, null);
+    }
+
+    private static void flushAgain(int account, JSONObject change) {
+        put(change, "again", true);
+        save(account);
+        endFlush(account);
+        if (!flushLater[account]) {
+            flushLater[account] = true;
+            AndroidUtilities.runOnUIThread(() -> {
+                flushLater[account] = false;
+                flush(account, null);
+            }, 30000);
+        }
+    }
+
+    /** Sends what was put on and taken off, one by one, then runs {@code then}, also when there was no answer. */
+    private static void flush(int account, Runnable then) {
+        if (then != null) {
+            if (!afterFlush.containsKey(account)) {
+                afterFlush.put(account, new ArrayList<>());
+            }
+            afterFlush.get(account).add(then);
+        }
+        if (flushing[account]) {
+            return;
+        }
+        JSONArray queue = state(account).optJSONArray("queue");
+        if (queue == null || queue.length() == 0 || !AstraBot.isLinked(account)) {
+            endFlush(account);
+            return;
+        }
+        flushing[account] = true;
+        long user = self(account);
+        JSONObject change = queue.optJSONObject(0);
+        boolean adds = change.has("add");
+        String gift = change.optString(adds ? "add" : "remove");
+        request(account, AstraBot.json("own", AstraBot.json(adds ? "add" : "remove", gift)), new long[0], (object, status) -> {
+            if (self(account) != user) {
+                flushing[account] = false;
+                endFlush(account);
+                return;
+            }
+            JSONObject own = object == null ? null : object.optJSONObject("own");
+            if (object != null && own == null) {
+                // An older server changed nothing and told its list, which is here now with the changes over it.
+                request(account, AstraBot.json("gifts", state(account).optJSONArray("mine")), new long[0], (old, oldStatus) -> {
+                    flushing[account] = false;
+                    if (self(account) != user) {
+                        endFlush(account);
+                    } else if (old != null) {
+                        flushed(account);
+                    } else {
+                        flushAgain(account, change);
+                    }
+                });
+                return;
+            }
+            flushing[account] = false;
+            if (own != null) {
+                boolean had = adds && !own.optBoolean("changed", true) && !change.optBoolean("again");
+                flushed(account);
+                if (had) { // another device put it on before: this one is one more of the kind
+                    buyMore(account, Long.parseLong(gift), (result, answer) -> {
+                        if (result != Result.DONE) {
+                            refund(account, Long.parseLong(gift));
+                        }
+                    });
+                }
+            } else if (status == 429 || status == 400) {
+                if (adds) {
+                    ArrayList<Long> mine = mine(account);
+                    mine.remove(Long.valueOf(Long.parseLong(gift)));
+                    storeMine(account, mine);
+                    refund(account, Long.parseLong(gift));
+                }
+                flushed(account);
+            } else {
+                flushAgain(account, change);
+            }
+        });
+    }
+
+    private static void refund(int account, long id) {
+        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, id);
+        if (gift != null) {
+            AstraOwn.giveStarsBack(account, gift.stars);
+            AstraOwn.noteStars(account, "returned", gift.stars, 0, gift.title);
+        }
     }
 
     /** One of each kind is in the account's own list, which works without the server; more of a kind are kept there. */
@@ -1042,10 +1236,14 @@ public class AstraGifts {
                 return;
             }
             mine.add(gift);
-            setMine(account, mine);
+            setMine(account, mine, AstraBot.json("add", "" + gift));
             done.run(Result.DONE, null);
             return;
         }
+        buyMore(account, gift, done);
+    }
+
+    private static void buyMore(int account, long gift, Done done) {
         change(account, AstraBot.json("send", AstraBot.json("to", self(account), "gift", "" + gift)), new long[0], (result, answer) -> {
             if (result != Result.FAILED) {
                 done.run(result, answer);
@@ -1057,7 +1255,20 @@ public class AstraGifts {
         });
     }
 
-    private static void setMine(int account, ArrayList<Long> ids) {
+    private static void setMine(int account, ArrayList<Long> ids, JSONObject change) {
+        storeMine(account, ids);
+        if (AstraBot.isLinked(account)) {
+            JSONArray queue = state(account).optJSONArray("queue");
+            put(state(account), "queue", (queue == null ? new JSONArray() : queue).put(change));
+            save(account);
+            flush(account, null);
+        } else {
+            put(state(account), "unsent", true);
+            save(account);
+        }
+    }
+
+    private static void storeMine(int account, ArrayList<Long> ids) {
         JSONArray list = new JSONArray();
         JSONObject dates = map(account, "dates");
         for (long id : ids) {
@@ -1073,11 +1284,37 @@ public class AstraGifts {
         }
         put(state(account), "mine", list);
         put(state(account), "dates", dates);
-        put(state(account), "unsent", true);
-        save(account);
-        if (AstraBot.isLinked(account)) {
-            request(account, new JSONObject(), new long[0], (object, status) -> {});
+    }
+
+    /** These gifts are gone: one of the same kind got later must not have their price, collection and giver. */
+    private static void forget(int account, java.util.List<String> refs) {
+        JSONObject prices = AstraOwn.values(account).optJSONObject("giftPrices"), left = AstraPlusArt.copy(prices);
+        JSONObject collections = map(account, "collections"), places = map(account, "places");
+        for (String ref : refs) {
+            left.remove(ref);
+            setKeepsOriginal(account, ref, false);
+            AstraCard.forget(account, ref);
+            for (Iterator<String> i = places.keys(); i.hasNext(); ) {
+                JSONObject place = places.optJSONObject(i.next());
+                if (place != null) {
+                    place.remove(ref);
+                }
+            }
         }
+        for (Iterator<String> i = collections.keys(); i.hasNext(); ) {
+            String id = i.next();
+            JSONArray kept = new JSONArray(), all = collections.optJSONArray(id);
+            for (int j = 0; all != null && j < all.length(); j++) {
+                if (!refs.contains(all.optString(j))) {
+                    kept.put(all.optString(j));
+                }
+            }
+            put(collections, id, kept);
+        }
+        if (prices != null && left.length() < prices.length()) {
+            AstraOwn.set(account, "giftPrices", left.length() == 0 ? null : left);
+        }
+        save(account);
     }
 
     static void remove(int account, Entry entry, Done done) {
@@ -1087,18 +1324,35 @@ public class AstraGifts {
             JSONObject metas = map(account, "mineMeta");
             metas.remove("" + entry.gift);
             put(state(account), "mineMeta", metas);
-            setMine(account, mine);
+            forget(account, Collections.singletonList(entry.ref()));
+            setMine(account, mine, AstraBot.json("remove", "" + entry.gift));
             done.run(Result.DONE, null);
         } else {
             change(account, AstraBot.json("hide", new JSONArray(Collections.singletonList(entry.id))), new long[0], done);
         }
     }
 
-    static void give(int account, long to, long gift, String text, boolean anonymous, Done done) {
-        HashSet<Long> before = new HashSet<>();
-        for (Entry entry : entries(account, to)) {
-            before.add(entry.id);
+    private static HashSet<Long> ids(int account, long user) {
+        HashSet<Long> result = new HashSet<>();
+        for (Entry entry : entries(account, user)) {
+            result.add(entry.id);
         }
+        return result;
+    }
+
+    /** The answer may be lost and the gift be there: only a new gift of this account's counts. */
+    private static void checkGiven(int account, long to, long gift, HashSet<Long> before, Done done) {
+        request(account, new JSONObject(), new long[]{to}, (object, status) -> {
+            boolean given = false;
+            for (Entry entry : object == null ? new ArrayList<Entry>() : entries(account, to)) {
+                given |= entry.gift == gift && entry.canTakeBack && !before.contains(entry.id);
+            }
+            done.run(given ? Result.DONE : Result.FAILED, object);
+        });
+    }
+
+    static void give(int account, long to, long gift, String text, boolean anonymous, Done done) {
+        HashSet<Long> before = ids(account, to);
         JSONObject send = AstraBot.json("to", to, "gift", "" + gift, "text", text, "anonymous", anonymous);
         change(account, AstraBot.json("send", send), new long[]{to}, (result, answer) -> {
             if (result == Result.DONE) {
@@ -1110,16 +1364,11 @@ public class AstraGifts {
             } else if (result != Result.FAILED) {
                 done.run(result, answer);
             } else {
-                // The answer may be lost and the gift be there: only a new gift of this account's counts.
-                request(account, new JSONObject(), new long[]{to}, (object, status) -> {
-                    boolean given = false;
-                    for (Entry entry : object == null ? new ArrayList<Entry>() : entries(account, to)) {
-                        given |= entry.gift == gift && entry.canTakeBack && !before.contains(entry.id);
-                    }
-                    if (given && !anonymous) {
+                checkGiven(account, to, gift, before, (checked, object) -> {
+                    if (checked == Result.DONE && !anonymous) {
                         AstraGiftMessages.sendGift(account, to, gift, text);
                     }
-                    done.run(given ? Result.DONE : Result.FAILED, object);
+                    done.run(checked, object);
                 });
             }
         });
@@ -1136,11 +1385,83 @@ public class AstraGifts {
         long worth = worth(account, entry);
         TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
         remove(account, entry, (result, answer) -> {
+            String key = "c" + entry.id;
             if (result == Result.DONE) {
+                lose(account, key, null);
                 AstraOwn.giveStarsBack(account, worth);
                 AstraOwn.noteStars(account, "converted", worth, entry.anonymous ? 0 : entry.from, gift == null ? "" : gift.title);
+            } else if (result == Result.FAILED && AstraBot.isLinked(account)) {
+                lose(account, key, AstraBot.json("user", self(account), "stars", worth, "from", entry.anonymous ? 0 : entry.from, "title", gift == null ? "" : gift.title, "date", AstraOwn.now()));
+                check(account, key, done);
+                return;
             }
             done.run(result, answer);
+        });
+    }
+
+    // An answer that was lost: the gift may be gone although nobody said so, and its Stars are still to come.
+
+    private static final HashSet<String> checked = new HashSet<>();
+
+    private static void lose(int account, String key, JSONObject value) {
+        JSONObject lost = map(account, "lost");
+        lost.remove(key);
+        if (value != null) {
+            put(lost, key, value);
+        }
+        put(state(account), "lost", lost);
+        save(account);
+    }
+
+    /** At each refresh: whether the gifts whose answer was lost are gone. */
+    private static void settle(int account) {
+        ArrayList<String> keys = new ArrayList<>();
+        for (Iterator<String> i = map(account, "lost").keys(); i.hasNext(); ) {
+            keys.add(i.next());
+        }
+        for (String key : keys) {
+            check(account, key, (result, answer) -> {});
+        }
+    }
+
+    /** DONE: the Stars are back. FAILED: the gift is still there, or nothing is known yet. */
+    private static void check(int account, String key, Done done) {
+        long self = self(account);
+        JSONObject lost = map(account, "lost").optJSONObject(key);
+        if (lost == null || !checked.add(self + key)) {
+            done.run(Result.FAILED, null);
+            return;
+        }
+        long user = lost.optLong("user"), id = Long.parseLong(key.substring(1));
+        Done finish = (result, answer) -> {
+            checked.remove(self + key);
+            if (self(account) == self && result == Result.DONE && map(account, "lost").has(key)) {
+                lose(account, key, null);
+                AstraOwn.giveStarsBack(account, lost.optLong("stars"));
+                AstraOwn.noteStars(account, key.startsWith("c") ? "converted" : "returned", lost.optLong("stars"), lost.optLong("from"), lost.optString("title"));
+            }
+            done.run(result, answer);
+        };
+        request(account, new JSONObject(), user == self ? new long[0] : new long[]{user}, (object, status) -> {
+            if (object == null || self(account) != self) {
+                finish.run(Result.FAILED, null);
+            } else if (ids(account, user).contains(id)) {
+                if (Math.abs(AstraOwn.now() - lost.optInt("date")) > 86400) {
+                    lose(account, key, null); // the request never got there
+                }
+                finish.run(Result.FAILED, object);
+            } else if (key.startsWith("c")) {
+                finish.run(Result.DONE, object);
+            } else if (api(account) < 2) {
+                finish.run(Result.FAILED, object); // an older server does not say who took it off
+            } else {
+                request(account, AstraBot.json("takeBack", id, "takeBackAgain", true), new long[0], (taken, takenStatus) -> {
+                    if (taken == null && (takenStatus == 400 || takenStatus == 409) && self(account) == self) {
+                        lose(account, key, null);
+                    }
+                    finish.run(taken != null ? Result.DONE : takenStatus == 400 || takenStatus == 409 ? Result.REFUSED : Result.FAILED, taken);
+                });
+            }
         });
     }
 
@@ -1169,30 +1490,78 @@ public class AstraGifts {
         }
     }
 
+    /** Takes the gift back with its Stars. */
     static void takeBack(int account, long from, Entry entry, Done done) {
+        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
+        long price = gift == null ? 0 : gift.stars;
+        String title = gift == null ? "" : gift.title;
         if (AstraStudio.isStudio(account) || !AstraBot.isLinked(account)) {
-            change(account, AstraBot.json("takeBack", entry.id), new long[]{from}, done);
+            change(account, AstraBot.json("takeBack", entry.id), new long[]{from}, (result, answer) -> {
+                if (result == Result.DONE) {
+                    AstraOwn.giveStarsBack(account, price);
+                    AstraOwn.noteStars(account, "returned", price, from, title);
+                }
+                done.run(result, answer);
+            });
             return;
         }
-        request(account, AstraBot.json("takeBack", entry.id), new long[]{from}, (object, status) -> {
+        String key = "t" + entry.id;
+        JSONObject body = AstraBot.json("takeBack", entry.id);
+        if (map(account, "lost").has(key)) {
+            put(body, "takeBackAgain", true); // the first answer was lost: taken then or now, the Stars come once
+        }
+        request(account, body, new long[]{from}, (object, status) -> {
             if (object == null && status == 400) { // there is no such gift any more
                 removeReceived(account, from, entry.id);
+            }
+            if (object == null && status != 429 && status != 409 && status != 400) {
+                lose(account, key, AstraBot.json("user", from, "stars", price, "from", from, "title", title, "date", AstraOwn.now()));
+                check(account, key, done);
+                return;
+            }
+            if (status != 429 && map(account, "lost").has(key)) {
+                lose(account, key, null);
+            }
+            if (object != null) {
+                AstraOwn.giveStarsBack(account, price);
+                AstraOwn.noteStars(account, "returned", price, from, title);
             }
             done.run(object != null ? Result.DONE : status == 429 ? Result.LIMIT : status == 409 || status == 400 ? Result.REFUSED : Result.FAILED, object);
         });
     }
 
     static void transfer(int account, Entry entry, long to, String text, boolean anonymous, Done done) {
+        HashSet<Long> before = ids(account, to);
         change(account, AstraBot.json("transfer", AstraBot.json("ref", entry.ref(), "to", to, "text", text, "anonymous", anonymous)), new long[]{to}, (result, answer) -> {
-            if (result == Result.DONE && !anonymous) {
-                AstraGiftMessages.sendGift(account, to, entry.gift, text);
+            Done finish = (checked, object) -> {
+                if (checked == Result.DONE) {
+                    forget(account, Collections.singletonList(entry.ref()));
+                    if (!anonymous) {
+                        AstraGiftMessages.sendGift(account, to, entry.gift, text);
+                    }
+                }
+                done.run(checked, object);
+            };
+            if (result == Result.FAILED && AstraBot.isLinked(account)) {
+                checkGiven(account, to, entry.gift, before, finish);
+            } else {
+                finish.run(result, answer);
             }
-            done.run(result, answer);
         });
     }
 
     static void setNumber(int account, Entry entry, long number, Done done) {
-        change(account, AstraBot.json("number", AstraBot.json("ref", entry.ref(), "n", number)), new long[0], done);
+        change(account, AstraBot.json("number", AstraBot.json("ref", entry.ref(), "n", number)), new long[0], (result, answer) -> {
+            if (result != Result.FAILED || !AstraBot.isLinked(account)) {
+                done.run(result, answer);
+                return;
+            }
+            // The answer may be lost and the number be set.
+            request(account, new JSONObject(), new long[0], (object, status) -> {
+                Entry now = object == null ? null : find(account, self(account), entry.ref());
+                done.run(now != null && now.look != null && now.look.optLong("n") == number ? Result.DONE : Result.FAILED, object);
+            });
+        });
     }
 
     /** How often a variant comes, in thousandths or as a share for the named rarities. */
@@ -1283,7 +1652,17 @@ public class AstraGifts {
             }
             JSONObject craft = AstraBot.json("v", 2, "refs", refs, "model", model, "pattern", passedOn(account, gifts, "p", of(all, TL_stars.starGiftAttributePattern.class)),
                 "backdrop", passedOn(account, gifts, "b", of(all, TL_stars.starGiftAttributeBackdrop.class)));
-            change(account, AstraBot.json("craft", craft), new long[0], (result, answer) -> done.run(result == Result.DONE && answer.optJSONObject("crafted") != null ? Result.DONE : Result.FAILED, answer));
+            change(account, AstraBot.json("craft", craft), new long[0], (result, answer) -> {
+                JSONObject crafted = result == Result.DONE ? answer.optJSONObject("crafted") : null;
+                if (crafted != null) {
+                    ArrayList<String> used = new ArrayList<>();
+                    for (Entry each : gifts.subList(crafted.optBoolean("success") ? 1 : 0, gifts.size())) {
+                        used.add(each.ref());
+                    }
+                    forget(account, used);
+                }
+                done.run(crafted != null ? Result.DONE : Result.FAILED, answer);
+            });
         });
     }
 

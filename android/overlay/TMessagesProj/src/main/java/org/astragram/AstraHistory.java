@@ -223,25 +223,25 @@ public class AstraHistory {
 
     private static String label(MessageObject message) {
         if (message.isVoice()) {
-            return "[voice]";
+            return AstraStrings.t("[голосовое]", "[voice]");
         } else if (message.isRoundVideo()) {
-            return "[video message]";
+            return AstraStrings.t("[видеосообщение]", "[video message]");
         } else if (message.isAnyKindOfSticker()) {
-            return "[sticker]";
+            return AstraStrings.t("[стикер]", "[sticker]");
         } else if (message.isMusic()) {
-            return "[music]";
+            return AstraStrings.t("[музыка]", "[music]");
         } else if (message.isGif()) {
             return "[gif]";
         } else if (message.isVideo()) {
-            return "[video]";
+            return AstraStrings.t("[видео]", "[video]");
         } else if (message.isPhoto()) {
-            return "[photo]";
+            return AstraStrings.t("[фото]", "[photo]");
         } else if (message.getDocument() != null) {
-            return "[file]";
+            return AstraStrings.t("[файл]", "[file]");
         } else if (message.isPoll()) {
-            return "[poll]";
+            return AstraStrings.t("[опрос]", "[poll]");
         } else if (message.messageOwner.media instanceof TLRPC.TL_messageMediaGeo || message.messageOwner.media instanceof TLRPC.TL_messageMediaVenue) {
-            return "[location]";
+            return AstraStrings.t("[геопозиция]", "[location]");
         }
         return null;
     }
@@ -263,13 +263,17 @@ public class AstraHistory {
     }
 
     public static String statistics(ArrayList<MessageObject> messages) {
-        HashMap<String, Integer> authors = new HashMap<>();
+        HashMap<Long, Integer> authors = new HashMap<>();
+        HashMap<Long, String> names = new HashMap<>();
         int[] hours = new int[24];
         int media = 0;
         int characters = 0;
         Calendar calendar = Calendar.getInstance();
         for (MessageObject message : messages) {
-            String author = author(message);
+            long author = message.getFromChatId();
+            if (!names.containsKey(author)) {
+                names.put(author, author(message));
+            }
             Integer count = authors.get(author);
             authors.put(author, count == null ? 1 : count + 1);
             media += label(message) != null ? 1 : 0;
@@ -284,15 +288,15 @@ public class AstraHistory {
         }
         lines.append(AstraStrings.t("\nМедиа: ", "\nMedia: ")).append(media).append(AstraStrings.t("\nСимволов: ", "\nCharacters: ")).append(characters);
         lines.append(AstraStrings.t("\n\nПо участникам:", "\n\nBy author:"));
-        ArrayList<Map.Entry<String, Integer>> sorted = new ArrayList<>(authors.entrySet());
-        Collections.sort(sorted, (a, b) -> !a.getValue().equals(b.getValue()) ? b.getValue() - a.getValue() : a.getKey().compareTo(b.getKey()));
+        ArrayList<Map.Entry<Long, Integer>> sorted = new ArrayList<>(authors.entrySet());
+        Collections.sort(sorted, (a, b) -> !a.getValue().equals(b.getValue()) ? b.getValue() - a.getValue() : names.get(a.getKey()).compareTo(names.get(b.getKey())));
         int[] counts = new int[sorted.size()];
         for (int i = 0; i < counts.length; i++) {
             counts[i] = sorted.get(i).getValue();
         }
         int[] percents = percentages(counts);
         for (int i = 0; i < counts.length; i++) {
-            lines.append("\n• ").append(sorted.get(i).getKey()).append(": ").append(counts[i]).append(" (").append(percents[i]).append("%)");
+            lines.append("\n• ").append(names.get(sorted.get(i).getKey())).append(": ").append(counts[i]).append(" (").append(percents[i]).append("%)");
         }
         int busiest = 0;
         for (int i = 1; i < 24; i++) {

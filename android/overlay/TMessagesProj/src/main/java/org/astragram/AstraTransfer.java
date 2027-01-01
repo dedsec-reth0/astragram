@@ -21,6 +21,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.LaunchActivity;
@@ -79,6 +80,13 @@ public class AstraTransfer {
         }
         JSONArray stars = new JSONArray();
         JSONArray list = AstraOwn.operations(account, "starsHistory");
+        HashMap<String, Long> gifts = new HashMap<>();
+        ArrayList<TL_stars.StarGift> catalog = AstraGiftCatalog.gifts(account);
+        for (int i = 0; catalog != null && i < catalog.size(); i++) {
+            if (catalog.get(i).title != null) {
+                gifts.put(catalog.get(i).title, catalog.get(i).id);
+            }
+        }
         for (int i = 0; i < list.length(); i++) {
             JSONObject from = list.getJSONObject(i);
             String kind = from.optString("kind");
@@ -90,6 +98,9 @@ public class AstraTransfer {
             }
             if (!from.optString("gift").isEmpty()) {
                 to.put("gift", from.optString("gift"));
+                if (gifts.containsKey(from.optString("gift"))) {
+                    to.put("giftId", "" + gifts.get(from.optString("gift"))); // the iPhone app finds a gift by it
+                }
             }
             stars.put(to);
         }
@@ -120,6 +131,14 @@ public class AstraTransfer {
         if (look instanceof JSONObject) {
             values.put("look", look);
         }
+        JSONArray card = AstraCard.toTransfer(account);
+        if (card != null) {
+            values.put("card", card);
+        }
+        JSONObject collections = AstraGifts.collectionsToTransfer(account);
+        if (collections.length() > 0) {
+            values.put("collections", collections);
+        }
         result.put("account", values);
         return result;
     }
@@ -144,6 +163,12 @@ public class AstraTransfer {
         }
         JSONObject data = file.optJSONObject("account");
         if (data != null && data.optString("id").equals("" + AstraOwn.user(account))) {
+            if (data.optJSONArray("card") != null) {
+                AstraCard.replace(account, data.optJSONArray("card"));
+            }
+            if (data.optJSONObject("collections") != null) {
+                AstraGifts.replaceCollections(account, data.optJSONObject("collections"));
+            }
             JSONObject gram = data.optJSONObject("gram");
             JSONArray operations = gram == null ? null : gram.optJSONArray("operations");
             if (data.optJSONObject("own") != null) {
@@ -330,6 +355,11 @@ public class AstraTransfer {
             "Файл с настройками AstraGram, плагинами, своим номером, балансами и другими своими значениями уйдёт в ваши «Избранные». Сервер AstraGram его не получит. На другом устройстве откройте AstraGram, и оно предложит всё забрать.",
             "A file with AstraGram's settings, plugins, your own number, balances and other values of your own goes to your Saved Messages. AstraGram's server does not get it. Open AstraGram on the other device and it offers to take everything."),
             LocaleController.getString(R.string.Send), false, () -> {
+            AstraOwn.settleGram(account);
+            if (AstraOwn.isSending(account)) { // the other device would get a balance without them and never what comes back
+                AstraUI.toast(from, AstraStrings.t("Gram ещё отправляются. Попробуйте через несколько секунд.", "Gram is still being sent. Try again in a few seconds."));
+                return;
+            }
             try {
                 byte[] bytes = export(account).toString().getBytes(StandardCharsets.UTF_8);
                 if (bytes.length >= MAX_SIZE) {
@@ -507,6 +537,11 @@ public class AstraTransfer {
                     done = apply(account, file);
                 } catch (Exception e) {
                     FileLog.e(e);
+                }
+                JSONArray bookmarks = file.optJSONArray("bookmarks");
+                if (done && bookmarks != null && bookmarks.length() > 0) {
+                    AstraUI.message(activity, AstraStrings.t("Перенесено", "Transferred"), AstraSettingsActivity.noBookmarks());
+                    return;
                 }
                 AstraUI.toast(done ? AstraStrings.t("Перенесено", "Transferred") : AstraStrings.t("Файл не подошёл.", "The file does not fit."));
             })

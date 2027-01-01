@@ -273,7 +273,7 @@ public class AstraKeptMedia {
      * videos are loaded when they come. A channel's photos are many and rarely deleted: not over mobile data.
      */
     public static void onReceived(int account, TLRPC.Message message) {
-        if (!AstraConfig.keepDeletedMessagesInChat || message.out || message.id <= 0 || message.media == null || message.media.ttl_seconds != 0 || message.noforwards) {
+        if (!AstraConfig.keepDeletedMessagesInChat && !AstraConfig.saveDeletedMessages || message.out || message.id <= 0 || message.media == null || message.media.ttl_seconds != 0 || message.noforwards) {
             return;
         }
         final TLRPC.Document document = message.media instanceof TLRPC.TL_messageMediaDocument ? message.media.document : null;
@@ -569,7 +569,18 @@ public class AstraKeptMedia {
             return;
         }
         File[] files = files(directory(user));
-        Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        // By the time a file came here: the one of its content may be the original's, years ago.
+        HashMap<File, Long> times = new HashMap<>();
+        for (File file : files) {
+            long time = file.lastModified() / 1000;
+            try {
+                time = Os.stat(file.getPath()).st_ctime;
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+            times.put(file, time);
+        }
+        Arrays.sort(files, (a, b) -> Long.compare(times.get(a), times.get(b)));
         for (File file : files) {
             if (size <= allowed) {
                 break;

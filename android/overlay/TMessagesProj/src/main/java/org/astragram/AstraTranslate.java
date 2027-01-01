@@ -94,6 +94,19 @@ public class AstraTranslate {
         }
     }
 
+    /** A group that became a supergroup has another id. */
+    static void migrate(long from, long to) {
+        for (String side : new String[]{"mine", "theirs"}) {
+            String language = get(side + from);
+            if (language != null) {
+                if (get(side + to) == null) {
+                    put(side + to, language);
+                }
+                put(side + from, null);
+            }
+        }
+    }
+
     /** The language the user's messages in this chat go out in, null when they go as written. */
     public static String outgoing(long dialogId) {
         return get("mine" + dialogId);

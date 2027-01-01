@@ -147,7 +147,12 @@ public class AstraCopy {
 
     private static void load(int account, long peer, ArrayList<Copy> copies, Runnable done) {
         final String unsent = copies.isEmpty() ? null : AstraUnsent.add(account, peer, copies.size());
+        final Runnable slow = () -> AstraUI.toast(AstraStrings.t("Загружаю файлы. Сообщения отправятся, когда они загрузятся.", "Loading the files. The messages go out once they are here."));
+        if (!copies.isEmpty()) {
+            AndroidUtilities.runOnUIThread(slow, 1500);
+        }
         load(account, copies, 0, () -> {
+            AndroidUtilities.cancelRunOnUIThread(slow);
             AstraUnsent.done(unsent);
             done.run();
         });

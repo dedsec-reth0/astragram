@@ -37,6 +37,7 @@ public class AstraSettingsActivity extends AstraFragment {
     private static final int REQUEST_IMPORT = 7301;
 
     private final Page page;
+    private int found;
     /** Row id -> the setting it switches. */
     private final HashMap<Integer, String> flags = new HashMap<>();
     private int deletedCount = -1;
@@ -49,6 +50,29 @@ public class AstraSettingsActivity extends AstraFragment {
 
     public AstraSettingsActivity(Page page) {
         this.page = page;
+    }
+
+    /** From the search: the row `id` is scrolled to and highlighted. */
+    AstraSettingsActivity(Page page, int id) {
+        this.page = page;
+        found = id;
+    }
+
+    @Override
+    public View createView(android.content.Context context) {
+        View view = super.createView(context);
+        if (found != 0) {
+            final int id = found;
+            found = 0;
+            listView.highlightRow(() -> {
+                int position = listView.findPositionByItemId(id);
+                if (position >= 0) {
+                    listView.layoutManager.scrollToPositionWithOffset(position, AndroidUtilities.dp(60));
+                }
+                return position;
+            });
+        }
+        return view;
     }
 
     @Override
@@ -416,6 +440,22 @@ public class AstraSettingsActivity extends AstraFragment {
 
     // Actions.
 
+    /** The part of the settings that a row of the main page opens, null for another row. */
+    static Page page(int id) {
+        switch (id) {
+            case 1000: return Page.GHOST;
+            case 1001: return Page.HISTORY;
+            case 1002: return Page.PRIVACY;
+            case 1003: return Page.SECURITY;
+            case 1010: return Page.APPEARANCE;
+            case 1011: return Page.CHATS;
+            case 1012: return Page.NOTIFICATIONS;
+            case 1023: return Page.TOOLS;
+            case 1033: return Page.ABOUT;
+            default: return null;
+        }
+    }
+
     /** Taps the row `id` once the page is shown (AstraStudio). */
     void openLater(int id) {
         org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
@@ -438,20 +478,16 @@ public class AstraSettingsActivity extends AstraFragment {
             }
             return;
         }
+        Page opened = page(item.id);
+        if (opened != null) {
+            presentFragment(new AstraSettingsActivity(opened));
+            return;
+        }
         switch (item.id) {
             case 1:
                 AstraConfig.setGhostMode(!AstraConfig.isGhostModeFullyEnabled());
                 AstraUI.haptic(view);
                 break;
-            case 1000: presentFragment(new AstraSettingsActivity(Page.GHOST)); break;
-            case 1001: presentFragment(new AstraSettingsActivity(Page.HISTORY)); break;
-            case 1002: presentFragment(new AstraSettingsActivity(Page.PRIVACY)); break;
-            case 1003: presentFragment(new AstraSettingsActivity(Page.SECURITY)); break;
-            case 1010: presentFragment(new AstraSettingsActivity(Page.APPEARANCE)); break;
-            case 1011: presentFragment(new AstraSettingsActivity(Page.CHATS)); break;
-            case 1012: presentFragment(new AstraSettingsActivity(Page.NOTIFICATIONS)); break;
-            case 1023: presentFragment(new AstraSettingsActivity(Page.TOOLS)); break;
-            case 1033: presentFragment(new AstraSettingsActivity(Page.ABOUT)); break;
             case 1021: presentFragment(new AstraStreakActivity.All()); break;
             case 1030: presentFragment(new AstraFeedbackPage(false)); break;
             case 1032: AstraFeedbackPage.donate(this); break;
@@ -463,7 +499,7 @@ public class AstraSettingsActivity extends AstraFragment {
             }
             case 1038: Browser.openUrl(getParentActivity(), AstraLinks.NEWS_CHANNEL); break;
             case 187:
-                pickChats(AstraStrings.ghostExceptions(), AstraConfig.ghostExceptions, false, ids -> AstraConfig.set("ghostExceptions", ids));
+                pickChats(AstraStrings.ghostExceptions(), AstraConfig.ghostExceptions, false, ids -> AstraConfig.set("ghostExceptions", AstraHiddenChats.withoutUpgraded(ids)));
                 break;
             case 188: chooseSchedule(); break;
             case 30: presentFragment(new AstraDeletedChatsPage()); break;
@@ -497,7 +533,7 @@ public class AstraSettingsActivity extends AstraFragment {
             case 173:
                 AstraUI.input(getParentActivity(), AstraStrings.chatListTitle(), AstraStrings.chatListTitleHint(), AstraStrings.chatListTitleDefault(), AstraConfig.chatListTitle,
                     text -> {
-                        AstraConfig.set("chatListTitle", text.length() > 32 ? text.substring(0, 32) : text);
+                        AstraConfig.set("chatListTitle", AstraUI.cut(text, 32));
                         AstraScreens.redrawChats();
                     });
                 break;
@@ -531,7 +567,11 @@ public class AstraSettingsActivity extends AstraFragment {
             case 117: AstraGram.restart(getParentActivity()); break;
             case 88:
                 AstraUI.confirm(getParentActivity(), AstraStrings.resetSettings(), AstraStrings.resetConfirm(), LocaleController.getString(R.string.Reset), true, () -> {
+                    boolean premium = AstraConfig.localPremium;
                     AstraConfig.reset();
+                    if (premium != AstraConfig.localPremium) {
+                        AstraScreens.premiumChanged();
+                    }
                     AstraScreens.settingsReplaced();
                     AstraUI.done(this, AstraStrings.resetDone());
                 });
@@ -552,7 +592,7 @@ public class AstraSettingsActivity extends AstraFragment {
     }
 
     private void setMark(String setting, String text) {
-        AstraConfig.set(setting, text.length() > 24 ? text.substring(0, 24) : text);
+        AstraConfig.set(setting, AstraUI.cut(text, 24));
         AstraScreens.redrawChats();
     }
 
@@ -725,7 +765,7 @@ public class AstraSettingsActivity extends AstraFragment {
         if (requestCode != REQUEST_IMPORT || data == null || data.getData() == null) {
             return;
         }
-        boolean ok = false, bookmarks = false;
+        JSONObject json = null;
         try (InputStream input = getParentActivity().getContentResolver().openInputStream(data.getData())) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] buffer = new byte[16384];
@@ -737,7 +777,23 @@ public class AstraSettingsActivity extends AstraFragment {
                     return;
                 }
             }
-            JSONObject json = new JSONObject(new String(bytes.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            json = new JSONObject(new String(bytes.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+        if (json == null || !AstraBackup.isBackup(json)) {
+            AstraUI.toast(this, AstraStrings.backupInvalid());
+            return;
+        }
+        JSONObject backup = json;
+        AstraUI.confirm(getParentActivity(), AstraStrings.t("Восстановить настройки?", "Restore the settings?"),
+            AstraStrings.t("Все настройки AstraGram заменятся теми, что в файле. Плагины из него будут выключены.", "All AstraGram settings are replaced with those in the file. Plugins from it arrive switched off."),
+            AstraStrings.t("Восстановить", "Restore"), false, () -> restore(backup));
+    }
+
+    private void restore(JSONObject json) {
+        boolean ok = false, bookmarks = false;
+        try {
             ok = AstraBackup.importFrom(json);
             bookmarks = ok && json.optJSONArray("bookmarks") != null && json.optJSONArray("bookmarks").length() > 0;
         } catch (Throwable e) {
@@ -745,9 +801,13 @@ public class AstraSettingsActivity extends AstraFragment {
         }
         AstraScreens.settingsReplaced();
         if (bookmarks) {
-            AstraUI.message(getParentActivity(), AstraStrings.backupDone(), AstraStrings.t("Закладки из копии не перенесены: на Android их нет, сообщения можно хранить в «Избранном».", "The backup's bookmarks were not brought over: there are none on Android, messages can be kept in Saved Messages."));
+            AstraUI.message(getParentActivity(), AstraStrings.backupDone(), noBookmarks());
             return;
         }
         AstraUI.toast(this, ok ? AstraStrings.backupDone() : AstraStrings.backupInvalid());
+    }
+
+    static String noBookmarks() {
+        return AstraStrings.t("Закладки из копии не перенесены: на Android их нет, сообщения можно хранить в «Избранном».", "The backup's bookmarks were not brought over: there are none on Android, messages can be kept in Saved Messages.");
     }
 }

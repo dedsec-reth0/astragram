@@ -281,7 +281,7 @@ public class AstraPluginPages {
             }
             if (installed != null) {
                 check(AstraStrings.pluginStoreEnabled(), installed.enabled, () -> AstraPlugins.setEnabled(id, !installed.enabled));
-                button(AstraStrings.pluginsDelete(), () -> AstraPlugins.remove(id)).red();
+                button(AstraStrings.pluginsDelete(), () -> AstraUI.confirm(getParentActivity(), item.info.title(), AstraStrings.t("Удалить плагин и всё, что он хранит?", "Delete the plugin and what it keeps?"), AstraStrings.pluginsDelete(), true, () -> AstraPlugins.remove(id))).red();
             }
             footer(installed == null ? null : installed.error);
             HashSet<String> permissions = item.info.permissions();

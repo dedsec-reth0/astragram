@@ -110,6 +110,7 @@ class AstraLocalContent {
     private static class Scheduled {
         long dialog;
         int id;
+        // Below zero: a checklist sent at once, whose answer has not come (the app may be closed before it does).
         /** When it goes, and when it was kept: what the chat had before is not it. */
         int date, kept;
         Content content;
@@ -167,6 +168,19 @@ class AstraLocalContent {
         return null;
     }
 
+    private static int unansweredId(long random) {
+        return (int) (random & 0x3fffffff) | 0x80000000;
+    }
+
+    private static boolean hasUnanswered(CopyOnWriteArrayList<Scheduled> list) {
+        for (Scheduled each : list) {
+            if (each.id < 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static synchronized void putScheduled(int account, long dialog, int id, int date, Content content) {
         Scheduled item = find(account, dialog, id);
         if (item != null) {
@@ -196,7 +210,7 @@ class AstraLocalContent {
         long dialog = MessageObject.getDialogId(message);
         Scheduled found = null;
         for (Scheduled each : scheduled(account)) {
-            if (each.dialog == dialog && each.kept <= message.date + 60 && each.content.text.text.equals(message.message) && (found == null || each.date < found.date)) {
+            if (each.dialog == dialog && each.kept <= message.date + 60 && (each.id > 0 ? message.from_scheduled : message.date < each.kept + 86400) && each.content.text.text.equals(message.message) && (found == null || each.date < found.date)) {
                 found = each;
             }
         }
@@ -317,6 +331,11 @@ class AstraLocalContent {
         TLRPC.TL_messageMediaToDo kept = new TLRPC.TL_messageMediaToDo();
         kept.todo = todo;
         todos.put(media.random_id, kept);
+        if (media.schedule_date == 0 && media.quick_reply_shortcut == null) {
+            Content content = new Content(request.message, null);
+            content.todo = kept;
+            putScheduled(account, dialog(account, media.peer), unansweredId(media.random_id), ConnectionsManager.getInstance(account).getCurrentTime(), content);
+        }
         ConnectionsManager.getInstance(account).sendRequest(request, onComplete, onCompleteTimestamp, null, null, ConnectionsManager.RequestFlagInvokeAfter, ConnectionsManager.DEFAULT_DATACENTER_ID, ConnectionsManager.ConnectionTypeGeneric, true);
     }
 
@@ -344,6 +363,13 @@ class AstraLocalContent {
 
     private static void keep(int account, long random, String text, ArrayList<TLRPC.MessageEntity> entities, int date, TLObject response) {
         TLRPC.TL_messageMediaToDo todo = todos.remove(random);
+        if (todo != null) {
+            for (Scheduled each : scheduled(account)) {
+                if (each.id == unansweredId(random)) {
+                    putScheduled(account, each.dialog, each.id, 0, null);
+                }
+            }
+        }
         Long effect = effects.remove(random);
         if (todo == null && effect == null && !hasEmoji(entities)) {
             return;
@@ -438,7 +464,7 @@ class AstraLocalContent {
             Scheduled item = find(account, MessageObject.getDialogId(message), message.id);
             if (item != null && (item.content.text.text.equals(message.message) || item.content.todo != null && message.media instanceof TLRPC.TL_messageMediaToDo && content == null)) {
                 content = item.content;
-            } else if (content == null && message.from_scheduled && !TextUtils.isEmpty(message.message)) {
+            } else if (content == null && (message.from_scheduled || hasUnanswered(waiting)) && !TextUtils.isEmpty(message.message)) {
                 content = sentFromSchedule(account, message);
             }
         }

@@ -5,9 +5,11 @@ import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
@@ -35,14 +37,69 @@ public class AstraDice {
         return !(MessagesController.getInstance(account).stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo) || !real.getBalance().positive();
     }
 
-    public static TLRPC.EmojiGameInfo info(int account) {
-        if (!isOwn(account)) {
+    /** Runs {@code then} when it is known whether the account has real TON: before that a play stake could go as a real one. */
+    public static void whenKnown(int account, Runnable then) {
+        StarsController real = StarsController.getInstance(account, true);
+        if (real.balanceAvailable() || AstraOwn.number(account, "wallet") <= 0 || !(MessagesController.getInstance(account).stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo)) {
+            then.run();
+        } else {
+            real.getBalance(false, then, true);
+        }
+    }
+
+    private static class Flying {
+        final int account;
+        final TLRPC.Message message;
+        final long stake;
+
+        Flying(int account, TLRPC.Message message, long stake) {
+            this.account = account;
+            this.message = message;
+            this.stake = stake;
+        }
+    }
+
+    /** Dice whose stake is not taken yet: the server has not rolled them. */
+    private static final ArrayList<Flying> flying = new ArrayList<>();
+
+    /** The balance without the stakes on their way. */
+    private static long free(int account) {
+        long left = AstraOwn.number(account, "wallet");
+        for (int i = flying.size() - 1; i >= 0; i--) {
+            Flying each = flying.get(i);
+            if (each.message.send_state != MessageObject.MESSAGE_SEND_STATE_SENDING) {
+                flying.remove(i);
+            } else if (each.account == account && SendMessagesHelper.getInstance(account).isSendingMessage(each.message.id)) {
+                left -= each.stake;
+            }
+        }
+        // AstraGram itself puts a message off for some seconds.
+        JSONArray list = pending(account);
+        int now = ConnectionsManager.getInstance(account).getCurrentTime();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject each = list.optJSONObject(i);
+            if (each != null && Math.abs(each.optInt("date") - now) < 120) {
+                left -= each.optLong("stake");
+            }
+        }
+        return Math.max(0, left);
+    }
+
+    public static void topUp() {
+        BaseFragment fragment = org.telegram.ui.LaunchActivity.getSafeLastFragment();
+        if (fragment != null && fragment.getParentActivity() != null) {
+            AstraMoney.topUpGram(fragment);
+        }
+    }
+
+    public static TLRPC.EmojiGameInfo info(int account, boolean own) {
+        if (!own) {
             return MessagesController.getInstance(account).stakeDiceInfo;
         }
         String user = "" + UserConfig.getInstance(account).getClientUserId();
         TLRPC.TL_emojiGameDiceInfo info = new TLRPC.TL_emojiGameDiceInfo();
         info.game_hash = "";
-        info.prev_stake = Math.min(prefs().getLong(user + "_stake", 0), AstraOwn.number(account, "wallet"));
+        info.prev_stake = Math.min(prefs().getLong(user + "_stake", 0), free(account));
         info.current_streak = prefs().getInt(user + "_sixes", 0);
         for (int each : RETURNS) {
             info.params.add(each);
@@ -52,18 +109,24 @@ public class AstraDice {
 
     /** Whether the balance has the stake; when not, offers to add some. */
     public static boolean covers(int account, long stake) {
-        if (AstraOwn.number(account, "wallet") >= stake) {
+        long free = free(account);
+        if (free >= stake) {
             return true;
         }
         BaseFragment fragment = org.telegram.ui.LaunchActivity.getSafeLastFragment();
         if (fragment != null) {
-            AstraUI.confirm(fragment.getParentActivity(), AstraStrings.t("Не хватает Gram", "Not Enough Gram"), AstraStrings.t("На балансе " + AstraOwn.grams(AstraOwn.number(account, "wallet")) + " Gram.", "The balance has " + AstraOwn.grams(AstraOwn.number(account, "wallet")) + " Gram."),
+            AstraUI.confirm(fragment.getParentActivity(), AstraStrings.t("Не хватает Gram", "Not Enough Gram"), AstraStrings.t("На балансе " + AstraOwn.grams(free) + " Gram.", "The balance has " + AstraOwn.grams(free) + " Gram."),
                 AstraStrings.moneyTopUp(), false, () -> AstraMoney.topUpGram(fragment));
         }
         return false;
     }
 
-    public static TLRPC.TL_messages_emojiGameOutcome rolling(long stake) {
+    public static TLRPC.TL_messages_emojiGameOutcome rolling(int account, TLRPC.Message message, long stake) {
+        AndroidUtilities.runOnUIThread(() -> flying.add(new Flying(account, message, stake)));
+        return rolling(stake);
+    }
+
+    private static TLRPC.TL_messages_emojiGameOutcome rolling(long stake) {
         TLRPC.TL_messages_emojiGameOutcome outcome = new TLRPC.TL_messages_emojiGameOutcome();
         outcome.seed = OWN;
         outcome.stake_ton_amount = stake;
@@ -138,6 +201,12 @@ public class AstraDice {
                 count(account, message, dice, stake);
             }
         }
+    }
+
+    /** The own values were reset: the last stake and the sixes too. What was rolled keeps its outcome. */
+    static void reset(int account) {
+        String user = "" + UserConfig.getInstance(account).getClientUserId();
+        prefs().edit().remove(user + "_stake").remove(user + "_sixes").apply();
     }
 
     private static void count(int account, TLRPC.Message sent, TLRPC.TL_messageMediaDice dice, long stake) {

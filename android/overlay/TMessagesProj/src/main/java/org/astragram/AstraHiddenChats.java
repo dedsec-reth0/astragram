@@ -98,7 +98,10 @@ public class AstraHiddenChats {
                     MessagesController.getInstance(account).sortDialogs(null);
                     org.telegram.messenger.MediaDataController hints = org.telegram.messenger.MediaDataController.getInstance(account);
                     int number = account;
-                    hints.hints.removeIf(peer -> isHidden(number, org.telegram.messenger.DialogObject.getPeerDialogId(peer.peer)));
+                    for (ArrayList<TLRPC.TL_topPeer> peers : java.util.Arrays.asList(hints.hints, hints.inlineBots, hints.guestBots, hints.webapps)) {
+                        peers.removeIf(peer -> isHidden(number, org.telegram.messenger.DialogObject.getPeerDialogId(peer.peer)));
+                    }
+                    NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.premiumPromoUpdated); // the birthdays above the list
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.dialogsNeedReload);
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.storiesUpdated);
                     ContactsController.getInstance(account).astraRebuildSections();
@@ -202,6 +205,19 @@ public class AstraHiddenChats {
         return result;
     }
 
+    public static HashMap<String, ArrayList<Object>> phoneBook(int account, HashMap<String, ArrayList<Object>> all) {
+        if (all == null || !hidesAnything(account)) {
+            return all;
+        }
+        HashMap<String, ArrayList<Object>> result = new HashMap<>();
+        for (java.util.Map.Entry<String, ArrayList<Object>> section : all.entrySet()) {
+            ArrayList<Object> shown = new ArrayList<>(section.getValue());
+            shown.removeIf(contact -> hides(account, contact));
+            result.put(section.getKey(), shown);
+        }
+        return result;
+    }
+
     public static ArrayList<TL_stories.PeerStories> stories(int account, ArrayList<TL_stories.PeerStories> all) {
         if (all == null || !hidesAnything(account)) {
             return all;
@@ -266,7 +282,7 @@ public class AstraHiddenChats {
 
     static void set(int account, ArrayList<Long> ids) {
         synchronized (AstraHiddenChats.class) {
-            ArrayList<Long> unique = new ArrayList<>(new java.util.LinkedHashSet<>(ids));
+            ArrayList<Long> unique = new ArrayList<>(new java.util.LinkedHashSet<>(withoutUpgraded(ids)));
             if (secondActive) {
                 unique.removeIf(id -> isConcealed(account, id));
                 ArrayList<Long> all = new ArrayList<>(list(account, "hidden"));
@@ -279,6 +295,32 @@ public class AstraHiddenChats {
             }
         }
         changed();
+    }
+
+    private static final java.util.Set<String> upgraded = java.util.Collections.synchronizedSet(new HashSet<>());
+
+    /** A group the server now calls upgraded: once for each, as soon as it is known. */
+    public static void upgraded(int account, TLRPC.Chat chat) {
+        long to = chat.migrated_to == null ? 0 : chat.migrated_to.channel_id;
+        if (to != 0 && upgraded.add(UserConfig.getInstance(account).getClientUserId() + "_" + chat.id)) {
+            long from = chat.id;
+            AndroidUtilities.runOnUIThread(() -> migrate(account, -from, -to));
+        }
+    }
+
+    /** The user took a supergroup off a list: the group it was goes too, or it would bring the supergroup back. */
+    static ArrayList<Long> withoutUpgraded(ArrayList<Long> ids) {
+        ArrayList<Long> result = new ArrayList<>(ids);
+        result.removeIf(id -> {
+            for (int account = 0; id < 0 && account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+                TLRPC.Chat chat = UserConfig.getInstance(account).isClientActivated() ? MessagesController.getInstance(account).getChat(-id) : null;
+                if (chat != null && chat.migrated_to != null && chat.migrated_to.channel_id != 0 && !ids.contains(-chat.migrated_to.channel_id)) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        return result;
     }
 
     /** A group that became a supergroup has another id. */
@@ -300,6 +342,12 @@ public class AstraHiddenChats {
             AstraConfig.set("lockedChats", locked);
             closedChanged();
         }
+        if (AstraConfig.ghostExceptions.contains(from) && !AstraConfig.ghostExceptions.contains(to)) {
+            ArrayList<Long> exceptions = new ArrayList<>(AstraConfig.ghostExceptions);
+            exceptions.add(to);
+            AstraConfig.set("ghostExceptions", exceptions);
+        }
+        AstraTranslate.migrate(from, to);
         if (any) {
             changed();
         }
@@ -355,7 +403,7 @@ public class AstraHiddenChats {
     }
 
     static void setSecondChats(int account, ArrayList<Long> ids) {
-        store(account, "second", new ArrayList<>(ids));
+        store(account, "second", withoutUpgraded(ids));
         changed();
     }
 

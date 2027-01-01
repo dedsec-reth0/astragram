@@ -220,8 +220,8 @@ public class AstraLocalPremium {
         }
         if (object instanceof TL_account.updateBusinessWorkHours || object instanceof TL_account.updateBusinessLocation || object instanceof TL_account.updateBusinessIntro
             || object instanceof TL_account.updateBusinessGreetingMessage || object instanceof TL_account.updateBusinessAwayMessage) {
-            // The business screens put the value over the account's before they ask the server.
-            AndroidUtilities.runOnUIThread(() -> keepBusiness(account), 300);
+            // The business screens put the value over the account's in the same turn as they ask the server.
+            AndroidUtilities.runOnUIThread(() -> keepBusiness(account));
             return new TLRPC.TL_boolTrue();
         }
         if (object instanceof TL_stories.TL_stories_activateStealthMode) {

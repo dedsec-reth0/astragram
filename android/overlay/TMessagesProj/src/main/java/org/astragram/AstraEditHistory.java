@@ -14,6 +14,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.time.FastDateFormat;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.TextDetailSettingsCell;
@@ -92,6 +93,15 @@ class AstraEditHistory extends AstraPage implements NotificationCenter.Notificat
         return LocaleController.getInstance().getFormatterYear().format(seconds * 1000L) + ", " + time.format(seconds * 1000L);
     }
 
+    /** The version, when a later edit replaced its photo, video or file. */
+    private MessageObject replaced(TLRPC.Message version) {
+        if (version == null || version == current || AstraCopy.blocked(current) || AstraDeleted.mediaId(version) == 0 || AstraDeleted.mediaId(version) == AstraDeleted.mediaId(current)) {
+            return null;
+        }
+        MessageObject object = new MessageObject(account, version, false, false);
+        return AstraMedia.has(object) ? object : null;
+    }
+
     private TextDetailSettingsCell cell(Context context, String title, int date, TLRPC.Message message, String plain, boolean divider) {
         String body = message != null && message.message != null ? message.message : plain == null ? "" : plain;
         ArrayList<TLRPC.MessageEntity> entities = message == null ? new ArrayList<>() : message.entities;
@@ -108,14 +118,29 @@ class AstraEditHistory extends AstraPage implements NotificationCenter.Notificat
             shown.insert(0, body.isEmpty() ? kind : kind + " · ");
         }
         cell.setTextAndValue(title + " · " + date(date), Emoji.replaceEmoji(shown, value.getPaint().getFontMetricsInt(), false), divider);
-        if (!TextUtils.isEmpty(body)) {
+        Runnable copyText = TextUtils.isEmpty(body) ? null : () -> {
+            SpannableStringBuilder copy = new SpannableStringBuilder(body);
+            MessageObject.addEntitiesToText(copy, entities, false, false, false, false);
+            if (AndroidUtilities.addToClipboard(entities.isEmpty() ? body : MessageObject.replaceAnimatedEmoji(copy, entities, value.getPaint().getFontMetricsInt()))) {
+                AstraUI.toast(this, AstraStrings.copied(), R.raw.copy);
+            }
+        };
+        MessageObject replaced = replaced(message);
+        if (copyText != null || replaced != null) {
             cell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
             cell.setOnClickListener(v -> {
-                SpannableStringBuilder copy = new SpannableStringBuilder(body);
-                MessageObject.addEntitiesToText(copy, entities, false, false, false, false);
-                if (AndroidUtilities.addToClipboard(entities.isEmpty() ? body : MessageObject.replaceAnimatedEmoji(copy, entities, value.getPaint().getFontMetricsInt()))) {
-                    AstraUI.toast(this, AstraStrings.copied(), R.raw.copy);
+                if (replaced == null) {
+                    copyText.run();
+                    return;
                 }
+                CharSequence save = AstraStrings.saveMedia();
+                showDialog(new AlertDialog.Builder(getParentActivity()).setItems(copyText == null ? new CharSequence[]{save} : new CharSequence[]{save, AstraStrings.copyText()}, (dialog, which) -> {
+                    if (which == 0) {
+                        AstraKeptMedia.restore(account, message, () -> AstraMessageMenu.saveMedia(this, replaced));
+                    } else {
+                        copyText.run();
+                    }
+                }).create());
             });
         }
         return cell;
@@ -133,9 +158,13 @@ class AstraEditHistory extends AstraPage implements NotificationCenter.Notificat
             }
             cells.add(cell(getContext(), AstraStrings.currentVersion(), current.edit_date != 0 ? current.edit_date : current.date, current, null, false));
         }
+        boolean hasReplaced = false;
+        for (AstraDeleted.Entry entry : versions) {
+            hasReplaced |= replaced(entry.message(account)) != null;
+        }
         for (int i = 0; i < cells.size(); i++) {
             items.add(UItem.asCustom(1 + i, cells.get(i)));
         }
-        footer(versions.isEmpty() ? AstraStrings.noEditHistory() : AstraStrings.t("Нажмите на версию, чтобы скопировать её.", "Tap a version to copy it."));
+        footer(versions.isEmpty() ? AstraStrings.noEditHistory() : hasReplaced ? AstraStrings.t("Нажмите на версию, чтобы скопировать текст или сохранить заменённый файл.", "Tap a version to copy its text or save the replaced file.") : AstraStrings.t("Нажмите на версию, чтобы скопировать её.", "Tap a version to copy it."));
     }
 }

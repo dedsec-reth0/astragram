@@ -152,7 +152,7 @@ index b296445..6c4fe75 100644
 +-keep class org.astragram.** { *; }
 +-keepnames class org.telegram.tgnet.**
 diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main/AndroidManifest.xml
-index b5f91de..df00f55 100644
+index b5f91de..aa29f87 100644
 --- a/TMessagesProj/src/main/AndroidManifest.xml
 +++ b/TMessagesProj/src/main/AndroidManifest.xml
 @@ -24,6 +24,8 @@
@@ -191,6 +191,14 @@ index b5f91de..df00f55 100644
          <service
              android:name=".NotificationRepeat"
              android:exported="false"
+@@ -604,6 +613,7 @@
+             <intent-filter>
+                 <action android:name="org.telegram.start" />
+                 <action android:name="android.intent.action.BOOT_COMPLETED" />
++                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+             </intent-filter>
+         </receiver>
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java b/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
 index 918eeb7..e38269b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
@@ -269,6 +277,19 @@ index 918eeb7..e38269b 100644
                  return true;
              }
          } catch (Exception e) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/AppStartReceiver.java b/TMessagesProj/src/main/java/org/telegram/messenger/AppStartReceiver.java
+index 92dcf62..e6a0641 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/AppStartReceiver.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/AppStartReceiver.java
+@@ -15,7 +15,7 @@ import android.content.Intent;
+ public class AppStartReceiver extends BroadcastReceiver {
+ 
+     public void onReceive(Context context, Intent intent) {
+-        if (intent != null && Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
++        if (intent != null && (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()))) {
+             AndroidUtilities.runOnUIThread(() -> {
+                 SharedConfig.loadConfig();
+                 if (SharedConfig.passcodeHash.length() > 0) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 index 6898ab9..64a4923 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
@@ -309,6 +330,51 @@ index 6898ab9..64a4923 100644
              } catch (Throwable ignore) {
  
              }
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/BirthdayController.java b/TMessagesProj/src/main/java/org/telegram/messenger/BirthdayController.java
+index 4441e84..193a097 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/BirthdayController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/BirthdayController.java
+@@ -136,8 +136,7 @@ public class BirthdayController {
+     }
+ 
+     public boolean contains(long dialogId) {
+-        final BirthdayState state = getState();
+-        return state != null && state.contains(dialogId);
++        return state != null && !hiddenDays.contains(state.todayKey) && state.contains(dialogId);
+     }
+ 
+     public BirthdayState getState() {
+@@ -145,7 +144,7 @@ public class BirthdayController {
+             return null;
+         if (hiddenDays.contains(state.todayKey))
+             return null;
+-        return state;
++        return state.astraShown(currentAccount);
+     }
+ 
+     public void hide() {
+@@ -226,6 +225,21 @@ public class BirthdayController {
+             return state;
+         }
+ 
++        /** [ASTRA] without the hidden chats */
++        private BirthdayState astraShown(int account) {
++            final BirthdayState shown = new BirthdayState(yesterdayKey, todayKey, tomorrowKey);
++            for (TLRPC.User user : yesterday) {
++                if (!org.astragram.AstraHiddenChats.isHidden(account, user.id)) shown.yesterday.add(user);
++            }
++            for (TLRPC.User user : today) {
++                if (!org.astragram.AstraHiddenChats.isHidden(account, user.id)) shown.today.add(user);
++            }
++            for (TLRPC.User user : tomorrow) {
++                if (!org.astragram.AstraHiddenChats.isHidden(account, user.id)) shown.tomorrow.add(user);
++            }
++            return shown;
++        }
++
+         public boolean isTodayEmpty() {
+             return today.isEmpty();
+         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java b/TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
 index c4a3632..8f35176 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
@@ -723,7 +789,7 @@ index 6f24de9..bf6f738 100644
          }
          ArrayList<TLRPC.Message> messages = locationsCache.get(dialogId);
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
-index e7805d3..b5d7c78 100644
+index e7805d3..ea829b9 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
 @@ -521,7 +521,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
@@ -752,7 +818,18 @@ index e7805d3..b5d7c78 100644
              return;
          }
          long dt = 2000;
-@@ -3953,12 +3954,19 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
+@@ -2849,6 +2850,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
+                         if (playlistMap.containsKey(messageObject.getId())) {
+                             continue;
+                         }
++                        if (playlistGlobalSearchParams.dialogId == 0 && org.astragram.AstraLock.isLocked(currentAccount, messageObject.getDialogId())) {
++                            playlistGlobalSearchParams.totalCount--;
++                            continue;
++                        }
+                         playlist.add(0, messageObject);
+                         playlistMap.put(messageObject.getId(), messageObject);
+                         addedCount++;
+@@ -3953,12 +3958,19 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                  audioPlayer.setAudioVisualizerDelegate(new VideoPlayer.AudioVisualizerDelegate() {
                      @Override
                      public void onVisualizerUpdate(boolean playing, boolean animate, float[] values) {
@@ -775,7 +852,7 @@ index e7805d3..b5d7c78 100644
                  });
                  if (exists) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java
-index 2750d4c..031917e 100644
+index 2750d4c..c366eca 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java
 @@ -1021,7 +1021,7 @@ public class MediaDataController extends BaseController {
@@ -884,6 +961,33 @@ index 2750d4c..031917e 100644
                          if (category.category instanceof TLRPC.TL_topPeerCategoryBotsInline) {
                              inlineBots = category.peers;
                              getUserConfig().botRatingLoadTime = time;
+@@ -5400,7 +5424,7 @@ public class MediaDataController extends BaseController {
+     }
+ 
+     private void increaseInlineRating(long uid, boolean guest) {
+-        if (!getUserConfig().suggestContacts) {
++        if (!getUserConfig().suggestContacts || org.astragram.AstraHiddenChats.isHidden(currentAccount, uid)) {
+             return;
+         }
+         final int lastUpdateTime = (guest ? getUserConfig().botGuestRatingLoadTime : getUserConfig().botRatingLoadTime);
+@@ -5445,7 +5469,7 @@ public class MediaDataController extends BaseController {
+ 
+     public void increaseWebappRating(long uid) {
+         final TLRPC.User user = getMessagesController().getUser(uid);
+-        if (user == null || !user.bot) return;
++        if (user == null || !user.bot || org.astragram.AstraHiddenChats.isHidden(currentAccount, uid)) return;
+ 
+         int dt;
+         if (getUserConfig().webappRatingLoadTime != 0) {
+@@ -5550,7 +5574,7 @@ public class MediaDataController extends BaseController {
+     }
+ 
+     public void increasePeerRaiting(long dialogId) {
+-        if (!getUserConfig().suggestContacts) {
++        if (!getUserConfig().suggestContacts || org.astragram.AstraHiddenChats.isHidden(currentAccount, dialogId)) {
+             return;
+         }
+         if (!DialogObject.isUserDialog(dialogId)) {
 @@ -7374,6 +7398,9 @@ public class MediaDataController extends BaseController {
          if (message == null || message[0] == null) {
              return null;
@@ -1105,7 +1209,7 @@ index 7c46423..c8028ab 100644
              eventId == 0 && sponsoredId == null && canDeleteMessage(currentAccount, inScheduleMode, messageOwner, chat) || isEphemeral()
          );
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index 5e8a3a7..d0844ef 100644
+index 5e8a3a7..c0a479d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 @@ -526,7 +526,7 @@ public class MessagesController extends BaseController implements NotificationCe
@@ -1270,7 +1374,17 @@ index 5e8a3a7..d0844ef 100644
          if (oldUser != null && !TextUtils.isEmpty(oldUser.username)) {
              objectsByUsernames.remove(oldUser.username.toLowerCase());
          }
-@@ -5912,6 +5916,11 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -4954,6 +4958,9 @@ public class MessagesController extends BaseController implements NotificationCe
+         if (oldChat == chat) {
+             return;
+         }
++        if (chat.migrated_to != null) {
++            org.astragram.AstraHiddenChats.upgraded(currentAccount, chat);
++        }
+         if (oldChat != null && !TextUtils.isEmpty(oldChat.username)) {
+             objectsByUsernames.remove(oldChat.username.toLowerCase());
+         }
+@@ -5912,6 +5919,11 @@ public class MessagesController extends BaseController implements NotificationCe
                  }
  
                  ArrayList<MessageObject> objects = new ArrayList<>();
@@ -1282,7 +1396,7 @@ index 5e8a3a7..d0844ef 100644
                  for (int a = 0; a < messagesRes.messages.size(); a++) {
                      TLRPC.Message message = messagesRes.messages.get(a);
                      message.dialog_id = dialogId;
-@@ -6406,7 +6415,11 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -6406,7 +6418,11 @@ public class MessagesController extends BaseController implements NotificationCe
                  if (task != null) {
                      for (int a = 0, N = task.size(); a < N; a++) {
                          ArrayList<Integer> mids = task.valueAt(a);
@@ -1295,7 +1409,7 @@ index 5e8a3a7..d0844ef 100644
                      }
                  }
                  if (taskMedia != null) {
-@@ -6837,6 +6850,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -6837,6 +6853,7 @@ public class MessagesController extends BaseController implements NotificationCe
              return;
          }
          blockePeers.put(id, 1);
@@ -1303,7 +1417,7 @@ index 5e8a3a7..d0844ef 100644
          if (user != null) {
              if (user.bot) {
                  getMediaDataController().removeInline(id);
-@@ -7031,6 +7045,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -7031,6 +7048,7 @@ public class MessagesController extends BaseController implements NotificationCe
          }
          totalBlockedCount--;
          blockePeers.delete(id);
@@ -1311,7 +1425,7 @@ index 5e8a3a7..d0844ef 100644
          if (user != null) {
              req.id = getInputPeer(user);
          } else {
-@@ -7440,6 +7455,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -7440,6 +7458,9 @@ public class MessagesController extends BaseController implements NotificationCe
          if ((messages == null || messages.isEmpty()) && taskId == 0) {
              return;
          }
@@ -1321,7 +1435,7 @@ index 5e8a3a7..d0844ef 100644
          ArrayList<Integer> toSend = null;
          long channelId;
          if (taskId == 0) {
-@@ -8168,7 +8186,22 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -8168,7 +8189,22 @@ public class MessagesController extends BaseController implements NotificationCe
          }
      }
  
@@ -1344,7 +1458,7 @@ index 5e8a3a7..d0844ef 100644
          if (onlyHistory == 2) {
              if (did == getUserConfig().getClientUserId()) {
                  getSavedMessagesController().deleteAllDialogs();
-@@ -8723,7 +8756,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -8723,7 +8759,7 @@ public class MessagesController extends BaseController implements NotificationCe
                      TLRPC.TL_messages_getMessagesViews req = new TLRPC.TL_messages_getMessagesViews();
                      req.peer = getInputPeer(key);
                      req.id = channelViewsToSend.valueAt(a);
@@ -1353,7 +1467,7 @@ index 5e8a3a7..d0844ef 100644
                      getConnectionsManager().sendRequest(req, (response, error) -> {
                          if (response != null) {
                              TLRPC.TL_messages_messageViews res = (TLRPC.TL_messages_messageViews) response;
-@@ -10081,6 +10114,12 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -10081,6 +10117,12 @@ public class MessagesController extends BaseController implements NotificationCe
          Timer.Task t1 = Timer.start(loaderLogger, "processLoadedMessages");
          if (mode == 0 && messagesRes.messages != null) {
              checkDialogRepliedMessages(dialogId, messagesRes.messages);
@@ -1366,7 +1480,7 @@ index 5e8a3a7..d0844ef 100644
          }
  
          long startProcessTime = SystemClock.elapsedRealtime();
-@@ -10158,7 +10197,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -10158,7 +10200,7 @@ public class MessagesController extends BaseController implements NotificationCe
                  final boolean includePeers = true;
                  for (int a = 0, N = messagesRes.messages.size(); a < N; a++) {
                      TLRPC.Message message = messagesRes.messages.get(a);
@@ -1375,7 +1489,7 @@ index 5e8a3a7..d0844ef 100644
                          continue;
                      }
                      if (includePeers) {
-@@ -10253,7 +10292,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -10253,7 +10295,7 @@ public class MessagesController extends BaseController implements NotificationCe
              final MessageObject messageObject = new MessageObject(currentAccount, message, usersDict, chatsDict, true, false, mode == ChatActivity.MODE_SAVED);
              messageObject.scheduled = mode == 1;
              objects.add(messageObject);
@@ -1384,7 +1498,7 @@ index 5e8a3a7..d0844ef 100644
                  if (message.legacy && message.layer < TLRPC.LAYER) {
                      messagesToReload.add(message.id);
                  } else if (MessageObject.getMedia(message) instanceof TLRPC.TL_messageMediaUnsupported) {
-@@ -11151,6 +11190,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -11151,6 +11193,7 @@ public class MessagesController extends BaseController implements NotificationCe
                  }
              }
  
@@ -1392,7 +1506,7 @@ index 5e8a3a7..d0844ef 100644
              getMessagesStorage().resetDialogs(resetDialogsAll, messagesCount, seq, newPts, date, qts, new_dialogs_dict, new_dialogMessage, lastMessage, dialogsCount);
              resetDialogsPinned = null;
              resetDialogsAll = null;
-@@ -12573,6 +12613,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -12573,6 +12616,9 @@ public class MessagesController extends BaseController implements NotificationCe
          long dialogId = messageObject.getDialogId();
          getMessagesStorage().markMessagesContentAsRead(dialogId, arrayList, 0, 0);
          getNotificationCenter().postNotificationName(NotificationCenter.messagesReadContent, dialogId, arrayList);
@@ -1402,7 +1516,7 @@ index 5e8a3a7..d0844ef 100644
          if (messageObject.getId() < 0) {
              markMessageAsRead(messageObject.getDialogId(), messageObject.messageOwner.random_id, Integer.MIN_VALUE);
          } else {
-@@ -14312,6 +14355,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -14312,6 +14358,7 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public void performLogout(int type) {
@@ -1410,7 +1524,7 @@ index 5e8a3a7..d0844ef 100644
          if (type == 1) {
              GramWalletStorage.wipeForUser(ApplicationLoader.applicationContext, currentAccount, getUserConfig().getClientUserId());
              unregistedPush();
-@@ -14995,6 +15039,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -14995,6 +15042,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                  message.dialog_id = -channelId;
                                  message.unread = !(message.action instanceof TLRPC.TL_messageActionChannelCreate || channelFinal != null && channelFinal.left || (message.out ? outboxValue : inboxValue) >= message.id);
                              }
@@ -1418,7 +1532,7 @@ index 5e8a3a7..d0844ef 100644
                              getMessagesStorage().overwriteChannel(channelId, (TLRPC.TL_updates_channelDifferenceTooLong) res, newDialogType, () -> AndroidUtilities.runOnUIThread(() -> {
                                  NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onReceivedChannelDifference, channelId);
                              }));
-@@ -15389,6 +15434,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -15389,6 +15437,9 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public void reorderPinnedDialogs(int folderId, ArrayList<TLRPC.InputDialogPeer> order, long taskId) {
@@ -1428,7 +1542,7 @@ index 5e8a3a7..d0844ef 100644
          TLRPC.TL_messages_reorderPinnedDialogs req = new TLRPC.TL_messages_reorderPinnedDialogs();
          req.folder_id = folderId;
          req.force = true;
-@@ -15416,7 +15464,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -15416,7 +15467,7 @@ public class MessagesController extends BaseController implements NotificationCe
                  }
                  dids.add(dialog.id);
                  pinned.add(dialog.pinnedNum);
@@ -1437,7 +1551,7 @@ index 5e8a3a7..d0844ef 100644
                      TLRPC.InputPeer inputPeer = getInputPeer(dialog.id);
                      TLRPC.Chat chat = getMessagesController().getChat(-dialog.id);
                      if (ChatObject.isCommunity(chat)) {
-@@ -15460,6 +15508,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -15460,6 +15511,7 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public boolean pinDialog(long dialogId, boolean pin, TLRPC.InputPeer peer, long taskId) {
@@ -1445,7 +1559,7 @@ index 5e8a3a7..d0844ef 100644
          TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
          if (dialog == null || dialog.pinned == pin) {
              return dialog != null;
-@@ -15523,6 +15572,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -15523,6 +15575,7 @@ public class MessagesController extends BaseController implements NotificationCe
                  }
  
                  getConnectionsManager().sendRequest(req, (response, error) -> {
@@ -1453,7 +1567,7 @@ index 5e8a3a7..d0844ef 100644
                      if (newTaskId != 0) {
                          getMessagesStorage().removePendingTask(newTaskId);
                      }
-@@ -15650,6 +15700,10 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -15650,6 +15703,10 @@ public class MessagesController extends BaseController implements NotificationCe
                          if (dialog instanceof TLRPC.TL_dialogFolder) {
                              continue;
                          }
@@ -1464,7 +1578,7 @@ index 5e8a3a7..d0844ef 100644
                          if (DialogObject.isEncryptedDialog(dialog.id)) {
                              if (pinnedNum < newPinnedDialogs.size()) {
                                  newPinnedDialogs.add(pinnedNum, dialog);
-@@ -15778,8 +15832,13 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -15778,8 +15835,13 @@ public class MessagesController extends BaseController implements NotificationCe
          });
      }
  
@@ -1479,7 +1593,7 @@ index 5e8a3a7..d0844ef 100644
              AndroidUtilities.runOnUIThread(() -> {
                  getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, ids, channelId, false);
                  if (channelId == 0) {
-@@ -16172,6 +16231,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -16172,6 +16234,7 @@ public class MessagesController extends BaseController implements NotificationCe
              }
              if (!updates.out && user != null && user.status != null && user.status.expires <= 0 && Math.abs(getConnectionsManager().getCurrentTime() - updates.date) < 30) {
                  onlinePrivacy.put(user.id, updates.date);
@@ -1487,7 +1601,7 @@ index 5e8a3a7..d0844ef 100644
                  updateStatus = true;
              }
  
-@@ -16791,6 +16851,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -16791,6 +16854,7 @@ public class MessagesController extends BaseController implements NotificationCe
                              }
                              if (!message.out && a == 1 && user.status != null && user.status.expires <= 0 && Math.abs(getConnectionsManager().getCurrentTime() - message.date) < 30) {
                                  onlinePrivacy.put(userId, message.date);
@@ -1495,7 +1609,7 @@ index 5e8a3a7..d0844ef 100644
                                  interfaceUpdateMask |= UPDATE_MASK_STATUS;
                              }
                          }
-@@ -17029,6 +17090,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -17029,6 +17093,7 @@ public class MessagesController extends BaseController implements NotificationCe
                      TLRPC.User user = getUser(update.peer.user_id);
                      if (user != null && user.status != null && user.status.expires <= 0 && Math.abs(getConnectionsManager().getCurrentTime() - date) < 30) {
                          onlinePrivacy.put(update.peer.user_id, date);
@@ -1503,7 +1617,7 @@ index 5e8a3a7..d0844ef 100644
                          interfaceUpdateMask |= UPDATE_MASK_STATUS;
                      }
                  }
-@@ -17215,6 +17277,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -17215,6 +17280,7 @@ public class MessagesController extends BaseController implements NotificationCe
                      }
                      if (Math.abs(getConnectionsManager().getCurrentTime() - date) < 30) {
                          onlinePrivacy.put(userId, date);
@@ -1511,7 +1625,7 @@ index 5e8a3a7..d0844ef 100644
                      }
                  }
              } else if (baseUpdate instanceof TL_update.TL_updateChatParticipants) {
-@@ -17378,6 +17441,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -17378,6 +17444,7 @@ public class MessagesController extends BaseController implements NotificationCe
                      }
                      if (Math.abs(getConnectionsManager().getCurrentTime() - date) < 30) {
                          onlinePrivacy.put(encryptedChat.user_id, date);
@@ -1519,7 +1633,7 @@ index 5e8a3a7..d0844ef 100644
                      }
                  }
              } else if (baseUpdate instanceof TL_update.TL_updateEncryptedMessagesRead) {
-@@ -17415,6 +17479,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -17415,6 +17482,7 @@ public class MessagesController extends BaseController implements NotificationCe
                      } else {
                          blockePeers.delete(id);
                      }
@@ -1527,7 +1641,7 @@ index 5e8a3a7..d0844ef 100644
                      getNotificationCenter().postNotificationName(NotificationCenter.blockedUsersDidLoad);
                      getStoriesController().updateBlockUser(id, finalUpdate.blocked_my_stories_from, false);
                  }));
-@@ -17536,8 +17601,10 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -17536,8 +17604,10 @@ public class MessagesController extends BaseController implements NotificationCe
                  if (stillUnreadMessagesCount == null) {
                      stillUnreadMessagesCount = new LongSparseIntArray();
                  }
@@ -1540,7 +1654,7 @@ index 5e8a3a7..d0844ef 100644
                  dialogs_read_inbox_max.put(dialogId, Math.max(value, update.max_id));
                  FileLog.d("TL_updateReadChannelInbox " + dialogId + "  new unread = " + update.still_unread_count + " max id = " + update.max_id + " from get diff " + fromGetDifference);
              } else if (
-@@ -17659,6 +17726,10 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -17659,6 +17729,10 @@ public class MessagesController extends BaseController implements NotificationCe
                          message.out = true;
                      }
                  }
@@ -1551,7 +1665,7 @@ index 5e8a3a7..d0844ef 100644
                  if (!message.out) {
                      long from_id = DialogObject.getPeerDialogId(message.from_id);
                      if (from_id == clientUserId) {
-@@ -18183,6 +18254,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18183,6 +18257,7 @@ public class MessagesController extends BaseController implements NotificationCe
                          dbUsersStatus.add(toDbUser);
                          if (update.user_id == getUserConfig().getClientUserId()) {
                              getNotificationsController().setLastOnlineFromOtherDevice(update.status.expires);
@@ -1559,7 +1673,7 @@ index 5e8a3a7..d0844ef 100644
                          }
                      } else if (baseUpdate instanceof TL_update.TL_updateMonoForumNoPaidException) {
                          TL_update.TL_updateMonoForumNoPaidException update = (TL_update.TL_updateMonoForumNoPaidException) baseUpdate;
-@@ -18213,6 +18285,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18213,6 +18288,7 @@ public class MessagesController extends BaseController implements NotificationCe
                          TL_update.TL_updateUserName update = (TL_update.TL_updateUserName) baseUpdate;
                          TLRPC.User currentUser = getUser(update.user_id);
                          if (currentUser != null) {
@@ -1567,7 +1681,7 @@ index 5e8a3a7..d0844ef 100644
                              if (!UserObject.isContact(currentUser)) {
                                  currentUser.first_name = update.first_name;
                                  currentUser.last_name = update.last_name;
-@@ -18261,6 +18334,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18261,6 +18337,7 @@ public class MessagesController extends BaseController implements NotificationCe
                          }
                      } else if (baseUpdate instanceof TL_update.TL_updatePinnedDialogs) {
                          TL_update.TL_updatePinnedDialogs update = (TL_update.TL_updatePinnedDialogs) baseUpdate;
@@ -1575,7 +1689,7 @@ index 5e8a3a7..d0844ef 100644
                          getUserConfig().setPinnedDialogsLoaded(update.folder_id, false);
                          getUserConfig().saveConfig(false);
                          ArrayList<Long> order;
-@@ -18502,7 +18576,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18502,7 +18579,7 @@ public class MessagesController extends BaseController implements NotificationCe
                              if (dialog == null && chat instanceof TLRPC.TL_channel && !chat.left) {
                                  Utilities.stageQueue.postRunnable(() -> getChannelDifference(update.channel_id, 1, 0, null));
                              } else if (ChatObject.isNotInChat(chat) && dialog != null && !isNewsOnlyDialog(dialog.id) && (promoDialog == null || promoDialog.id != dialog.id)) {
@@ -1584,7 +1698,7 @@ index 5e8a3a7..d0844ef 100644
                              }
                              if (chat instanceof TLRPC.TL_channelForbidden || chat.kicked) {
                                  ChatObject.Call call = getGroupCall(chat.id, false);
-@@ -18541,7 +18615,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18541,7 +18618,7 @@ public class MessagesController extends BaseController implements NotificationCe
                              }
                              TLRPC.Dialog dialog = dialogs_dict.get(-chat.id);
                              if (dialog != null) {
@@ -1593,7 +1707,7 @@ index 5e8a3a7..d0844ef 100644
                              }
                          }
                          updateMask |= UPDATE_MASK_CHAT;
-@@ -18845,11 +18919,13 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18845,11 +18922,13 @@ public class MessagesController extends BaseController implements NotificationCe
                          TL_update.TL_updateMessageReactions update = (TL_update.TL_updateMessageReactions) baseUpdate;
                          long dialogId = MessageObject.getPeerId(update.peer);
                          long pendingPaid = StarsController.getInstance(currentAccount).getPendingPaidReactions(dialogId, update.msg_id);
@@ -1609,7 +1723,7 @@ index 5e8a3a7..d0844ef 100644
                      } else if (baseUpdate instanceof TL_update.TL_updateMessageExtendedMedia) {
                          TL_update.TL_updateMessageExtendedMedia extendedMedia = (TL_update.TL_updateMessageExtendedMedia) baseUpdate;
                          getNotificationCenter().postNotificationName(NotificationCenter.didUpdateExtendedMedia, DialogObject.getPeerDialogId(extendedMedia.peer), extendedMedia.msg_id, extendedMedia.extended_media);
-@@ -19294,6 +19370,8 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19294,6 +19373,8 @@ public class MessagesController extends BaseController implements NotificationCe
          LongSparseIntArray markAsReadMessagesOutboxFinal = markAsReadMessagesOutbox;
          LongSparseArray<ArrayList<Integer>> markContentAsReadMessagesFinal = markContentAsReadMessages;
          SparseIntArray markAsReadEncryptedFinal = markAsReadEncrypted;
@@ -1618,7 +1732,7 @@ index 5e8a3a7..d0844ef 100644
          LongSparseArray<ArrayList<Integer>> deletedMessagesFinal = deletedMessages;
          LongSparseArray<ArrayList<Integer>> deletedQuickRepliesMessagesFinal = deletedQuickReplyMessages;
          LongSparseArray<ArrayList<Integer>> scheduledDeletedMessagesFinal = scheduledDeletedMessages;
-@@ -19385,7 +19463,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19385,7 +19466,7 @@ public class MessagesController extends BaseController implements NotificationCe
                  for (int a = 0, size = deletedMessagesFinal.size(); a < size; a++) {
                      long dialogId = deletedMessagesFinal.keyAt(a);
                      ArrayList<Integer> arrayList = deletedMessagesFinal.valueAt(a);
@@ -1627,7 +1741,7 @@ index 5e8a3a7..d0844ef 100644
                          continue;
                      }
                      getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, arrayList, -dialogId, false);
-@@ -19506,6 +19584,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19506,6 +19587,9 @@ public class MessagesController extends BaseController implements NotificationCe
                  long key = deletedMessages.keyAt(a);
                  ArrayList<Integer> arrayList = deletedMessages.valueAt(a);
                  getMessagesStorage().getStorageQueue().postRunnable(() -> {
@@ -1637,7 +1751,7 @@ index 5e8a3a7..d0844ef 100644
                      ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(key, arrayList, false, true, 0, 0);
                      getMessagesStorage().updateDialogsWithDeletedMessages(key, -key, arrayList, dialogIds);
                  });
-@@ -19904,6 +19985,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19904,6 +19988,9 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
@@ -1647,7 +1761,7 @@ index 5e8a3a7..d0844ef 100644
          SponsoredMessagesInfo info = sponsoredMessages.get(dialogId);
          if (info != null && (info.loading || Math.abs(SystemClock.elapsedRealtime() - info.loadTime) <= 5 * 60 * 1000)) {
              return info;
-@@ -20157,6 +20241,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20157,6 +20244,7 @@ public class MessagesController extends BaseController implements NotificationCe
          boolean updateRating = false;
          boolean hasNotOutMessage = false;
          if (!scheduled && !quickReplies && !welcomeMessages) {
@@ -1655,7 +1769,7 @@ index 5e8a3a7..d0844ef 100644
              checkDialogReplied(dialogId, messages);
              for (int a = 0; a < messages.size(); a++) {
                  MessageObject message = messages.get(a);
-@@ -20202,7 +20287,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20202,7 +20290,7 @@ public class MessagesController extends BaseController implements NotificationCe
          if (mode == ChatActivity.MODE_DEFAULT) {
              ArrayList<MessageObject> gramMessages = null;
              for (MessageObject message : messages) {
@@ -1664,7 +1778,7 @@ index 5e8a3a7..d0844ef 100644
                      if (gramMessages == null) gramMessages = new ArrayList<>();
                      gramMessages.add(message);
                  }
-@@ -20675,6 +20760,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20675,6 +20763,9 @@ public class MessagesController extends BaseController implements NotificationCe
                  }
                  for (int a = 0, N = allDialogs.size(); a < N; a++) {
                      final TLRPC.Dialog d = allDialogs.get(a);
@@ -1674,7 +1788,7 @@ index 5e8a3a7..d0844ef 100644
                      final boolean isCommunity = d instanceof TLRPC.TL_dialogCommunity;
                      if (d instanceof TLRPC.TL_dialog || isCommunity) {
                          long dialogId = d.id;
-@@ -20717,6 +20805,13 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20717,6 +20808,13 @@ public class MessagesController extends BaseController implements NotificationCe
          }
          for (int a = 0, N = allDialogs.size(); a < N; a++) {
              TLRPC.Dialog d = allDialogs.get(a);
@@ -1688,7 +1802,7 @@ index 5e8a3a7..d0844ef 100644
              if (d instanceof TLRPC.TL_dialog) {
                  ArrayList<MessageObject> messageObjects = dialogMessage.get(d.id);
                  if (messageObjects != null) {
-@@ -20757,6 +20852,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20757,6 +20855,7 @@ public class MessagesController extends BaseController implements NotificationCe
                          if (chatsDict != null) {
                              TLRPC.Chat chat = chatsDict.get(-d.id);
                              if (chat != null && chat.migrated_to != null) {
@@ -1696,7 +1810,7 @@ index 5e8a3a7..d0844ef 100644
                                  allDialogs.remove(a);
                                  a--;
                                  N--;
-@@ -20944,7 +21040,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -20944,7 +21043,7 @@ public class MessagesController extends BaseController implements NotificationCe
              if ("sensitive".equals(reason.reason)) continue;
              if (
                  "all".equals(reason.platform) ||
@@ -1705,7 +1819,7 @@ index 5e8a3a7..d0844ef 100644
                  "android-all".equals(reason.platform)
              ) {
                  return reason.text;
-@@ -22040,7 +22136,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22040,7 +22139,7 @@ public class MessagesController extends BaseController implements NotificationCe
      public boolean storiesEnabled() {
          switch (storiesPosting) {
              case "premium":
@@ -1714,7 +1828,7 @@ index 5e8a3a7..d0844ef 100644
              case "enabled":
                  return true;
              default:
-@@ -22057,7 +22153,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22057,7 +22156,7 @@ public class MessagesController extends BaseController implements NotificationCe
      public boolean richEditorAllowed() {
          switch (config.richMessagePosting.get()) {
              case "premium":
@@ -1723,7 +1837,7 @@ index 5e8a3a7..d0844ef 100644
              case "enabled":
                  return true;
              default:
-@@ -22072,7 +22168,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22072,7 +22171,7 @@ public class MessagesController extends BaseController implements NotificationCe
          if (v == null) return false;
          switch (v) {
              case "premium":
@@ -1732,7 +1846,7 @@ index 5e8a3a7..d0844ef 100644
              case "enabled":
                  return true;
              default:
-@@ -22081,9 +22177,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22081,9 +22180,9 @@ public class MessagesController extends BaseController implements NotificationCe
          }
      }
  
@@ -1744,7 +1858,7 @@ index 5e8a3a7..d0844ef 100644
      }
  
      /** The speech_to_text app config: on-device speech recognition offered to this user. */
-@@ -22092,7 +22188,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22092,7 +22191,7 @@ public class MessagesController extends BaseController implements NotificationCe
          if (v == null) return false;
          switch (v) {
              case "premium":
@@ -1753,7 +1867,7 @@ index 5e8a3a7..d0844ef 100644
              case "enabled":
                  return true;
              default:
-@@ -22104,7 +22200,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22104,7 +22203,7 @@ public class MessagesController extends BaseController implements NotificationCe
      public boolean storyEntitiesAllowed() {
          switch (config.storiesEntities.get()) {
              case "premium":
@@ -1762,7 +1876,7 @@ index 5e8a3a7..d0844ef 100644
              case "enabled":
                  return true;
              default:
-@@ -22144,6 +22240,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22144,6 +22243,9 @@ public class MessagesController extends BaseController implements NotificationCe
  
      private HashMap<Long, ChannelRecommendations> cachedChannelRecommendations;
      public ChannelRecommendations getCachedChannelRecommendations(long dialogId) {
@@ -1772,7 +1886,7 @@ index 5e8a3a7..d0844ef 100644
          if (cachedChannelRecommendations == null) {
              return null;
          }
-@@ -22151,6 +22250,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22151,6 +22253,9 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public ChannelRecommendations getChannelRecommendations(long dialogId) {
@@ -1782,7 +1896,7 @@ index 5e8a3a7..d0844ef 100644
          if (cachedChannelRecommendations == null) {
              cachedChannelRecommendations = new HashMap<>();
          }
-@@ -22600,7 +22702,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -22600,7 +22705,7 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public boolean isStoryQualityFullOnAccount() {
@@ -2550,7 +2664,7 @@ index dbff36f..3008ddb 100644
                  MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitDefault.get()
          );
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-index d667d9c..0d01bbe 100644
+index d667d9c..017643a 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 @@ -1509,6 +1509,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
@@ -2624,8 +2738,8 @@ index d667d9c..0d01bbe 100644
                              mediaDice.game_outcome.seed = new byte[] {};
                              mediaDice.game_outcome.ton_amount = 0;
                              mediaDice.game_outcome.stake_ton_amount = sendMessageParams.dice_stake;
-+                            if (org.astragram.AstraDice.isOwn(currentAccount)) {
-+                                mediaDice.game_outcome = org.astragram.AstraDice.rolling(sendMessageParams.dice_stake);
++                            if (sendMessageParams.astraOwnStake) {
++                                mediaDice.game_outcome = org.astragram.AstraDice.rolling(currentAccount, newMsg, sendMessageParams.dice_stake);
 +                                sendMessageParams.dice_stake = 0;
 +                            }
                          }
@@ -2656,10 +2770,12 @@ index d667d9c..0d01bbe 100644
          public String message;
          public String caption;
          public TLRPC.MessageMedia location;
-@@ -12386,6 +12402,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+@@ -12386,6 +12402,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
          public boolean isLivePhoto;
          public long livePhotoTimestamp;
          public long dice_stake;
++        /** The stake is AstraGram's play Gram: decided when it was offered, and never sent as a real one. */
++        public boolean astraOwnStake;
 +        /** AstraGram gave the message its time itself: a dice stays a dice. */
 +        public boolean astraScheduled;
          public long ephemeralReceiverBotId;
@@ -3136,6 +3252,20 @@ index 18d2273..b21a67b 100644
      }
  
      /** The ADM for media playout (live stories, RTMP streams), whatever the config says. */
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java b/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
+old mode 100755
+new mode 100644
+index 82ee75b..72acecc
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
+@@ -4426,6 +4426,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
+ 		if (BuildVars.LOGS_ENABLED) {
+ 			FileLog.d("=============== VoIPService STOPPING ===============");
+ 		}
++		org.astragram.AstraSoundpad.release();
+ 		stopForeground(true);
+ 		stopRinging();
+ 		if (currentAccount >= 0) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 index 56b762c..6fd4802 100644
 --- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
@@ -5858,7 +5988,7 @@ index 9a471b5..24e4e41 100644
          }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d..986c40a 100644
+index 64cc01d..cf2c656 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -868,6 +868,7 @@ public class ChatActivity extends BaseFragment implements
@@ -5869,6 +5999,15 @@ index 64cc01d..986c40a 100644
  
      private LongSparseIntArray clearingHistoryArr = new LongSparseIntArray();
      boolean isClearingHistory() {
+@@ -1428,7 +1429,7 @@ public class ChatActivity extends BaseFragment implements
+ 
+     public void showHeaderItem(boolean show) {
+         if (show) {
+-            if (chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && !isSidebarAttach()) {
++            if (chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && !isSidebarAttach() && !org.astragram.AstraIOS.on()) {
+                 if (attachItem != null) {
+                     attachItem.setVisibility(View.VISIBLE);
+                 }
 @@ -1559,6 +1560,102 @@ public class ChatActivity extends BaseFragment implements
          return new ThemeDelegate();
      }
@@ -5995,6 +6134,15 @@ index 64cc01d..986c40a 100644
              if (getParentActivity() == null || isSecretChat() || isInScheduleMode() || isInPreviewMode() || isQuickRepliesOrWelcomeMessagesMode()) {
                  return;
              }
+@@ -2251,7 +2357,7 @@ public class ChatActivity extends BaseFragment implements
+ 
+         @Override
+         public void onAttachButtonHidden() {
+-            if (actionBar.isSearchFieldVisible() || isSidebarAttach()) {
++            if (actionBar.isSearchFieldVisible() || isSidebarAttach() || org.astragram.AstraIOS.on()) { // the iPhone look keeps its clip beside the field
+                 return;
+             }
+             if (TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer())) {
 @@ -2984,6 +3090,7 @@ public class ChatActivity extends BaseFragment implements
              .add(NotificationCenter.voiceTranscriptionUpdate)
              .add(NotificationCenter.animatedEmojiDocumentLoaded)
@@ -6704,6 +6852,15 @@ index 64cc01d..986c40a 100644
              } else if (position == botInfoRow) {
                  return 3;
              } else if (position == userInfoRow) {
+@@ -40314,7 +40581,7 @@ public class ChatActivity extends BaseFragment implements
+             searchItem.setSearchFieldCaption(null);
+             animatorSearchFieldVisibility.setValue(false, true);
+             animatorSearchHashtagHistoryVisibility.setValue(false, true);
+-            if (chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && (currentChat == null || ChatObject.canSendPlain(currentChat)) && !isSidebarAttach()) {
++            if (chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && (currentChat == null || ChatObject.canSendPlain(currentChat)) && !isSidebarAttach() && !org.astragram.AstraIOS.on()) {
+                 if (headerItem != null) {
+                     headerItem.setVisibility(View.GONE);
+                 }
 @@ -41276,7 +41543,7 @@ public class ChatActivity extends BaseFragment implements
                  && messageObject.messageOwner != null
                  && chatMode != MODE_SCHEDULED
@@ -6738,16 +6895,36 @@ index 64cc01d..986c40a 100644
              if (buttonTypeUrl != null) {
                  openClickableLink(null, buttonTypeUrl.url, true, cell, cell.getMessageObject(), false);
                  try {
-@@ -43265,7 +43543,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -43264,20 +43542,24 @@ public class ChatActivity extends BaseFragment implements
+                 };
  
                  if (message.isStakeableDice()) {
-                     getMessagesController().loadStakeDiceInfo(available -> {
+-                    getMessagesController().loadStakeDiceInfo(available -> {
 -                        if (available) {
+-                            StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), stake -> {
++                    getMessagesController().loadStakeDiceInfo(available -> org.astragram.AstraDice.whenKnown(currentAccount, () -> {
++                        if (getParentActivity() == null) {
++                            return;
++                        }
 +                        if (available || org.astragram.AstraDice.isOwn(currentAccount)) {
-                             StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), stake -> {
++                            StakedDiceSheet.showStakeToast(ChatActivity.this, message.getDiceValue(), message.getStakedDiceAmount(), (stake, astraOwn) -> {
                                  if (checkSlowModeAlert()) {
                                      SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.getDiceEmoji(), dialog_id, replyingMessageObject, getThreadMessage(), null, false, null, null, null, true, 0, 0, null, false);
-@@ -44738,6 +45016,12 @@ public class ChatActivity extends BaseFragment implements
+                                     params.sendMessageChatArguments = getMessageChatSendParams();
+                                     params.dice_stake = stake;
++                                    params.astraOwnStake = astraOwn;
+                                     getSendMessagesHelper().sendMessage(params);
+                                 }
+                             });
+                         } else {
+                             toastForNotStackedDice.run();
+                         }
+-                    });
++                    }));
+                 } else {
+                     toastForNotStackedDice.run();
+                 }
+@@ -44738,6 +45020,12 @@ public class ChatActivity extends BaseFragment implements
          ChatThemeController chatThemeController = ChatThemeController.getInstance(currentAccount);
          chatThemeController.setDialogTheme(dialog_id, theme, false);
  
@@ -6760,7 +6937,7 @@ index 64cc01d..986c40a 100644
          if (theme instanceof TLRPC.TL_chatThemeUniqueGift) {
              chatThemeController.putThemeIfNeeded(theme);
              EmojiThemes theme1 = chatThemeController.getTheme(key);
-@@ -44758,7 +45042,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -44758,7 +45046,7 @@ public class ChatActivity extends BaseFragment implements
              });
          }
          TLRPC.WallPaper wallPaper = chatThemeController.getDialogWallpaper(dialog_id);
@@ -6769,7 +6946,7 @@ index 64cc01d..986c40a 100644
      }
  
      @Override
-@@ -47248,7 +47532,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47248,7 +47536,7 @@ public class ChatActivity extends BaseFragment implements
              allowPin = false;
          }
          allowPin = allowPin && message.getId() > 0 && (message.messageOwner.action == null || message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) && !message.isExpiredStory() && message.type != MessageObject.TYPE_STORY_MENTION;
@@ -6778,7 +6955,7 @@ index 64cc01d..986c40a 100644
          boolean noforwardsOrPaidMedia = noforwards || message.type == MessageObject.TYPE_PAID_MEDIA;
          boolean allowUnpin = !isEphemeral && message.getDialogId() != mergeDialogId && allowPin && (pinnedMessageObjects.containsKey(message.getId()) || groupedMessages != null && !groupedMessages.messages.isEmpty() && pinnedMessageObjects.containsKey(groupedMessages.messages.get(0).getId())) && !message.isExpiredStory();
          boolean allowEdit = !isEphemeral && message.canEditMessage(currentChat) && !chatActivityEnterView.hasAudioToSend() && message.getDialogId() != mergeDialogId && message.type != MessageObject.TYPE_STORY && message.type != MessageObject.TYPE_POLL;
-@@ -47859,7 +48143,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47859,7 +48147,7 @@ public class ChatActivity extends BaseFragment implements
              }
          }
  
@@ -6787,7 +6964,7 @@ index 64cc01d..986c40a 100644
                  selectedObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
                  && selectedObject.getDialogId() > 0
                  && getMessagesController().getUser(selectedObject.getDialogId()) != null) {
-@@ -47882,6 +48166,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -47882,6 +48170,7 @@ public class ChatActivity extends BaseFragment implements
              options.add(OPTION_WELCOME_REVERT);
              icons.add(R.drawable.outline_revert_24);
          }
@@ -6909,6 +7086,19 @@ index 4078acc..6f359fc 100644
                  if (count == 1) {
                      builder.setMessage(LocaleController.getString(selectedMessage != null && selectedMessage.isEphemeral() ?
                          R.string.AreYouSureDeleteSingleMessage :
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java
+index 21d6ab6..548704b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java
+@@ -675,7 +675,7 @@ public class AnimatedEmojiDrawable extends Drawable {
+                 }
+                 if ("video/webm".equals(document.mime_type)) {
+                     imageReceiver.setImage(null, null, ImageLocation.getForDocument(thumb, document), sizedp + "_" + sizedp, thumbLocation, null, thumbDrawable, document.size, null, document, 1);
+-                } else if (MessageObject.isAnimatedStickerDocument(document, true)) {
++                } else if (MessageObject.isAnimatedStickerDocument(document, true) || org.astragram.AstraGiftCatalog.isOwn(mediaLocation)) {
+                     imageReceiver.setImage(mediaLocation, mediaFilter + "_firstframe", thumbLocation, null, thumbDrawable, document.size, null, document, 1);
+                 } else {
+                     imageReceiver.setImage(ImageLocation.getForDocument(thumb, document), sizedp + "_" + sizedp, thumbLocation, null, thumbDrawable, document.size, null, document, 1);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/AudioPlayerAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/AudioPlayerAlert.java
 index 3fa7042..2ff84d2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/AudioPlayerAlert.java
@@ -7010,6 +7200,19 @@ index 0675092..dc477bf 100644
                              if (alpha != 1f) {
                                  paint.setAlpha(paintAlpha);
                              }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/BackButtonMenu.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/BackButtonMenu.java
+index 3a34e0e..f4af55f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/BackButtonMenu.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/BackButtonMenu.java
+@@ -395,7 +395,7 @@ public class BackButtonMenu {
+             int count = pulledDialogs.size();
+             for (int i = count - 1; i >= 0; --i) {
+                 PulledDialog pulledDialog = pulledDialogs.get(i);
+-                if (pulledDialog.dialogId == ignoreDialogId) {
++                if (pulledDialog.dialogId == ignoreDialogId || org.astragram.AstraHiddenChats.isHidden(thisFragment.getCurrentAccount(), pulledDialog.dialogId)) {
+                     continue;
+                 }
+                 boolean alreadyAddedDialog = false;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/CaptionPhotoViewer.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/CaptionPhotoViewer.java
 index 46f6f86..fbfa0fd 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/CaptionPhotoViewer.java
@@ -7963,11 +8166,126 @@ index 464ba91..8b4b536 100644
                  if (pollsEnabled) {
                      pollButton = buttonsCount++;
                  }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java
+index cad1b29..1269eab 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java
+@@ -130,6 +130,8 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+                     loadingSearchChats = query != null && query.length() >= 0;
+                     if (!TextUtils.equals(lastSearchChatsQuery, query)) {
+                         foundInChats.clear();
++                        astraLast = null;
++                        astraSkipped = 0;
+                         searchChatsNextRate = 0;
+                         searchChatsHasMore = false;
+                     }
+@@ -818,6 +820,8 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+     private final Runnable searchChatsRunnable = this::searchChats;
+     private int searchChatsNextRate;
+     private boolean searchChatsHasMore;
++    private MessageObject astraLast; // the last one that came, shown or not
++    private int astraSkipped;
+     private void searchChats() {
+         AndroidUtilities.cancelRunOnUIThread(searchChatsRunnable);
+ 
+@@ -830,6 +834,8 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+         }
+         if (!TextUtils.equals(lastSearchChatsQuery, query)) {
+             foundInChats.clear();
++            astraLast = null;
++            astraSkipped = 0;
+             searchChatsNextRate = 0;
+             searchChatsHasMore = false;
+         }
+@@ -855,8 +861,8 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+         lastSearchChatsQuery = query;
+         req.q = query == null ? "" : query;
+         req.limit = foundInChats.isEmpty() ? 3 : 15;
+-        if (foundInChats.size() > 0) {
+-            final MessageObject lastMessage = foundInChats.get(foundInChats.size() - 1).messageObject;
++        if (astraLast != null) {
++            final MessageObject lastMessage = astraLast;
+             req.offset_id = lastMessage.getId();
+             req.offset_rate = searchChatsNextRate;
+             req.offset_peer = messagesController.getInputPeer(MessageObject.getPeerId(lastMessage.messageOwner.peer_id));
+@@ -876,6 +882,11 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+                 for (TLRPC.Message message : res.messages) {
+                     final MediaController.AudioEntry audioEntry = new MediaController.AudioEntry();
+                     audioEntry.messageObject = new MessageObject(account, message, false, true);
++                    astraLast = audioEntry.messageObject;
++                    if (org.astragram.AstraLock.isLocked(account, audioEntry.messageObject.getDialogId())) {
++                        astraSkipped++;
++                        continue;
++                    }
+ 
+                     final TLRPC.Document document = audioEntry.messageObject.getDocument();
+                     if (document == null) continue;
+@@ -897,7 +908,11 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+                 }
+ 
+                 searchChatsNextRate = res.next_rate;
+-                searchChatsHasMore = res.next_rate != 0 || (res.count > 0 && foundInChats.size() < res.count);
++                searchChatsHasMore = res.next_rate != 0 || (res.count > 0 && foundInChats.size() + astraSkipped < res.count);
++                if (astraSkipped > 0 && foundInChats.isEmpty() && searchChatsHasMore && !res.messages.isEmpty()) {
++                    loadingSearchChats = true;
++                    AndroidUtilities.runOnUIThread(searchChatsRunnable, 300);
++                }
+ 
+                 updateWithSavingScroll();
+             }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java
-index f1b5d8f..4ad27e2 100644
+index f1b5d8f..4e64ab6 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java
-@@ -1009,7 +1009,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+@@ -852,7 +852,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+                 return null;
+             }
+             section--;
+-            HashMap<String, ArrayList<Object>> usersSectionsDict = ContactsController.getInstance(currentAccount).phoneBookSectionsDict;
++            HashMap<String, ArrayList<Object>> usersSectionsDict = astraSections();
+             ArrayList<String> sortedUsersSectionsArray = ContactsController.getInstance(currentAccount).phoneBookSectionsArray;
+             if (section < sortedUsersSectionsArray.size()) {
+                 ArrayList<Object> arr = usersSectionsDict.get(sortedUsersSectionsArray.get(section));
+@@ -869,7 +869,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+                 return false;
+             }
+             section--;
+-            HashMap<String, ArrayList<Object>> usersSectionsDict = ContactsController.getInstance(currentAccount).phoneBookSectionsDict;
++            HashMap<String, ArrayList<Object>> usersSectionsDict = astraSections();
+             ArrayList<String> sortedUsersSectionsArray = ContactsController.getInstance(currentAccount).phoneBookSectionsArray;
+             return row < usersSectionsDict.get(sortedUsersSectionsArray.get(section)).size();
+         }
+@@ -886,7 +886,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+                 return 1;
+             }
+             section--;
+-            HashMap<String, ArrayList<Object>> usersSectionsDict = ContactsController.getInstance(currentAccount).phoneBookSectionsDict;
++            HashMap<String, ArrayList<Object>> usersSectionsDict = astraSections();
+             ArrayList<String> sortedUsersSectionsArray = ContactsController.getInstance(currentAccount).phoneBookSectionsArray;
+             if (section < sortedUsersSectionsArray.size()) {
+                 return usersSectionsDict.get(sortedUsersSectionsArray.get(section)).size();
+@@ -894,6 +894,20 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+             return 0;
+         }
+ 
++        private HashMap<String, ArrayList<Object>> astraFrom, astraShown;
++        private int astraVersion = -1;
++
++        /** [ASTRA] without the hidden chats */
++        private HashMap<String, ArrayList<Object>> astraSections() {
++            final HashMap<String, ArrayList<Object>> all = ContactsController.getInstance(currentAccount).phoneBookSectionsDict;
++            if (astraFrom != all || astraVersion != org.astragram.AstraHiddenChats.version) {
++                astraFrom = all;
++                astraVersion = org.astragram.AstraHiddenChats.version;
++                astraShown = org.astragram.AstraHiddenChats.phoneBook(currentAccount, all);
++            }
++            return astraShown;
++        }
++
+         @Override
+         public View getSectionHeaderView(int section, View view) {
+             return null;
+@@ -1009,7 +1023,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
              AndroidUtilities.runOnUIThread(() -> {
                  final int currentAccount = UserConfig.selectedAccount;
                  final ArrayList<ContactsController.Contact> contactsCopy = new ArrayList<>(ContactsController.getInstance(currentAccount).contactsBook.values());
@@ -7977,7 +8295,7 @@ index f1b5d8f..4ad27e2 100644
                      String search1 = query.trim().toLowerCase();
                      if (search1.length() == 0) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
-index 969ef6d..0e30cf4 100644
+index 969ef6d..0322968 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
 @@ -845,7 +845,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
@@ -7989,6 +8307,75 @@ index 969ef6d..0e30cf4 100644
                      LimitReachedBottomSheet limitReachedBottomSheet = new LimitReachedBottomSheet(parentAlert.baseFragment, parentAlert.getContainer().getContext(), LimitReachedBottomSheet.TYPE_LARGE_FILE, UserConfig.selectedAccount, null);
                      limitReachedBottomSheet.setVeryLargeFile(true);
                      limitReachedBottomSheet.show();
+@@ -1620,6 +1620,8 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+         private boolean firstLoading = true;
+         private AnimationNotificationsLocker notificationsLocker = new AnimationNotificationsLocker();
+         private boolean endReached;
++        private MessageObject astraLast; // the last one that came, shown or not
++        private int astraSkipped;
+ 
+         private Runnable clearCurrentResultsRunnable = new Runnable() {
+             @Override
+@@ -1887,8 +1889,8 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                     if (maxDate > 0) {
+                         req.max_date = (int) (maxDate / 1000);
+                     }
+-                    if (filterAndQueryIsSame && query.equals(lastMessagesSearchString) && !messages.isEmpty()) {
+-                        MessageObject lastMessage = messages.get(messages.size() - 1);
++                    if (filterAndQueryIsSame && query.equals(lastMessagesSearchString) && astraLast != null) {
++                        MessageObject lastMessage = astraLast;
+                         req.offset_id = lastMessage.getId();
+                     } else {
+                         req.offset_id = 0;
+@@ -1912,8 +1914,8 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                     if (maxDate > 0) {
+                         req.max_date = (int) (maxDate / 1000);
+                     }
+-                    if (filterAndQueryIsSame && query.equals(lastMessagesSearchString) && !messages.isEmpty()) {
+-                        MessageObject lastMessage = messages.get(messages.size() - 1);
++                    if (filterAndQueryIsSame && query.equals(lastMessagesSearchString) && astraLast != null) {
++                        MessageObject lastMessage = astraLast;
+                         req.offset_id = lastMessage.getId();
+                         req.offset_rate = nextSearchRate;
+                         long id;
+@@ -1972,6 +1974,8 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                         accountInstance.getMessagesController().putUsers(res.users, false);
+                         accountInstance.getMessagesController().putChats(res.chats, false);
+                         if (!filterAndQueryIsSame) {
++                            astraLast = null;
++                            astraSkipped = 0;
+                             messages.clear();
+                             messagesById.clear();
+                             sections.clear();
+@@ -1982,6 +1986,11 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                         int n = messageObjects.size();
+                         for (int i = 0; i < n; i++) {
+                             MessageObject messageObject = messageObjects.get(i);
++                            astraLast = messageObject;
++                            if (dialogId == 0 && org.astragram.AstraLock.isLocked(accountInstance.getCurrentAccount(), messageObject.getDialogId())) {
++                                astraSkipped++;
++                                continue;
++                            }
+                             ArrayList<MessageObject> messageObjectsByDate = sectionArrays.get(messageObject.monthKey);
+                             if (messageObjectsByDate == null) {
+                                 messageObjectsByDate = new ArrayList<>();
+@@ -1995,7 +2004,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                         if (messages.size() > totalCount) {
+                             totalCount = messages.size();
+                         }
+-                        endReached = messages.size() >= totalCount;
++                        endReached = messages.size() + astraSkipped >= totalCount;
+ 
+                         if (messages.isEmpty()) {
+                             if (TextUtils.isEmpty(currentDataQuery) && dialogId == 0 && minDate == 0) {
+@@ -2013,6 +2022,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                             localTipChats.clear();
+                             if (finalResultArray != null) {
+                                 localTipChats.addAll(finalResultArray);
++                                localTipChats.removeIf(chat -> org.astragram.AstraHiddenChats.hides(accountInstance.getCurrentAccount(), chat));
+                             }
+                             if (query.length() >= 3 && (LocaleController.getString(R.string.SavedMessages).toLowerCase().startsWith(query) || "saved messages".startsWith(query))) {
+                                 boolean found = false;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
 index 358e4c4..1429aa9 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
@@ -8229,8 +8616,75 @@ index 684dd99..2c2086d 100644
                      layout.titleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("ThemeAlsoDisabledForHint", R.string.ThemeAlsoDisabledForHint, user.first_name)));
                  } else {
                      layout.titleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("ThemeAlsoAppliedForHint", R.string.ThemeAlsoAppliedForHint, user.first_name)));
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java
+index 6d354bd..6415cdb 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java
+@@ -222,6 +222,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+     private boolean hasMore;
+     private int allCount;
+     private int nextRate;
++    private MessageObject astraLast; // the last one that came, shown or not
+     private int searchBotsId;
+     public String query;
+     private void searchMessages(boolean next) {
+@@ -236,8 +237,8 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+         req.q = this.query;
+         req.limit = 25;
+         req.filter = new TLRPC.TL_inputMessagesFilterEmpty();
+-        if (next && !searchMessages.isEmpty()) {
+-            MessageObject lastMessage = searchMessages.get(searchMessages.size() - 1);
++        if (next && astraLast != null) {
++            MessageObject lastMessage = astraLast;
+             req.offset_rate = nextRate;
+             req.offset_id = lastMessage.getId();
+             if (lastMessage.messageOwner.peer_id == null) {
+@@ -256,6 +257,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+                 if (searchId != searchBotsId || !TextUtils.equals(req.q, this.query)) return;
+                 loadingMessages = false;
+                 if (!next) {
++                    astraLast = null;
+                     searchMessages.clear();
+                 }
+                 if (res instanceof TLRPC.messages_Messages) {
+@@ -267,12 +269,17 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+                     for (TLRPC.Message message : response.messages) {
+                         MessageObject messageObject = new MessageObject(currentAccount, message, false, true);
+                         messageObject.setQuery(query);
++                        astraLast = messageObject;
++                        if (org.astragram.AstraLock.isLocked(currentAccount, messageObject.getDialogId())) continue;
+                         searchMessages.add(messageObject);
+                     }
+ 
+                     hasMore = response instanceof TLRPC.TL_messages_messagesSlice;
+                     allCount = Math.max(searchMessages.size(), response.count);
+                     nextRate = response.next_rate;
++                    if (searchMessages.isEmpty() && !response.messages.isEmpty()) {
++                        searchMore(); // a page of hidden chats only
++                    }
+                 }
+                 update(true);
+             }));
+@@ -303,7 +310,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+                     for (TLRPC.Peer peer : response.my_results) {
+                         if (!(peer instanceof TLRPC.TL_peerUser)) continue;
+                         TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peer.user_id);
+-                        if (user == null || !user.bot) continue;
++                        if (user == null || !user.bot || org.astragram.AstraHiddenChats.isHidden(currentAccount, user.id)) continue;
+                         if (userIds.contains(user.id))
+                             continue;
+                         userIds.add(user.id);
+@@ -341,7 +348,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+                     for (TLRPC.Peer peer : response.results) {
+                         if (!(peer instanceof TLRPC.TL_peerUser)) continue;
+                         TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peer.user_id);
+-                        if (user == null || !user.bot) continue;
++                        if (user == null || !user.bot || org.astragram.AstraHiddenChats.isHidden(currentAccount, user.id)) continue;
+                         if (userIds.contains(user.id))
+                             continue;
+                         userIds.add(user.id);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java
-index acda553..4b21c73 100644
+index acda553..2c05d9d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java
 @@ -62,7 +62,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
@@ -8242,6 +8696,69 @@ index acda553..4b21c73 100644
          for (TLRPC.Dialog d : dialogs) {
              TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-d.id);
              if (chat == null || !ChatObject.isChannelAndNotMegaGroup(chat) || !ChatObject.isPublic(chat) || ChatObject.isNotInChat(chat)) continue;
+@@ -191,6 +191,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+     private boolean hasMore;
+     private int allCount;
+     private int nextRate;
++    private MessageObject astraLast; // the last one that came, shown or not
+     private int searchChannelsId;
+     public String query;
+     private void searchMessages(boolean next) {
+@@ -205,8 +206,8 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+         req.q = this.query;
+         req.limit = 25;
+         req.filter = new TLRPC.TL_inputMessagesFilterEmpty();
+-        if (next && !messages.isEmpty()) {
+-            MessageObject lastMessage = messages.get(messages.size() - 1);
++        if (next && astraLast != null) {
++            MessageObject lastMessage = astraLast;
+             req.offset_rate = nextRate;
+             req.offset_id = lastMessage.getId();
+             if (lastMessage.messageOwner.peer_id == null) {
+@@ -225,6 +226,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+                 if (searchId != searchChannelsId || !TextUtils.equals(req.q, this.query)) return;
+                 loadingMessages = false;
+                 if (!next) {
++                    astraLast = null;
+                     messages.clear();
+                 }
+                 if (res instanceof TLRPC.messages_Messages) {
+@@ -236,12 +238,17 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+                     for (TLRPC.Message message : response.messages) {
+                         MessageObject messageObject = new MessageObject(currentAccount, message, false, true);
+                         messageObject.setQuery(query);
++                        astraLast = messageObject;
++                        if (org.astragram.AstraLock.isLocked(currentAccount, messageObject.getDialogId())) continue;
+                         messages.add(messageObject);
+                     }
+ 
+                     hasMore = response instanceof TLRPC.TL_messages_messagesSlice;
+                     allCount = Math.max(messages.size(), response.count);
+                     nextRate = response.next_rate;
++                    if (messages.isEmpty() && !response.messages.isEmpty()) {
++                        searchMore(); // a page of hidden chats only
++                    }
+                 }
+                 update(true);
+             }));
+@@ -272,7 +279,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+                     for (TLRPC.Peer peer : response.my_results) {
+                         if (!(peer instanceof TLRPC.TL_peerChannel)) continue;
+                         TLRPC.Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
+-                        if (channel == null) continue;
++                        if (channel == null || org.astragram.AstraHiddenChats.isHidden(currentAccount, -channel.id)) continue;
+                         if (!ChatObject.isChannelAndNotMegaGroup(channel))
+                             continue;
+                         if (chatIds.contains(channel.id))
+@@ -313,7 +320,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+                     for (TLRPC.Peer peer : response.results) {
+                         if (!(peer instanceof TLRPC.TL_peerChannel)) continue;
+                         TLRPC.Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
+-                        if (channel == null) continue;
++                        if (channel == null || org.astragram.AstraHiddenChats.isHidden(currentAccount, -channel.id)) continue;
+                         if (!ChatObject.isChannelAndNotMegaGroup(channel))
+                             continue;
+                         if (chatIds.contains(channel.id))
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmbedBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/EmbedBottomSheet.java
 index d278197..97e4069 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmbedBottomSheet.java
@@ -8568,7 +9085,7 @@ index e34e6d9..42e02ce 100644
              }
              int defaultLimit = limitParams.defaultLimit;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/BoostRepository.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/BoostRepository.java
-index 8ad7e05..7d0cf7c 100644
+index 8ad7e05..d32315b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/BoostRepository.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/BoostRepository.java
 @@ -93,7 +93,7 @@ public class BoostRepository {
@@ -8580,7 +9097,24 @@ index 8ad7e05..7d0cf7c 100644
          for (int i = 0; i < dialogs.size(); ++i) {
              TLRPC.Dialog dialog = dialogs.get(i);
              if (DialogObject.isChatDialog(dialog.id)) {
-@@ -729,7 +729,7 @@ public class BoostRepository {
+@@ -703,6 +703,7 @@ public class BoostRepository {
+     public static int searchContacts(String query, boolean allowBots, Utilities.Callback<List<TLRPC.User>> onDone) {
+         MessagesController controller = MessagesController.getInstance(UserConfig.selectedAccount);
+         ConnectionsManager connection = ConnectionsManager.getInstance(UserConfig.selectedAccount);
++        final int astraAccount = UserConfig.selectedAccount;
+         if (query == null || query.isEmpty()) {
+             AndroidUtilities.runOnUIThread(() -> onDone.run(Collections.emptyList()));
+             return 0;
+@@ -717,7 +718,7 @@ public class BoostRepository {
+                 List<TLRPC.User> result = new ArrayList<>();
+                 for (int a = 0; a < res.users.size(); a++) {
+                     TLRPC.User user = res.users.get(a);
+-                    if (!user.self && !UserObject.isDeleted(user) && (allowBots || !user.bot) && !UserObject.isService(user.id)) {
++                    if (!user.self && !UserObject.isDeleted(user) && (allowBots || !user.bot) && !UserObject.isService(user.id) && !org.astragram.AstraHiddenChats.isHidden(astraAccount, user.id)) {
+                         result.add(user);
+                     }
+                 }
+@@ -729,7 +730,7 @@ public class BoostRepository {
      public static void searchContactsLocally(String query, boolean allowBots, Utilities.Callback<List<TLRPC.User>> onDone) {
          final int currentAccount = UserConfig.selectedAccount;
          final ArrayList<TLRPC.User> users = new ArrayList<>();
@@ -8589,10 +9123,45 @@ index 8ad7e05..7d0cf7c 100644
          if (contacts == null || contacts.isEmpty()) {
              ContactsController.getInstance(currentAccount).loadContacts(false, 0);
          }
+@@ -771,6 +772,7 @@ public class BoostRepository {
+     public static void searchChats(long currentChatId, int guid, String query, int count, Utilities.Callback<List<TLRPC.InputPeer>> onDone) {
+         MessagesController controller = MessagesController.getInstance(UserConfig.selectedAccount);
+         ConnectionsManager connection = ConnectionsManager.getInstance(UserConfig.selectedAccount);
++        final int astraAccount = UserConfig.selectedAccount;
+ 
+         TLRPC.TL_contacts_search req = new TLRPC.TL_contacts_search();
+         req.q = query;
+@@ -784,7 +786,7 @@ public class BoostRepository {
+                 for (int a = 0; a < res.chats.size(); a++) {
+                     TLRPC.Chat chat = res.chats.get(a);
+                     TLRPC.InputPeer inputPeer = MessagesController.getInputPeer(chat);
+-                    if (chat.id != currentChatId && ChatObject.isBoostSupported(chat)) {
++                    if (chat.id != currentChatId && ChatObject.isBoostSupported(chat) && !org.astragram.AstraHiddenChats.isHidden(astraAccount, -chat.id)) {
+                         result.add(inputPeer);
+                     }
+                 }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/UserSelectorBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/UserSelectorBottomSheet.java
-index c3fdb6d..156cb73 100644
+index c3fdb6d..70d6e2e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/UserSelectorBottomSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/boosts/UserSelectorBottomSheet.java
+@@ -160,7 +160,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
+                 final HashSet<Long> dialogIds = new HashSet<>();
+                 for (TLRPC.Peer peer : r.my_results) {
+                     final long did = DialogObject.getPeerDialogId(peer);
+-                    if (dialogIds.contains(did)) continue;
++                    if (dialogIds.contains(did) || org.astragram.AstraHiddenChats.isHidden(currentAccount, did)) continue;
+                     final TLObject obj = m.getUserOrChat(did);
+                     if (obj == null) continue;
+                     searchResult.add(obj);
+@@ -168,7 +168,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
+                 }
+                 for (TLRPC.Peer peer : r.results) {
+                     final long did = DialogObject.getPeerDialogId(peer);
+-                    if (dialogIds.contains(did)) continue;
++                    if (dialogIds.contains(did) || org.astragram.AstraHiddenChats.isHidden(currentAccount, did)) continue;
+                     final TLObject obj = m.getUserOrChat(did);
+                     if (obj == null) continue;
+                     searchResult.add(obj);
 @@ -516,7 +516,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
  
      private void initContacts(boolean needUpdate) {
@@ -9516,7 +10085,7 @@ index 195416b..9712053 100644
          blurredBackgroundDrawable.setBounds(tmpRect);
          if (drawInputBackground)
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
-index e252496..e319a78 100644
+index e252496..2dce152 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
 @@ -154,7 +154,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
@@ -9556,7 +10125,17 @@ index e252496..e319a78 100644
          textView.setTypeface(selected ? AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD) : AndroidUtilities.bold());
      }
  
-@@ -472,9 +477,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+@@ -341,7 +346,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+             return;
+         }
+ 
+-        if (!animated && iconJumpsWithoutAnimation) {
++        // In the iPhone look a tab that is left is an outline at once: played backwards, the icon could stay filled.
++        if (!animated && iconJumpsWithoutAnimation || mainTab && !isSelected && org.astragram.AstraIOS.on()) {
+             showIconStateNow(isSelected);
+             return;
+         }
+@@ -472,9 +478,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
          GlassTabView tab = new GlassTabView(context);
          tab.resourcesProvider = resourcesProvider;
          tab.tabAnimation = tabAnimation;
@@ -9572,7 +10151,7 @@ index e252496..e319a78 100644
          tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
          tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
          tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
-@@ -517,7 +527,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+@@ -517,7 +528,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
          tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
          tab.textView.setPadding(dp(8), 0, dp(8), 0);
          tab.checkPlayAnimation(false);
@@ -9582,7 +10161,7 @@ index e252496..e319a78 100644
          tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
          tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
          tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
-@@ -636,6 +647,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
+@@ -636,6 +648,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
          REPLIES(R.raw.tab_reply, R.raw.tab_reply_reverse),
          WALLET(R.raw.tab_wallet, R.raw.tab_wallet_reverse),
          LINK(TabAnimationType.STATIC, R.drawable.tabs_link_24),
@@ -9622,7 +10201,7 @@ index c973e29..e2813fb 100644
      public void onParentScrollToTop() {
          if (layoutManager.findFirstVisibleItemPosition() < 15) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
-index c986ae7..3749b80 100644
+index c986ae7..6e53d88 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 @@ -503,11 +503,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
@@ -10220,16 +10799,19 @@ index c986ae7..3749b80 100644
              args.putInt("dialog_folder_id", folderId);
              args.putInt("dialog_filter_id", filterId);
              if (AndroidUtilities.isTablet() && (!getMessagesController().isForum(dialogId) || !canOpenInRightSlidingView)) {
-@@ -8861,7 +8947,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -8861,7 +8947,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      }
  
      private void updateFloatingButtonVisibility(boolean animated) {
 -        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
++        if (iosCompose != null) {
++            checkUi_itemOptionsVisibility();
++        }
 +        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden || (org.astragram.AstraConfig.hideComposeButton || iosTabs()) && !onlySelect);
  
          if (floatingButton3 != null) {
              floatingButton3.setButtonVisible(isVisible, animated);
-@@ -8965,7 +9051,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -8965,7 +9054,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          int w = (int) (fragmentView.getMeasuredWidth() / 9.0f);
          int h = (int) (fragmentView.getMeasuredHeight() / 9.0f);
          Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -10238,7 +10820,7 @@ index c986ae7..3749b80 100644
          Canvas canvas = new Canvas(bitmap);
          canvas.scale(1.0f / 9.0f, 1.0f / 9.0f);
          fragmentView.draw(canvas);
-@@ -9054,7 +9140,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -9054,7 +9143,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                  viewPages[i].listView.cancelClickRunnables(true);
              }
          }
@@ -10247,7 +10829,7 @@ index c986ae7..3749b80 100644
          float finalTranslateListHeight = translateListHeight;
          actionBarColorAnimator = ValueAnimator.ofFloat(progressToActionMode, 0);
          actionBarColorAnimator.addUpdateListener(valueAnimator -> {
-@@ -9080,7 +9166,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -9080,7 +9169,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                  invalidateScrollY = true;
                  fixScrollYAfterArchiveOpened = true;
                  fragmentView.invalidate();
@@ -10256,7 +10838,7 @@ index c986ae7..3749b80 100644
                  viewPages[0].setTranslationY(0);
                  for (int i = 0; i < viewPages.length; i++) {
                      if (viewPages[i] != null) {
-@@ -9249,7 +9335,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -9249,7 +9338,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          if (containsFilter && isPageUnreadOnly(viewPages[0])) {
              // the list hides read pinned chats; count the folder's pins among all of its dialogs
              final MessagesController.DialogFilter filter = getPageFilter(viewPages[0]);
@@ -10265,7 +10847,7 @@ index c986ae7..3749b80 100644
              for (int a = 0, N = allDialogs.size(); a < N; a++) {
                  final TLRPC.Dialog dialog = allDialogs.get(a);
                  if (dialog instanceof TLRPC.TL_dialogFolder || filter.pinnedDialogs.get(dialog.id, Integer.MIN_VALUE) == Integer.MIN_VALUE) {
-@@ -10185,7 +10271,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -10185,7 +10274,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                  createActionMode(null);
              }
              AndroidUtilities.hideKeyboard(fragmentView.findFocus());
@@ -10274,7 +10856,7 @@ index c986ae7..3749b80 100644
              actionBar.showActionMode();
              if (getPinnedCount() > 1) {
                  if (viewPages != null) {
-@@ -10220,7 +10306,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -10220,7 +10309,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                      viewPages[i].listView.cancelClickRunnables(true);
                  }
              }
@@ -10283,7 +10865,7 @@ index c986ae7..3749b80 100644
              if (translateListHeight != 0) {
                  actionModeAdditionalHeight = (int) translateListHeight;
                  fragmentView.requestLayout();
-@@ -10247,7 +10333,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -10247,7 +10336,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                      actionBarColorAnimator = null;
                      actionModeAdditionalHeight = 0;
                      actionModeFullyShowed = true;
@@ -10292,7 +10874,7 @@ index c986ae7..3749b80 100644
                      viewPages[0].setTranslationY(0);
                      for (int i = 0; i < viewPages.length; i++) {
                          if (viewPages[i] != null) {
-@@ -12625,7 +12711,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -12625,7 +12714,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          if (!searching && rightSlidingDialogContainer != null && rightSlidingDialogContainer.getFragment() != null) {
              return rightSlidingDialogContainer.getFragment().isLightStatusBar();
          }
@@ -10301,7 +10883,7 @@ index c986ae7..3749b80 100644
          return ColorUtils.calculateLuminance(color) > 0.7f;
      }
  
-@@ -12682,8 +12768,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -12682,8 +12771,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          } else if (isArchive()) {
              newVisibility = !getStoriesController().getHiddenList().isEmpty();
          } else {
@@ -10312,7 +10894,7 @@ index c986ae7..3749b80 100644
          }
  
          hasOnlySlefStories = onlySelfStories;
-@@ -12914,14 +13000,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -12914,14 +13003,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                          - (communityId != 0 ? h : 0)
                          + (topPanelLayout != null ? (int) topPanelLayout.getAnimatedHeightWithPadding(dp(7)) : 0);
  
@@ -10329,7 +10911,18 @@ index c986ae7..3749b80 100644
                      gradientDrawable2.setBounds(0, getMeasuredHeight() - navigationBarHeight, getMeasuredWidth(), getMeasuredHeight());
                      gradientDrawable2.draw(canvas);
                  }
-@@ -13684,7 +13770,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -13545,6 +13634,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         ItemOptions io = ItemOptions.makeOptions(this, optionsItem);
+         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
+         io.setDimAlpha(0x08);
++        if (iosTabs()) {
++            io.setBlur(false, true);
++            io.setMenuGlassRadius(org.astragram.AstraIOS.menuRadius());
++        }
+ 
+         final Activity activity = getParentActivity();
+         final LaunchActivity launchActivity;
+@@ -13684,7 +13777,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                  }
              }
          }
@@ -10338,7 +10931,7 @@ index c986ae7..3749b80 100644
              io.add(R.drawable.msg_settings_old, getString(R.string.Settings), () -> {
                  presentFragment(new SettingsActivity());
              });
-@@ -13970,7 +14056,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -13970,7 +14063,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          }
  
          final int maxScrollWithoutSearch = getMaxScrollYOffsetWithoutSearch();
@@ -10347,7 +10940,7 @@ index c986ae7..3749b80 100644
  
          final float actionModeVisible = Math.max(progressToActionMode, animatorActionModeVisible.getFloatValue());
          final float searchFieldVisible = animatorSearchVisible.getFloatValue();
-@@ -13983,7 +14069,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -13983,7 +14076,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
  
          fragmentSearchField.setAlpha(alpha);
          fragmentSearchField.setVisibility(alpha > 0 ? View.VISIBLE : View.GONE);
@@ -10356,12 +10949,12 @@ index c986ae7..3749b80 100644
      }
  
      private void checkUi_searchFieldStyle() {
-@@ -14025,6 +14111,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14025,6 +14118,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
          final float factor = factor1 * factor2 * factor3;
          FragmentFloatingButton.setAnimatedVisibility(optionsItem, factor);
 +        if (iosCompose != null) {
-+            FragmentFloatingButton.setAnimatedVisibility(iosCompose, factor);
++            FragmentFloatingButton.setAnimatedVisibility(iosCompose, org.astragram.AstraConfig.hideComposeButton ? 0f : factor);
 +            if (iosMenuGlass != null) {
 +                iosMenuGlass.setAlpha((int) (255 * factor * (1f - progressToActionMode)));
 +            }
@@ -10369,7 +10962,7 @@ index c986ae7..3749b80 100644
      }
  
      private void checkUi_itemPasscodeVisibility() {
-@@ -14034,6 +14126,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14034,6 +14133,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
          final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
          final float factor = factor0 * factor1 * factor2 * factor3;
          FragmentFloatingButton.setAnimatedVisibility(passcodeItem, factor);
@@ -10379,7 +10972,7 @@ index c986ae7..3749b80 100644
      }
  
      private void checkUi_itemDownloadsVisibility() {
-@@ -14107,9 +14202,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14107,9 +14209,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
              final int mainTabTop = mainTabBottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
  
              final int actionBarHeight = actionBar.getMeasuredHeight()
@@ -10391,7 +10984,7 @@ index c986ae7..3749b80 100644
                  + (topPanelLayout != null && topPanelLayout.getVisibility() == View.VISIBLE ? topPanelLayout.getSumHeightOfAllVisibleChild() : 0)
                  + ((int) scrollYOffset);
  
-@@ -14349,7 +14444,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14349,7 +14451,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
              }
          }
  
@@ -10400,7 +10993,7 @@ index c986ae7..3749b80 100644
          bg.getPaint().setShadowLayer(dp(6), 0, dp(1), Theme.multAlpha(0xFF000000, 0.15f));
          o.setViewAdditionalOffsets(-dp(4), -dp(4), -dp(4), -dp(4));
          o.setScrimViewBackground(bg);
-@@ -14365,7 +14460,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14365,7 +14467,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      public void onThemeColorsChanged() {
          try {
              super.onThemeColorsChanged();
@@ -10409,7 +11002,7 @@ index c986ae7..3749b80 100644
              cellDelegateThemeColors();
              updateExtraThemeColors();
          } catch (Exception e) {
-@@ -14392,7 +14487,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14392,7 +14494,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                      actionBar.setSearchTextColor(getThemedColor(Theme.key_actionBarDefaultArchivedSearchPlaceholder), true);
                  }
                  if (actionBar.isActionModeShowed()) {
@@ -10418,7 +11011,7 @@ index c986ae7..3749b80 100644
                  }
                  // items colors are lerped by the search progress: re-apply them over the plain key bindings
                  updateSearchActionBarItemsColors();
-@@ -14400,15 +14495,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14400,15 +14502,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
              if (viewPages != null) {
                  for (int a = 0; a < viewPages.length; a++) {
                      if (viewPages[a] != null && viewPages[a].listView != null) {
@@ -10437,7 +11030,7 @@ index c986ae7..3749b80 100644
              }
              if (storyHint != null) {
                  storyHint.setBgColor(getThemedColor(Theme.key_undo_background));
-@@ -14507,7 +14602,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14507,7 +14609,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                      }
                      if (blurredView != null) {
                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -10446,7 +11039,7 @@ index c986ae7..3749b80 100644
                              if (blurredView.getForeground() instanceof ColorDrawable) {
                                  if (((ColorDrawable) blurredView.getForeground()).getColor() != blurredColor) {
                                      ((ColorDrawable) blurredView.getForeground()).setColor(blurredColor);
-@@ -14524,12 +14619,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -14524,12 +14626,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                          floatingButtonStories.updateColors();
                      }
  
@@ -10761,7 +11354,7 @@ index 61ebaeb..f96d836 100644
                  copy.run();
                  sheet.dismiss();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftRecipientSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftRecipientSheet.java
-index e742ddd..1a7d49d 100644
+index e742ddd..b07bd8e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftRecipientSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/GiftRecipientSheet.java
 @@ -376,7 +376,7 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
@@ -10773,6 +11366,15 @@ index e742ddd..1a7d49d 100644
          contactsMap.putAll(ContactsController.getInstance(currentAccount).usersSectionsDict);
          contactsLetters.addAll(ContactsController.getInstance(currentAccount).sortedUsersSectionsArray);
          hints.addAll(MediaDataController.getInstance(currentAccount).hints);
+@@ -737,7 +737,7 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
+         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
+         for (final TLRPC.Peer peer : peers) {
+             final long dialogId = DialogObject.getPeerDialogId(peer);
+-            if (dialogId == 0 || !added.add(dialogId)) {
++            if (dialogId == 0 || !added.add(dialogId) || org.astragram.AstraHiddenChats.isHidden(currentAccount, dialogId)) {
+                 continue;
+             }
+             if (dialogId < 0) {
 @@ -956,7 +956,7 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
          } else if (id == NotificationCenter.contactsDidLoad) {
              if (contacts.isEmpty()) {
@@ -11771,7 +12373,7 @@ index 7c8c7ba..a73576d 100644
      }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
-index 52638cf..6377671 100644
+index 52638cf..007d03d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 @@ -402,6 +402,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
@@ -11855,6 +12457,24 @@ index 52638cf..6377671 100644
                                                  }
                                                  getActionBarLayout().presentFragment(fragment);
                                              }
+@@ -6053,7 +6069,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+     private List<TLRPC.TL_contact> findContacts(String userName, String userPhone, boolean allowSelf) {
+         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
+         final ContactsController contactsController = ContactsController.getInstance(currentAccount);
+-        final List<TLRPC.TL_contact> contacts = new ArrayList<>(contactsController.contacts);
++        final List<TLRPC.TL_contact> contacts = new ArrayList<>(org.astragram.AstraHiddenChats.contacts(currentAccount));
+         final List<TLRPC.TL_contact> foundContacts = new ArrayList<>();
+ 
+         if (userPhone != null) {
+@@ -6065,7 +6081,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+             }
+             if (contact != null) {
+                 final TLRPC.User user = messagesController.getUser(contact.user_id);
+-                if (user != null && (!user.self || allowSelf)) {
++                if (user != null && (!user.self || allowSelf) && !org.astragram.AstraHiddenChats.isHidden(currentAccount, user.id)) {
+                     foundContacts.add(contact);
+                 } else {
+                     // disable search by name
 @@ -6133,8 +6149,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
          return foundContacts;
      }
@@ -13384,7 +14004,7 @@ index 86f4985..e5c8539 100644
              if (count != 0) {
                  if (currentType == TYPE_BLOCKED) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
-index 9c844fe..10ee632 100644
+index 9c844fe..78bd475 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 @@ -611,6 +611,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
@@ -13487,7 +14107,7 @@ index 9c844fe..10ee632 100644
 +
 +    /** Whether the colour goes on the whole screen: any with the iPhone look, otherwise only AstraGram's. */
 +    private boolean astraColoursPage() {
-+        return astraFindColour() != null && (org.astragram.AstraConfig.iosLook || userId != 0 && org.astragram.AstraLooks.coloursProfile(currentAccount, getMessagesController().getUser(userId)));
++        return astraFindColour() != null && (org.astragram.AstraIOS.on() || userId != 0 && org.astragram.AstraLooks.coloursProfile(currentAccount, getMessagesController().getUser(userId)));
 +    }
 +
 +    /** A profile with such a colour has it on the whole screen, as Telegram's own redesign draws it; the others stay as they are. */
@@ -13533,7 +14153,7 @@ index 9c844fe..10ee632 100644
 +    private MessagesController.PeerColor astraTouchedColour;
 +
 +    private void astraTouched(ProfileGiftsView.Gift gift) {
-+        if (gift.astraPattern == 0 || topView == null || !org.astragram.AstraConfig.iosLook && !astraColoursPage()) {
++        if (gift.astraPattern == 0 || topView == null || !org.astragram.AstraIOS.on() && !astraColoursPage()) {
 +            return;
 +        }
 +        astraTouchedPattern = gift.astraPattern;
@@ -13566,7 +14186,7 @@ index 9c844fe..10ee632 100644
 +        return new org.astragram.AstraProfileMusic(currentAccount, getDialogId(), new org.astragram.AstraProfileMusic.Host() {
 +            @Override
 +            public boolean canMove() {
-+                return org.astragram.AstraConfig.iosLook || astraColoursPage();
++                return org.astragram.AstraIOS.on() || astraColoursPage();
 +            }
 +
 +            @Override
@@ -14462,7 +15082,36 @@ index 9c844fe..10ee632 100644
                  return VIEW_TYPE_TEXT_DETAIL;
              } else if (position == usernameRow || position == setUsernameRow) {
                  return VIEW_TYPE_TEXT_DETAIL_MULTILINE;
-@@ -16586,6 +17086,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -15378,7 +15878,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+             this.fragment = fragment;
+             this.currentAccount = fragment.getCurrentAccount();
+             mContext = context;
+-            searchArray = onCreateSearchArray(fragment);
++            searchArray = org.astragram.AstraSearch.with(fragment, onCreateSearchArray(fragment));
+             updateSearchArray();
+         }
+ 
+@@ -15715,6 +16215,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         }
+ 
+         private static boolean isSearchResultAvailable(int currentAccount, int guid) {
++            if (!org.astragram.AstraSearch.isAvailable(guid)) {
++                return false;
++            }
+             if (guid >= 1000 && guid <= 1009) {
+                 if (!DictationAsr.isLocalTranscriptionAvailable(currentAccount)) {
+                     return false;
+@@ -15948,6 +16451,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         }
+ 
+         public void addRecent(Object object) {
++            if (org.astragram.AstraSearch.isSecret(object)) {
++                return;
++            }
+             int index = recentSearches.indexOf(object);
+             if (index >= 0) {
+                 recentSearches.remove(index);
+@@ -16586,6 +17092,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              put(++pointer, userInfoRow, sparseIntArray);
              put(++pointer, channelInfoRow, sparseIntArray);
              put(++pointer, usernameRow, sparseIntArray);
@@ -14472,7 +15121,7 @@ index 9c844fe..10ee632 100644
              put(++pointer, notificationsDividerRow, sparseIntArray);
              put(++pointer, reportDividerRow, sparseIntArray);
              put(++pointer, notificationsRow, sparseIntArray);
-@@ -17184,10 +17687,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -17184,10 +17693,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          } else if (position == usernameRow) {
              textToCopy = UserObject.getPublicUsername(user);
              if (textToCopy != null) textToCopy = "@" + textToCopy;
@@ -14485,7 +15134,7 @@ index 9c844fe..10ee632 100644
              copiedText = getString(R.string.PhoneCopied);
          } else if (position == birthdayRow) {
              textToCopy = UserInfoActivity.birthdayString(userInfo.birthday);
-@@ -17278,12 +17782,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -17278,12 +17788,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              });
          } else if (position == usernameRow) {
              itemOptions.add(R.drawable.msg_edit, getString(R.string.ProfileUsernameEdit), () -> {
@@ -14506,7 +15155,7 @@ index 9c844fe..10ee632 100644
          } else if (position == phoneRow) {
              itemOptions.add(R.drawable.menu_storage_path, getString(R.string.ProfilePhoneEdit), () -> {
                  presentFragment(new ActionIntroActivity(ActionIntroActivity.ACTION_TYPE_CHANGE_PHONE_NUMBER));
-@@ -17363,6 +17874,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -17363,6 +17880,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                  builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                  showDialog(builder.create());
              });
@@ -14520,7 +15169,7 @@ index 9c844fe..10ee632 100644
          } else if (position == channelRow) {
              TLRPC.Chat channel = getMessagesController().getChat(userFull.personal_channel_id);
              if (channel != null && ChatObject.getPublicUsername(channel) != null) {
-@@ -17536,9 +18054,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -17536,9 +18060,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
      private void showStarRatingBottomSheet(View ignoreView) {
          final Context context = getContext();
          final TLRPC.UserFull userFull = getUserInfo();
@@ -14533,7 +15182,7 @@ index 9c844fe..10ee632 100644
  
          BottomSheet.Builder b = new BottomSheet.Builder(getContext());
          Runnable dismiss = b.getDismissRunnable();
-@@ -17552,12 +18072,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -17552,12 +18078,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          {
              limitPreviewView = new LimitPreviewView(getContext(), R.drawable.filled_rating_crown, 0, 0, resourcesProvider);
              limitPreviewView.setHideNegativeValues(getDialogId() != UserConfig.getInstance(currentAccount).getClientUserId());
@@ -14548,7 +15197,7 @@ index 9c844fe..10ee632 100644
              final FrameLayout textLayout = new FrameLayout(context);
              linearLayout.addView(textLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 40, -12, 40, 20));
  
-@@ -17659,7 +18179,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -17659,7 +18185,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
  
          final TextView titleView2 = new TextView(context);
          titleView2.setGravity(Gravity.CENTER);
@@ -15077,52 +15726,109 @@ index 6c90195..62c27ef 100644
      public void onParentScrollToTop() {
          listView.smoothScrollToPosition(0);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
-index 12b7547..68676d7 100644
+index 12b7547..b12b073 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/StakedDiceSheet.java
-@@ -96,7 +96,7 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+@@ -78,7 +78,7 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+         return super.isTouchOutside(x, y);
+     }
+ 
+-    public StakedDiceSheet(Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider, Utilities.Callback<Long> send) {
++    public StakedDiceSheet(Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider, Utilities.Callback2<Long, Boolean> send) {
+         super(context, null, true, false, false, ActionBarType.FADING, resourcesProvider);
+         this.currentAccount = currentAccount;
+ 
+@@ -86,17 +86,25 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+         smoothKeyboardAnimationEnabled = true;
+         smoothKeyboardByBottom = true;
+ 
++        final boolean astraOwn = org.astragram.AstraDice.isOwn(currentAccount);
+         balanceCloud = new BalanceCloud(context, currentAccount, AmountUtils.Currency.TON, resourcesProvider);
++        if (astraOwn) {
++            balanceCloud.setAstraOwn();
++        }
+         balanceCloud.setScaleX(0.6f);
+         balanceCloud.setScaleY(0.6f);
+         balanceCloud.setAlpha(0.0f);
+         container.addView(balanceCloud, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 48, 0, 0));
+         ScaleStateListAnimator.apply(balanceCloud);
+         balanceCloud.setOnClickListener(v -> {
++            if (astraOwn) {
++                org.astragram.AstraDice.topUp();
++                return;
++            }
              new StarsIntroActivity.StarsOptionsSheet(context, resourcesProvider).show();
          });
  
 -        final TLRPC.EmojiGameInfo stakeDiceInfo = MessagesController.getInstance(currentAccount).stakeDiceInfo;
-+        final TLRPC.EmojiGameInfo stakeDiceInfo = org.astragram.AstraDice.info(currentAccount);
++        final TLRPC.EmojiGameInfo stakeDiceInfo = org.astragram.AstraDice.info(currentAccount, astraOwn);
          if (!(stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo)) return;
          final TLRPC.TL_emojiGameDiceInfo info = (TLRPC.TL_emojiGameDiceInfo) stakeDiceInfo;
  
-@@ -368,6 +368,13 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+@@ -368,6 +376,13 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
                  return;
              }
  
-+            if (org.astragram.AstraDice.isOwn(currentAccount)) {
++            if (astraOwn) {
 +                dismiss();
 +                if (org.astragram.AstraDice.covers(currentAccount, (long) (ton * 1_000_000_000L))) {
-+                    send.run((long) (ton * 1_000_000_000L));
++                    send.run((long) (ton * 1_000_000_000L), true);
 +                }
 +                return;
 +            }
              final StarsController sc = StarsController.getInstance(currentAccount, true);
              if (sc.balance.toDouble() < ton) {
                  new TONIntroActivity.StarsNeededSheet(
-@@ -459,7 +466,7 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+@@ -379,7 +394,7 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+                 return;
+             }
+ 
+-            send.run((long) (ton * 1_000_000_000L));
++            send.run((long) (ton * 1_000_000_000L), false);
+             dismiss();
+         });
+ 
+@@ -453,13 +468,14 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+         }
+     }
+ 
+-    public static void showStakeToast(BaseFragment fragment, int value, long stake, Utilities.Callback<Long> send) {
++    public static void showStakeToast(BaseFragment fragment, int value, long stake, Utilities.Callback2<Long, Boolean> send) {
+         if (fragment == null) fragment = LaunchActivity.getSafeLastFragment();
+         if (fragment == null) return;
  
          final BaseFragment f = fragment;
  
 -        final TLRPC.EmojiGameInfo stakeDiceInfo = MessagesController.getInstance(f.getCurrentAccount()).stakeDiceInfo;
-+        final TLRPC.EmojiGameInfo stakeDiceInfo = org.astragram.AstraDice.info(f.getCurrentAccount());
++        final boolean astraOwn = org.astragram.AstraDice.isOwn(f.getCurrentAccount());
++        final TLRPC.EmojiGameInfo stakeDiceInfo = org.astragram.AstraDice.info(f.getCurrentAccount(), astraOwn);
          if (!(stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo)) {
              return;
          }
+@@ -511,7 +527,11 @@ public class StakedDiceSheet extends BottomSheetWithRecyclerListView {
+         layout.setButton(
+             new Bulletin.UndoButton(fragment.getContext(), true, fragment.getResourceProvider())
+                 .setText(getString(R.string.StakeDiceToastButton))
+-                .setUndoAction(() -> send.run(finalStake))
++                .setUndoAction(() -> {
++                    if (!astraOwn || org.astragram.AstraDice.covers(f.getCurrentAccount(), finalStake)) {
++                        send.run(finalStake, astraOwn);
++                    }
++                })
+         );
+         BulletinFactory.of(fragment).create(layout, Bulletin.DURATION_LONG).show();
+     }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/BalanceCloud.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/BalanceCloud.java
-index 2d22518..22b1ffd 100644
+index 2d22518..41c8cbf 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/BalanceCloud.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/BalanceCloud.java
-@@ -103,8 +103,20 @@ public class BalanceCloud extends LinearLayout implements NotificationCenter.Not
+@@ -103,8 +103,21 @@ public class BalanceCloud extends LinearLayout implements NotificationCenter.Not
          }
      }
  
 +    private boolean astraOwn;
 +
-+    /** [ASTRA] Shows AstraGram's own Stars. */
++    /** [ASTRA] Shows AstraGram's own Stars, in Grams the play Gram. */
 +    public void setAstraOwn() {
 +        astraOwn = true;
 +        updateBalance(false);
@@ -15134,11 +15840,12 @@ index 2d22518..22b1ffd 100644
 +
      private void updateBalance(boolean animated) {
 -        final AmountUtils.Amount balance = walletBalance || walletTon && currency == AmountUtils.Currency.TON ?
-+        final AmountUtils.Amount balance = astraOwn ? org.astragram.AstraStarsController.of(currentAccount).getBalanceAmount() : walletBalance || walletTon && currency == AmountUtils.Currency.TON ?
++        final AmountUtils.Amount balance = astraOwn && currency == AmountUtils.Currency.TON ?
++            AmountUtils.Amount.fromNano(org.astragram.AstraWallet.of(currentAccount).getBalance(), AmountUtils.Currency.TON) : astraOwn ? org.astragram.AstraStarsController.of(currentAccount).getBalanceAmount() : walletBalance || walletTon && currency == AmountUtils.Currency.TON ?
              AmountUtils.Amount.fromNano(org.telegram.ui.Wallet.GramWallet.getInstance(currentAccount).getBalance(), AmountUtils.Currency.TON) :
              StarsController.getInstance(currentAccount, currency).getBalanceAmount();
  
-@@ -120,6 +132,10 @@ public class BalanceCloud extends LinearLayout implements NotificationCenter.Not
+@@ -120,11 +133,20 @@ public class BalanceCloud extends LinearLayout implements NotificationCenter.Not
              ThemeBind.textColor(textView2, Theme.key_undo_cancelColor, resourcesProvider);
              ThemeBind.linkTextColor(textView2, Theme.key_undo_cancelColor, resourcesProvider);
              textView2.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.Gift2MessageStarsInfoLink), () -> {
@@ -15149,6 +15856,25 @@ index 2d22518..22b1ffd 100644
                  new StarsIntroActivity.StarsOptionsSheet(getContext(), resourcesProvider).show();
              }), true, dp(8f / 3f), dp(1)));
          } else if (currency == AmountUtils.Currency.TON) {
+             textView1.setText(StarsIntroActivity.replaceStarsWithPlain(true, AndroidUtilities.replaceTags(LocaleController.formatString(R.string.Gift2MessageStarsInfoTON, walletTon ? balance.round(2).asFormatString(',') : balance.asDecimalString())), .60f, coloredImageSpansTon));
+             coloredImageSpansTon[0].setColorKey(Theme.key_undo_cancelColor);
++            if (astraOwn) {
++                ThemeBind.textColor(textView2, Theme.key_undo_cancelColor, resourcesProvider);
++                textView2.setText(org.astragram.AstraStrings.moneyTopUp());
++                return;
++            }
+ 
+             final StringBuilder sb = new StringBuilder(10);
+             sb.append('~');
+@@ -160,7 +182,7 @@ public class BalanceCloud extends LinearLayout implements NotificationCenter.Not
+ 
+     @Override
+     public void didReceivedNotification(int id, int account, Object... args) {
+-        if (id == NotificationCenter.starBalanceUpdated || id == NotificationCenter.walletUpdate && (walletBalance || walletTon)) {
++        if (id == NotificationCenter.starBalanceUpdated || id == NotificationCenter.walletUpdate && (walletBalance || walletTon || astraOwn)) {
+             updateBalance(true);
+         }
+     }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/BotStarsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/BotStarsActivity.java
 index e1d007f..182e329 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/BotStarsActivity.java
@@ -16700,7 +17426,7 @@ index f5cb36f..8f31bbc 100644
  
                  }, ConnectionsManager.RequestFlagInvokeAfter);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java
-index 06a6091..ac3a9e6 100644
+index 06a6091..fa3a0a3 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java
 @@ -213,6 +213,23 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
@@ -17067,7 +17793,7 @@ index 06a6091..ac3a9e6 100644
                          BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
                          if (lastFragment == null) return;
                          if (success) {
-@@ -2911,13 +2962,17 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -2911,21 +2962,27 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
          private final TLRPC.InputPeer purposePeer;
          private final boolean canBuy;
  
@@ -17086,7 +17812,18 @@ index 06a6091..ac3a9e6 100644
                  headerView.titleView.setText(formatPluralStringComma("StarsNeededTitle", (int) (starsNeeded - balance)));
                  if (actionBar != null) {
                      actionBar.setTitle(getTitle());
-@@ -2943,7 +2998,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+                 }
+                 if (balance >= starsNeeded) {
+                     if (whenPurchased != null) {
+-                        whenPurchased.run();
++                        // what runs may change the balance again and come back here
++                        final Runnable purchased = whenPurchased;
+                         whenPurchased = null;
++                        purchased.run();
+                         dismiss();
+                     }
+                 }
+@@ -2943,11 +3000,12 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
              }
  
  
@@ -17094,8 +17831,14 @@ index 06a6091..ac3a9e6 100644
 +            long balance = stars().getBalance().amount;
              if (balance >= starsNeeded) {
                  if (whenPurchased != null) {
-                     whenPurchased.run();
-@@ -3003,7 +3058,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+-                    whenPurchased.run();
++                    final Runnable purchased = whenPurchased;
+                     whenPurchased = null;
++                    purchased.run();
+                 }
+                 return;
+             }
+@@ -3003,7 +3061,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
  
              this.whenPurchased = whenPurchased;
              this.purposePeer = purposePeerDialogId == 0 ? null : MessagesController.getInstance(currentAccount).getInputPeer(purposePeerDialogId);
@@ -17104,7 +17847,7 @@ index 06a6091..ac3a9e6 100644
  
              fixNavigationBar();
              recyclerListView.setPadding(backgroundPaddingLeft, 0, backgroundPaddingLeft, 0);
-@@ -3024,8 +3079,11 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -3024,8 +3082,11 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
  
              this.starsNeeded = starsNeeded;
              headerView = new HeaderView(context, currentAccount, resourcesProvider);
@@ -17117,7 +17860,7 @@ index 06a6091..ac3a9e6 100644
              headerView.titleView.setText(formatPluralString("StarsNeededTitle", (int) Math.max(0, starsNeeded - balance)));
              String stringRes;
              if (type == TYPE_SUBSCRIPTION_BUY) {
-@@ -3127,7 +3185,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -3127,7 +3188,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                  items.add(UItem.asHeader(getString(R.string.TelegramStarsChoose)));
              }
              int stars = 1;
@@ -17126,7 +17869,7 @@ index 06a6091..ac3a9e6 100644
  
              if (!canBuy) {
  
-@@ -3202,12 +3260,12 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -3202,12 +3263,12 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                      if (activity == null) {
                          return;
                      }
@@ -17141,7 +17884,7 @@ index 06a6091..ac3a9e6 100644
                          } else if (error != null) {
                              BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createSimpleBulletin(R.raw.error, LocaleController.formatString(R.string.UnknownErrorCode, error)).show();
                          }
-@@ -3260,7 +3318,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -3260,7 +3321,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                          BaseFragment.BottomSheetParams bottomSheetParams = new BaseFragment.BottomSheetParams();
                          bottomSheetParams.transitionFromLeft = true;
                          bottomSheetParams.allowNestedScroll = false;
@@ -17150,7 +17893,7 @@ index 06a6091..ac3a9e6 100644
                      }
                  });
                  topView.addView(balanceView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT, 0, 0, 0, 0));
-@@ -4052,6 +4110,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -4052,6 +4113,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
          final boolean affiliate_to_bot = (transaction.flags & 131072) != 0 && !transaction.paid_message;
          final boolean affiliate_to_channel = !affiliate_to_bot && (transaction.flags & 65536) != 0 && !transaction.paid_message;
  
@@ -17158,7 +17901,7 @@ index 06a6091..ac3a9e6 100644
          final boolean positive = transaction.amount.positive();
          final boolean negative = transaction.amount.negative();
  
-@@ -4516,7 +4575,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -4516,7 +4578,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                                      lastFragment.presentFragment(ChatActivity.of(did));
                                  }
                              }
@@ -17167,7 +17910,7 @@ index 06a6091..ac3a9e6 100644
                              new GiftSheet(context, currentAccount, did, sheet[0]::dismiss).show();
                          });
                      }
-@@ -4555,7 +4614,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -4555,7 +4617,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                                  lastFragment.presentFragment(ChatActivity.of(did));
                              }
                          }
@@ -17176,7 +17919,7 @@ index 06a6091..ac3a9e6 100644
                          new GiftSheet(context, currentAccount, did, sheet[0]::dismiss).show();
                      });
                  }
-@@ -4815,6 +4874,16 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -4815,6 +4877,16 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
              tableView.addRow(getString(R.string.StarsTransactionFloodskipNumberName), LocaleController.formatPluralStringComma("StarsTransactionFloodskipNumber", transaction.floodskip_number));
          }
  
@@ -17193,7 +17936,7 @@ index 06a6091..ac3a9e6 100644
          tableView.addRow(getString(R.string.StarsTransactionDate), LocaleController.formatString(R.string.formatDateAtTime, LocaleController.getInstance().getFormatterGiveawayCard().format(new Date(transaction.date * 1000L)), LocaleController.getInstance().getFormatterDay().format(new Date(transaction.date * 1000L))));
          if (transaction.stargift != null) {
              if (transaction.stargift.limited) {
-@@ -4831,7 +4900,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -4831,7 +4903,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
              tableView.addRow(getString(R.string.StarsTransactionTONDate), LocaleController.formatString(R.string.formatDateAtTime, LocaleController.getInstance().getFormatterGiveawayCard().format(new Date(transaction.transaction_date * 1000L)), LocaleController.getInstance().getFormatterDay().format(new Date(transaction.transaction_date * 1000L))));
          }
  
@@ -17202,7 +17945,7 @@ index 06a6091..ac3a9e6 100644
              LinkSpanDrawable.LinksTextView textView = new LinkSpanDrawable.LinksTextView(context, resourcesProvider);
              ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
              ThemeBind.linkTextColor(textView, Theme.key_chat_messageLinkIn, resourcesProvider);
-@@ -5844,6 +5913,10 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -5844,6 +5916,10 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
      }
  
      public static BottomSheet showSoldOutGiftSheet(Context context, int currentAccount, TL_stars.StarGift gift, Theme.ResourcesProvider resourcesProvider) {
@@ -17213,7 +17956,7 @@ index 06a6091..ac3a9e6 100644
          if (gift == null || context == null)
              return null;
  
-@@ -5893,6 +5966,9 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
+@@ -5893,6 +5969,9 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
          ButtonWithCounterView button = new ButtonWithCounterView(context, resourcesProvider);
          button.setText(getString(R.string.OK), false);
          linearLayout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
@@ -17651,6 +18394,61 @@ index 66719ba..0b37c24 100644
                      try {
                          alert.container.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                      } catch (Exception ignored) {}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/recorder/SelectAudioAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/recorder/SelectAudioAlert.java
+index 8b3bf4d..f9b780e 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/recorder/SelectAudioAlert.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stories/recorder/SelectAudioAlert.java
+@@ -459,6 +459,8 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
+ 
+     private int nextSearchRate;
+     private boolean sharedAudioHasMore;
++    private MessageObject astraLast; // the last one that came, shown or not
++    private int astraSkipped;
+     private boolean loadingSharedAudio;
+     private boolean willLoadSharedAudio;
+     private String lastLoadingSharedAudioQuery;
+@@ -470,6 +472,8 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
+         loadingSharedAudioRequestId = -1;
+         nextSearchRate = 0;
+         sharedAudio.clear();
++        astraLast = null;
++        astraSkipped = 0;
+         loadingSharedAudio = false;
+         willLoadSharedAudio = false;
+     }
+@@ -494,8 +498,8 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
+         req.filter = new TLRPC.TL_inputMessagesFilterMusic();
+         req.q = lastLoadingSharedAudioQuery = query == null ? "" : query;
+         req.limit = 20;
+-        if (sharedAudio != null && sharedAudio.size() > 0) {
+-            final MessageObject lastMessage = sharedAudio.get(sharedAudio.size() - 1);
++        if (astraLast != null) {
++            final MessageObject lastMessage = astraLast;
+             req.offset_id = lastMessage.getId();
+             req.offset_rate = nextSearchRate;
+             long id = MessageObject.getPeerId(lastMessage.messageOwner.peer_id);
+@@ -515,11 +519,20 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
+ 
+                 for (final TLRPC.Message message : r.messages) {
+                     final MessageObject messageObject = new MessageObject(currentAccount, message, false, true);
++                    astraLast = messageObject;
++                    if (org.astragram.AstraLock.isLocked(currentAccount, messageObject.getDialogId())) {
++                        astraSkipped++;
++                        continue;
++                    }
+                     sharedAudio.add(messageObject);
+                 }
+ 
+-                sharedAudioHasMore = r instanceof TLRPC.TL_messages_messagesSlice && sharedAudio.size() < r.count;
++                sharedAudioHasMore = r instanceof TLRPC.TL_messages_messagesSlice && sharedAudio.size() + astraSkipped < r.count;
+                 nextSearchRate = r.next_rate;
++                if (astraSkipped > 0 && sharedAudio.isEmpty() && sharedAudioHasMore && !r.messages.isEmpty()) {
++                    willLoadSharedAudio = true;
++                    loadSharedAudioDelayed();
++                }
+             } else {
+                 sharedAudioHasMore = false;
+                 nextSearchRate = 0;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/recorder/StoryPrivacyBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/recorder/StoryPrivacyBottomSheet.java
 index 08c8bf5..f79f138 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/recorder/StoryPrivacyBottomSheet.java
@@ -25577,15 +26375,29 @@ index 4dc99f2..a95f341 100644
      android:icon="@drawable/ic_launcher_dr"
      android:smallIcon="@drawable/ic_launcher_dr"
      android:label="@string/AppName"
+diff --git a/TMessagesProj/src/main/res/xml/auth_menu.xml b/TMessagesProj/src/main/res/xml/auth_menu.xml
+index 98b9a70..5e14af6 100644
+--- a/TMessagesProj/src/main/res/xml/auth_menu.xml
++++ b/TMessagesProj/src/main/res/xml/auth_menu.xml
+@@ -6,7 +6,7 @@
+         android:title="@string/AccountSettings"
+         android:summary="">
+         <intent android:action="org.telegram.messenger.OPEN_ACCOUNT"
+-            android:targetPackage="org.telegram.messenger"
++            android:targetPackage="org.astragram.messenger"
+             android:targetClass="org.telegram.ui.LaunchActivity"/>
+     </PreferenceScreen>
+ </PreferenceScreen>
 diff --git a/TMessagesProj/src/main/res/xml/provider_paths.xml b/TMessagesProj/src/main/res/xml/provider_paths.xml
-index 4bb9269..44c6b7f 100644
+index 4bb9269..aec4137 100644
 --- a/TMessagesProj/src/main/res/xml/provider_paths.xml
 +++ b/TMessagesProj/src/main/res/xml/provider_paths.xml
-@@ -3,5 +3,6 @@
+@@ -3,5 +3,7 @@
      <external-path name="media" path="."/>
      <files-path name="logs" path="/logs/"/>
      <files-path name="cache" path="/cache/"/>
 +    <cache-path name="updates" path="updates/"/>
++    <cache-path name="sharing" path="sharing/"/>
      <root-path name="external_files" path="/storage/" />
  </paths>
 \ No newline at end of file

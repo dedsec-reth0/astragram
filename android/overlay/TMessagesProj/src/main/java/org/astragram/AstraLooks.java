@@ -41,7 +41,29 @@ public class AstraLooks {
     private static volatile HashMap<Long, TLRPC.EmojiStatus> giftStatuses = new HashMap<>();
     private static volatile HashMap<Long, TLRPC.PeerColor> giftColors = new HashMap<>();
 
+    /** When the first of the statuses set for a time ends. */
+    private static long nextEnd;
+
+    /** A status set for a time has ended: nothing else says so. */
+    static void dropEnded() {
+        if (nextEnd != 0 && nextEnd <= AstraOwn.now()) {
+            AstraGifts.changed();
+        }
+    }
+
+    private static boolean hasStatus(JSONObject look) {
+        long until = look.optLong("statusUntil");
+        if (!look.has("status") || until != 0 && until <= AstraOwn.now()) {
+            return false;
+        }
+        if (until != 0) {
+            nextEnd = nextEnd == 0 ? until : Math.min(nextEnd, until);
+        }
+        return true;
+    }
+
     static void rebuild() {
+        nextEnd = 0;
         HashMap<Long, TLRPC.EmojiStatus> gifts = new HashMap<>();
         HashMap<Long, TLRPC.PeerColor> colors = new HashMap<>();
         HashMap<Long, TLRPC.EmojiStatus> result = new HashMap<>();
@@ -58,7 +80,7 @@ public class AstraLooks {
                     continue; // left from Local Premium, before the real one
                 }
                 looks.put(Long.parseLong(id), look);
-                if (look.has("status") && (look.optLong("statusUntil") == 0 || look.optLong("statusUntil") > AstraOwn.now())) {
+                if (hasStatus(look)) {
                     result.put(Long.parseLong(id), emoji(AstraBot.big(look, "status")));
                 }
             }
@@ -68,7 +90,7 @@ public class AstraLooks {
             if (look != null) {
                 long id = UserConfig.getInstance(account).getClientUserId();
                 looks.put(id, look);
-                if (look.has("status") && (look.optLong("statusUntil") == 0 || look.optLong("statusUntil") > AstraOwn.now())) {
+                if (hasStatus(look)) {
                     result.put(id, emoji(AstraBot.big(look, "status")));
                 }
                 TLRPC.EmojiStatus gift = AstraLocalPremium.giftStatus(account);

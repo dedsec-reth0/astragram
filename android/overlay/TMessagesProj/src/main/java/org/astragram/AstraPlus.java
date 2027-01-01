@@ -161,7 +161,7 @@ public class AstraPlus {
         long user = AstraBot.userId(account);
         // Plus for good is asked about again in a month, as everything else the server may change.
         long until = !state.isActive ? 0 : state.isForever ? System.currentTimeMillis() / 1000 + 30 * 86400 : state.until;
-        AstraBot.prefs().edit().putLong("plusUntil" + user, until).putBoolean("plusOffered" + user, state.isOnSale || state.isActive).apply();
+        AstraBot.prefs().edit().putLong("plusUntil" + user, until).putBoolean("plusOffered" + user, state.isOnSale || state.isActive).putBoolean("plusRenews" + user, state.isActive && state.renews).apply();
         AstraOwn.storeOthers(account, "plus", state.isActive ? AstraBot.json("" + user, state.look()) : new JSONObject(), new long[]{user});
     }
 
@@ -188,6 +188,18 @@ public class AstraPlus {
         });
     }
 
+    /** For the question before disconnecting from the server: a monthly Plus goes on being charged. Empty without one. */
+    static String staysNote() {
+        for (int account = 0; account < org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            String key = "plusRenews" + AstraBot.userId(account);
+            if (AstraBot.isLinked(account) && AstraBot.prefs().getBoolean(key, isActive(account) && !AstraBot.prefs().contains(key))) {
+                return "\n\n" + AstraStrings.t("Plus останется. Если он помесячный, списания продолжатся: отключить их можно в приложении бота @" + AstraBot.username() + " или в Telegram → Мои звёзды.",
+                    "Plus stays. If it is monthly, it keeps renewing: turn that off in the app of the bot @" + AstraBot.username() + " or in Telegram → My Stars.");
+            }
+        }
+        return "";
+    }
+
     /** Connects the account after its user agreed, then runs `then`. */
     static void connect(BaseFragment fragment, Runnable then) {
         int account = fragment.getCurrentAccount();
@@ -197,7 +209,7 @@ public class AstraPlus {
             AstraConfig.set("serverConnection", true);
             AstraBot.link(account, ok -> {
                 if (!ok) {
-                    AstraUI.toast(fragment, AstraStrings.plusFailed());
+                    AstraBot.tellNotLinked(fragment, AstraStrings.plusFailed());
                     return;
                 }
                 // The server may take a moment to know the new token.

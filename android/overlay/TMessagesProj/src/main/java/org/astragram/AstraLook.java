@@ -204,7 +204,7 @@ public class AstraLook {
         }
         StringBuilder result = new StringBuilder(digits);
         for (int i = digits.length() - 3; i > (number < 0 ? 1 : 0); i -= 3) {
-            result.insert(i, '\u00A0');
+            result.insert(i, AstraStrings.ru() ? '\u00A0' : ',');
         }
         return result.toString();
     }
@@ -486,7 +486,7 @@ public class AstraLook {
                 if (center <= 0) {
                     return null;
                 }
-                return "DC" + center + (center == 1 || center == 3 ? ", Miami" : center == 2 || center == 4 ? ", Amsterdam" : center == 5 ? ", Singapore" : "");
+                return "DC" + center + (center == 1 || center == 3 ? AstraStrings.t(", Майами", ", Miami") : center == 2 || center == 4 ? AstraStrings.t(", Амстердам", ", Amsterdam") : center == 5 ? AstraStrings.t(", Сингапур", ", Singapore") : "");
             }
         }
     }

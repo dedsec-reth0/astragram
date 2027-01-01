@@ -158,6 +158,23 @@ class AstraToolPages {
     }
 
     static class AI extends AstraPage {
+        private boolean testing;
+
+        private void test() {
+            if (testing) {
+                return;
+            }
+            testing = true;
+            update();
+            AstraAI.complete("You are a test. Answer with one short sentence.", AstraStrings.t("Скажи, что всё работает.", "Say that everything works."), (text, error) -> {
+                testing = false;
+                if (getContext() != null && getParentLayout() != null) { // not over another screen, minutes later
+                    update();
+                    AstraUI.message(getParentActivity(), "AI", text != null ? text : error);
+                }
+            });
+        }
+
         @Override
         protected CharSequence getTitle() {
             return "AI";
@@ -176,10 +193,9 @@ class AstraToolPages {
             String key = AstraConfig.aiKey();
             button(AstraStrings.aiKey(), key.isEmpty() ? "" : "••••" + key.substring(Math.max(0, key.length() - 4)), () ->
                 AstraUI.input(getParentActivity(), AstraStrings.aiKey(), null, "sk-…", key, text -> AstraConfig.set("aiApiKey", text)));
-            button(AstraStrings.aiModel(), AstraConfig.aiModel, () -> AstraUI.input(getParentActivity(), AstraStrings.aiModel(), null, "gpt-4o-mini", AstraConfig.aiModel, text -> AstraConfig.set("aiModel", text)));
+            button(AstraStrings.aiModel(), AstraConfig.aiModel, () -> AstraUI.input(getParentActivity(), AstraStrings.aiModel(), null, "gpt-4o-mini", AstraConfig.aiModel, text -> AstraConfig.set("aiModel", text.isEmpty() ? "gpt-4o-mini" : text)));
             footer(null);
-            button(AstraStrings.aiTest(), () -> AstraAI.complete("You are a test. Answer with one short sentence.", AstraStrings.t("Скажи, что всё работает.", "Say that everything works."),
-                (text, error) -> AstraUI.message(getParentActivity(), "AI", text != null ? text : error))).accent();
+            button(AstraStrings.aiTest(), testing ? AstraStrings.t("Проверяю…", "Checking…") : "", this::test).accent();
             footer(AstraStrings.aiFooter());
         }
     }

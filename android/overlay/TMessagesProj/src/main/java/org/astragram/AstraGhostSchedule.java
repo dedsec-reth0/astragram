@@ -35,6 +35,27 @@ public class AstraGhostSchedule {
         tick.run();
     }
 
+    /** The user's own switches instead of those the schedule turned on: what a backup saves. */
+    static void putOwn(org.json.JSONObject settings) throws org.json.JSONException {
+        String saved = AstraConfig.prefs().getBoolean("ghostScheduleApplied", false) ? AstraConfig.prefs().getString("ghostScheduleSaved", null) : null;
+        for (int i = 0; saved != null && i < AstraConfig.GHOST_FLAGS.length; i++) {
+            settings.put(AstraConfig.GHOST_FLAGS[i], i < saved.length() && saved.charAt(i) == '1');
+        }
+    }
+
+    /** Settings from a file are about to replace these: the schedule starts anew with them at the next check. */
+    static void restoreOwn() {
+        SharedPreferences prefs = AstraConfig.prefs();
+        if (!prefs.getBoolean("ghostScheduleApplied", false)) {
+            return;
+        }
+        String saved = prefs.getString("ghostScheduleSaved", "");
+        prefs.edit().putBoolean("ghostScheduleApplied", false).remove("ghostScheduleSaved").apply();
+        for (int i = 0; i < AstraConfig.GHOST_FLAGS.length; i++) {
+            AstraConfig.set(AstraConfig.GHOST_FLAGS[i], i < saved.length() && saved.charAt(i) == '1');
+        }
+    }
+
     public static void check() {
         Calendar now = Calendar.getInstance();
         int minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);

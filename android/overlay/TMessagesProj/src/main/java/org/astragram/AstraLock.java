@@ -106,6 +106,10 @@ public class AstraLock {
             done.run(false);
             return;
         }
+        if (((FragmentActivity) activity).getSupportFragmentManager().isStateSaved()) {
+            done.run(false); // in the background the question is never shown and no answer comes
+            return;
+        }
         authenticating = activity;
         try {
             BiometricPrompt prompt = new BiometricPrompt((FragmentActivity) activity, ContextCompat.getMainExecutor(activity), new BiometricPrompt.AuthenticationCallback() {

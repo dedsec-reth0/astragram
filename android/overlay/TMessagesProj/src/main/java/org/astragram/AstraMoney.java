@@ -126,6 +126,54 @@ public class AstraMoney {
         });
     }
 
+    interface Requested {
+        /** {@code result} is null when nothing is known yet: the transfer stays pending. */
+        void run(AstraGifts.Result result, int message);
+    }
+
+    /** How many times in a row there was no answer, by transfer. */
+    private static final java.util.HashMap<String, Integer> unanswered = new java.util.HashMap<>();
+
+    /** Asks the server for a transfer that is in the history as pending. The chat gets its message when the server took it. */
+    static void request(int account, JSONObject operation, Requested done) {
+        String id = operation.optString("id");
+        boolean isAsked = AstraBot.isLinked(account);
+        long self = AstraOwn.user(account), to = operation.optLong("user"), amount = operation.optLong("amount");
+        AstraGifts.change(account, AstraBot.json("gram", AstraBot.json("to", to, "amount", "" + amount, "key", operation.optString("key"))), new long[0], (result, answer) -> {
+            if (AstraOwn.user(account) != self) {
+                AstraOwn.landGram(id);
+                return;
+            }
+            long number = answer == null ? 0 : answer.optLong("gram");
+            int message = 0;
+            if (number != 0) {
+                unanswered.remove(id);
+                AstraOwn.endGram(account, id, null);
+                AstraGifts.sendProfile(account);
+                message = org.telegram.messenger.UserConfig.getInstance(account).lastSendMessageId;
+                AstraGiftMessages.sendGram(account, to, number, amount, operation.optString("comment"));
+                result = AstraGifts.Result.DONE;
+            } else if (result == AstraGifts.Result.FAILED && AstraGifts.api(account) >= 2 && (isAsked || done == null)) {
+                AstraOwn.landGram(id);
+                int count = unanswered.containsKey(id) ? unanswered.get(id) : 0;
+                unanswered.put(id, count + 1);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (AstraOwn.user(account) == self) {
+                        AstraOwn.settleGram(account);
+                    }
+                }, Math.min(10000L << Math.min(count, 8), 30 * 60000L));
+                result = null;
+            } else {
+                unanswered.remove(id);
+                AstraOwn.endGram(account, id, "failed");
+                result = result == AstraGifts.Result.DONE ? AstraGifts.Result.FAILED : result;
+            }
+            if (done != null) {
+                done.run(result, message);
+            }
+        });
+    }
+
     private static void transfer(BaseFragment from, TLRPC.User user, long amount, String comment, SendCallback callback) {
         int account = from.getCurrentAccount();
         String operation = AstraOwn.startGram(account, amount, user.id, AstraGiftMessages.comment(comment));
@@ -135,19 +183,15 @@ public class AstraMoney {
             return;
         }
         callback.run(1);
-        AstraGifts.change(account, AstraBot.json("gram", AstraBot.json("to", user.id, "amount", "" + amount)), new long[0], (result, answer) -> {
-            long id = answer == null ? 0 : answer.optLong("gram");
-            if (id == 0) {
-                AstraOwn.endGram(account, operation, "failed");
+        request(account, AstraOwn.gramOperation(account, operation), (result, message) -> {
+            if (result == null) {
+                AstraUI.toast(from, AstraStrings.t("Сервер не ответил. AstraGram узнает, дошёл ли перевод, и повторит его, если нет", "The server did not answer. AstraGram finds out whether the transfer got through and repeats it if not"));
+            } else if (result != AstraGifts.Result.DONE) {
                 callback.run(0);
                 AstraUI.toast(from, result == AstraGifts.Result.LIMIT ? AstraStrings.moneyLimit() : result == AstraGifts.Result.REFUSED ? AstraStrings.moneyFailed()
                     : AstraStrings.t("Сервер не ответил, Gram вернулись на баланс. Если перевод всё же дошёл, человек увидит его у себя", "The server did not answer and the Gram are back on your balance. If the transfer did get through, the person will see it"));
                 return;
             }
-            AstraOwn.endGram(account, operation, null);
-            AstraGifts.sendProfile(account);
-            int message = org.telegram.messenger.UserConfig.getInstance(account).lastSendMessageId;
-            AstraGiftMessages.sendGram(account, user.id, id, amount, comment);
             sent = null;
             for (org.telegram.tgnet.tl.TL_wallet.walletTransaction each : AstraWallet.of(account).getTransactions().allTransactions) {
                 if (each.id.endsWith(operation)) {
@@ -424,10 +468,10 @@ public class AstraMoney {
                 if (value == null && !text.isEmpty()) {
                     bad();
                 } else {
-                    set("rating", value);
+                    set(value == null ? new Object[]{"rating", null, "ratingPoints", null, "ratingNext", null} : new Object[]{"rating", value});
                 }
             }));
-            button(AstraStrings.ownProfileProgress(), values.has("ratingPoints") ? values.optLong("ratingPoints") + "/" + values.optLong("ratingNext") : "", () ->
+            if (values.has("rating") || values.has("ratingPoints")) button(AstraStrings.ownProfileProgress(), values.has("ratingPoints") ? values.optLong("ratingPoints") + "/" + values.optLong("ratingNext") : "", () ->
                 ask(AstraStrings.ownProfileProgress(), AstraStrings.ownProfileProgressHint(), values.has("ratingPoints") ? values.optLong("ratingPoints") + "/" + values.optLong("ratingNext") : "", plain, 40, text -> {
                     String[] parts = text.replaceAll("\\s", "").split("/");
                     Long points = parts.length == 2 ? AstraOwn.parse(parts[0], 0, AstraOwn.MAX_STARS) : null;

@@ -125,6 +125,9 @@ public class AstraSoundpad {
 
     static void setVolume(float value) {
         volume = Math.max(0, Math.min(1, value));
+        if (track != null) {
+            track.setVolume(volume);
+        }
         AstraConfig.prefs().edit().putFloat("soundpadVolume", volume).apply();
     }
 
@@ -159,15 +162,52 @@ public class AstraSoundpad {
                     Clip next = new Clip();
                     next.samples = result;
                     clip = next;
+                    if (org.telegram.messenger.voip.VoIPService.getSharedInstance() == null) {
+                        preview(result);
+                    }
                 }
                 callback.run(result != null && result.length > 0);
             });
         });
     }
 
+    /** The call is over: the decoded sounds take a megabyte each. */
+    public static void release() {
+        stop();
+        synchronized (loaded) {
+            loaded.clear();
+        }
+    }
+
     static void stop() {
         generation++;
         clip = null;
+        stopPreview();
+    }
+
+    private static android.media.AudioTrack track;
+
+    /** Without a call nothing mixes the sound in: the phone plays it by itself. */
+    private static void preview(short[] samples) {
+        stopPreview();
+        try {
+            android.media.AudioTrack next = new android.media.AudioTrack(android.media.AudioManager.STREAM_MUSIC, RATE, android.media.AudioFormat.CHANNEL_OUT_MONO,
+                android.media.AudioFormat.ENCODING_PCM_16BIT, samples.length * 2, android.media.AudioTrack.MODE_STATIC);
+            track = next;
+            next.write(samples, 0, samples.length);
+            next.setVolume(volume());
+            next.play();
+        } catch (Throwable e) {
+            FileLog.e(e);
+            stopPreview();
+        }
+    }
+
+    private static void stopPreview() {
+        if (track != null) {
+            track.release();
+            track = null;
+        }
     }
 
     static void mixCapture(ByteBuffer buffer, int bytes, int sampleRate, int channels) {
@@ -228,7 +268,7 @@ public class AstraSoundpad {
             if (trimmed.isEmpty()) {
                 return;
             }
-            AstraMedia.file(message, file -> add(file, trimmed.length() > 32 ? trimmed.substring(0, 32) : trimmed, text -> AstraUI.toast(fragment, text)));
+            AstraMedia.file(message, file -> add(file, AstraUI.cut(trimmed, 32), text -> AstraUI.toast(fragment, text)));
         });
     }
 
@@ -294,6 +334,9 @@ public class AstraSoundpad {
             }
             AstraConfig.prefs().edit().putString("soundpad", result.toString()).apply();
             new File(folder(), sound.id + ".pcm").delete();
+            synchronized (loaded) {
+                loaded.remove(sound.key());
+            }
         } catch (Throwable e) {
             FileLog.e(e);
         }
