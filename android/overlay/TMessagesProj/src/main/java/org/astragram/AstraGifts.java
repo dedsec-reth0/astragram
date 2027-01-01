@@ -103,6 +103,10 @@ public class AstraGifts {
         return AstraBot.prefs().getInt("api" + self(account), 1);
     }
 
+    static boolean isApiKnown(int account) {
+        return AstraBot.prefs().contains("api" + self(account));
+    }
+
     /** queue: own gifts put on or taken off that the server has not confirmed; lost: what may bring Stars back, see {@link #settle}. mine, dates, mineMeta, mineReceived, users, usersDate, usersMeta, received, unsent, merge, collections. */
     static synchronized JSONObject state(int account) {
         long user = self(account);
@@ -1102,8 +1106,17 @@ public class AstraGifts {
             done.run(Result.FAILED, null);
             return;
         }
+        long user = self(account);
+        boolean isGram = body.has("gram");
         // The change may be of a gift the server does not have yet.
-        flush(account, () -> request(account, body, asked, (object, status) -> done.run(object != null ? Result.DONE : status == 429 ? Result.LIMIT : status == 409 || status == 400 ? Result.REFUSED : Result.FAILED, object)));
+        flush(account, () -> {
+            if (self(account) != user) {
+                done.run(Result.FAILED, null);
+                return;
+            }
+            request(account, body, asked, (object, status) -> done.run(object != null ? Result.DONE : status == 429 ? Result.LIMIT : status == 409 || status == 400 ? Result.REFUSED : Result.FAILED,
+                object == null && isGram && status == 409 ? AstraBot.json("isKeyUsed", true) : object));
+        });
     }
 
     // The own list: the server gets each change and not the list, which another device may have changed meanwhile.
@@ -1173,6 +1186,9 @@ public class AstraGifts {
         JSONObject change = queue.optJSONObject(0);
         boolean adds = change.has("add");
         String gift = change.optString(adds ? "add" : "remove");
+        boolean again = change.optBoolean("again");
+        put(change, "again", true); // the app may be closed before the answer
+        save(account);
         request(account, AstraBot.json("own", AstraBot.json(adds ? "add" : "remove", gift)), new long[0], (object, status) -> {
             if (self(account) != user) {
                 flushing[account] = false;
@@ -1196,12 +1212,12 @@ public class AstraGifts {
             }
             flushing[account] = false;
             if (own != null) {
-                boolean had = adds && !own.optBoolean("changed", true) && !change.optBoolean("again");
+                boolean had = adds && !own.optBoolean("changed", true) && !again;
                 flushed(account);
                 if (had) { // another device put it on before: this one is one more of the kind
                     buyMore(account, Long.parseLong(gift), (result, answer) -> {
-                        if (result != Result.DONE) {
-                            refund(account, Long.parseLong(gift));
+                        if (result != Result.DONE && self(account) == user) {
+                            refund(account, change);
                         }
                     });
                 }
@@ -1210,7 +1226,7 @@ public class AstraGifts {
                     ArrayList<Long> mine = mine(account);
                     mine.remove(Long.valueOf(Long.parseLong(gift)));
                     storeMine(account, mine);
-                    refund(account, Long.parseLong(gift));
+                    refund(account, change);
                 }
                 flushed(account);
             } else {
@@ -1219,12 +1235,9 @@ public class AstraGifts {
         });
     }
 
-    private static void refund(int account, long id) {
-        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, id);
-        if (gift != null) {
-            AstraOwn.giveStarsBack(account, gift.stars);
-            AstraOwn.noteStars(account, "returned", gift.stars, 0, gift.title);
-        }
+    private static void refund(int account, JSONObject change) {
+        AstraOwn.giveStarsBack(account, change.optLong("stars"));
+        AstraOwn.noteStars(account, "returned", change.optLong("stars"), 0, change.optString("title"));
     }
 
     /** One of each kind is in the account's own list, which works without the server; more of a kind are kept there. */
@@ -1236,7 +1249,9 @@ public class AstraGifts {
                 return;
             }
             mine.add(gift);
-            setMine(account, mine, AstraBot.json("add", "" + gift));
+            TL_stars.StarGift bought = AstraGiftCatalog.gift(account, gift);
+            // With the price: Telegram's catalog may not be there when the Stars have to come back.
+            setMine(account, mine, AstraBot.json("add", "" + gift, "stars", bought == null ? 0 : bought.stars, "title", bought == null || bought.title == null ? "" : bought.title));
             done.run(Result.DONE, null);
             return;
         }
@@ -1384,16 +1399,28 @@ public class AstraGifts {
     static void convert(int account, Entry entry, Done done) {
         long worth = worth(account, entry);
         TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
+        long self = self(account);
+        String key = "c" + entry.id;
+        boolean isAsked = entry.id != 0 && AstraBot.isLinked(account);
+        if (isAsked) { // before the request: the app may be closed until the answer
+            lose(account, key, AstraBot.json("user", self, "stars", worth, "from", entry.anonymous ? 0 : entry.from, "title", gift == null ? "" : gift.title, "date", AstraOwn.now()));
+        }
         remove(account, entry, (result, answer) -> {
-            String key = "c" + entry.id;
-            if (result == Result.DONE) {
-                lose(account, key, null);
-                AstraOwn.giveStarsBack(account, worth);
-                AstraOwn.noteStars(account, "converted", worth, entry.anonymous ? 0 : entry.from, gift == null ? "" : gift.title);
-            } else if (result == Result.FAILED && AstraBot.isLinked(account)) {
-                lose(account, key, AstraBot.json("user", self(account), "stars", worth, "from", entry.anonymous ? 0 : entry.from, "title", gift == null ? "" : gift.title, "date", AstraOwn.now()));
+            if (self(account) != self) {
+                done.run(Result.FAILED, null);
+                return;
+            }
+            if (isAsked && result == Result.FAILED) {
                 check(account, key, done);
                 return;
+            }
+            boolean isPaid = isAsked && !map(account, "lost").has(key); // a refresh saw meanwhile that it is gone
+            if (isAsked) {
+                lose(account, key, null);
+            }
+            if (result == Result.DONE && !isPaid) {
+                AstraOwn.giveStarsBack(account, worth);
+                AstraOwn.noteStars(account, "converted", worth, entry.anonymous ? 0 : entry.from, gift == null ? "" : gift.title);
             }
             done.run(result, answer);
         });
@@ -1507,22 +1534,30 @@ public class AstraGifts {
         }
         String key = "t" + entry.id;
         JSONObject body = AstraBot.json("takeBack", entry.id);
-        if (map(account, "lost").has(key)) {
+        long self = self(account);
+        boolean again = map(account, "lost").has(key);
+        if (again) {
             put(body, "takeBackAgain", true); // the first answer was lost: taken then or now, the Stars come once
         }
+        // Before the request: the app may be closed until the answer.
+        lose(account, key, AstraBot.json("user", from, "stars", price, "from", from, "title", title, "date", AstraOwn.now()));
         request(account, body, new long[]{from}, (object, status) -> {
+            if (self(account) != self) {
+                done.run(Result.FAILED, null);
+                return;
+            }
             if (object == null && status == 400) { // there is no such gift any more
                 removeReceived(account, from, entry.id);
             }
             if (object == null && status != 429 && status != 409 && status != 400) {
-                lose(account, key, AstraBot.json("user", from, "stars", price, "from", from, "title", title, "date", AstraOwn.now()));
                 check(account, key, done);
                 return;
             }
-            if (status != 429 && map(account, "lost").has(key)) {
+            boolean isPaid = !map(account, "lost").has(key); // a refresh found out first
+            if (status != 429 || !again) {
                 lose(account, key, null);
             }
-            if (object != null) {
+            if (object != null && !isPaid) {
                 AstraOwn.giveStarsBack(account, price);
                 AstraOwn.noteStars(account, "returned", price, from, title);
             }

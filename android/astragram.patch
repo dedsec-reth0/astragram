@@ -8167,7 +8167,7 @@ index 464ba91..8b4b536 100644
                      pollButton = buttonsCount++;
                  }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java
-index cad1b29..1269eab 100644
+index cad1b29..8aa7d78 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertAudioLayout.java
 @@ -130,6 +130,8 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
@@ -8197,12 +8197,14 @@ index cad1b29..1269eab 100644
              searchChatsNextRate = 0;
              searchChatsHasMore = false;
          }
-@@ -855,8 +861,8 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+@@ -854,9 +860,9 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
+         req.filter = new TLRPC.TL_inputMessagesFilterMusic();
          lastSearchChatsQuery = query;
          req.q = query == null ? "" : query;
-         req.limit = foundInChats.isEmpty() ? 3 : 15;
+-        req.limit = foundInChats.isEmpty() ? 3 : 15;
 -        if (foundInChats.size() > 0) {
 -            final MessageObject lastMessage = foundInChats.get(foundInChats.size() - 1).messageObject;
++        req.limit = astraLast == null ? 3 : 15;
 +        if (astraLast != null) {
 +            final MessageObject lastMessage = astraLast;
              req.offset_id = lastMessage.getId();
@@ -8234,7 +8236,7 @@ index cad1b29..1269eab 100644
                  updateWithSavingScroll();
              }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java
-index f1b5d8f..4e64ab6 100644
+index f1b5d8f..5c43121 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertContactsLayout.java
 @@ -852,7 +852,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
@@ -8264,7 +8266,7 @@ index f1b5d8f..4e64ab6 100644
              ArrayList<String> sortedUsersSectionsArray = ContactsController.getInstance(currentAccount).phoneBookSectionsArray;
              if (section < sortedUsersSectionsArray.size()) {
                  return usersSectionsDict.get(sortedUsersSectionsArray.get(section)).size();
-@@ -894,6 +894,20 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+@@ -894,6 +894,21 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
              return 0;
          }
  
@@ -8274,7 +8276,8 @@ index f1b5d8f..4e64ab6 100644
 +        /** [ASTRA] without the hidden chats */
 +        private HashMap<String, ArrayList<Object>> astraSections() {
 +            final HashMap<String, ArrayList<Object>> all = ContactsController.getInstance(currentAccount).phoneBookSectionsDict;
-+            if (astraFrom != all || astraVersion != org.astragram.AstraHiddenChats.version) {
++            // Telegram also changes the map in place: a letter may have come since the copy was made.
++            if (astraFrom != all || astraVersion != org.astragram.AstraHiddenChats.version || astraShown.size() != all.size()) {
 +                astraFrom = all;
 +                astraVersion = org.astragram.AstraHiddenChats.version;
 +                astraShown = org.astragram.AstraHiddenChats.phoneBook(currentAccount, all);
@@ -8285,17 +8288,26 @@ index f1b5d8f..4e64ab6 100644
          @Override
          public View getSectionHeaderView(int section, View view) {
              return null;
-@@ -1009,7 +1023,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+@@ -973,6 +988,7 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
+ 
+         @Override
+         public void notifyDataSetChanged() {
++            astraFrom = null;
+             super.notifyDataSetChanged();
+             updateEmptyView();
+         }
+@@ -1009,7 +1025,8 @@ public class ChatAttachAlertContactsLayout extends ChatAttachAlert.AttachAlertLa
              AndroidUtilities.runOnUIThread(() -> {
                  final int currentAccount = UserConfig.selectedAccount;
                  final ArrayList<ContactsController.Contact> contactsCopy = new ArrayList<>(ContactsController.getInstance(currentAccount).contactsBook.values());
 -                final ArrayList<TLRPC.TL_contact> contactsCopy2 = new ArrayList<>(ContactsController.getInstance(currentAccount).contacts);
++                contactsCopy.removeIf(contact -> org.astragram.AstraHiddenChats.hides(currentAccount, contact));
 +                final ArrayList<TLRPC.TL_contact> contactsCopy2 = new ArrayList<>(org.astragram.AstraHiddenChats.contacts(currentAccount));
                  Utilities.searchQueue.postRunnable(() -> {
                      String search1 = query.trim().toLowerCase();
                      if (search1.length() == 0) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
-index 969ef6d..0322968 100644
+index 969ef6d..d122385 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
 @@ -845,7 +845,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
@@ -8347,7 +8359,11 @@ index 969ef6d..0322968 100644
                              messages.clear();
                              messagesById.clear();
                              sections.clear();
-@@ -1982,6 +1986,11 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+@@ -1979,9 +1983,15 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                         }
+                         int totalCount = res.count;
+                         currentDataQuery = query;
++                        final int astraBefore = messages.size();
                          int n = messageObjects.size();
                          for (int i = 0; i < n; i++) {
                              MessageObject messageObject = messageObjects.get(i);
@@ -8359,7 +8375,7 @@ index 969ef6d..0322968 100644
                              ArrayList<MessageObject> messageObjectsByDate = sectionArrays.get(messageObject.monthKey);
                              if (messageObjectsByDate == null) {
                                  messageObjectsByDate = new ArrayList<>();
-@@ -1995,7 +2004,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+@@ -1995,7 +2005,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                          if (messages.size() > totalCount) {
                              totalCount = messages.size();
                          }
@@ -8368,7 +8384,7 @@ index 969ef6d..0322968 100644
  
                          if (messages.isEmpty()) {
                              if (TextUtils.isEmpty(currentDataQuery) && dialogId == 0 && minDate == 0) {
-@@ -2013,6 +2022,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+@@ -2013,6 +2023,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                              localTipChats.clear();
                              if (finalResultArray != null) {
                                  localTipChats.addAll(finalResultArray);
@@ -8376,6 +8392,19 @@ index 969ef6d..0322968 100644
                              }
                              if (query.length() >= 3 && (LocaleController.getString(R.string.SavedMessages).toLowerCase().startsWith(query) || "saved messages".startsWith(query))) {
                                  boolean found = false;
+@@ -2099,6 +2110,12 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+                             });
+                         }
+                         notifyDataSetChanged();
++                        if (n > 0 && messages.size() == astraBefore && !endReached) {
++                            loadMore(); // a page of hidden chats only: nothing new to scroll to
++                            if (messages.isEmpty()) {
++                                emptyView.showProgress(true, false);
++                            }
++                        }
+                     });
+                 });
+             }, (filterAndQueryIsSame && !messages.isEmpty()) ? 0 : 350);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
 index 358e4c4..1429aa9 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
@@ -8617,7 +8646,7 @@ index 684dd99..2c2086d 100644
                  } else {
                      layout.titleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("ThemeAlsoAppliedForHint", R.string.ThemeAlsoAppliedForHint, user.first_name)));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java
-index 6d354bd..6415cdb 100644
+index 6d354bd..ebed5fd 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsBotsAdapter.java
 @@ -222,6 +222,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
@@ -8647,7 +8676,11 @@ index 6d354bd..6415cdb 100644
                      searchMessages.clear();
                  }
                  if (res instanceof TLRPC.messages_Messages) {
-@@ -267,12 +269,17 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+@@ -264,15 +266,21 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+                     MessagesController.getInstance(currentAccount).putUsers(response.users, false);
+                     MessagesController.getInstance(currentAccount).putChats(response.chats, false);
+ 
++                    final int astraBefore = searchMessages.size();
                      for (TLRPC.Message message : response.messages) {
                          MessageObject messageObject = new MessageObject(currentAccount, message, false, true);
                          messageObject.setQuery(query);
@@ -8659,13 +8692,13 @@ index 6d354bd..6415cdb 100644
                      hasMore = response instanceof TLRPC.TL_messages_messagesSlice;
                      allCount = Math.max(searchMessages.size(), response.count);
                      nextRate = response.next_rate;
-+                    if (searchMessages.isEmpty() && !response.messages.isEmpty()) {
++                    if (searchMessages.size() == astraBefore && !response.messages.isEmpty()) {
 +                        searchMore(); // a page of hidden chats only
 +                    }
                  }
                  update(true);
              }));
-@@ -303,7 +310,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+@@ -303,7 +311,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
                      for (TLRPC.Peer peer : response.my_results) {
                          if (!(peer instanceof TLRPC.TL_peerUser)) continue;
                          TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peer.user_id);
@@ -8674,7 +8707,7 @@ index 6d354bd..6415cdb 100644
                          if (userIds.contains(user.id))
                              continue;
                          userIds.add(user.id);
-@@ -341,7 +348,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
+@@ -341,7 +349,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
                      for (TLRPC.Peer peer : response.results) {
                          if (!(peer instanceof TLRPC.TL_peerUser)) continue;
                          TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peer.user_id);
@@ -8684,7 +8717,7 @@ index 6d354bd..6415cdb 100644
                              continue;
                          userIds.add(user.id);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java
-index acda553..2c05d9d 100644
+index acda553..3ce3111 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/DialogsChannelsAdapter.java
 @@ -62,7 +62,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
@@ -8723,7 +8756,11 @@ index acda553..2c05d9d 100644
                      messages.clear();
                  }
                  if (res instanceof TLRPC.messages_Messages) {
-@@ -236,12 +238,17 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+@@ -233,15 +235,21 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+                     MessagesController.getInstance(currentAccount).putUsers(response.users, false);
+                     MessagesController.getInstance(currentAccount).putChats(response.chats, false);
+ 
++                    final int astraBefore = messages.size();
                      for (TLRPC.Message message : response.messages) {
                          MessageObject messageObject = new MessageObject(currentAccount, message, false, true);
                          messageObject.setQuery(query);
@@ -8735,13 +8772,13 @@ index acda553..2c05d9d 100644
                      hasMore = response instanceof TLRPC.TL_messages_messagesSlice;
                      allCount = Math.max(messages.size(), response.count);
                      nextRate = response.next_rate;
-+                    if (messages.isEmpty() && !response.messages.isEmpty()) {
++                    if (messages.size() == astraBefore && !response.messages.isEmpty()) {
 +                        searchMore(); // a page of hidden chats only
 +                    }
                  }
                  update(true);
              }));
-@@ -272,7 +279,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+@@ -272,7 +280,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
                      for (TLRPC.Peer peer : response.my_results) {
                          if (!(peer instanceof TLRPC.TL_peerChannel)) continue;
                          TLRPC.Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
@@ -8750,7 +8787,7 @@ index acda553..2c05d9d 100644
                          if (!ChatObject.isChannelAndNotMegaGroup(channel))
                              continue;
                          if (chatIds.contains(channel.id))
-@@ -313,7 +320,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
+@@ -313,7 +321,7 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
                      for (TLRPC.Peer peer : response.results) {
                          if (!(peer instanceof TLRPC.TL_peerChannel)) continue;
                          TLRPC.Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
@@ -14004,7 +14041,7 @@ index 86f4985..e5c8539 100644
              if (count != 0) {
                  if (currentType == TYPE_BLOCKED) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
-index 9c844fe..78bd475 100644
+index 9c844fe..34421bd 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 @@ -611,6 +611,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
@@ -14769,6 +14806,15 @@ index 9c844fe..78bd475 100644
                  }
                  if (storyView != null) {
                      storyView.setStories(userInfo.stories);
+@@ -10211,7 +10643,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+             }
+         } else if (id == NotificationCenter.updateSearchSettings) {
+             if (searchAdapter != null) {
+-                searchAdapter.searchArray = searchAdapter.onCreateSearchArray(ProfileActivity.this);
++                searchAdapter.searchArray = org.astragram.AstraSearch.with(ProfileActivity.this, searchAdapter.onCreateSearchArray(ProfileActivity.this));
+                 searchAdapter.recentSearches.clear();
+                 searchAdapter.updateSearchArray();
+                 searchAdapter.search(searchAdapter.lastSearchString);
 @@ -10474,11 +10906,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
          }
          updateItemsUsername();

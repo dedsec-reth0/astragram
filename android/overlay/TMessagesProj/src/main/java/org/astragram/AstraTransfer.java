@@ -356,32 +356,40 @@ public class AstraTransfer {
             "A file with AstraGram's settings, plugins, your own number, balances and other values of your own goes to your Saved Messages. AstraGram's server does not get it. Open AstraGram on the other device and it offers to take everything."),
             LocaleController.getString(R.string.Send), false, () -> {
             AstraOwn.settleGram(account);
-            if (AstraOwn.isSending(account)) { // the other device would get a balance without them and never what comes back
-                AstraUI.toast(from, AstraStrings.t("Gram ещё отправляются. Попробуйте через несколько секунд.", "Gram is still being sent. Try again in a few seconds."));
+            if (!AstraOwn.isSending(account)) {
+                make(from, account);
                 return;
             }
-            try {
-                byte[] bytes = export(account).toString().getBytes(StandardCharsets.UTF_8);
-                if (bytes.length >= MAX_SIZE) {
-                    AstraUI.toast(from, AstraStrings.t("Файл слишком большой: удалите ненужные плагины и попробуйте ещё раз.", "The file is too large: delete the plugins you don't need and try again."));
-                    return;
-                }
-                File folder = new File(AndroidUtilities.getCacheDir(), "transfer" + System.currentTimeMillis());
-                folder.mkdirs();
-                File file = new File(folder, NAME);
-                try (FileOutputStream out = new FileOutputStream(file)) {
-                    out.write(bytes);
-                }
-                SendMessagesHelper.prepareSendingDocument(AccountInstance.getInstance(account), file.getAbsolutePath(), file.getAbsolutePath(), null, AstraStrings.t(
-                    "Настройки и профиль AstraGram с Android. Откройте AstraGram на другом устройстве, и оно предложит их забрать.",
-                    "AstraGram settings and profile from Android. Open AstraGram on the other device and it offers to take them."),
-                    "application/json", AstraOwn.user(account), null, null, null, null, null, false, 0, null, null, false);
-                AstraUI.done(from, AstraStrings.t("Файл в «Избранном». Откройте AstraGram на другом устройстве.", "The file is in Saved Messages. Open AstraGram on your other device."));
-            } catch (Exception e) {
-                FileLog.e(e);
-                AstraUI.toast(from, AstraStrings.t("Не получилось создать файл.", "Could not make the file."));
-            }
+            // The server may not answer for long, which must not keep the person from moving.
+            AstraUI.confirm(from.getParentActivity(), AstraStrings.t("Gram ещё отправляются", "Gram Is Still Being Sent"), AstraStrings.t(
+                "Сервер пока не подтвердил перевод Gram. В файле баланс будет уже без этой суммы. Если перевод не дойдёт, Gram вернутся только на это устройство.",
+                "The server has not confirmed a Gram transfer yet. The balance in the file is without that amount. If the transfer does not get through, the Gram comes back on this device only."),
+                LocaleController.getString(R.string.Send), false, () -> make(from, account));
         });
+    }
+
+    private static void make(BaseFragment from, int account) {
+        try {
+            byte[] bytes = export(account).toString().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length >= MAX_SIZE) {
+                AstraUI.toast(from, AstraStrings.t("Файл слишком большой: удалите ненужные плагины и попробуйте ещё раз.", "The file is too large: delete the plugins you don't need and try again."));
+                return;
+            }
+            File folder = new File(AndroidUtilities.getCacheDir(), "transfer" + System.currentTimeMillis());
+            folder.mkdirs();
+            File file = new File(folder, NAME);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(bytes);
+            }
+            SendMessagesHelper.prepareSendingDocument(AccountInstance.getInstance(account), file.getAbsolutePath(), file.getAbsolutePath(), null, AstraStrings.t(
+                "Настройки и профиль AstraGram с Android. Откройте AstraGram на другом устройстве, и оно предложит их забрать.",
+                "AstraGram settings and profile from Android. Open AstraGram on the other device and it offers to take them."),
+                "application/json", AstraOwn.user(account), null, null, null, null, null, false, 0, null, null, false);
+            AstraUI.done(from, AstraStrings.t("Файл в «Избранном». Откройте AstraGram на другом устройстве.", "The file is in Saved Messages. Open AstraGram on your other device."));
+        } catch (Exception e) {
+            FileLog.e(e);
+            AstraUI.toast(from, AstraStrings.t("Не получилось создать файл.", "Could not make the file."));
+        }
     }
 
     // Taking.

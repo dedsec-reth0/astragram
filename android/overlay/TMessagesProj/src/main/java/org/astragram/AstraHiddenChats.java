@@ -101,6 +101,9 @@ public class AstraHiddenChats {
                     for (ArrayList<TLRPC.TL_topPeer> peers : java.util.Arrays.asList(hints.hints, hints.inlineBots, hints.guestBots, hints.webapps)) {
                         peers.removeIf(peer -> isHidden(number, org.telegram.messenger.DialogObject.getPeerDialogId(peer.peer)));
                     }
+                    // The attach menu and the search read these lists as they are: without this their rows would not match.
+                    NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.reloadInlineHints);
+                    NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.reloadWebappsHints);
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.premiumPromoUpdated); // the birthdays above the list
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.dialogsNeedReload);
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.storiesUpdated);
@@ -264,6 +267,9 @@ public class AstraHiddenChats {
     }
 
     public static boolean hides(int account, Object peer) {
+        if (peer instanceof ContactsController.Contact) {
+            peer = ((ContactsController.Contact) peer).user; // somebody of the phone book who is in Telegram
+        }
         if (peer instanceof org.telegram.tgnet.TLRPC.User) {
             return isHidden(account, ((org.telegram.tgnet.TLRPC.User) peer).id);
         }

@@ -379,6 +379,7 @@ public class AstraBot {
             prefs().edit().putString("unlink" + userId + "_" + System.currentTimeMillis(), token).commit();
         }
         forget(userId);
+        AstraOwn.disconnected(userId);
         sendUnlinks(true);
     }
 
@@ -410,6 +411,7 @@ public class AstraBot {
         for (long id : linkedUsers()) {
             if (token.equals(token(id))) {
                 forget(id);
+                AstraOwn.disconnected(id);
                 AstraBotGate.decline(id);
                 if (linkedUsers().isEmpty()) {
                     AstraConfig.set("serverConnection", false);
@@ -425,6 +427,7 @@ public class AstraBot {
             boolean ok = object != null && object.optBoolean("ok");
             if (ok) {
                 forget(userId);
+                AstraOwn.disconnected(userId);
             }
             callback.run(ok);
             if (ok && object.optBoolean("renewalPending") && AstraUI.fragment() != null) {

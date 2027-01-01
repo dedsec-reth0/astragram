@@ -594,8 +594,11 @@ public class AstraOwn {
         JSONArray old = operations(account, list);
         JSONArray result = new JSONArray();
         result.put(operation);
-        for (int i = 0; i < Math.min(199, old.length()); i++) {
-            result.put(old.opt(i));
+        for (int i = 0; i < old.length(); i++) {
+            JSONObject each = old.optJSONObject(i);
+            if (result.length() < 200 || each != null && each.optString("state").equals("pending")) { // its Gram may have to come back
+                result.put(old.opt(i));
+            }
         }
         prefs().edit().putString(list + user(account), result.toString()).apply();
         changed();
@@ -692,11 +695,41 @@ public class AstraOwn {
             if (each == null || !each.optString("state").equals("pending") || flying.contains(each.optString("id"))) {
                 continue;
             }
-            if (each.optString("key").isEmpty() || AstraGifts.api(account) < 2) {
+            boolean isKnown = AstraGifts.isApiKnown(account);
+            if (each.optString("key").isEmpty() || isKnown && AstraGifts.api(account) < 2) {
                 endGram(account, each.optString("id"), "failed");
-            } else if (AstraBot.isLinked(account)) { // otherwise it waits for the account to be connected again
+            } else if (isKnown && AstraBot.isLinked(account)) { // otherwise it waits for the account to be connected again
                 flying.add(each.optString("id"));
                 AstraMoney.request(account, each, null);
+            }
+        }
+    }
+
+    /**
+     * The account was disconnected, and the server deletes what it has of it, the transfers' keys too. The same key would
+     * pay again after a new connection, so what had no answer comes back; what was shared goes anew then.
+     */
+    static void disconnected(long user) {
+        SharedPreferences.Editor editor = prefs().edit();
+        for (String kind : new String[]{"Look", "Rating", "Profile"}) {
+            editor.remove("sent" + kind + user).remove("sent" + kind + "At" + user);
+        }
+        editor.remove("gramSeen" + user);
+        try {
+            JSONArray list = new JSONArray(prefs().getString("gram" + user, "[]"));
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject each = list.optJSONObject(i);
+                if (each != null && each.optString("state").equals("pending")) {
+                    each.put("key", "");
+                }
+            }
+            editor.putString("gram" + user, list.toString());
+        } catch (Exception ignore) {
+        }
+        editor.apply();
+        for (int account = 0; user != 0 && account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            if (user(account) == user) {
+                settleGram(account);
             }
         }
     }

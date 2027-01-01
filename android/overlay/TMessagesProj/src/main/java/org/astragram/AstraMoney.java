@@ -153,7 +153,12 @@ public class AstraMoney {
                 message = org.telegram.messenger.UserConfig.getInstance(account).lastSendMessageId;
                 AstraGiftMessages.sendGram(account, to, number, amount, operation.optString("comment"));
                 result = AstraGifts.Result.DONE;
-            } else if (result == AstraGifts.Result.FAILED && AstraGifts.api(account) >= 2 && (isAsked || done == null)) {
+            } else if (answer != null && answer.optBoolean("isKeyUsed")) {
+                // The server has a transfer with this key: it was paid, so it is neither given back nor repeated.
+                unanswered.remove(id);
+                AstraOwn.endGram(account, id, null);
+                result = AstraGifts.Result.DONE;
+            } else if (result == AstraGifts.Result.FAILED && (AstraGifts.api(account) >= 2 || !AstraGifts.isApiKnown(account)) && (isAsked || done == null)) {
                 AstraOwn.landGram(id);
                 int count = unanswered.containsKey(id) ? unanswered.get(id) : 0;
                 unanswered.put(id, count + 1);
@@ -471,7 +476,8 @@ public class AstraMoney {
                     set(value == null ? new Object[]{"rating", null, "ratingPoints", null, "ratingNext", null} : new Object[]{"rating", value});
                 }
             }));
-            if (values.has("rating") || values.has("ratingPoints")) button(AstraStrings.ownProfileProgress(), values.has("ratingPoints") ? values.optLong("ratingPoints") + "/" + values.optLong("ratingNext") : "", () ->
+            if (values.has("rating") || values.has("ratingPoints")) {
+                button(AstraStrings.ownProfileProgress(), values.has("ratingPoints") ? values.optLong("ratingPoints") + "/" + values.optLong("ratingNext") : "", () ->
                 ask(AstraStrings.ownProfileProgress(), AstraStrings.ownProfileProgressHint(), values.has("ratingPoints") ? values.optLong("ratingPoints") + "/" + values.optLong("ratingNext") : "", plain, 40, text -> {
                     String[] parts = text.replaceAll("\\s", "").split("/");
                     Long points = parts.length == 2 ? AstraOwn.parse(parts[0], 0, AstraOwn.MAX_STARS) : null;
@@ -484,6 +490,7 @@ public class AstraMoney {
                         set("ratingPoints", points, "ratingNext", next);
                     }
                 }));
+            }
             button(AstraStrings.ownProfilePhone(), values.optString("phone"), () -> editPhone(this));
             button(AstraStrings.ownProfileUsernames(), joinNames(values), () -> editNames(this));
             button(AstraStrings.ownProfileTag(), values.optString("tag"), () -> ask(AstraStrings.ownProfileTag(), AstraStrings.ownProfileTagHint(), values.optString("tag"), plain, 16, text -> set("tag", text.isEmpty() ? null : text)));

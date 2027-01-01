@@ -16,6 +16,9 @@ public class AstraSearch {
     private static final int SECOND_PASSCODE = 217;
 
     public static SearchResult[] with(BaseFragment fragment, SearchResult[] telegram) {
+        if (fragment instanceof org.telegram.ui.ProfileActivity && !((org.telegram.ui.ProfileActivity) fragment).isSettings()) {
+            return telegram; // somebody's profile has no search of the settings
+        }
         ArrayList<SearchResult> results = new ArrayList<>(Arrays.asList(telegram));
         try {
             results.add(new SearchResult(FIRST, "AstraGram", R.drawable.msg_stories_stealth, () -> AstraScreens.openSettings(fragment)));
