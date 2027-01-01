@@ -837,7 +837,8 @@ final class AstraStreakPetFloatingView: UIView {
 
     func update(days: Int, mood: AstraStreakPetMood, look: AstraStreakPetLook) {
         self.countLabel.text = "🔥\(days)"
-        self.accessibilityLabel = "🔥 \(days)"
+        let isRussian = AstraInterfaceLanguage.isRussian
+        self.accessibilityLabel = (isRussian ? "Серийчик, огонёк: " : "Streak pet, streak: ") + astraDaysText(days, isRussian: isRussian)
         self.petView.update(days: days, mood: mood, look: look)
         self.setNeedsLayout()
     }
