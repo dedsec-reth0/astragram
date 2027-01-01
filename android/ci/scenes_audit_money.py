@@ -29,6 +29,7 @@ def transfer_card_collections():
     finally:
         d.shell('am force-stop ' + d.APP)
         inside('rm -f shared_prefs/wallet_card_stickers_*_astra_%d.xml' % SELF)
+        d.launch()
 
 
 def transfer_waits_for_gram():

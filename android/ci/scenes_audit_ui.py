@@ -80,6 +80,7 @@ def deleted_nothing_found():
     do('do:new:990000002:%d:Возьми зонтик' % number)
     d.opened('remove:990000002:%d' % number, 3)
     d.opened('page:30', 4)
+    d.click('^(Все чаты|All Chats)')
     d.click('^(Поиск|Search)$')
     d.write('zzqq')
     time.sleep(1.5)

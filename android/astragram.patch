@@ -14291,7 +14291,7 @@ index 86f4985..e5c8539 100644
              if (count != 0) {
                  if (currentType == TYPE_BLOCKED) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
-index 9c844fe..34421bd 100644
+index 9c844fe..017b6d1 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
 @@ -611,6 +611,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
@@ -15407,6 +15407,15 @@ index 9c844fe..34421bd 100644
              int index = recentSearches.indexOf(object);
              if (index >= 0) {
                  recentSearches.remove(index);
+@@ -16011,7 +16517,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                 ArrayList<SearchResult> results = new ArrayList<>();
+                 ArrayList<MessagesController.FaqSearchResult> faqResults = new ArrayList<>();
+                 ArrayList<CharSequence> names = new ArrayList<>();
+-                String[] searchArgs = text.split(" ");
++                String[] searchArgs = text.toLowerCase().split(" "); // the titles are compared in small letters; SettingsActivity gives the text as typed
+                 String[] translitArgs = new String[searchArgs.length];
+                 for (int a = 0; a < searchArgs.length; a++) {
+                     translitArgs[a] = LocaleController.getInstance().getTranslitString(searchArgs[a]);
 @@ -16586,6 +17092,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              put(++pointer, userInfoRow, sparseIntArray);
              put(++pointer, channelInfoRow, sparseIntArray);
