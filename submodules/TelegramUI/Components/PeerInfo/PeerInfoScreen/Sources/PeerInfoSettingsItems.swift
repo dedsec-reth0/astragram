@@ -340,6 +340,12 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 105, label: .text(""), text: presentationData.strings.Settings_SendGift, icon: PresentationResourcesSettings.premiumGift, action: {
                 interaction.openSettings(.premiumGift)
             }))
+            // The server can switch the search across collections off.
+            if (context.currentAppConfiguration.with({ $0 }).data?["stargifts_merged_resale_enabled"] as? Bool) != false {
+                items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 106, label: .text(""), text: AstraInterfaceLanguage.isRussian ? "Маркет подарков" : "Gift Market", icon: PresentationResourcesSettings.giftMarket, action: {
+                    interaction.openSettings(.giftMarket)
+                }))
+            }
         }
     }
     
