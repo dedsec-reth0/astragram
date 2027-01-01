@@ -1090,7 +1090,6 @@ public enum AstraVisualGifts {
 
     /// Sends one change of the account's own gifts and stores the answer.
     private static func change(context: AccountContext, _ change: AstraStreakBot.VisualGiftsChange, completion: @escaping (ChangeResult, AstraStreakBot.VisualGiftsResult?) -> Void) {
-        let accountPeerId = context.account.peerId
         // What the server has not taken yet goes first: a gift it does not know cannot be upgraded, crafted, pinned or
         // passed on.
         AstraVisualGifts.sendMine(context: context, completion: { sent in
