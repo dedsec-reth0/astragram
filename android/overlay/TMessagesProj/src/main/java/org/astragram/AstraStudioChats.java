@@ -58,6 +58,7 @@ class AstraStudioChats {
                     return true;
                 case "call": // call:true, as if a call were going on
                     AstraStudio.call = parts[1].equals("true");
+                    Log.i("AstraGram", "call\t" + AstraStudio.call + "\tanimation " + org.telegram.messenger.NotificationCenter.getGlobalInstance().isAnimationInProgress()); // TMPLOG
                     org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(AstraStudio.call ? org.telegram.messenger.NotificationCenter.didStartedCall : org.telegram.messenger.NotificationCenter.didEndCall);
                     return true;
                 case "style": // style:1, messages without bubbles

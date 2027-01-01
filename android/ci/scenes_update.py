@@ -12,12 +12,12 @@ def style_switch():
     """The switch of the appearance screen, touched by hand."""
     d.opened('appearance', 5)
     d.shot('style_theme')
-    n = d.scroll_to('^(Без блоков|Без пузырей|Без .*|Plain)$')
-    d.shot('style_switch')
+    n = d.find('^(Вид сообщений|Message Style|Messages?.*)$')
     assert n, 'no choice of the style: %s' % d.texts()[:40]
-    d.tap(n['x'], n['y'])
+    d.tap(785, n['y'] + 180)  # the two pictures under the heading have no texts of their own
     time.sleep(3)
     d.shot('style_plain')
+    assert 'compactMode" value="true' in d.as_text('cat shared_prefs/mainconfig.xml'), 'the choice was not saved'
 
 
 def plain_chats():
@@ -39,9 +39,7 @@ def plain_chats():
                 assert d.find('Первая запись'), 'no previous text: %s' % d.texts()[:30]
     d.fresh()
     chat(ALICE)
-    d.typed('bez blokov')
-    d.send()
-    n = d.message('bez blokov')
+    n = d.message('адрес')
     d.tap(n['x'], n['y'])
     time.sleep(1)
     d.shot('plain_menu')
@@ -68,10 +66,15 @@ def codes_list():
     do('new:%d:%d:Код для входа: 48213. Никому его не говорите.' % (CODES, new_id()))
     d.fresh()
     d.shot('codes_list')
-    do('call:true')
+    do('call:true', seconds=6)
     d.shot('codes_list_call')
-    do('call:false')
+    during = d.texts()
+    do('call:false', seconds=6)
     d.shot('codes_list_after')
+    after = d.texts()
+    print('\n'.join(each for each in s.log() if 'call' in each), flush=True)
+    assert any('Скрыто во время звонка' in each for each in during), 'the code is in the list during a call: %s' % during[:15]
+    assert not any('Скрыто во время звонка' in each for each in after), 'the code stays hidden after the call'
 
 
 def codes_hidden():
