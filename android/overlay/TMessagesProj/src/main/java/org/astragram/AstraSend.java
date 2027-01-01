@@ -15,6 +15,7 @@ import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.BulletinFactory;
@@ -253,10 +254,10 @@ public class AstraSend {
             return false;
         }
         if (dialogId > 0) {
-            TLRPC.User user = messages.getUser(dialogId);
+            TLGen_User user = messages.getUser(dialogId);
             return user != null && DialogObject.getMessagesStarsPrice(messages.isUserContactBlocked(dialogId)) <= 0;
         }
-        TLRPC.Chat chat = messages.getChat(-dialogId);
+        TLGen_Chat chat = messages.getChat(-dialogId);
         return chat != null && !ChatObject.isMonoForum(chat) && !ChatObject.isNotInChat(chat);
     }
 }

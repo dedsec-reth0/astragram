@@ -21,6 +21,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -400,7 +401,7 @@ public class AstraStreaks {
 
     /** date, 0 mine / 1 theirs, the day it restores. */
     private static int[] entry(TLRPC.Message message) {
-        if (message instanceof TLRPC.TL_messageService || message instanceof TLRPC.TL_messageEmpty || message.action != null && !(message.action instanceof TLRPC.TL_messageActionEmpty)) {
+        if (message instanceof TLRPC.TL_messageService || message instanceof TLRPC.TL_messageEmpty || message.action != null && !(message.action instanceof TLGen_MessageAction_messageActionEmpty)) {
             return null;
         }
         return new int[]{message.date, MessageObject.isOut(message) ? 0 : 1, restoredDay(message.message)};
@@ -713,18 +714,18 @@ public class AstraStreaks {
     }
 
     private static void fetch(Account a, Streak streak, Fetch fetch, int page, Runnable done) {
-        TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
+        TLMethod_messages_getHistory req = new TLMethod_messages_getHistory();
         req.peer = MessagesController.getInstance(a.account).getInputPeer(streak.friend);
         req.limit = 100;
         req.offset_id = fetch.offset;
         ConnectionsManager.getInstance(a.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!(response instanceof TLRPC.messages_Messages)) {
+            if (!(response instanceof TLGen_messages_Messages)) {
                 done.run();
                 return;
             }
             int last = 0;
             boolean reached = false;
-            for (TLRPC.Message message : ((TLRPC.messages_Messages) response).messages) {
+            for (TLRPC.Message message : ((TLGen_messages_Messages) response).messages) {
                 last = last == 0 ? message.id : Math.min(last, message.id);
                 fetch.top = Math.max(fetch.top, message.id);
                 reached |= message.date < fetch.time || message.id <= fetch.stop;

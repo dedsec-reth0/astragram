@@ -28,7 +28,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_aicompose;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ChatActivity;
@@ -120,11 +120,11 @@ public class AstraMessageMenu {
 
     private static AstraGifts.Entry givenGift(MessageObject message) {
         return !message.isOut() || !AstraGiftMessages.isGiftCard(message.messageOwner) || message.getDialogId() == UserConfig.getInstance(message.currentAccount).getClientUserId() ? null
-            : AstraGifts.given(message.currentAccount, message.getDialogId(), ((TLRPC.TL_messageActionStarGift) message.messageOwner.action).gift.id, message.messageOwner.date);
+            : AstraGifts.given(message.currentAccount, message.getDialogId(), ((TLGen_MessageAction_messageActionStarGift) message.messageOwner.action).gift.id, message.messageOwner.date);
     }
 
     private static boolean isService(MessageObject message) {
-        return message.messageOwner.action != null && !(message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty);
+        return message.messageOwner.action != null && !(message.messageOwner.action instanceof TLGen_MessageAction_messageActionEmpty);
     }
 
     public static boolean run(ChatActivity chat, int option, MessageObject message) {
@@ -308,13 +308,13 @@ public class AstraMessageMenu {
             own.run();
             return;
         }
-        TLRPC.TL_messages_composeMessageWithAI request = new TLRPC.TL_messages_composeMessageWithAI();
+        TLMethod_messages_composeMessageWithAI request = new TLMethod_messages_composeMessageWithAI();
         request.text = new TLRPC.TL_textWithEntities();
         request.text.text = text;
         if (action == AstraAI.Action.IMPROVE) {
             request.proofread = true;
         } else {
-            TL_aicompose.inputAiComposeToneSingleUse tone = new TL_aicompose.inputAiComposeToneSingleUse();
+            TLGen_InputAiComposeTone_inputAiComposeToneSingleUse tone = new TLGen_InputAiComposeTone_inputAiComposeToneSingleUse();
             tone.custom_prompt = action == AstraAI.Action.FORMAL ? "Rewrite the text in a polite, formal tone, keeping its meaning and language." : "Rewrite the text in a warm, friendly, casual tone, keeping its meaning and language.";
             request.tone = tone;
         }

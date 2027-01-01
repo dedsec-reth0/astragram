@@ -8,8 +8,8 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Stars.StarsController;
 
 import java.util.ArrayList;
@@ -55,7 +55,7 @@ public class AstraStarsController extends StarsController {
     private long shownStars = -1;
     private long shownUser;
     private String shownHistory;
-    private ArrayList<TL_stars.TL_starsTopupOption> packs;
+    private ArrayList<TLGen_StarsTopupOption> packs;
 
     private AstraStarsController(int account) {
         super(account, false);
@@ -112,8 +112,8 @@ public class AstraStarsController extends StarsController {
         result.id = from.has("id") ? from.optString("id") : null;
         result.ref = from.optString("ref").isEmpty() ? null : from.optString("ref");
         result.owner = kind.equals("given") && user != 0 ? user : shownUser;
-        result.peer = new TL_stars.TL_starsTransactionPeer();
-        result.peer.peer = new TLRPC.TL_peerUser();
+        result.peer = new TLGen_StarsTransactionPeer_starsTransactionPeer();
+        result.peer.peer = new TLGen_Peer_peerUser();
         result.peer.peer.user_id = user == 0 ? shownUser : user;
         result.title = title(kind);
         String gift = from.optString("gift");
@@ -191,8 +191,8 @@ public class AstraStarsController extends StarsController {
     // The packs: Telegram's, or its usual ones while the server has not told them.
 
     @Override
-    public ArrayList<TL_stars.TL_starsTopupOption> getOptions() {
-        ArrayList<TL_stars.TL_starsTopupOption> options = StarsController.getInstance(currentAccount).getOptions();
+    public ArrayList<TLGen_StarsTopupOption> getOptions() {
+        ArrayList<TLGen_StarsTopupOption> options = StarsController.getInstance(currentAccount).getOptions();
         if (options != null && !options.isEmpty()) {
             return options;
         }
@@ -200,7 +200,7 @@ public class AstraStarsController extends StarsController {
             packs = new ArrayList<>();
             long[][] usual = {{100, 199}, {500, 999}, {1000, 1999}, {2500, 4999}, {10000, 19999}, {25000, 49999}, {50000, 99999}};
             for (long[] each : usual) {
-                TL_stars.TL_starsTopupOption option = new TL_stars.TL_starsTopupOption();
+                TLGen_StarsTopupOption option = new TLGen_StarsTopupOption();
                 option.stars = each[0];
                 option.currency = "USD";
                 option.amount = each[1];
@@ -211,12 +211,12 @@ public class AstraStarsController extends StarsController {
     }
 
     @Override
-    public ArrayList<TL_stars.TL_starsTopupOption> getOptionsCached() {
+    public ArrayList<TLGen_StarsTopupOption> getOptionsCached() {
         return getOptions();
     }
 
     @Override
-    public boolean canBuy(TLRPC.InputPeer purposePeer) {
+    public boolean canBuy(TLGen_InputPeer purposePeer) {
         return true;
     }
 
@@ -224,7 +224,7 @@ public class AstraStarsController extends StarsController {
 
     /** Adds the pack to the balance after a short pause, as in the iPhone app; no store and no payment. */
     @Override
-    public void buy(Activity activity, TL_stars.TL_starsTopupOption option, Utilities.Callback2<Boolean, String> whenDone, TLRPC.InputPeer purposePeer) {
+    public void buy(Activity activity, TLGen_StarsTopupOption option, Utilities.Callback2<Boolean, String> whenDone, TLGen_InputPeer purposePeer) {
         if (buying) {
             return;
         }

@@ -622,7 +622,7 @@ def streak_restored():
     expect_row('Осталось восстановлений|Restores Left', '4 (из|of) 5')
     d.shot('streak_restored_page')
     d.opened('chat:%d' % LEV, 6)
-    expect('Восстанавливаю наш огонёк|Restoring our streak')
+    d.message('(Восстанавливаю наш огонёк|Restoring our streak)', 16)  # the chat opens at the first unread one, far above
 
 
 def streak_pet():

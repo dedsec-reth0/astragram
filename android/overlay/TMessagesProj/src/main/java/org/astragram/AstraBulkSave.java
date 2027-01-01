@@ -28,6 +28,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -234,17 +235,17 @@ class AstraBulkSave extends AstraPage {
     private void load() {
         status = AstraStrings.t("Ищу вложения…", "Finding attachments…");
         update();
-        TLRPC.TL_messages_search request = new TLRPC.TL_messages_search();
+        TLMethod_messages_search request = new TLMethod_messages_search();
         request.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialog);
         request.q = "";
-        request.filter = documents ? new TLRPC.TL_inputMessagesFilterDocument() : new TLRPC.TL_inputMessagesFilterPhotoVideo();
+        request.filter = documents ? new TLGen_MessagesFilter_inputMessagesFilterDocument() : new TLGen_MessagesFilter_inputMessagesFilterPhotoVideo();
         request.limit = 100;
         request.offset_id = offset;
         ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (!running) {
                 return;
             }
-            if (!(response instanceof TLRPC.messages_Messages)) {
+            if (!(response instanceof TLGen_messages_Messages)) {
                 if (refused++ < 3) {
                     int wait = error == null || error.text == null || !error.text.startsWith("FLOOD_WAIT_") ? 0 : org.telegram.messenger.Utilities.parseInt(error.text);
                     AndroidUtilities.runOnUIThread(() -> {
@@ -258,7 +259,7 @@ class AstraBulkSave extends AstraPage {
                 return;
             }
             refused = 0;
-            TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
+            TLGen_messages_Messages result = (TLGen_messages_Messages) response;
             MessagesController.getInstance(currentAccount).putUsers(result.users, false);
             MessagesController.getInstance(currentAccount).putChats(result.chats, false);
             for (TLRPC.Message each : result.messages) {
@@ -267,7 +268,7 @@ class AstraBulkSave extends AstraPage {
                     page.add(new MessageObject(currentAccount, each, false, false));
                 }
             }
-            lastPage = result.messages.isEmpty() || result instanceof TLRPC.TL_messages_messages || result.messages.size() < request.limit && seen.size() - before >= result.count;
+            lastPage = result.messages.isEmpty() || result instanceof TLGen_messages_Messages_messages || result.messages.size() < request.limit && seen.size() - before >= result.count;
             total = Math.max(before + Math.max(result.count, result.messages.size()), seen.size());
             next();
         }));

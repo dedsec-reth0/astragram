@@ -15,7 +15,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.LaunchActivity;
@@ -51,8 +51,8 @@ public class AstraStudio {
         return user >= 990000000L && user < 990001000L;
     }
 
-    private static TLRPC.TL_user user(long id, String[] name) {
-        TLRPC.TL_user user = new TLRPC.TL_user();
+    private static TLGen_User_user user(long id, String[] name) {
+        TLGen_User_user user = new TLGen_User_user();
         user.id = id;
         user.first_name = name[0];
         user.last_name = name[1].isEmpty() ? null : name[1];
@@ -63,7 +63,7 @@ public class AstraStudio {
         user.self = id == SELF;
         user.phone = "99966" + (id % 100000);
         user.photo = new TLRPC.TL_userProfilePhotoEmpty();
-        user.status = new TLRPC.TL_userStatusRecently();
+        user.status = new TLGen_UserStatus_userStatusRecently();
         user.flags = 1 | 2 | (user.last_name == null ? 0 : 4) | 8 | 16 | 64;
         return user;
     }
@@ -75,13 +75,13 @@ public class AstraStudio {
         message.date = date;
         message.dialog_id = dialog;
         message.out = from == SELF;
-        message.from_id = new TLRPC.TL_peerUser();
+        message.from_id = new TLGen_Peer_peerUser();
         message.from_id.user_id = from;
         if (dialog > 0) {
-            message.peer_id = new TLRPC.TL_peerUser();
+            message.peer_id = new TLGen_Peer_peerUser();
             message.peer_id.user_id = dialog;
         } else {
-            message.peer_id = new TLRPC.TL_peerChat();
+            message.peer_id = new TLGen_Peer_peerChat();
             message.peer_id.chat_id = -dialog;
         }
         message.media = new TLRPC.TL_messageMediaEmpty();
@@ -89,6 +89,9 @@ public class AstraStudio {
         message.unread = !message.out;
         return message;
     }
+
+    /** Only the emulator checks set it. */
+    public static boolean call;
 
     /** Before the client starts: the account and its chats. */
     public static void prepare(Activity activity) {
@@ -108,29 +111,29 @@ public class AstraStudio {
         if (config.isClientActivated()) {
             return;
         }
-        TLRPC.TL_user self = user(SELF, new String[]{"Тест", "АстраГрам", "astra_demo"});
+        TLGen_User_user self = user(SELF, new String[]{"Тест", "АстраГрам", "astra_demo"});
         config.setCurrentUser(self);
         config.syncContacts = false;
         config.setDialogsLoadOffset(0, Integer.MAX_VALUE, 0, 0, 0, 0, 0);
         config.setDialogsLoadOffset(1, Integer.MAX_VALUE, 0, 0, 0, 0, 0);
         config.saveConfig(true);
         MessagesStorage storage = MessagesStorage.getInstance(0);
-        ArrayList<TLRPC.User> users = new ArrayList<>();
+        ArrayList<TLGen_User> users = new ArrayList<>();
         users.add(self);
         for (int i = 0; i < PEOPLE.length; i++) {
             users.add(user(990000001L + i, PEOPLE[i]));
         }
-        TLRPC.TL_chat group = new TLRPC.TL_chat();
+        TLGen_Chat_chat group = new TLGen_Chat_chat();
         group.id = 990000500L;
         group.title = "Поход в горы";
         group.participants_count = 4;
         group.date = 1700000000;
         group.photo = new TLRPC.TL_chatPhotoEmpty();
-        ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+        ArrayList<TLGen_Chat> chats = new ArrayList<>();
         chats.add(group);
-        TLRPC.TL_channel[] channels = new TLRPC.TL_channel[2];
+        TLGen_Chat_channel[] channels = new TLGen_Chat_channel[2];
         for (int i = 0; i < channels.length; i++) { // for the News tab
-            TLRPC.TL_channel channel = channels[i] = new TLRPC.TL_channel();
+            TLGen_Chat_channel channel = channels[i] = new TLGen_Chat_channel();
             channel.id = 990000600L + i;
             channel.access_hash = 1;
             channel.title = i == 0 ? "Космос каждый день" : "Город и люди";
@@ -143,11 +146,11 @@ public class AstraStudio {
         storage.putUsersAndChats(users, chats, false, true);
         MessagesController.getInstance(0).putUsers(users, false);
         for (int i = 1; i < users.size(); i++) { // the people can be called
-            TLRPC.TL_userFull full = new TLRPC.TL_userFull();
+            TLGen_UserFull_userFull full = new TLGen_UserFull_userFull();
             full.id = users.get(i).id;
             full.user = users.get(i);
-            full.settings = new TLRPC.TL_peerSettings();
-            full.notify_settings = new TLRPC.TL_peerNotifySettings();
+            full.settings = new TLGen_PeerSettings_peerSettings();
+            full.notify_settings = new TLGen_PeerNotifySettings_peerNotifySettings();
             full.phone_calls_available = full.video_calls_available = true;
             storage.updateUserInfo(full, false);
         }
@@ -185,11 +188,11 @@ public class AstraStudio {
                 TLRPC.TL_message post = message(10 + i, -channels[channel].id, SELF, text, now - 86400 * 3 - 3600 * 5 * (17 + NEWS[channel].length - i) - 1800 * channel);
                 post.out = post.unread = false;
                 post.post = true;
-                post.peer_id = new TLRPC.TL_peerChannel();
+                post.peer_id = new TLGen_Peer_peerChannel();
                 post.from_id = post.peer_id;
                 post.peer_id.channel_id = channels[channel].id;
                 if (i == NEWS[channel].length + 17) { // the newest has a paid reaction
-                    post.reactions = new TLRPC.TL_messageReactions();
+                    post.reactions = new TLGen_MessageReactions_messageReactions();
                     TLRPC.TL_reactionCount paid = new TLRPC.TL_reactionCount();
                     paid.reaction = new TLRPC.TL_reactionPaid();
                     paid.count = 5;
@@ -241,17 +244,17 @@ public class AstraStudio {
     }
 
     /** Patterns and backdrops, which only Telegram's server has. */
-    static ArrayList<TL_stars.StarGiftAttribute> looks(TLRPC.Document sticker) {
-        ArrayList<TL_stars.StarGiftAttribute> result = new ArrayList<>();
-        TL_stars.TL_starGiftAttributeRarity rarity = new TL_stars.TL_starGiftAttributeRarity();
+    static ArrayList<TLGen_StarGiftAttribute> looks(TLRPC.Document sticker) {
+        ArrayList<TLGen_StarGiftAttribute> result = new ArrayList<>();
+        TLGen_StarGiftAttributeRarity_starGiftAttributeRarity rarity = new TLGen_StarGiftAttributeRarity_starGiftAttributeRarity();
         rarity.permille = 20;
-        TL_stars.starGiftAttributePattern pattern = new TL_stars.starGiftAttributePattern();
+        TLGen_StarGiftAttribute_starGiftAttributePattern pattern = new TLGen_StarGiftAttribute_starGiftAttributePattern();
         pattern.name = "Star";
         pattern.document = sticker;
         pattern.rarity = rarity;
         result.add(pattern);
         for (int i = 0; i < BACKDROPS.length; i += 4) {
-            TL_stars.starGiftAttributeBackdrop backdrop = new TL_stars.starGiftAttributeBackdrop();
+            TLGen_StarGiftAttribute_starGiftAttributeBackdrop backdrop = new TLGen_StarGiftAttribute_starGiftAttributeBackdrop();
             backdrop.name = (String) BACKDROPS[i];
             backdrop.backdrop_id = i;
             backdrop.center_color = (Integer) BACKDROPS[i + 1];
@@ -265,10 +268,10 @@ public class AstraStudio {
     }
 
     /** The studio's collections of gifts, which only Telegram's server makes. */
-    public static ArrayList<TL_stars.TL_starGiftCollection> collections(int account, long dialog) {
-        ArrayList<TL_stars.TL_starGiftCollection> result = new ArrayList<>();
+    public static ArrayList<TLGen_StarGiftCollection> collections(int account, long dialog) {
+        ArrayList<TLGen_StarGiftCollection> result = new ArrayList<>();
         if (dialog == SELF) {
-            TL_stars.TL_starGiftCollection collection = new TL_stars.TL_starGiftCollection();
+            TLGen_StarGiftCollection collection = new TLGen_StarGiftCollection();
             collection.collection_id = 1;
             collection.title = "Любимые";
             collection.gifts_count = 1;
@@ -458,7 +461,7 @@ public class AstraStudio {
         TLRPC.TL_message paid = message(922, person, person, "Платное фото", now - 3);
         TLRPC.TL_messageMediaPaidMedia media = new TLRPC.TL_messageMediaPaidMedia();
         media.stars_amount = 25;
-        TLRPC.TL_messageExtendedMediaPreview preview = new TLRPC.TL_messageExtendedMediaPreview();
+        TLGen_MessageExtendedMedia_messageExtendedMediaPreview preview = new TLGen_MessageExtendedMedia_messageExtendedMediaPreview();
         preview.flags = 1 | 2;
         preview.w = 800;
         preview.h = 560;
@@ -491,7 +494,7 @@ public class AstraStudio {
             if (!(message.media instanceof TLRPC.TL_messageMediaEmpty)) {
                 message.flags |= 512;
             }
-            TL_update.TL_updateNewMessage update = new TL_update.TL_updateNewMessage();
+            TLGen_Update_updateNewMessage update = new TLGen_Update_updateNewMessage();
             update.message = message;
             update(account, update);
         }
@@ -499,10 +502,10 @@ public class AstraStudio {
 
     /** The made-up account has no server to translate its messages: the answer names the language, as in AstraTranslate. */
     static boolean translate(int account, org.telegram.tgnet.TLObject object, org.telegram.tgnet.RequestDelegate onComplete, org.telegram.tgnet.RequestDelegateTimestamp onCompleteTimestamp) {
-        if (!(object instanceof TLRPC.TL_messages_translateText) || !isStudio(account)) {
+        if (!(object instanceof TLMethod_messages_translateText) || !isStudio(account)) {
             return false;
         }
-        TLRPC.TL_messages_translateText request = (TLRPC.TL_messages_translateText) object;
+        TLMethod_messages_translateText request = (TLMethod_messages_translateText) object;
         ArrayList<Integer> ids = new ArrayList<>(request.id);
         long dialog = request.peer == null ? 0 : org.telegram.messenger.DialogObject.getPeerDialogId(request.peer);
         Utilities.globalQueue.postRunnable(() -> {
@@ -514,7 +517,7 @@ public class AstraStudio {
                 TLRPC.Message message = MessagesStorage.getInstance(account).getMessage(dialog, id);
                 texts.add(message == null ? "" : message.message);
             }
-            TLRPC.TL_messages_translateResult result = new TLRPC.TL_messages_translateResult();
+            TLGen_messages_TranslatedText result = new TLGen_messages_TranslatedText();
             for (String text : texts) {
                 TLRPC.TL_textWithEntities translated = new TLRPC.TL_textWithEntities();
                 translated.text = "[" + request.to_lang + "] " + text;
@@ -525,8 +528,8 @@ public class AstraStudio {
         return true;
     }
 
-    static void update(int account, TLRPC.Update update) {
-        ArrayList<TLRPC.Update> updates = new ArrayList<>();
+    static void update(int account, TLGen_Update update) {
+        ArrayList<TLGen_Update> updates = new ArrayList<>();
         updates.add(update);
         Utilities.stageQueue.postRunnable(() -> MessagesController.getInstance(account).processUpdateArray(updates, new ArrayList<>(), new ArrayList<>(), false, (int) (System.currentTimeMillis() / 1000)));
     }
@@ -660,7 +663,7 @@ public class AstraStudio {
                 }
             } else if (what.startsWith("craft:")) {
                 // craft:COUNT, with that many gifts already chosen; the gifts an earlier craft took are back
-                ArrayList<TL_stars.SavedStarGift> gifts = AstraGiftSheet.craftable(account);
+                ArrayList<TLGen_SavedStarGift> gifts = AstraGiftSheet.craftable(account);
                 org.telegram.ui.Stars.StarGiftSheet sheet = new org.telegram.ui.Stars.StarGiftSheet(last.getParentActivity(), account, SELF, null).set(gifts.get(0), null);
                 sheet.show();
                 AndroidUtilities.runOnUIThread(() -> {
@@ -673,7 +676,7 @@ public class AstraStudio {
                 org.telegram.messenger.ContactsController contacts = org.telegram.messenger.ContactsController.getInstance(account);
                 if (contacts.contacts.isEmpty()) {
                     for (int i = 0; i < PEOPLE.length; i++) {
-                        TLRPC.TL_contact contact = new TLRPC.TL_contact();
+                        TLGen_Contact contact = new TLGen_Contact();
                         contact.user_id = 990000001L + i;
                         contacts.contacts.add(contact);
                         String letter = PEOPLE[i][0].substring(0, 1);
@@ -695,7 +698,7 @@ public class AstraStudio {
             } else if (what.startsWith("theme:")) {
                 // theme:PERSON, the first upgraded gift as the theme of the chat
                 long person = Long.parseLong(what.substring(6));
-                TL_stars.SavedStarGift gift = AstraGiftSheet.craftable(account).get(0);
+                TLGen_SavedStarGift gift = AstraGiftSheet.craftable(account).get(0);
                 org.telegram.messenger.ChatThemeController.getInstance(account).setDialogTheme(person, org.telegram.ui.ActionBar.theme.ThemeKey.ofGiftSlug(AstraChatTheme.slug((AstraGifts.Saved) gift)));
                 last.presentFragment(ChatActivity.of(person));
             } else if (what.startsWith("themeof:")) {
@@ -786,7 +789,7 @@ public class AstraStudio {
                 if (what.startsWith("g")) {
                     AstraGiftSheet.open(last, person, entry.ref());
                 } else {
-                    TL_stars.TL_savedStarGift gift = new TL_stars.TL_savedStarGift();
+                    TLGen_SavedStarGift_savedStarGift gift = new TLGen_SavedStarGift_savedStarGift();
                     AstraGifts.Saved saved = AstraGifts.saved(account, person, entry);
                     gift.gift = saved.gift;
                     gift.date = saved.date;
@@ -837,7 +840,7 @@ public class AstraStudio {
                 long alice = 990000001L;
                 AstraGiftMessages.sendGift(account, alice, GIFTS[2], "С днём рождения!");
                 AstraGiftMessages.sendGram(account, alice, 77, 1_500_000_000L, "За кофе");
-                TL_update.TL_updateNewMessage update = new TL_update.TL_updateNewMessage();
+                TLGen_Update_updateNewMessage update = new TLGen_Update_updateNewMessage();
                 update.message = message(900, alice, alice, AstraGiftMessages.giftText(account, GIFTS[4], "Держи мишку"), (int) (System.currentTimeMillis() / 1000));
                 update(account, update);
             } else if (what.startsWith("look:")) {
@@ -856,7 +859,7 @@ public class AstraStudio {
             } else if (what.startsWith("remove:")) {
                 // remove:PERSON:MESSAGES, as when the other side deletes them
                 String[] parts = what.split(":", 3);
-                TL_update.TL_updateDeleteMessages update = new TL_update.TL_updateDeleteMessages();
+                TLGen_Update_updateDeleteMessages update = new TLGen_Update_updateDeleteMessages();
                 for (String id : parts[2].split(",")) {
                     update.messages.add(Integer.parseInt(id));
                 }
@@ -865,7 +868,7 @@ public class AstraStudio {
                 // edit:PERSON:MESSAGE:TEXT, as when the other side edits it
                 String[] parts = what.split(":", 4);
                 long person = Long.parseLong(parts[1]);
-                TL_update.TL_updateEditMessage update = new TL_update.TL_updateEditMessage();
+                TLGen_Update_updateEditMessage update = new TLGen_Update_updateEditMessage();
                 update.message = message(Integer.parseInt(parts[2]), person, person, parts[3], MessagesStorage.getInstance(account).getMessage(person, Integer.parseInt(parts[2])).date);
                 update.message.edit_date = (int) (System.currentTimeMillis() / 1000);
                 update.message.flags |= TLRPC.MESSAGE_FLAG_EDITED;

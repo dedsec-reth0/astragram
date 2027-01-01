@@ -18,7 +18,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieImageView;
@@ -217,7 +217,7 @@ class AstraBotGate extends Dialog {
         });
     }
 
-    private void start(TLRPC.User bot) {
+    private void start(TLGen_User bot) {
         MessagesController controller = MessagesController.getInstance(account);
         // A bot the account once blocked could not get /start.
         controller.unblockPeer(bot.id, () -> controller.sendBotStart(bot, null));

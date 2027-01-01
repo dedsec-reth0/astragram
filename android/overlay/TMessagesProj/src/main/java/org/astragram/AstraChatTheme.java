@@ -6,8 +6,8 @@ import androidx.core.graphics.ColorUtils;
 
 import org.json.JSONObject;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.EmojiThemes;
 
 import java.util.ArrayList;
@@ -49,7 +49,7 @@ public class AstraChatTheme {
         TL_stars.TL_starGiftUnique gift = result != null ? null : AstraGifts.unique(account, entry.gift, entry.look, self);
         if (gift != null) {
             gift.slug = slug;
-            TLRPC.TL_chatThemeUniqueGift theme = theme(gift);
+            TLGen_ChatTheme_chatThemeUniqueGift theme = theme(gift);
             result = theme == null ? null : new EmojiThemes(account, theme);
             if (result != null) {
                 result.initColors();
@@ -159,20 +159,20 @@ public class AstraChatTheme {
         return ColorUtils.blendARGB(color | 0xff000000, 0xffffffff, white);
     }
 
-    private static TLRPC.TL_themeSettings settings(boolean dark, int accent, int outgoing, int[] messages, int[] wallpaper, int intensity) {
-        TLRPC.TL_themeSettings result = new TLRPC.TL_themeSettings();
-        result.base_theme = dark ? new TLRPC.TL_baseThemeNight() : new TLRPC.TL_baseThemeClassic();
+    private static TLGen_ThemeSettings_themeSettings settings(boolean dark, int accent, int outgoing, int[] messages, int[] wallpaper, int intensity) {
+        TLGen_ThemeSettings_themeSettings result = new TLGen_ThemeSettings_themeSettings();
+        result.base_theme = dark ? TLGen_BaseTheme.baseThemeNight : TLGen_BaseTheme.baseThemeClassic;
         result.accent_color = accent;
         result.outbox_accent_color = outgoing;
         for (int color : messages) {
             result.message_colors.add(color & 0xffffff);
         }
         result.flags = 1 | 2 | (outgoing == 0 ? 0 : 8);
-        TLRPC.TL_wallPaper paper = new TLRPC.TL_wallPaper();
+        TLGen_WallPaper_wallPaper paper = new TLGen_WallPaper_wallPaper();
         paper.pattern = true;
         paper.dark = dark;
         paper.slug = PATTERN;
-        paper.settings = new TLRPC.TL_wallPaperSettings();
+        paper.settings = new TLGen_WallPaperSettings_wallPaperSettings();
         paper.settings.background_color = wallpaper[0];
         paper.settings.second_background_color = wallpaper[1];
         paper.settings.third_background_color = wallpaper[2];
@@ -183,18 +183,18 @@ public class AstraChatTheme {
         return result;
     }
 
-    private static TLRPC.TL_chatThemeUniqueGift theme(TL_stars.TL_starGiftUnique gift) {
-        TL_stars.starGiftAttributeBackdrop backdrop = null;
-        for (TL_stars.StarGiftAttribute each : gift.attributes) {
-            if (each instanceof TL_stars.starGiftAttributeBackdrop) {
-                backdrop = (TL_stars.starGiftAttributeBackdrop) each;
+    private static TLGen_ChatTheme_chatThemeUniqueGift theme(TL_stars.TL_starGiftUnique gift) {
+        TLGen_StarGiftAttribute_starGiftAttributeBackdrop backdrop = null;
+        for (TLGen_StarGiftAttribute each : gift.attributes) {
+            if (each instanceof TLGen_StarGiftAttribute_starGiftAttributeBackdrop) {
+                backdrop = (TLGen_StarGiftAttribute_starGiftAttributeBackdrop) each;
             }
         }
         if (backdrop == null) {
             return null;
         }
         int inner = backdrop.center_color, outer = backdrop.edge_color;
-        TLRPC.TL_chatThemeUniqueGift result = new TLRPC.TL_chatThemeUniqueGift();
+        TLGen_ChatTheme_chatThemeUniqueGift result = new TLGen_ChatTheme_chatThemeUniqueGift();
         result.gift = gift;
         result.theme_settings = new ArrayList<>();
         result.theme_settings.add(settings(false, limited(outer, 0, .6f, .5f), limited(outer, 0, .5f, .5f), new int[]{light(inner, .78f)},

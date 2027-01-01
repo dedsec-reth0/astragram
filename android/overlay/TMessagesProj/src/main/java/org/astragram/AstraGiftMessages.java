@@ -14,6 +14,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 
 import java.util.ArrayList;
@@ -122,7 +123,7 @@ public class AstraGiftMessages {
 
     public static Card card(int account, TLRPC.Message message) {
         if (message == null || message.message == null || message.message.length() < 8 || !(message.media == null || message.media instanceof TLRPC.TL_messageMediaEmpty)
-            || message.fwd_from != null || !(message.peer_id instanceof TLRPC.TL_peerUser)) {
+            || message.fwd_from != null || !(message.peer_id instanceof TLGen_Peer_peerUser)) {
             return null;
         }
         long[] gift = read(message.message, GIFT, 1);
@@ -256,10 +257,10 @@ public class AstraGiftMessages {
     /** The address on the card of a play Gram transfer: no wallet has it. */
     public static final String ADDRESS = "AstraGram";
 
-    private static class GramAction extends TLRPC.TL_messageActionGramTransfer {
+    private static class GramAction extends TLGen_MessageAction_messageActionGramTransfer {
     }
 
-    private static class GiftAction extends TLRPC.TL_messageActionStarGift {
+    private static class GiftAction extends TLGen_MessageAction_messageActionStarGift {
     }
 
     public static boolean isCard(TLRPC.Message message) {
@@ -287,7 +288,7 @@ public class AstraGiftMessages {
         }
     }
 
-    private static TLRPC.MessageAction gramAction(Card card) {
+    private static TLGen_MessageAction gramAction(Card card) {
         GramAction action = new GramAction();
         action.amount = card.gram;
         action.peer_address = ADDRESS;
@@ -296,7 +297,7 @@ public class AstraGiftMessages {
         return action;
     }
 
-    private static TLRPC.MessageAction giftAction(int account, Card card) {
+    private static TLGen_MessageAction giftAction(int account, Card card) {
         GiftAction action = new GiftAction();
         action.gift = AstraGiftCatalog.gift(account, card.gift);
         action.saved = true;
@@ -312,7 +313,7 @@ public class AstraGiftMessages {
             return AstraStrings.t("🎁 Подарок в AstraGram", "🎁 A gift in AstraGram");
         }
         String amount = AstraOwn.grams(message.messageOwner.action.amount) + " Gram";
-        TLRPC.User user = MessagesController.getInstance(message.currentAccount).getUser(message.getDialogId());
+        TLGen_User user = MessagesController.getInstance(message.currentAccount).getUser(message.getDialogId());
         String name = user == null ? AstraOwn.userName(message.currentAccount, message.getDialogId()) : "un1";
         String text = message.isOutOwner() ? AstraStrings.t("Вы отправили " + amount + " в AstraGram. Получатель: " + name, "You sent " + amount + " to " + name + " in AstraGram")
             : AstraStrings.t(name + ": вам " + amount + " в AstraGram. Это игровые Gram", name + " sent you " + amount + " in AstraGram. This is play Gram");
@@ -325,13 +326,13 @@ public class AstraGiftMessages {
         if (isGiftCard(message.messageOwner)) {
             return serviceText(message).toString();
         }
-        String comment = message.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer ? ((TLRPC.TL_messageActionGramTransfer) message.messageOwner.action).comment : null;
+        String comment = message.messageOwner.action instanceof TLGen_MessageAction_messageActionGramTransfer ? ((TLGen_MessageAction_messageActionGramTransfer) message.messageOwner.action).comment : null;
         return AstraStrings.t("💎 Перевод " + AstraOwn.grams(message.messageOwner.action.amount) + " игровых Gram", "💎 " + AstraOwn.grams(message.messageOwner.action.amount) + " play Gram") + (comment == null ? "" : ": " + comment);
     }
 
     /** The transfer's receipt. */
     public static TL_wallet.walletTransaction receipt(MessageObject message) {
-        TLRPC.TL_messageActionGramTransfer action = (TLRPC.TL_messageActionGramTransfer) message.messageOwner.action;
+        TLGen_MessageAction_messageActionGramTransfer action = (TLGen_MessageAction_messageActionGramTransfer) message.messageOwner.action;
         boolean out = message.isOutOwner();
         TL_wallet.walletTransaction result = new TL_wallet.walletTransaction();
         result.id = AstraWallet.PREFIX + message.messageOwner.date + ":message:" + message.getId();

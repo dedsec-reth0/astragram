@@ -15,8 +15,10 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.utils.tlutils.TLStarGiftAttributeHelper;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Stars.StarsController;
 
 import java.lang.ref.WeakReference;
@@ -66,7 +68,7 @@ public class AstraGifts {
     }
 
     /** The gift among a profile's Telegram ones. */
-    public static class Saved extends TL_stars.TL_savedStarGift {
+    public static class Saved extends TLGen_SavedStarGift_savedStarGift {
         public Entry entry;
         public long owner;
     }
@@ -321,7 +323,7 @@ public class AstraGifts {
         if (gift == null || look == null) {
             return null;
         }
-        ArrayList<TL_stars.StarGiftAttribute> all = AstraGiftCatalog.known(account, id);
+        ArrayList<TLGen_StarGiftAttribute> all = AstraGiftCatalog.known(account, id);
         if (all == null) {
             AstraGiftCatalog.attributes(account, id, list -> {
                 if (!list.isEmpty()) {
@@ -333,13 +335,13 @@ public class AstraGifts {
             });
             return null;
         }
-        TL_stars.StarGiftAttribute model = null, pattern = null, backdrop = null;
-        for (TL_stars.StarGiftAttribute each : all) {
-            if (each instanceof TL_stars.starGiftAttributeModel && look.optString("m").equals(each.name)) {
+        TLGen_StarGiftAttribute model = null, pattern = null, backdrop = null;
+        for (TLGen_StarGiftAttribute each : all) {
+            if (each instanceof TLGen_StarGiftAttribute_starGiftAttributeModel && look.optString("m").equals(each.name)) {
                 model = each;
-            } else if (each instanceof TL_stars.starGiftAttributePattern && look.optString("p").equals(each.name)) {
+            } else if (each instanceof TLGen_StarGiftAttribute_starGiftAttributePattern && look.optString("p").equals(each.name)) {
                 pattern = each;
-            } else if (each instanceof TL_stars.starGiftAttributeBackdrop && look.optString("b").equals(each.name)) {
+            } else if (each instanceof TLGen_StarGiftAttribute_starGiftAttributeBackdrop && look.optString("b").equals(each.name)) {
                 backdrop = each;
             }
         }
@@ -359,7 +361,7 @@ public class AstraGifts {
         result.attributes.add(backdrop);
         result.availability_issued = result.num;
         result.availability_total = Math.max(gift.availability_total, Math.max(1, result.num));
-        TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+        TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
         peer.user_id = owner;
         result.owner_id = peer;
         result.flags |= 1;
@@ -391,7 +393,7 @@ public class AstraGifts {
         saved.name_hidden = entry.anonymous;
         long from = entry.id == 0 ? owner : entry.from;
         if (from != 0) {
-            saved.from_id = new TLRPC.TL_peerUser();
+            saved.from_id = new TLGen_Peer_peerUser();
             saved.from_id.user_id = from;
             saved.flags |= 2;
         }
@@ -414,7 +416,7 @@ public class AstraGifts {
                 }
             }
             if (gift instanceof Unique && keepsOriginal(account, entry.ref())) {
-                TL_stars.starGiftAttributeOriginalDetails details = new TL_stars.starGiftAttributeOriginalDetails();
+                TLGen_StarGiftAttribute_starGiftAttributeOriginalDetails details = new TLGen_StarGiftAttribute_starGiftAttributeOriginalDetails();
                 details.recipient_id = gift.owner_id;
                 details.date = entry.date;
                 details.message = saved.message;
@@ -446,8 +448,8 @@ public class AstraGifts {
             return false;
         }
         ArrayList<String> before = new ArrayList<>();
-        for (Iterator<TL_stars.SavedStarGift> i = list.gifts.iterator(); i.hasNext(); ) {
-            TL_stars.SavedStarGift gift = i.next();
+        for (Iterator<TLGen_SavedStarGift> i = list.gifts.iterator(); i.hasNext(); ) {
+            TLGen_SavedStarGift gift = i.next();
             if (gift instanceof Saved) {
                 before.add(describe((Saved) gift));
                 i.remove();
@@ -496,7 +498,7 @@ public class AstraGifts {
         }
         list.astraCount = added.size();
         ArrayList<String> after = new ArrayList<>();
-        for (TL_stars.SavedStarGift gift : list.gifts) {
+        for (TLGen_SavedStarGift gift : list.gifts) {
             if (gift instanceof Saved) {
                 after.add(describe((Saved) gift));
             }
@@ -516,7 +518,7 @@ public class AstraGifts {
     }
 
     /** What a list is sorted by, the greatest first: the date or the price. */
-    private static long order(StarsController.GiftsList list, TL_stars.SavedStarGift saved) {
+    private static long order(StarsController.GiftsList list, TLGen_SavedStarGift saved) {
         if (list.sort_by_date) {
             return saved.date;
         }
@@ -545,7 +547,7 @@ public class AstraGifts {
         JSONObject places = new JSONObject();
         JSONArray refs = new JSONArray();
         for (int i = 0; i < list.gifts.size(); i++) {
-            TL_stars.SavedStarGift gift = list.gifts.get(i);
+            TLGen_SavedStarGift gift = list.gifts.get(i);
             if (gift instanceof Saved && (list.isCollection || gift.pinned_to_top)) {
                 put(places, ((Saved) gift).entry.ref(), i);
                 refs.put(((Saved) gift).entry.ref());
@@ -567,7 +569,7 @@ public class AstraGifts {
         return saved.entry.ref() + saved.entry.pinned + saved.entry.hidden + saved.entry.look + (saved.gift instanceof TL_stars.TL_starGiftUnique) + saved.gift.attributes.size();
     }
 
-    public static boolean isOwn(TL_stars.SavedStarGift gift) {
+    public static boolean isOwn(TLGen_SavedStarGift gift) {
         return gift instanceof Saved;
     }
 
@@ -586,10 +588,10 @@ public class AstraGifts {
     }
 
     /** Puts the own ones of {@code gifts} into a collection or takes them out; the rest, for Telegram, come back. */
-    public static ArrayList<TL_stars.SavedStarGift> collect(int account, int id, ArrayList<TL_stars.SavedStarGift> gifts, boolean add) {
-        ArrayList<TL_stars.SavedStarGift> rest = new ArrayList<>();
+    public static ArrayList<TLGen_SavedStarGift> collect(int account, int id, ArrayList<TLGen_SavedStarGift> gifts, boolean add) {
+        ArrayList<TLGen_SavedStarGift> rest = new ArrayList<>();
         ArrayList<String> own = new ArrayList<>();
-        for (TL_stars.SavedStarGift gift : gifts) {
+        for (TLGen_SavedStarGift gift : gifts) {
             if (gift instanceof Saved) {
                 own.add(((Saved) gift).entry.ref());
             } else {
@@ -868,15 +870,15 @@ public class AstraGifts {
     /** People in the chats and contacts: whose gifts, badges and looks are shown. */
     static long[] people(int account, int limit) {
         LinkedHashSet<Long> result = new LinkedHashSet<>();
-        for (TLRPC.Dialog dialog : new ArrayList<>(MessagesController.getInstance(account).getAllDialogs())) {
+        for (TLGen_Dialog dialog : new ArrayList<>(MessagesController.getInstance(account).getAllDialogs())) {
             if (dialog.id > 0) {
-                TLRPC.User user = MessagesController.getInstance(account).getUser(dialog.id);
+                TLGen_User user = MessagesController.getInstance(account).getUser(dialog.id);
                 if (user != null && !user.bot && !UserObject.isUserSelf(user) && user.id != 777000) {
                     result.add(user.id);
                 }
             }
         }
-        for (TLRPC.TL_contact contact : new ArrayList<>(ContactsController.getInstance(account).contacts)) {
+        for (TLGen_Contact contact : new ArrayList<>(ContactsController.getInstance(account).contacts)) {
             result.add(contact.user_id);
         }
         result.remove(self(account));
@@ -999,7 +1001,7 @@ public class AstraGifts {
     }
 
     private static void noteOpened(int account, long user) {
-        TLRPC.User found = MessagesController.getInstance(account).getUser(user);
+        TLGen_User found = MessagesController.getInstance(account).getUser(user);
         ArrayList<Long> all = opened(account);
         if (user == self(account) || user == 777000 || found != null && found.bot || !all.isEmpty() && all.get(0) == user) {
             return;
@@ -1600,29 +1602,29 @@ public class AstraGifts {
     }
 
     /** How often a variant comes, in thousandths or as a share for the named rarities. */
-    static int weight(TL_stars.StarGiftAttribute attribute) {
-        if (attribute.rarity instanceof TL_stars.TL_starGiftAttributeRarityUncommon) {
+    static int weight(TLGen_StarGiftAttribute attribute) {
+        if (attribute.rarity instanceof TLGen_StarGiftAttributeRarity_starGiftAttributeRarityUncommon) {
             return 50;
-        } else if (attribute.rarity instanceof TL_stars.TL_starGiftAttributeRarityRare) {
+        } else if (attribute.rarity instanceof TLGen_StarGiftAttributeRarity_starGiftAttributeRarityRare) {
             return 20;
-        } else if (attribute.rarity instanceof TL_stars.TL_starGiftAttributeRarityEpic) {
+        } else if (attribute.rarity instanceof TLGen_StarGiftAttributeRarity_starGiftAttributeRarityEpic) {
             return 8;
-        } else if (attribute.rarity instanceof TL_stars.TL_starGiftAttributeRarityLegendary) {
+        } else if (attribute.rarity instanceof TLGen_StarGiftAttributeRarity_starGiftAttributeRarityLegendary) {
             return 3;
         }
-        return Math.max(1, attribute.getRarityPermille());
+        return Math.max(1, TLStarGiftAttributeHelper.getRarityPermille(attribute));
     }
 
-    private static String pick(ArrayList<TL_stars.StarGiftAttribute> all) {
+    private static String pick(ArrayList<TLGen_StarGiftAttribute> all) {
         int total = 0;
-        for (TL_stars.StarGiftAttribute each : all) {
+        for (TLGen_StarGiftAttribute each : all) {
             total += weight(each);
         }
         if (total == 0) {
             return null;
         }
         int roll = Utilities.random.nextInt(total);
-        for (TL_stars.StarGiftAttribute each : all) {
+        for (TLGen_StarGiftAttribute each : all) {
             roll -= weight(each);
             if (roll < 0) {
                 return each.name;
@@ -1631,9 +1633,9 @@ public class AstraGifts {
         return null;
     }
 
-    private static ArrayList<TL_stars.StarGiftAttribute> of(ArrayList<TL_stars.StarGiftAttribute> all, Class<?> type) {
-        ArrayList<TL_stars.StarGiftAttribute> result = new ArrayList<>();
-        for (TL_stars.StarGiftAttribute each : all) {
+    private static ArrayList<TLGen_StarGiftAttribute> of(ArrayList<TLGen_StarGiftAttribute> all, Class<?> type) {
+        ArrayList<TLGen_StarGiftAttribute> result = new ArrayList<>();
+        for (TLGen_StarGiftAttribute each : all) {
             if (type.isInstance(each)) {
                 result.add(each);
             }
@@ -1644,11 +1646,11 @@ public class AstraGifts {
     /** REFUSED: the gift has no unique versions. */
     static void upgrade(int account, Entry entry, Done done) {
         AstraGiftCatalog.attributes(account, entry.gift, all -> {
-            ArrayList<TL_stars.StarGiftAttribute> models = of(all, TL_stars.starGiftAttributeModel.class);
-            models.removeIf(each -> each.crafted);
+            ArrayList<TLGen_StarGiftAttribute> models = of(all, TLGen_StarGiftAttribute_starGiftAttributeModel.class);
+            models.removeIf(each -> ((TLGen_StarGiftAttribute_starGiftAttributeModel) each).crafted);
             String model = pick(models);
-            String pattern = pick(of(all, TL_stars.starGiftAttributePattern.class));
-            String backdrop = pick(of(all, TL_stars.starGiftAttributeBackdrop.class));
+            String pattern = pick(of(all, TLGen_StarGiftAttribute_starGiftAttributePattern.class));
+            String backdrop = pick(of(all, TLGen_StarGiftAttribute_starGiftAttributeBackdrop.class));
             if (model == null || pattern == null || backdrop == null) {
                 done.run(Result.REFUSED, null);
                 return;
@@ -1666,15 +1668,15 @@ public class AstraGifts {
             return;
         }
         AstraGiftCatalog.attributes(account, first.gift, all -> {
-            ArrayList<TL_stars.StarGiftAttribute> usual = of(all, TL_stars.starGiftAttributeModel.class);
-            ArrayList<TL_stars.StarGiftAttribute> models = new ArrayList<>(usual);
-            models.removeIf(each -> !each.crafted);
+            ArrayList<TLGen_StarGiftAttribute> usual = of(all, TLGen_StarGiftAttribute_starGiftAttributeModel.class);
+            ArrayList<TLGen_StarGiftAttribute> models = new ArrayList<>(usual);
+            models.removeIf(each -> !((TLGen_StarGiftAttribute_starGiftAttributeModel) each).crafted);
             if (models.isEmpty()) {
                 // Telegram has none for this gift: the rarest quarter of its usual ones.
                 usual.sort((a, b) -> weight(a) - weight(b));
                 models.addAll(usual.subList(0, Math.min(usual.size(), Math.max(3, usual.size() / 4))));
             }
-            ArrayList<TL_stars.StarGiftAttribute> others = new ArrayList<>(models);
+            ArrayList<TLGen_StarGiftAttribute> others = new ArrayList<>(models);
             others.removeIf(each -> first.look.optString("m").equals(each.name));
             String model = pick(others.isEmpty() ? models : others);
             if (model == null) {
@@ -1685,8 +1687,8 @@ public class AstraGifts {
             for (Entry each : gifts) {
                 refs.put(each.ref());
             }
-            JSONObject craft = AstraBot.json("v", 2, "refs", refs, "model", model, "pattern", passedOn(account, gifts, "p", of(all, TL_stars.starGiftAttributePattern.class)),
-                "backdrop", passedOn(account, gifts, "b", of(all, TL_stars.starGiftAttributeBackdrop.class)));
+            JSONObject craft = AstraBot.json("v", 2, "refs", refs, "model", model, "pattern", passedOn(account, gifts, "p", of(all, TLGen_StarGiftAttribute_starGiftAttributePattern.class)),
+                "backdrop", passedOn(account, gifts, "b", of(all, TLGen_StarGiftAttribute_starGiftAttributeBackdrop.class)));
             change(account, AstraBot.json("craft", craft), new long[0], (result, answer) -> {
                 JSONObject crafted = result == Result.DONE ? answer.optJSONObject("crafted") : null;
                 if (crafted != null) {
@@ -1710,7 +1712,7 @@ public class AstraGifts {
     }
 
     /** A gift of the same kind may pass its pattern or backdrop on, with Telegram's chances; otherwise any comes. */
-    private static String passedOn(int account, ArrayList<Entry> gifts, String part, ArrayList<TL_stars.StarGiftAttribute> all) {
+    private static String passedOn(int account, ArrayList<Entry> gifts, String part, ArrayList<TLGen_StarGiftAttribute> all) {
         java.util.LinkedHashMap<String, Integer> counts = new java.util.LinkedHashMap<>();
         for (Entry each : gifts) {
             if (each.gift == gifts.get(0).gift && each.look != null) {
