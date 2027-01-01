@@ -15,7 +15,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.UItem;
@@ -145,7 +145,7 @@ class AstraFeedbackPage extends AstraPage {
         JSONObject body = AstraBot.json("kind", idea ? "idea" : "bug", "text", text, "version", "AstraGram Android " + AstraVersion.NAME, "build", String.valueOf(AstraVersion.CODE),
             "os", "Android " + Build.VERSION.RELEASE, "device", Build.MANUFACTURER + " " + Build.MODEL);
         String token = "";
-        TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
+        TLGen_User user = UserConfig.getInstance(currentAccount).getCurrentUser();
         if (include && user != null && !AstraBot.isTest(currentAccount)) {
             try {
                 body.put("userId", user.id).put("name", UserObject.getUserName(user));

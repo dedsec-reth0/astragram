@@ -14,8 +14,10 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -63,7 +65,7 @@ public class AstraHistory {
         request.threadId = threadId;
         request.limit = limit;
         request.callback = callback;
-        TLRPC.Chat chat = dialogId < 0 ? controller.getChat(-dialogId) : null;
+        TLGen_Chat chat = dialogId < 0 ? controller.getChat(-dialogId) : null;
         request.saved = threadId != 0 && dialogId == UserConfig.getInstance(account).getClientUserId();
         request.direct = threadId != 0 && ChatObject.isMonoForum(chat);
         request.topic = threadId != 0 && (request.saved || request.direct || ChatObject.isForum(chat) || dialogId > 0);
@@ -119,8 +121,8 @@ public class AstraHistory {
                 cursor.dispose();
             }
         }
-        ArrayList<TLRPC.User> users = new ArrayList<>();
-        ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+        ArrayList<TLGen_User> users = new ArrayList<>();
+        ArrayList<TLGen_Chat> chats = new ArrayList<>();
         try {
             HashSet<Long> userIds = new HashSet<>();
             HashSet<Long> chatIds = new HashSet<>();
@@ -155,35 +157,35 @@ public class AstraHistory {
 
     private static void load(Request request, int offset) {
         MessagesController controller = MessagesController.getInstance(request.account);
-        TLObject query;
+        TLMethod<?> query;
         if (request.saved || request.direct) {
-            TLRPC.TL_messages_getSavedHistory saved = new TLRPC.TL_messages_getSavedHistory();
+            TLMethod_messages_getSavedHistory saved = new TLMethod_messages_getSavedHistory();
             saved.parent_peer = request.direct ? controller.getInputPeer(request.dialogId) : null;
             saved.peer = controller.getInputPeer(request.threadId);
             saved.offset_id = offset;
             saved.limit = 100;
             query = saved;
         } else if (request.threadId != 0) {
-            TLRPC.TL_messages_getReplies replies = new TLRPC.TL_messages_getReplies();
+            TLMethod_messages_getReplies replies = new TLMethod_messages_getReplies();
             replies.peer = controller.getInputPeer(request.dialogId);
             replies.msg_id = (int) request.threadId;
             replies.offset_id = offset;
             replies.limit = 100;
             query = replies;
         } else {
-            TLRPC.TL_messages_getHistory history = new TLRPC.TL_messages_getHistory();
+            TLMethod_messages_getHistory history = new TLMethod_messages_getHistory();
             history.peer = controller.getInputPeer(request.dialogId);
             history.offset_id = offset;
             history.limit = 100;
             query = history;
         }
         ConnectionsManager.getInstance(request.account).sendRequest(query, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!(response instanceof TLRPC.messages_Messages)) {
+            if (!(response instanceof TLGen_messages_Messages)) {
                 request.error = AstraStrings.t("Не удалось загрузить всю историю с сервера. Проверьте соединение.", "The whole history could not be loaded from the server. Check the connection.");
                 finish(request);
                 return;
             }
-            TLRPC.messages_Messages page = (TLRPC.messages_Messages) response;
+            TLGen_messages_Messages page = (TLGen_messages_Messages) response;
             controller.putUsers(page.users, false);
             controller.putChats(page.chats, false);
             int next = 0;

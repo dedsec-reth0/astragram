@@ -7,8 +7,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
-import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 
 import java.util.HashMap;
 
@@ -181,13 +181,13 @@ public class AstraCard {
                 continue;
             }
             double scale = place.optDouble("scale", 0.75), angle = place.optDouble("angle", 0);
-            TL_stories.TL_mediaAreaCoordinates at = new TL_stories.TL_mediaAreaCoordinates();
+            TLGen_MediaAreaCoordinates_mediaAreaCoordinates at = new TLGen_MediaAreaCoordinates_mediaAreaCoordinates();
             at.x = x * 100;
             at.y = y * 100;
             at.w = WIDTH * Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
             at.h = at.w;
             at.rotation = Double.isNaN(angle) || Double.isInfinite(angle) ? 0 : Math.toDegrees(angle);
-            TL_wallet.cardSticker sticker = new TL_wallet.cardSticker();
+            TLGen_wallet_CardSticker sticker = new TLGen_wallet_CardSticker();
             sticker.coordinates = at;
             sticker.nft = item;
             card.stickers.add(sticker);

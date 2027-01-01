@@ -6,6 +6,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 
@@ -23,13 +24,13 @@ public class AstraOwnChannel {
     }
 
     /** Null without one, before it is known, and for a hidden or locked chat. */
-    public TLRPC.Chat get() {
+    public TLGen_Chat get() {
         JSONObject values = AstraOwn.values(account);
         long id = values.optLong("channelId");
         if (id <= 0 || AstraLock.isLocked(account, -id)) {
             return null;
         }
-        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(id);
+        TLGen_Chat chat = MessagesController.getInstance(account).getChat(id);
         if (chat == null) {
             if (resolved != id) {
                 resolved = id;
@@ -51,7 +52,7 @@ public class AstraOwnChannel {
     }
 
     private void load(long id) {
-        TLRPC.TL_messages_getHistory request = new TLRPC.TL_messages_getHistory();
+        TLMethod_messages_getHistory request = new TLMethod_messages_getHistory();
         request.peer = MessagesController.getInstance(account).getInputPeer(-id);
         request.limit = 10;
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -59,8 +60,8 @@ public class AstraOwnChannel {
                 return;
             }
             isLoaded = true;
-            if (response instanceof TLRPC.messages_Messages) {
-                TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
+            if (response instanceof TLGen_messages_Messages) {
+                TLGen_messages_Messages result = (TLGen_messages_Messages) response;
                 MessagesController.getInstance(account).putUsers(result.users, false);
                 MessagesController.getInstance(account).putChats(result.chats, false);
                 TLRPC.Message last = null;

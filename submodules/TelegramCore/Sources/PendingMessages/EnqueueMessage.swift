@@ -309,6 +309,15 @@ private func convertForwardedMediaForSecretChat(_ media: Media) -> Media {
 }
 
 private func filterMessageAttributesForOutgoingMessage(_ attributes: [MessageAttribute]) -> [MessageAttribute] {
+    return filterMessageAttributeKindsForOutgoingMessage(attributes).compactMap { attribute in
+        if let attribute = attribute as? DerivedDataMessageAttribute {
+            return attribute.narrowedToSentEntries
+        }
+        return attribute
+    }
+}
+
+private func filterMessageAttributeKindsForOutgoingMessage(_ attributes: [MessageAttribute]) -> [MessageAttribute] {
     return attributes.filter { attribute in
         switch attribute {
         case _ as TextEntitiesMessageAttribute:
@@ -354,6 +363,11 @@ private func filterMessageAttributesForOutgoingMessage(_ attributes: [MessageAtt
         case _ as PaidStarsMessageAttribute:
             return true
         case _ as SuggestedPostMessageAttribute:
+            return true
+        case _ as DerivedDataMessageAttribute:
+            // Local only (no request reads it), and kept by every server update of the message
+            // (`mergeMessageAttributes`): a dual round video is stored with its layout metadata from the start.
+            // Only that entry is (`narrowedToSentEntries`, below).
             return true
         case let attribute as AstraDiceStakeMessageAttribute:
             // AstraGram: a copy of a dice that was rolled has no stake.
@@ -480,7 +494,7 @@ private func forwardedDerivedData(_ sourceAttributes: [MessageAttribute]) -> [Me
 func forwardedMessageAttributes(requestedAttributes: [MessageAttribute], sourceAttributes: [MessageAttribute], forwardedMessageIds: Set<MessageId>?) -> [MessageAttribute] {
     let requested = filterMessageAttributesForForwardedMessage(requestedAttributes)
     let requestedKinds = Set(requested.map { ObjectIdentifier(type(of: $0)) })
-    let source = filterMessageAttributesForForwardedMessage(sourceAttributes, forwardedMessageIds: forwardedMessageIds).filter { attribute in
+    let source = (filterMessageAttributesForForwardedMessage(sourceAttributes, forwardedMessageIds: forwardedMessageIds) + forwardedDerivedData(sourceAttributes)).filter { attribute in
         return !requestedKinds.contains(ObjectIdentifier(type(of: attribute)))
     }
     return requested + source

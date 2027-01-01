@@ -13,6 +13,7 @@ import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Stars.StarsController;
 
@@ -34,13 +35,13 @@ public class AstraDice {
             return false;
         }
         StarsController real = StarsController.getInstance(account, true);
-        return !(MessagesController.getInstance(account).stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo) || !real.getBalance().positive();
+        return !(MessagesController.getInstance(account).stakeDiceInfo instanceof TLGen_messages_EmojiGameInfo_emojiGameDiceInfo) || !real.getBalance().positive();
     }
 
     /** Runs {@code then} when it is known whether the account has real TON: before that a play stake could go as a real one. */
     public static void whenKnown(int account, Runnable then) {
         StarsController real = StarsController.getInstance(account, true);
-        if (real.balanceAvailable() || AstraOwn.number(account, "wallet") <= 0 || !(MessagesController.getInstance(account).stakeDiceInfo instanceof TLRPC.TL_emojiGameDiceInfo)) {
+        if (real.balanceAvailable() || AstraOwn.number(account, "wallet") <= 0 || !(MessagesController.getInstance(account).stakeDiceInfo instanceof TLGen_messages_EmojiGameInfo_emojiGameDiceInfo)) {
             then.run();
         } else {
             real.getBalance(false, then, true);
@@ -92,12 +93,12 @@ public class AstraDice {
         }
     }
 
-    public static TLRPC.EmojiGameInfo info(int account, boolean own) {
+    public static TLGen_messages_EmojiGameInfo info(int account, boolean own) {
         if (!own) {
             return MessagesController.getInstance(account).stakeDiceInfo;
         }
         String user = "" + UserConfig.getInstance(account).getClientUserId();
-        TLRPC.TL_emojiGameDiceInfo info = new TLRPC.TL_emojiGameDiceInfo();
+        TLGen_messages_EmojiGameInfo_emojiGameDiceInfo info = new TLGen_messages_EmojiGameInfo_emojiGameDiceInfo();
         info.game_hash = "";
         info.prev_stake = Math.min(prefs().getLong(user + "_stake", 0), free(account));
         info.current_streak = prefs().getInt(user + "_sixes", 0);
@@ -121,20 +122,20 @@ public class AstraDice {
         return false;
     }
 
-    public static TLRPC.TL_messages_emojiGameOutcome rolling(int account, TLRPC.Message message, long stake) {
+    public static TLGen_messages_EmojiGameOutcome rolling(int account, TLRPC.Message message, long stake) {
         AndroidUtilities.runOnUIThread(() -> flying.add(new Flying(account, message, stake)));
         return rolling(stake);
     }
 
-    private static TLRPC.TL_messages_emojiGameOutcome rolling(long stake) {
-        TLRPC.TL_messages_emojiGameOutcome outcome = new TLRPC.TL_messages_emojiGameOutcome();
+    private static TLGen_messages_EmojiGameOutcome rolling(long stake) {
+        TLGen_messages_EmojiGameOutcome outcome = new TLGen_messages_EmojiGameOutcome();
         outcome.seed = OWN;
         outcome.stake_ton_amount = stake;
         return outcome;
     }
 
     private static boolean isOwn(TLRPC.MessageMedia media) {
-        TLRPC.TL_messages_emojiGameOutcome outcome = media instanceof TLRPC.TL_messageMediaDice ? ((TLRPC.TL_messageMediaDice) media).game_outcome : null;
+        TLGen_messages_EmojiGameOutcome outcome = media instanceof TLRPC.TL_messageMediaDice ? ((TLRPC.TL_messageMediaDice) media).game_outcome : null;
         return outcome != null && outcome.seed != null && outcome.seed.length == 1 && outcome.seed[0] == OWN[0];
     }
 
@@ -233,7 +234,7 @@ public class AstraDice {
     }
 
     /** The game of a dice, Telegram's or this device's. */
-    public static TLRPC.TL_messages_emojiGameOutcome outcome(int account, TLRPC.Message message, TLRPC.TL_messageMediaDice media) {
+    public static TLGen_messages_EmojiGameOutcome outcome(int account, TLRPC.Message message, TLRPC.TL_messageMediaDice media) {
         if (message == null || !message.out || media.game_outcome != null && !isOwn(media)) {
             return media.game_outcome;
         }
@@ -242,7 +243,7 @@ public class AstraDice {
             return media.game_outcome;
         }
         String[] parts = saved.split(" ");
-        TLRPC.TL_messages_emojiGameOutcome outcome = rolling(Long.parseLong(parts[0]));
+        TLGen_messages_EmojiGameOutcome outcome = rolling(Long.parseLong(parts[0]));
         outcome.ton_amount = Long.parseLong(parts[1]);
         return outcome;
     }

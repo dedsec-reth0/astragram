@@ -18,7 +18,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_keyboard;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
@@ -52,6 +52,16 @@ class AstraStudioChats {
                     for (String each : what.substring(3).split("\\|")) {
                         run(last, account, each);
                     }
+                    return true;
+                case "market": // the gift market on its own
+                    last.presentFragment(org.telegram.ui.Gifts.ResaleGiftsFragment.createMarket(account));
+                    return true;
+                case "call": // call:true, as if a call were going on
+                    AstraStudio.call = parts[1].equals("true");
+                    org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(AstraStudio.call ? org.telegram.messenger.NotificationCenter.didStartedCall : org.telegram.messenger.NotificationCenter.didEndCall);
+                    return true;
+                case "style": // style:1, messages without bubbles
+                    SharedConfig.setMessageStyle(Integer.parseInt(parts[1]));
                     return true;
                 case "relock": // the next start asks for the passcode
                     SharedConfig.appLocked = true;
@@ -110,8 +120,11 @@ class AstraStudioChats {
                 case "fragment": // fragment:CLASS, a screen made without arguments
                     last.presentFragment((BaseFragment) Class.forName(parts[1]).getDeclaredConstructor().newInstance());
                     return true;
+                case "appearance":
+                    last.presentFragment(new org.telegram.ui.ThemeActivity(org.telegram.ui.ThemeActivity.THEME_TYPE_BASIC));
+                    return true;
                 case "nousername": {
-                    TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+                    TLGen_User self = UserConfig.getInstance(account).getCurrentUser();
                     self.username = null;
                     self.flags &= ~8;
                     UserConfig.getInstance(account).saveConfig(true);
@@ -141,7 +154,7 @@ class AstraStudioChats {
     }
 
     private static void receive(int account, TLRPC.Message message) {
-        TL_update.TL_updateNewMessage update = new TL_update.TL_updateNewMessage();
+        TLGen_Update_updateNewMessage update = new TLGen_Update_updateNewMessage();
         update.message = message;
         AstraStudio.update(account, update);
     }
@@ -184,14 +197,28 @@ class AstraStudioChats {
             : view instanceof HintDialogCell ? ((HintDialogCell) view).getDialogId() : view instanceof ShareDialogCell ? ((ShareDialogCell) view).getCurrentDialog() : 0;
         if (view instanceof GroupCreateUserCell) {
             Object object = ((GroupCreateUserCell) view).getObject();
-            dialog = object instanceof TLRPC.User ? ((TLRPC.User) object).id : object instanceof TLRPC.Chat ? -((TLRPC.Chat) object).id : 0;
+            dialog = object instanceof TLGen_User ? ((TLGen_User) object).id : object instanceof TLGen_Chat ? -((TLGen_Chat) object).id : 0;
         }
         if (dialog != 0) {
             found.append("chat\t").append(dialog).append('\t').append(visible.centerX()).append('\t').append(visible.centerY()).append('\t').append(view instanceof DialogCell ? unread((DialogCell) view) : 0).append('\t').append(view.getClass().getSimpleName()).append('\t').append(DialogObject.getName(account, dialog)).append('\n');
+            if (view instanceof DialogCell) { // what is drawn under the chat's name
+                found.append("preview\t").append(dialog).append('\t').append(visible.centerX()).append('\t').append(visible.centerY()).append("\t-\tDialogCell\t").append(preview((DialogCell) view)).append('\n');
+            }
         } else if (view instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
                 collect(account, ((ViewGroup) view).getChildAt(i), found);
             }
+        }
+    }
+
+    private static String preview(DialogCell cell) {
+        try {
+            java.lang.reflect.Field field = DialogCell.class.getDeclaredField("messageLayout");
+            field.setAccessible(true);
+            android.text.Layout layout = (android.text.Layout) field.get(cell);
+            return layout == null ? "" : layout.getText().toString().replace('\n', ' ');
+        } catch (Exception e) {
+            return String.valueOf(e);
         }
     }
 
@@ -273,12 +300,12 @@ class AstraStudioChats {
         service.id = id + 1;
         service.date = now();
         service.dialog_id = person;
-        service.from_id = new TLRPC.TL_peerUser();
+        service.from_id = new TLGen_Peer_peerUser();
         service.from_id.user_id = person;
-        service.peer_id = new TLRPC.TL_peerUser();
+        service.peer_id = new TLGen_Peer_peerUser();
         service.peer_id.user_id = person;
         service.flags = 256;
-        service.action = new TLRPC.TL_messageActionContactSignUp();
+        service.action = new TLGen_MessageAction_messageActionContactSignUp();
         receive(account, service);
     }
 
@@ -297,7 +324,7 @@ class AstraStudioChats {
                 url.length = texts[i].length() - 7;
                 message.entities.add(url);
                 message.flags |= 128;
-                TLRPC.TL_webPage page = new TLRPC.TL_webPage();
+                TLGen_WebPage_webPage page = new TLGen_WebPage_webPage();
                 page.id = id;
                 page.url = "https://example.com/afisha";
                 page.display_url = "example.com/afisha";

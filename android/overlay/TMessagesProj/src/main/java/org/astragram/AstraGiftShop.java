@@ -9,8 +9,8 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.DialogsActivity;
@@ -23,7 +23,7 @@ import java.util.ArrayList;
 /** The gift shop: Telegram's own screens of gifts, with AstraGram Stars, for the account's own profile or for somebody else. */
 public class AstraGiftShop {
     interface UserCallback {
-        void run(TLRPC.User user);
+        void run(TLGen_User user);
     }
 
     public static void open(BaseFragment from, long to) {
@@ -31,7 +31,7 @@ public class AstraGiftShop {
             return;
         }
         long self = from.getUserConfig().getClientUserId();
-        TLRPC.User user = to == 0 ? null : from.getMessagesController().getUser(to);
+        TLGen_User user = to == 0 ? null : from.getMessagesController().getUser(to);
         GiftSheet.own(from.getParentActivity(), from.getCurrentAccount(), user == null ? self : user.id).show();
     }
 
@@ -49,7 +49,7 @@ public class AstraGiftShop {
         args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_USERS_ONLY);
         DialogsActivity picker = new DialogsActivity(args);
         picker.setDelegate((fragment, dids, message, param, notify, scheduleDate, repeat, topics) -> {
-            TLRPC.User user = dids.isEmpty() ? null : fragment.getMessagesController().getUser(dids.get(0).dialogId);
+            TLGen_User user = dids.isEmpty() ? null : fragment.getMessagesController().getUser(dids.get(0).dialogId);
             if (user == null || user.bot || UserObject.isUserSelf(user) || user.id == 777000) {
                 AstraUI.toast(fragment, AstraStrings.t("Выберите человека", "Pick a person"));
                 return false;
@@ -138,7 +138,7 @@ public class AstraGiftShop {
         if (to < 0 || to == 777000) {
             return false;
         }
-        TLRPC.User user = to == 0 ? null : MessagesController.getInstance(account).getUser(to);
+        TLGen_User user = to == 0 ? null : MessagesController.getInstance(account).getUser(to);
         return to == 0 || user != null && (user.self || !user.bot && !UserObject.isDeleted(user));
     }
 
@@ -165,7 +165,7 @@ public class AstraGiftShop {
         }
         int account = from.getCurrentAccount();
         long self = from.getUserConfig().getClientUserId();
-        TLRPC.User user = to == self ? null : from.getMessagesController().getUser(to);
+        TLGen_User user = to == self ? null : from.getMessagesController().getUser(to);
         String name = user == null ? "" : UserObject.getUserName(user);
         String text = caption == null ? "" : caption.trim();
         String note = text.codePointCount(0, text.length()) <= 255 ? text : text.substring(0, text.offsetByCodePoints(0, 255));

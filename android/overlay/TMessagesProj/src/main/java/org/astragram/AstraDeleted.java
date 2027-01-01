@@ -20,6 +20,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -404,7 +405,7 @@ public class AstraDeleted {
             return false;
         }
         if (dialogId < 0 && !AstraConfig.saveDeletedInChannels) {
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+            TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
             return !ChatObject.isChannelAndNotMegaGroup(chat);
         }
         return true;
@@ -520,7 +521,7 @@ public class AstraDeleted {
     }
 
     private static boolean isService(TLRPC.Message message) {
-        return message instanceof TLRPC.TL_messageService || message.action != null && !(message.action instanceof TLRPC.TL_messageActionEmpty);
+        return message instanceof TLRPC.TL_messageService || message.action != null && !(message.action instanceof TLGen_MessageAction_messageActionEmpty);
     }
 
     private static Stored item(int account, long dialogId, int mid, int date, byte[] data) {
@@ -693,7 +694,7 @@ public class AstraDeleted {
      * A page of a chat's history came from the server. A message put aside whose place is inside that page, but which is
      * not there, was deleted. Runs on the stage queue, before {@link #restoreInto}.
      */
-    public static void findLost(int account, TLRPC.messages_Messages page, long dialogId, long threadId, int loadType, int maxId, int offsetDate) {
+    public static void findLost(int account, TLGen_messages_Messages page, long dialogId, long threadId, int loadType, int maxId, int offsetDate) {
         if (page == null || page.messages == null || page.messages.isEmpty() || threadId != 0 || DialogObject.isEncryptedDialog(dialogId)) {
             return;
         }
@@ -808,7 +809,7 @@ public class AstraDeleted {
      * Puts messages kept in this chat back into a page of its history. Only those whose place is certainly inside the
      * page: an older one would stand for the end of the page and hide everything between. Runs on the stage queue.
      */
-    public static void restoreInto(int account, TLRPC.messages_Messages page, long dialogId, long threadId, boolean isTopic, int mode, int maxId, int lastMessageId, int count, int loadType, boolean isCache) {
+    public static void restoreInto(int account, TLGen_messages_Messages page, long dialogId, long threadId, boolean isTopic, int mode, int maxId, int lastMessageId, int count, int loadType, boolean isCache) {
         if (mode != 0 || page == null || page.messages == null || DialogObject.isEncryptedDialog(dialogId) || threadId != 0 && !isTopic) {
             return;
         }
@@ -870,7 +871,7 @@ public class AstraDeleted {
             if (missing.size() > 1000) {
                 missing = new ArrayList<>(missing.subList(0, 1000));
             }
-            TLRPC.Chat chat = dialogId < 0 ? MessagesController.getInstance(account).getChat(-dialogId) : null;
+            TLGen_Chat chat = dialogId < 0 ? MessagesController.getInstance(account).getChat(-dialogId) : null;
             HashSet<Long> authors = new HashSet<>();
             long[] budget = {8 * 1024 * 1024};
             try (Cursor cursor = db().rawQuery("SELECT mid, date, topic, data FROM deleted WHERE user = ? AND dialog = ? AND mid IN (" + TextUtils.join(",", missing) + ") ORDER BY mid DESC", new String[]{"" + user(account), "" + dialogId})) {
@@ -896,17 +897,17 @@ public class AstraDeleted {
                         position++;
                     }
                     page.messages.add(position, message);
-                    if (message.from_id instanceof TLRPC.TL_peerUser) {
+                    if (message.from_id instanceof TLGen_Peer_peerUser) {
                         authors.add(message.from_id.user_id);
                     }
                     AstraKeptMedia.restore(account, message, budget);
                 }
             }
-            for (TLRPC.User user : page.users) {
+            for (TLGen_User user : page.users) {
                 authors.remove(user.id);
             }
             for (Long id : authors) {
-                TLRPC.User user = MessagesController.getInstance(account).getUser(id);
+                TLGen_User user = MessagesController.getInstance(account).getUser(id);
                 if (user == null) {
                     user = MessagesStorage.getInstance(account).getUserSync(id);
                 }
@@ -1210,11 +1211,11 @@ public class AstraDeleted {
         }
         MessagesStorage storage = MessagesStorage.getInstance(account);
         storage.getStorageQueue().postRunnable(() -> {
-            ArrayList<TLRPC.User> users = new ArrayList<>();
-            ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+            ArrayList<TLGen_User> users = new ArrayList<>();
+            ArrayList<TLGen_Chat> chats = new ArrayList<>();
             for (long id : ids) {
-                TLRPC.User person = id > 0 ? storage.getUser(id) : null;
-                TLRPC.Chat chat = id < 0 ? storage.getChat(-id) : null;
+                TLGen_User person = id > 0 ? storage.getUser(id) : null;
+                TLGen_Chat chat = id < 0 ? storage.getChat(-id) : null;
                 if (person != null) {
                     users.add(person);
                 } else if (chat != null) {

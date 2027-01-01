@@ -14,7 +14,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -169,7 +169,7 @@ public class AstraBot {
     }
 
     interface UserCallback {
-        void run(TLRPC.User user);
+        void run(TLGen_User user);
     }
 
     static void findBot(int account, UserCallback callback) {
@@ -183,23 +183,22 @@ public class AstraBot {
         AndroidUtilities.runOnUIThread(() -> once.run(null), 12000);
         MessagesController controller = MessagesController.getInstance(account);
         controller.getUserNameResolver().resolve(username(), id -> AndroidUtilities.runOnUIThread(() -> {
-            TLRPC.User user = id == null || id <= 0 ? null : controller.getUser(id);
+            TLGen_User user = id == null || id <= 0 ? null : controller.getUser(id);
             once.run(user != null && user.bot ? user : null);
         }));
     }
 
     /** The data Telegram signs for the bot's web app: it names this account and proves it to the server. */
-    private static void signedData(int account, TLRPC.User bot, Utilities.Callback<String> callback) {
-        TLRPC.TL_messages_requestWebView req = new TLRPC.TL_messages_requestWebView();
+    private static void signedData(int account, TLGen_User bot, Utilities.Callback<String> callback) {
+        TLMethod_messages_requestWebView req = new TLMethod_messages_requestWebView();
         req.peer = MessagesController.getInstance(account).getInputPeer(bot.id);
         req.bot = MessagesController.getInstance(account).getInputUser(bot);
         req.url = server() + "/webapp";
-        req.flags |= 2;
         req.platform = "android";
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
             String result = null;
-            if (response instanceof TLRPC.TL_webViewResultUrl) {
-                String fragment = Uri.parse(((TLRPC.TL_webViewResultUrl) response).url).getEncodedFragment();
+            if (response instanceof TLGen_WebViewResult) {
+                String fragment = Uri.parse(((TLGen_WebViewResult) response).url).getEncodedFragment();
                 if (fragment != null) {
                     for (String part : fragment.split("&")) {
                         if (part.startsWith("tgWebAppData=")) {
@@ -275,14 +274,14 @@ public class AstraBot {
                     callback.run(false);
                     return;
                 }
-                TLRPC.TL_messages_startBot req = new TLRPC.TL_messages_startBot();
+                TLMethod_messages_startBot req = new TLMethod_messages_startBot();
                 req.bot = MessagesController.getInstance(account).getInputUser(bot);
                 req.peer = MessagesController.getInstance(account).getInputPeer(bot.id);
                 req.start_param = "l" + token;
                 req.random_id = Utilities.random.nextLong();
                 ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     if (error == null) {
-                        MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
+                        MessagesController.getInstance(account).processUpdates((TLGen_Updates) response, false);
                         prefs().edit().putString("pending" + userId, token + " " + System.currentTimeMillis()).apply();
                         AndroidUtilities.runOnUIThread(() -> checkConfirmed(account, 18), 10000);
                     }
