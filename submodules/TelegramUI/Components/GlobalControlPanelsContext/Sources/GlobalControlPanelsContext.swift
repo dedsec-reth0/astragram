@@ -337,6 +337,12 @@ public final class GlobalControlPanelsContext {
                 
                 let starsSubscriptionsContextPromise = Promise<StarsSubscriptionsContext?>(nil)
                 
+                // A hidden contact is not named in the chat list's birthday notice.
+                let accountPeerId = context.account.peerId.toInt64()
+                let visibleContactBirthdays: Signal<[EnginePeer.Id: TelegramBirthday], NoError> = combineLatest(context.account.stateManager.contactBirthdays, AstraHiddenChats.changes)
+                |> map { birthdays, _ -> [EnginePeer.Id: TelegramBirthday] in
+                    return birthdays.filter { !AstraHiddenChats.isHidden($0.key.toInt64(), accountPeerId: accountPeerId) }
+                }
                 let suggestedChatListNoticeSignal: Signal<ChatListNotice?, NoError> = combineLatest(
                     context.engine.notices.getServerProvidedSuggestions(),
                     context.engine.notices.getServerDismissedSuggestions(),
@@ -347,7 +353,7 @@ public final class GlobalControlPanelsContext {
                         TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId),
                         TelegramEngine.EngineData.Item.Peer.Birthday(id: context.account.peerId)
                     ),
-                    context.account.stateManager.contactBirthdays,
+                    visibleContactBirthdays,
                     starsSubscriptionsContextPromise.get(),
                     accountFreezeConfiguration
                 )
