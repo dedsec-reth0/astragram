@@ -212,6 +212,30 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   r = await gifts('C', { gifts: [] , check: [100] });
   check('empty list clears own gifts', r.body.mine, []);
 
+  // 9b2. One own gift put on or taken off: a device with an old list takes nothing off.
+  const stored = (id) => q('SELECT gifts FROM visual_gifts WHERE tg_id = ?', [id]).map((x) => x.gifts);
+  r = await gifts('B', { own: { add: '71' }, check: [] });
+  check('own: added at the end, the rest stays', [r.body.api, r.body.own, r.body.mine], [2, { add: '71', changed: true }, ['5170145012310081615', '6028601630662853006', '71']]);
+  check('own: stored as the apps send it', stored(100), ['["5170145012310081615","6028601630662853006","71"]']);
+  r = await gifts('B', { own: { add: '71' }, check: [] });
+  check('own: a repeat adds nothing', [r.status, r.body.own, r.body.mine.length], [200, { add: '71', changed: false }, 3]);
+  r = await gifts('A', { own: { add: '72' }, upgrade: { ref: 'o72', model: 'M', pattern: 'P', backdrop: 'B' }, wear: { ref: 'o72' }, meta: [{ ref: 'o71', pinned: true }], check: [] });
+  check('own: bought and upgraded in one request', [r.body.mine.slice(2), r.body.mineMeta[72].u.m, r.body.worn[100].ref], [['71', '72'], 'M', 'o72']);
+  r = await gifts('B', { own: { remove: '72' }, check: [] });
+  check('own: one off, with what was set on it alone', [r.body.own, r.body.mine, r.body.mineMeta[71].pin > 0, r.body.worn[100], q("SELECT ref FROM visual_gift_meta WHERE tg_id = 100").map((x) => x.ref)],
+    [{ remove: '72', changed: true }, ['5170145012310081615', '6028601630662853006', '71'], true, undefined, ['o71']]);
+  r = await gifts('B', { own: { remove: '72' }, check: [] });
+  check('own: a repeat takes nothing', [r.status, r.body.own.changed, r.body.mine.length], [200, false, 3]);
+  for (const bad of [{}, { add: 'x' }, { add: 6028601630662853006 }, { add: '1', remove: '2' }, { add: '' }]) check(`own: bad ${JSON.stringify(bad)}`, (await gifts('B', { own: bad, check: [] })).status, 400);
+  await gifts('C', { own: { add: '5' }, check: [] });
+  r = await gifts('C', { own: { remove: '5' }, check: [] });
+  check('own: first and last', [r.body.mine, stored(200)], [[], []]);
+  await gifts('C', { gifts: Array.from({ length: 100 }, (_, i) => String(1000 + i)), check: [] });
+  r = await gifts('C', { own: { add: '5' }, check: [] });
+  check('own: a full list', [r.status, r.body.error, (await gifts('C', { own: { add: '1000' }, check: [] })).status], [429, 'too many gifts', 200]);
+  await gifts('C', { gifts: [], check: [] });
+  await gifts('A', { own: { remove: '71' }, check: [] });
+
   // 9c. Free gifts: A (100) gives C (200) a gift; C and anyone asking about 200 see it with the sender; C can take it off.
   r = await gifts('A', { send: { to: 200, gift: '5170145012310081615' }, check: [] });
   check('gift sent', typeof r.body.sent, 'number');
@@ -253,12 +277,17 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('nothing is left of it', [q(`SELECT * FROM visual_gift_meta WHERE ref = 'r${backId}'`), q(`SELECT * FROM visual_gift_worn WHERE ref = 'r${backId}'`)], [[], []]);
   r = await gifts('A', { takeBack: backId, check: [] });
   check('only once', r.status, 400);
+  r = await gifts('A', { takeBack: backId, takeBackAgain: true, check: [] });
+  check('asked again after a lost answer: it is taken', [r.status, r.body.takenBack], [200, backId]);
+  check('not for anybody else', (await gifts('C', { takeBack: backId, takeBackAgain: true, check: [] })).status, 400);
+  check('nor for a gift never taken back', (await gifts('A', { takeBack: backId + 1000, takeBackAgain: true, check: [] })).status, 400);
   check('the daily quota stays used', q('SELECT COUNT(*) AS c FROM visual_gift_sends WHERE from_id = 100')[0].c, 2);
   r = await gifts('A', { send: { to: 200, gift: '31' }, check: [] });
   const keptId = r.body.sent;
   await gifts('C', { upgrade: { ref: `r${keptId}`, model: 'M', pattern: 'P', backdrop: 'B' }, check: [] });
   r = await gifts('A', { takeBack: keptId, check: [] });
   check('an upgraded gift stays', [r.status, r.body.error], [409, 'upgraded']);
+  check('also when asked again', [(await gifts('A', { takeBack: keptId, takeBackAgain: true, check: [] })).status, q('SELECT COUNT(*) AS c FROM visual_gift_taken')[0].c], [409, 1]);
   r = await gifts('A', { check: [200] });
   check('and is not offered', r.body.received[200].map((g) => [g.id, g.back]), [[keptId, undefined]]);
   await gifts('C', { hide: [keptId], check: [] });
@@ -468,8 +497,23 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   for (const bad of [{ to: 100, amount: '5' }, { to: 200, amount: '0' }, { to: 200, amount: 5 }, { to: 200, amount: '-5' }, { amount: '5' }, { to: 200, amount: '1234567890123456789' }]) {
     check(`bad transfer ${JSON.stringify(bad)}`, (await gifts('A', { gram: bad, check: [] })).status, 400);
   }
-  for (let i = 0; i < 29; i++) await gifts('A', { gram: { to: 201, amount: '1' }, check: [] });
+  // With the app's own ID a repeat is the same transfer.
+  const key = 'A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11';
+  r = await gifts('A', { gram: { to: 201, amount: '5', key }, check: [] });
+  const keyed = r.body.gram;
+  check('gram: a repeat is the same one', [keyed > gramId, (await gifts('B', { gram: { to: 201, amount: '5', key }, check: [] })).body.gram === keyed, q('SELECT COUNT(*) AS c FROM gram_transfers WHERE to_id = 201')[0].c], [true, true, 1]);
+  check('gram: the ID of another transfer', [(await gifts('A', { gram: { to: 201, amount: '6', key }, check: [] })).status, (await gifts('A', { gram: { to: 200, amount: '5', key }, check: [] })).status], [409, 409]);
+  check('gram: a bad ID', [(await gifts('A', { gram: { to: 201, amount: '5', key: 'x' }, check: [] })).status, (await gifts('A', { gram: { to: 201, amount: '5', key: null }, check: [] })).status], [400, 400]);
+  check('gram: somebody else\'s same ID is their own', (await gifts('C', { gram: { to: 201, amount: '5', key }, check: [] })).body.gram > keyed, true);
+  for (let i = 0; i < 28; i++) await gifts('A', { gram: { to: 201, amount: '1' }, check: [] });
   check('gram: 30 a day', (await gifts('A', { gram: { to: 200, amount: '1' }, check: [] })).status, 429);
+  check('gram: a repeat passes the limit', (await gifts('A', { gram: { to: 201, amount: '5', key }, check: [] })).body.gram, keyed);
+  // What is on the balance already, for a new installation.
+  check('gram seen: nothing at first', [r.body.gramSeen, (await gifts('C', { check: [] })).body.gramSeen], [0, 0]);
+  check('gram seen: a number with no transfer is not kept', (await gifts('C', { gramSeen: gramId - 1, check: [] })).body.gramSeen, 0);
+  check('gram seen: confirmed', (await gifts('C', { gramSeen: gramId, check: [] })).body.gramSeen, gramId);
+  check('gram seen: never past the last transfer, never back', [(await gifts('C', { gramSeen: 9e15, check: [] })).body.gramSeen, (await gifts('C', { gramSeen: 1, check: [] })).body.gramSeen], [gramId, gramId]);
+  check('gram seen: one\'s own only', (await gifts('A', { gramSeen: gramId, check: [] })).body.gramSeen, 0);
   q("DELETE FROM gram_transfers WHERE to_id = 201");
 
   // 9h3. Crafting: the server rolls it, the gifts put in are used up, and only one's own upgraded gifts go in.
@@ -657,6 +701,34 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   await update({ message_id: 40, from: admin, chat: { id: admin.id, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: 5, invoice_payload: 'donate:5' } });
   check('admin donation thanked and logged', [sent.some((m) => /Спасибо/.test(m.text || '')), sent.some((m) => /Донат 5/.test(m.text || ''))], [true, true]);
 
+  // 9p2. After an outage everything of the last day comes at once.
+  const daysAgo = Math.floor(Date.now() / 1000) - 7200;
+  const late = async (id, text, date = daysAgo) => {
+    sent.length = 0;
+    await update({ message_id: 41, date, from: { id, first_name: 'L', language_code: 'ru' }, chat: { id, type: 'private' }, text });
+    return [sent.filter((m) => m.method === 'sendMessage' && m.chat_id === id).length, (q('SELECT stopped FROM friends WHERE tg_id = ?', [id])[0] || {}).stopped];
+  };
+  check('late: a first Start is answered once', [await late(811, '/start'), await late(811, '/start'), await late(811, '/plus')], [[1, 0], [0, 0], [0, 0]]);
+  check('late: a Start does not undo a Stop, which still works', [await late(811, '/stop'), await late(811, '/start')], [[0, 1], [0, 1]]);
+  check('late: a question is never too late', [(await late(812, 'Не открывается магазин подарков'))[0] > 0, sent.some((m) => /магазин подарков/.test(m.text || '') && m.chat_id !== 812)], [true, true]);
+  check('in time: as always', await late(811, '/start', daysAgo + 7200), [1, 0]);
+  // The longest message reaches the inbox whole, in two parts, and its reply finds the person.
+  sent.length = 0;
+  q('DELETE FROM support');
+  const long = 'я'.repeat(4058) + '😀'.repeat(19);
+  await update({ message_id: 42, from: { id: 812, first_name: 'L', language_code: 'ru' }, chat: { id: 812, type: 'private' }, text: long });
+  const parts = sent.filter((m) => m.method === 'sendMessage' && m.chat_id !== 812 && /я|😀/.test(m.text)).map((m) => m.text);
+  check('a long question: two whole parts', [parts.length, Math.max(...parts.map((p) => p.length)) <= 4096, parts.join('').endsWith(long), parts.some((p) => /[\uD800-\uDBFF]$/.test(p))], [2, true, true, false]);
+  check('a long question: can be answered', q('SELECT user_id FROM support').map((x) => x.user_id), [812]);
+  q('DELETE FROM support'); q('DELETE FROM ai_log WHERE user_id IN (811, 812)'); q('DELETE FROM friends WHERE tg_id IN (811, 812)'); q('DELETE FROM profiles WHERE tg_id IN (811, 812)');
+  // The database is down: the person is asked to write again, Telegram is not asked to repeat.
+  const working = env.DB.prepare;
+  env.DB.prepare = () => { throw new Error('down'); };
+  sent.length = 0;
+  const down = await worker.fetch({ url: 'https://bot.example/tg', method: 'POST', headers: { get: () => WEBHOOK }, json: async () => ({ message: { message_id: 43, from: { id: 813, language_code: 'en' }, chat: { id: 813, type: 'private' }, text: 'Help' } }) }, env);
+  env.DB.prepare = working;
+  check('a failure is told', [down.status, sent.map((m) => [m.chat_id, /write again/.test(m.text)])], [200, [[813, true]]]);
+
   // 9q. A broadcast drain claims its rows; a 429 puts the rest back in order, the counts are written per broadcast.
   const bc = q('INSERT INTO broadcasts (total, created_at) VALUES (3, 0) RETURNING id')[0].id;
   for (const chat of [801, 802, 803]) q('INSERT INTO broadcast_queue (broadcast_id, chat_id, from_chat, msg_id, created_at) VALUES (?, ?, 1, 1, ?)', [bc, chat, Math.floor(Date.now() / 1000)]);
@@ -697,6 +769,11 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('over the budget: a gift with more IDs refused', [(await gifts('A', { send: { to: 909, gift: '1' }, check: [909, 1] })).status,
     (await gifts('A', { send: { to: 909, gift: '1' }, check: [1] })).status], [429, 429]);
   check('a refused gift was not given', q('SELECT COUNT(*) AS c FROM visual_gift_received WHERE to_id = 909')[0].c, 1);
+  q('UPDATE check_budget SET used = 5990');
+  check('a check that does not fit is not counted', [await badge('B', { show: true, check: Array.from({ length: 11 }, (_, i) => i + 1) }), q('SELECT used FROM check_budget')[0].used], [429, 5990]);
+  check('a smaller one still fits', [await badge('B', { show: true, check: Array.from({ length: 10 }, (_, i) => i + 1) }), q('SELECT used FROM check_budget')[0].used], [200, 6000]);
+  q('UPDATE check_budget SET period = period - 1');
+  check('a new hour starts anew', [await badge('B', { show: true, check: [1] }), q('SELECT used FROM check_budget')[0].used], [200, 1]);
   q('DELETE FROM check_budget');
   check('within the budget', await badge('B', { show: true, check: [1] }), 200);
 
@@ -836,6 +913,23 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   check('reminders: 40 in a run', await reminderRun(), 40);
   check('reminders: the rest in the next', await reminderRun(), 5);
   check('reminders: nothing twice', await reminderRun(), 0);
+  // The network fails for one, one blocked the bot: the first gets it in the next run, the other no more at all.
+  const marks = () => q('SELECT COUNT(*) AS c FROM pairs WHERE owner_id = 200 AND reminded_day = 0')[0].c;
+  q('UPDATE pairs SET reminded_day = 0 WHERE owner_id = 200 AND friend_id < 320005');
+  const plainSend = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const to = JSON.parse(init.body).chat_id;
+    if (to === 320001) throw new Error('network');
+    return to === 320002 ? { json: async () => ({ ok: false, error_code: 403 }) } : plainSend(url, init);
+  };
+  check('reminders: one failure leaves the rest alone', [await reminderRun(), marks(), q('SELECT tg_id FROM friends WHERE stopped = 1 AND tg_id >= 320000').map((x) => x.tg_id)], [3, 1, [320002]]);
+  globalThis.fetch = async (url, init) => (JSON.parse(init.body).chat_id === 320001 ? { json: async () => ({ ok: false, error_code: 429 }) } : plainSend(url, init));
+  check('reminders: a limit leaves it for later', [await reminderRun(), marks()], [0, 1]);
+  globalThis.fetch = plainSend;
+  check('reminders: and then it comes', [await reminderRun(), marks()], [1, 0]);
+  q('UPDATE pairs SET reminded_day = 0 WHERE owner_id = 200'); q('UPDATE friends SET stopped = 0 WHERE tg_id >= 320000');
+  q('INSERT INTO broadcast_queue (broadcast_id, chat_id, from_chat, msg_id, created_at) VALUES (999, 805, 1, 1, ?)', [nowS]);
+  check('reminders: fewer beside a broadcast', await reminderRun(), 25);
   q('DELETE FROM pairs WHERE owner_id = 200');
   q('DELETE FROM friends WHERE tg_id >= 320000');
 
@@ -1128,6 +1222,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
   q("INSERT INTO feedback (kind, text, tg_id, verified, ip, app, created_at) VALUES ('bug', 'x', 200, 1, '1.1.1.1', '', 1)");
   r = await post('/api/delete', {}, { authorization: 'Bearer ' + TOKENS.C });
   check('delete: ok', [r.status, r.body.ok], [200, true]);
+  check('delete: confirmed transfers and gifts taken back', q('SELECT (SELECT COUNT(*) FROM gram_seen WHERE tg_id = 200) + (SELECT COUNT(*) FROM visual_gift_taken WHERE from_id = 200) AS c')[0].c, 0);
   check('delete: transfers', q('SELECT COUNT(*) AS c FROM gram_transfers WHERE to_id = 200 OR from_id = 200')[0].c, 0);
   for (const [table, column] of [['owners', 'tg_id'], ['profiles', 'tg_id'], ['friends', 'tg_id'], ['feedback', 'tg_id'], ['premium_look', 'tg_id'], ['custom_rating', 'tg_id'], ['custom_profile', 'tg_id']]) {
     check(`delete: ${table} cleared`, q(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = 200`)[0].c, 0);
@@ -1375,7 +1470,7 @@ const streaks = (r) => (r.body.streaks || []).map((s) => s.friend + ':' + s.star
     globalThis.fetch = async (url, init) => {
       if (init && init.body instanceof FormData) {
         posts.push({ url, ...init.body.fields });
-        return { json: async () => ({ ok: true, result: url.endsWith('/sendPhoto') ? { photo: [{ file_id: 'small' }, { file_id: 'P' }] } : { animation: { file_id: 'V' } } }) };
+        return { json: async () => ({ ok: true, result: { message_id: 9, chat: { id: 1 }, ...(url.endsWith('/sendPhoto') ? { photo: [{ file_id: 'small' }, { file_id: 'P' }] } : { animation: { file_id: 'V' } }) } }) };
       }
       if (url.endsWith('/getFile')) return { json: async () => ({ ok: true, result: { file_path: 'x/' + JSON.parse(init.body).file_id } }) };
       if (url.includes('/file/bot')) return { ok: true, body: url.split('/').pop() };

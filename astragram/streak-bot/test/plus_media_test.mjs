@@ -92,7 +92,7 @@ editFails = false;
 
 check('the owner takes it off', [await call('/api/plus', 1, {}, JSON.stringify({ look: {}, media: false })), look(), lit(103), last(103)], [200, null, false, '✖️ Убран владельцем']);
 await upload(2);
-check('deleting the data closes the post too', [lit(104), await bot.deleteEverything(env, 2), lit(104), last(104)], [true, undefined, false, '✖️ Убран владельцем']);
+check('deleting the data closes the post too', [lit(104), await bot.deleteEverything(env, 2), lit(104), last(104)], [true, true, false, '✖️ Убран владельцем']);
 
 // The posts from before the fix: a group where the bot wrote several, seen only by forwarding them.
 const BOT = { id: 42 }, GROUP = -1001, feed = new Map(), copies = new Set();

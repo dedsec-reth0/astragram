@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS restore_requests (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (owner_id, friend_id, day)
 );
+CREATE INDEX IF NOT EXISTS restore_requests_friend ON restore_requests(friend_id);
 
 -- A single row: whether AstraGram is closed (blocked = 1) for everyone but the admin, and what its closed screen says. Set only
 -- on the admin's site.
@@ -102,15 +103,17 @@ CREATE INDEX IF NOT EXISTS bot_sent_created ON bot_sent(created_at);
 CREATE INDEX IF NOT EXISTS bot_sent_doomed ON bot_sent(chat_id) WHERE doomed = 1;
 
 -- Broadcast queue: the admin's post is copied to each recipient. Drained in batches (webhook + the cron), so a large
--- broadcast never exceeds a single invocation's limits.
+-- broadcast never exceeds a single invocation's limits. tries: how often Telegram did not answer for this person.
 CREATE TABLE IF NOT EXISTS broadcast_queue (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   broadcast_id INTEGER NOT NULL DEFAULT 0,
   chat_id INTEGER NOT NULL,
   from_chat INTEGER NOT NULL,
   msg_id INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS broadcast_queue_broadcast ON broadcast_queue(broadcast_id);
 
 -- One row per broadcast, so the admin gets a delivered/failed report once it has drained.
 CREATE TABLE IF NOT EXISTS broadcasts (
@@ -162,6 +165,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS feedback_ip ON feedback(ip, created_at);
+CREATE INDEX IF NOT EXISTS feedback_verified ON feedback(verified, created_at);
 
 -- What a visual gift's owner set on it, beside the gift itself (apps from 1.0.30): `ref` is 'o<gift ID>' for a gift the
 -- owner put on from the shop, 'r<row>' for a visual_gift_received row. pinned_at > 0 pins it to the top of the profile
@@ -226,15 +230,33 @@ CREATE INDEX IF NOT EXISTS visual_gift_sends_from ON visual_gift_sends(from_id, 
 
 -- AstraGram's play Gram one user sent another (no money: only the balance their apps draw). amount is in nanograms, as
 -- a decimal string (it passes 2^53). The recipient's app draws a transfer's card only when it is here. Kept a year.
+-- client_key: the sender's app's own ID of the transfer, so a repeated request makes no second one (empty: an older app).
 CREATE TABLE IF NOT EXISTS gram_transfers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   to_id INTEGER NOT NULL,
   from_id INTEGER NOT NULL,
   amount TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  client_key TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS gram_transfers_to ON gram_transfers(to_id, id);
 CREATE INDEX IF NOT EXISTS gram_transfers_from ON gram_transfers(from_id, created_at);
+
+-- The newest transfer to an account that its app has put on the balance: a new installation counts from there. Goes with the
+-- account's last transfer.
+CREATE TABLE IF NOT EXISTS gram_seen (
+  tg_id INTEGER PRIMARY KEY,
+  last_id INTEGER NOT NULL
+);
+
+-- Gifts their givers took back (the visual_gift_received row that is gone), for an app that got no answer and asks again.
+-- Kept 30 days.
+CREATE TABLE IF NOT EXISTS visual_gift_taken (
+  gift_row INTEGER PRIMARY KEY,
+  from_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS visual_gift_taken_from ON visual_gift_taken(from_id);
 
 -- How many IDs each account asked about this hour in the badge's and the visual gifts' `check` (CHECK_IDS_PER_HOUR),
 -- so nobody can sweep ID ranges to collect every AstraGram user. period is the hour (unix time / 3600).
@@ -366,9 +388,12 @@ CREATE TABLE IF NOT EXISTS plus_payments (
   created_at INTEGER NOT NULL,
   from_id INTEGER NOT NULL DEFAULT 0,     -- who paid for a gift (tg_id got it); 0: the account itself
   refunded INTEGER NOT NULL DEFAULT 0,    -- 1: refunded by us or by Telegram, 2: by the buyer's own request
-  canceled INTEGER NOT NULL DEFAULT 0     -- 1: we turned this subscription's renewal off
+  canceled INTEGER NOT NULL DEFAULT 0,    -- 1: we turned this subscription's renewal off
+  stop_wanted INTEGER NOT NULL DEFAULT 0  -- 1: it must be turned off and Telegram has not done it yet; the cron goes on asking
 );
 CREATE INDEX IF NOT EXISTS plus_payments_user ON plus_payments(tg_id);
+-- Who paid, as PLUS_PAYER in worker.js writes it.
+CREATE INDEX IF NOT EXISTS plus_payments_payer ON plus_payments(CASE from_id WHEN 0 THEN tg_id ELSE from_id END);
 
 -- Accounts connected before Plus went on sale: they get the "one of the first" badge. Filled once, by /plus on.
 CREATE TABLE IF NOT EXISTS plus_first (

@@ -102,8 +102,8 @@ const BOT_RULES = {
   },
 };
 
-// How many messages one invocation sends, kept well under the Workers subrequest limit and the free plan's 50 D1
-// queries per invocation (a drain makes a few queries per batch, not per message).
+// How many messages one invocation sends: the free plan allows 50 requests to other sites (Telegram, AI) per invocation.
+// D1 has its own limit, 1,000 queries per invocation, a batch() counting as one.
 const BROADCAST_BATCH = 20;
 
 // An account keeps one owners row per linked device (up to 5): joining owners directly returns every pair once per
@@ -165,13 +165,23 @@ async function inboxTarget(env, kind) {
   return { to: { chat_id: ADMIN_ID }, key: (id) => id };
 }
 
-// Sends to the inbox; should the group be gone (the bot removed, the topic deleted), to the admin's chat instead.
+// Telegram refuses a longer message.
+const MESSAGE_MAX = 4096;
+
+// Sends to the inbox; should the group be gone (the bot removed, the topic deleted), to the admin's chat instead. What does
+// not fit in one message (plain text only) follows in a second one.
 async function sendInbox(env, kind, body) {
-  const target = await inboxTarget(env, kind);
-  let sent = await tg(env, 'sendMessage', { ...target.to, ...body });
-  if (sent.ok || target.to.chat_id === ADMIN_ID) return { sent, key: sent.ok && sent.result ? target.key(sent.result.message_id) : null };
-  sent = await tg(env, 'sendMessage', { chat_id: ADMIN_ID, ...body });
-  return { sent, key: sent.ok && sent.result ? sent.result.message_id : null };
+  let target = await inboxTarget(env, kind);
+  // Not between the two halves of an emoji.
+  const end = body.text.length <= MESSAGE_MAX ? body.text.length : /[\uD800-\uDBFF]/.test(body.text[MESSAGE_MAX - 1]) ? MESSAGE_MAX - 1 : MESSAGE_MAX;
+  const first = { ...body, text: body.text.slice(0, end) }, rest = body.text.slice(end);
+  let sent = await tg(env, 'sendMessage', { ...target.to, ...first });
+  if (!sent.ok && target.to.chat_id !== ADMIN_ID) {
+    target = { to: { chat_id: ADMIN_ID }, key: (id) => id };
+    sent = await tg(env, 'sendMessage', { ...target.to, ...first });
+  }
+  if (sent.ok && rest.trim()) await tg(env, 'sendMessage', { ...target.to, text: rest.slice(0, MESSAGE_MAX) }).catch(() => null);
+  return { sent, key: sent.ok && sent.result ? target.key(sent.result.message_id) : null };
 }
 
 async function sha256Hex(text) {
@@ -592,7 +602,7 @@ async function syncList(env, owner, body, pairs, t) {
 const BADGE_DAYS = 45;
 const MAX_BADGE_CHECK = 1000;
 // /api/gifts makes seven chunked lookups per `check` (meta, lists, received, worn, looks, ratings, badges): 300 IDs are 4 chunks each,
-// which with its fixed queries stays under the free plan's 50 D1 queries per invocation.
+// which with its fixed queries is some 40 statements, all in one batch.
 const MAX_GIFT_CHECK = 300;
 const D1_CHUNK = 90;
 // Without a limit, any account (anyone can link one) could sweep ID ranges through `check` and collect every AstraGram
@@ -612,7 +622,8 @@ function badgeStatements(env, ids, t) {
   return chunksOf(ids).map((chunk) => env.DB.prepare(`SELECT tg_id FROM badges WHERE updated_at >= ? AND tg_id IN (${placeholders(chunk)})`).bind(t - BADGE_DAYS * 86400, ...chunk));
 }
 
-// Counts `n` checked IDs against the account's hourly budget; false when it is spent.
+// Counts `n` checked IDs against the account's hourly budget; false when they do not fit, and then nothing is counted: a
+// refused app that tries again must not keep the account's other devices out.
 async function takeCheckBudget(env, tgId, n, t) {
   if (n === 0) return true;
   const period = Math.floor(t / 3600);
@@ -620,9 +631,10 @@ async function takeCheckBudget(env, tgId, n, t) {
     `INSERT INTO check_budget (tg_id, period, used) VALUES (?, ?, ?)
      ON CONFLICT (tg_id) DO UPDATE SET used = CASE WHEN check_budget.period = excluded.period THEN check_budget.used + excluded.used ELSE excluded.used END,
        period = excluded.period
+     WHERE check_budget.period != excluded.period OR check_budget.used + excluded.used <= ?
      RETURNING used`
-  ).bind(tgId, period, n).first();
-  return !row || row.used <= CHECK_IDS_PER_HOUR;
+  ).bind(tgId, period, n, CHECK_IDS_PER_HOUR).first();
+  return Boolean(row);
 }
 
 // Every AstraGram account says hello at launch (at most once an hour), so the admin list shows when it was last seen
@@ -850,6 +862,28 @@ async function saveOwnGiftList(env, tgId, gifts, t) {
     .bind(tgId, JSON.stringify(gifts), t, t).run();
 }
 
+// One gift more on the account's own list, in one statement, so two devices at once lose nothing. Returns 'added', 'there'
+// (it was on the list already) or 'full'.
+async function addOwnGift(env, tgId, gift, t) {
+  const added = await env.DB.prepare(`INSERT INTO visual_gifts (tg_id, gifts, updated_at, changed_at) VALUES (?1, json_array(?2), ?3, ?3)
+    ON CONFLICT (tg_id) DO UPDATE SET gifts = json_insert(visual_gifts.gifts, '$[#]', ?2), updated_at = ?3, changed_at = ?3
+    WHERE json_array_length(visual_gifts.gifts) < ${MAX_VISUAL_GIFTS} AND NOT EXISTS (SELECT 1 FROM json_each(visual_gifts.gifts) WHERE value = ?2)
+    RETURNING tg_id`).bind(tgId, gift, t).first();
+  if (added) return 'added';
+  return (await ownGiftList(env, tgId)).includes(gift) ? 'there' : 'full';
+}
+
+// Takes gifts off the account's own list, in one statement too. False when none of them was there.
+async function removeOwnGifts(env, tgId, gifts, t) {
+  const [changed] = await env.DB.batch([
+    env.DB.prepare(`UPDATE visual_gifts SET updated_at = ?3, changed_at = ?3,
+        gifts = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(visual_gifts.gifts) WHERE value NOT IN (SELECT value FROM json_each(?2)) ORDER BY key))
+      WHERE tg_id = ?1 AND EXISTS (SELECT 1 FROM json_each(visual_gifts.gifts) WHERE value IN (SELECT value FROM json_each(?2))) RETURNING tg_id`).bind(tgId, JSON.stringify(gifts), t),
+    env.DB.prepare("DELETE FROM visual_gifts WHERE tg_id = ? AND gifts = '[]'").bind(tgId),
+  ]);
+  return (changed.results || []).length > 0;
+}
+
 // The gift ID behind one of the owner's refs, or null when the gift is not theirs.
 async function ownedGift(env, tgId, ref) {
   if (ref[0] === 'o') {
@@ -956,6 +990,13 @@ async function nextGiftNumber(env, tgId, ref, gift) {
 const GRAMS_PER_DAY = 30;
 const MAX_GRAMS_SHOWN = 100;
 const GRAM_KEEP_DAYS = 365;
+// The app's own ID of a transfer (a UUID): a repeated request with it answers with the same transfer.
+const gramKey = (v) => (typeof v === 'string' && /^[0-9A-Za-z-]{16,64}$/.test(v) ? v : null);
+// How long the server remembers that a gift was taken back, for an app that got no answer and asks again.
+const TAKEN_BACK_DAYS = 30;
+// Goes with every answer of /api/gifts. 2: `own`, `gram.key`, `takeBackAgain` and `gramSeen` are understood; a server before
+// that sends none and ignores them.
+const GIFTS_API = 2;
 const gramAmount = (v) => (typeof v === 'string' && /^[1-9][0-9]{0,17}$/.test(v) ? v : null);
 
 async function handleGifts(request, env) {
@@ -993,6 +1034,21 @@ async function handleGifts(request, env) {
     }
   } else {
     await env.DB.prepare('UPDATE visual_gifts SET updated_at = ? WHERE tg_id = ?').bind(t, owner.tg_id).run();
+  }
+  // One own gift put on or taken off, {add: gift ID} or {remove: gift ID}, without the rest of the list: an app that has not
+  // heard of a gift another device added must not take it off.
+  let own = null;
+  if (body.own && typeof body.own === 'object') {
+    const add = giftId(body.own.add), remove = giftId(body.own.remove);
+    if (Boolean(add) === Boolean(remove)) return json({ error: 'bad gift' }, 400);
+    if (add) {
+      const done = await addOwnGift(env, owner.tg_id, add, t);
+      if (done === 'full') return json({ error: 'too many gifts' }, 429);
+      own = { add, changed: done === 'added' };
+    } else {
+      own = { remove, changed: await removeOwnGifts(env, owner.tg_id, [remove], t) };
+      await env.DB.batch(['visual_gift_meta', 'visual_gift_worn'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE tg_id = ? AND ref = ?`).bind(owner.tg_id, `o${remove}`)));
+    }
   }
   // Takes one of the GIFTS_PER_DAY a gift given or passed on uses; false when they are used up. The count is kept in
   // its own log, which hiding, trimming and passing gifts on never touch (counting visual_gift_received let a sender
@@ -1104,17 +1160,22 @@ async function handleGifts(request, env) {
     if (!(changed.meta && changed.meta.changes)) return json({ error: 'number taken' }, 409);
     upgraded = { ref, u: look };
   }
-  // Play Gram for another user: {to, amount in nanograms}. The daily limit and the row are one statement, as for gifts.
+  // Play Gram for another user: {to, amount in nanograms, key?}. The daily limit, the key and the row are one statement, as for
+  // gifts.
   let gram = null;
   if (body.gram && typeof body.gram === 'object') {
     const to = int(body.gram.to, 1, Number.MAX_SAFE_INTEGER, 0);
     const amount = gramAmount(body.gram.amount);
-    if (!to || to === owner.tg_id || !amount) return json({ error: 'bad transfer' }, 400);
-    const row = await env.DB.prepare(`INSERT INTO gram_transfers (to_id, from_id, amount, created_at) SELECT ?, ?, ?, ?
-      WHERE (SELECT COUNT(*) FROM gram_transfers WHERE from_id = ? AND created_at > ?) < ? RETURNING id`)
-      .bind(to, owner.tg_id, amount, t, owner.tg_id, t - 86400, GRAMS_PER_DAY).first();
-    if (!row) return json({ error: 'too many transfers today' }, 429);
-    gram = row.id;
+    const key = body.gram.key === undefined ? '' : gramKey(body.gram.key);
+    if (!to || to === owner.tg_id || !amount || key === null) return json({ error: 'bad transfer' }, 400);
+    const row = await env.DB.prepare(`INSERT INTO gram_transfers (to_id, from_id, amount, created_at, client_key) SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE (SELECT COUNT(*) FROM gram_transfers WHERE from_id = ?2 AND created_at > ?6) < ?7
+        AND (?5 = '' OR NOT EXISTS (SELECT 1 FROM gram_transfers WHERE from_id = ?2 AND client_key = ?5)) RETURNING id`)
+      .bind(to, owner.tg_id, amount, t, key, t - 86400, GRAMS_PER_DAY).first();
+    const made = row || !key ? null : await env.DB.prepare('SELECT id, to_id, amount FROM gram_transfers WHERE from_id = ? AND client_key = ?').bind(owner.tg_id, key).first();
+    if (made && (made.to_id !== to || made.amount !== amount)) return json({ error: 'another transfer' }, 409);
+    if (!row && !made) return json({ error: 'too many transfers today' }, 429);
+    gram = (row || made).id;
   }
   // Crafting, as Telegram's: two to four upgraded gifts go in and, with luck, the first comes back with a crafted model.
   // The others are used up either way, and a failed craft uses up the first too. The chance is AstraGram's own (Telegram
@@ -1134,9 +1195,8 @@ async function handleGifts(request, env) {
     }
     const success = Math.random() * 100 < chances[refs.length];
     const used = success ? refs.slice(1) : refs;
-    const own = await ownGiftList(env, owner.tg_id);
-    const left = own.filter((id) => !used.includes(`o${id}`));
-    if (left.length !== own.length) await saveOwnGiftList(env, owner.tg_id, left, t);
+    const usedOwn = used.filter((ref) => ref[0] === 'o').map((ref) => ref.slice(1));
+    if (usedOwn.length) await removeOwnGifts(env, owner.tg_id, usedOwn, t);
     for (const ref of used) {
       if (ref[0] === 'r') await env.DB.prepare('DELETE FROM visual_gift_received WHERE id = ? AND to_id = ?').bind(int(ref.slice(1), 1, Number.MAX_SAFE_INTEGER, 0), owner.tg_id).run();
       await env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(owner.tg_id, ref).run();
@@ -1162,9 +1222,7 @@ async function handleGifts(request, env) {
     // A gift passed on reaches the other profile as one given does (an own gift can be put on from the shop at will):
     // it counts against the same daily limit.
     if (!(await takeGiftQuota())) return json({ error: 'too many gifts today' }, 429);
-    if (ref[0] === 'o') {
-      await saveOwnGiftList(env, owner.tg_id, (await ownGiftList(env, owner.tg_id)).filter((id) => id !== gift), t);
-    }
+    if (ref[0] === 'o') await removeOwnGifts(env, owner.tg_id, [gift], t);
     // A new row, also for a received gift passed on: it is the new owner's gift from this account, dated now.
     const inserted = await env.DB.prepare('INSERT INTO visual_gift_received (to_id, from_id, gift_id, created_at) VALUES (?, ?, ?, ?)').bind(to, owner.tg_id, gift, t).run();
     const row = inserted.meta.last_row_id;
@@ -1178,19 +1236,26 @@ async function handleGifts(request, env) {
     transferred = row;
   }
   // Taking a gift back: only whoever gave it (`from_id`), and not once the recipient has upgraded it. One statement
-  // checks and deletes, so the gift cannot be upgraded or passed on in between. The day's quota is not given back.
+  // checks and deletes, so the gift cannot be upgraded or passed on in between. The day's quota is not given back. That it
+  // was taken is kept for a while: an app that got no answer asks once more with `takeBackAgain`, and hears that it is done.
   let takenBack = null;
   if (body.takeBack !== undefined) {
     const row = int(body.takeBack, 1, Number.MAX_SAFE_INTEGER, 0);
-    const taken = row ? await env.DB.prepare(`DELETE FROM visual_gift_received WHERE id = ? AND from_id = ? AND to_id != from_id
-      AND NOT EXISTS (SELECT 1 FROM visual_gift_meta m WHERE m.tg_id = visual_gift_received.to_id AND m.ref = 'r' || visual_gift_received.id AND m.unique_look != '')
-      RETURNING to_id`).bind(row, owner.tg_id).first() : null;
-    if (!taken) {
+    const mayTake = `id = ? AND from_id = ? AND to_id != from_id
+      AND NOT EXISTS (SELECT 1 FROM visual_gift_meta m WHERE m.tg_id = visual_gift_received.to_id AND m.ref = 'r' || visual_gift_received.id AND m.unique_look != '')`;
+    const taken = row ? ((await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO visual_gift_taken (gift_row, from_id, created_at) SELECT id, from_id, ? FROM visual_gift_received WHERE ${mayTake}`).bind(t, row, owner.tg_id),
+      env.DB.prepare(`DELETE FROM visual_gift_received WHERE ${mayTake} RETURNING to_id`).bind(row, owner.tg_id),
+    ]))[1].results || [])[0] : null;
+    const before = !taken && row && body.takeBackAgain === true ? await env.DB.prepare('SELECT 1 AS x FROM visual_gift_taken WHERE gift_row = ? AND from_id = ?').bind(row, owner.tg_id).first() : null;
+    if (!taken && !before) {
       const kept = row ? await env.DB.prepare('SELECT 1 AS x FROM visual_gift_received WHERE id = ? AND from_id = ? AND to_id != from_id').bind(row, owner.tg_id).first() : null;
       return kept ? json({ error: 'upgraded' }, 409) : json({ error: 'no such gift' }, 400);
     }
-    await env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(taken.to_id, `r${row}`).run();
-    await env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ? AND ref = ?').bind(taken.to_id, `r${row}`).run();
+    if (taken) {
+      await env.DB.prepare('DELETE FROM visual_gift_meta WHERE tg_id = ? AND ref = ?').bind(taken.to_id, `r${row}`).run();
+      await env.DB.prepare('DELETE FROM visual_gift_worn WHERE tg_id = ? AND ref = ?').bind(taken.to_id, `r${row}`).run();
+    }
     takenBack = row;
   }
   // Wearing a gift as the status AstraGram shows beside the name: {ref} or null to take it off.
@@ -1238,13 +1303,21 @@ async function handleGifts(request, env) {
       await env.DB.prepare('INSERT INTO custom_profile (tg_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT (tg_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(owner.tg_id, JSON.stringify(profile), t).run();
     }
   }
+  // The newest transfer an app of the account has put on its balance: a new installation starts from it instead of counting the
+  // year's transfers again. Only a transfer that is there counts, so no number can hide the ones to come.
+  const seen = int(body.gramSeen, 0, Number.MAX_SAFE_INTEGER, 0);
   // The account and the checked people, once each.
   const wornIds = [...new Set([owner.tg_id, ...check])];
   // Everything the answer needs, read in one batch: every separate query is a trip to the database, which may be on
   // another continent (some 0.2 s each), and an opened profile waits for the answer. The order here is the order the
   // rows are taken out in below.
   const groups = {
-    seen: [env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t - SYNC_INTERVAL, owner.token_hash, t - 86400)],
+    seen: [env.DB.prepare('UPDATE owners SET last_sync = ? WHERE token_hash = ? AND last_sync < ?').bind(t - SYNC_INTERVAL, owner.token_hash, t - 86400),
+      // Apps send these only when they change: the account's own stay as long as it comes here (see cleanup).
+      ...['premium_look', 'custom_rating', 'custom_profile'].map((table) => env.DB.prepare(`UPDATE ${table} SET updated_at = ? WHERE tg_id = ? AND updated_at < ?`).bind(t, owner.tg_id, t - 86400)),
+      ...(seen ? [env.DB.prepare(`INSERT INTO gram_seen (tg_id, last_id) SELECT ?1, MAX(id) FROM gram_transfers WHERE to_id = ?1 AND id <= ?2 HAVING MAX(id) IS NOT NULL
+        ON CONFLICT (tg_id) DO UPDATE SET last_id = excluded.last_id WHERE excluded.last_id > gram_seen.last_id`).bind(owner.tg_id, seen)] : [])],
+    gramSeen: [env.DB.prepare('SELECT last_id FROM gram_seen WHERE tg_id = ?').bind(owner.tg_id)],
     meta: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT * FROM visual_gift_meta WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     lists: chunksOf(check).map((c) => env.DB.prepare(`SELECT tg_id, gifts, changed_at FROM visual_gifts WHERE updated_at >= ? AND tg_id IN (${placeholders(c)})`).bind(t - VISUAL_GIFT_DAYS * 86400, ...c)),
     received: chunksOf(check).map((c) => env.DB.prepare(`SELECT id, to_id, from_id, gift_id, created_at FROM visual_gift_received WHERE to_id IN (${placeholders(c)}) ORDER BY id DESC`).bind(...c)),
@@ -1253,7 +1326,7 @@ async function handleGifts(request, env) {
     gramIn: [env.DB.prepare('SELECT id, from_id, amount, created_at FROM gram_transfers WHERE to_id = ? ORDER BY id DESC LIMIT ?').bind(owner.tg_id, MAX_GRAMS_SHOWN)],
     worn: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, ref FROM visual_gift_worn WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
     looks: chunksOf(wornIds).map((c) => env.DB.prepare(`SELECT tg_id, look FROM premium_look WHERE tg_id IN (${placeholders(c)})`).bind(...c)),
-    // Ratings, drawn profiles and Plus in one statement, for the free plan's query limit (MAX_GIFT_CHECK). The IDs are numbered
+    // Ratings, drawn profiles and Plus in one statement, as each reads few rows. The IDs are numbered
     // parameters, used in each part: a D1 statement takes 100 at most.
     ratings: chunksOf(wornIds).map((c) => {
       const ids = c.map((_, i) => `?${i + 1}`).join(',');
@@ -1338,8 +1411,8 @@ async function handleGifts(request, env) {
     if (m) mineMeta[id] = m;
   }
   // The gifts worn as a status: the account's own and the checked people's (a hidden gift is not shown worn).
-  // Whether a worn ref is still its wearer's gift, from the lists loaded above rather than a query per wearer (which
-  // would take a full `check` past the free plan's D1 query limit). A hidden gift is left out of the others' lists,
+  // Whether a worn ref is still its wearer's gift, from the lists loaded above rather than a query per wearer (each
+  // is a trip to the database). A hidden gift is left out of the others' lists,
   // and is not shown worn for them anyway.
   const ownedRef = (tgId, ref) => {
     if (ref[0] === 'o') {
@@ -1424,10 +1497,11 @@ async function handleGifts(request, env) {
       if (worn[id] && worn[id].ref !== free) delete worn[id];
     }
   }
-  const reply = { users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings, profiles, plus, first };
+  const reply = { api: GIFTS_API, users, usersDate, usersMeta, received, mine, mineMeta, mineReceived, worn, premiumLooks, ratings, profiles, plus, first };
   // The app shows its Plus row only when there is something to buy or to set up.
   reply.plusOffered = isAdmin(owner.tg_id) || plusKey('plus_sales') === '1' || hasPlus.has(owner.tg_id);
   reply.gramIn = rowsOf.gramIn.map((r) => ({ id: r.id, from: r.from_id, amount: r.amount, date: r.created_at }));
+  reply.gramSeen = rowsOf.gramSeen.length ? rowsOf.gramSeen[0].last_id : 0;
   // Which of the checked people show the AstraGram badge, so an opened profile gets it with its gifts. Only for an
   // account that shows its own, as with /api/badge.
   if (rowsOf.ownBadge.length > 0) reply.badges = rowsOf.badges.map((r) => r.tg_id);
@@ -1435,6 +1509,7 @@ async function handleGifts(request, env) {
   if (upgraded) reply.upgraded = upgraded;
   if (crafted) reply.crafted = crafted;
   if (transferred !== null) reply.transferred = transferred;
+  if (own) reply.own = own;
   if (gram !== null) reply.gram = gram;
   if (gramTo) reply.gramReaches = rowsOf.gramTo.length > 0;
   if (takenBack !== null) reply.takenBack = takenBack;
@@ -1521,6 +1596,17 @@ async function handleFeedback(request, env) {
   return json({ ok: true, id });
 }
 
+// Invoices made this hour by sender's address, only in this instance's memory: an address is not worth storing for it.
+const DONATIONS_PER_HOUR = 30;
+let donateAsked = { hour: 0, by: new Map() };
+function donateAllowed(ip) {
+  const hour = Math.floor(now() / 3600);
+  if (donateAsked.hour !== hour) donateAsked = { hour, by: new Map() };
+  const count = (donateAsked.by.get(ip) || 0) + 1;
+  if (count <= DONATIONS_PER_HOUR) donateAsked.by.set(ip, count);
+  return count <= DONATIONS_PER_HOUR;
+}
+
 // A Stars invoice link for a donation: the app opens it and Telegram shows its own payment sheet, with no chat.
 async function handleDonate(request, env) {
   let body;
@@ -1531,6 +1617,7 @@ async function handleDonate(request, env) {
   }
   const stars = Number(body.stars);
   if (!Number.isInteger(stars) || stars < DONATION_MIN || stars > DONATION_MAX) return json({ error: 'bad amount' }, 400);
+  if (!donateAllowed(feedbackSource(request.headers.get('cf-connecting-ip') || ''))) return json({ error: 'too often' }, 429);
   const reply = await donationLink(env, stars, body.lang !== 'en');
   if (!reply.ok || typeof reply.result !== 'string') return json({ error: 'telegram' }, 502);
   return json({ link: reply.result });
@@ -1609,6 +1696,8 @@ const PLUS_YEAR_LENGTH = 365 * 86400;
 const PLUS_GRACE = 12 * 3600;       // the renewal's payment may come a little after the month's end
 const PLUS_RENEW_EARLY = 2 * 86400; // a payment this close to the end is a renewal, not a second subscription
 const PLUS_REFUND_DAYS = 3;
+const PLUS_TELL = 2 * 86400;        // a payment found in the Stars history is thanked for this long
+const PLUS_TELL_BATCH = 4;          // and so many an hour: with a broadcast's part the run stays under 50 requests (BROADCAST_BATCH)
 const PLUS_KEEP = 30 * 86400;       // how long the number and the look wait for an owner whose Plus ended
 const PLUS_PAYMENT_KEEP_DAYS = 365;  // ended months
 const PLUS_NUMBER_MAX = 999999;
@@ -1660,18 +1749,37 @@ async function recomputePlus(env, tgId) {
 // The purchase whose monthly renewal is still on: Telegram knows a subscription by its first charge. `ends`: when its
 // paid month does, which is not when Plus does if there are gifts.
 function plusSubscription(env, tgId, t) {
-  return env.DB.prepare(`SELECT charge_id, stars, (SELECT MAX(expires_at) FROM plus_payments WHERE tg_id = ?1 AND kind = 'month' AND refunded = 0) AS ends
+  return env.DB.prepare(`SELECT charge_id, stars, created_at, (SELECT MAX(expires_at) FROM plus_payments WHERE tg_id = ?1 AND kind = 'month' AND refunded = 0) AS ends
     FROM plus_payments WHERE tg_id = ?1 AND kind = 'month' AND first = 1 AND refunded = 0 AND canceled = 0 AND ends > ?2
     ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(tgId, t - PLUS_GRACE).first();
 }
 
 async function plusStopRenewal(env, tgId, t) {
   const sub = await plusSubscription(env, tgId, t);
-  if (!sub) return true;
-  const reply = await tg(env, 'editUserStarSubscription', { user_id: tgId, telegram_payment_charge_id: sub.charge_id, is_canceled: true });
+  return !sub || plusStopCharge(env, tgId, sub.charge_id);
+}
+
+async function plusStopCharge(env, tgId, charge) {
+  const reply = await tg(env, 'editUserStarSubscription', { user_id: tgId, telegram_payment_charge_id: charge, is_canceled: true });
   if (!reply.ok) return false;
-  await env.DB.prepare('UPDATE plus_payments SET canceled = 1 WHERE charge_id = ?').bind(sub.charge_id).run();
+  await env.DB.prepare('UPDATE plus_payments SET canceled = 1, stop_wanted = 0 WHERE charge_id = ?').bind(charge).run();
   return true;
+}
+
+// Stops the renewal where nobody is there to try again (the data is deleted, a year was bought): when Telegram does not
+// do it now, the payment is marked and the cron goes on asking. False: not stopped yet.
+async function plusStopForSure(env, tgId, t) {
+  if (await plusStopRenewal(env, tgId, t).catch(() => false)) return true;
+  const sub = await plusSubscription(env, tgId, t);
+  if (sub) await env.DB.prepare('UPDATE plus_payments SET stop_wanted = 1 WHERE charge_id = ?').bind(sub.charge_id).run();
+  return !sub;
+}
+
+// The marked ones, some every hour while their paid month runs. By the charge: a later subscription is not touched.
+async function plusStopMarked(env) {
+  const rows = (await env.DB.prepare(`SELECT p.charge_id, p.tg_id FROM plus_payments p WHERE p.stop_wanted = 1 AND p.refunded = 0 AND p.canceled = 0
+    AND EXISTS (SELECT 1 FROM plus_payments x WHERE x.tg_id = p.tg_id AND x.kind = 'month' AND x.refunded = 0 AND x.expires_at > ?) ORDER BY RANDOM() LIMIT 5`).bind(now() - PLUS_GRACE).all()).results || [];
+  for (const row of rows) await plusStopCharge(env, row.tg_id, row.charge_id).catch(() => false);
 }
 
 // Who paid: a gift is on the recipient's account (`tg_id`), and its Stars are the giver's (`from_id`).
@@ -1849,23 +1957,34 @@ async function handlePlusPayment(env, message, match) {
     charge: payment.telegram_payment_charge_id, tgId: from.id, kind: match[1], stars: payment.total_amount,
     expires: payment.subscription_expiration_date || t + PLUS_PERIOD, date: message.date || t, renewal,
   });
-  if (!added) return;
-  // A year bought over a month: the month must not be charged again.
-  const stopped = match[1] !== 'month' ? await plusStopRenewal(env, from.id, t).catch(() => false) : true;
+  // Before the return: an attempt that died after the record comes again as known.
+  const stopped = await plusStopReplaced(env, from.id, match[1], message.date || t, t);
+  if (added) await plusThank(env, from, match[1], payment.total_amount, renewal, stopped, isRussian(from));
+}
+
+// A year bought over a month (at `date`): the month must not be charged again. A month begun after it is another purchase,
+// which a repeated message about the year or an old year read from the history must not stop.
+async function plusStopReplaced(env, tgId, kind, date, t) {
+  if (kind === 'month') return true;
+  const sub = await plusSubscription(env, tgId, t);
+  return !sub || sub.created_at > date || plusStopForSure(env, tgId, t);
+}
+
+// Tells the admin and the buyer about a payment just written down.
+async function plusThank(env, from, kind, stars, renewal, stopped, ru) {
   const uname = from.username ? ` @${from.username}` : '';
-  await sendInbox(env, 'donate', { text: `✨ Plus ${match[1] === 'month' ? (renewal ? 'продлён' : 'на месяц') : match[1] === 'year' ? 'на 12 месяцев' : 'навсегда'}: ${payment.total_amount} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id})${stopped ? '' : '\n⚠️ Прежняя подписка не отключилась, проверьте.'}` });
+  await sendInbox(env, 'donate', { text: `✨ Plus ${kind === 'month' ? (renewal ? 'продлён' : 'на месяц') : kind === 'year' ? 'на 12 месяцев' : 'навсегда'}: ${stars} ⭐ от ${cleanName(from.first_name)}${uname} (id ${from.id})${stopped ? '' : '\n⚠️ Прежняя подписка пока не отключилась, сервер пробует каждый час.'}` }).catch(() => null);
   if (renewal) return;
-  const ru = isRussian(from);
   await tg(env, 'sendMessage', {
     chat_id: from.id,
     ...openSite(ru, 'plus', ru
-      ? `✨ AstraGram Plus ${match[1] === 'month' ? 'включён на 30 дней и продлится сам' : match[1] === 'year' ? 'включён на 12 месяцев' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram. Продление и возврат — в приложении бота.`
-      : `✨ AstraGram Plus is ${match[1] === 'month' ? 'on for 30 days and renews by itself' : match[1] === 'year' ? 'on for 12 months' : 'yours forever'}. Thank you! Set up the look in AstraGram. Renewal and refund are in the bot's app.`),
-  });
+      ? `✨ AstraGram Plus ${kind === 'month' ? 'включён на 30 дней и продлится сам' : kind === 'year' ? 'включён на 12 месяцев' : 'ваш навсегда'}. Спасибо! Оформление настраивается в AstraGram. Продление и возврат — в приложении бота.`
+      : `✨ AstraGram Plus is ${kind === 'month' ? 'on for 30 days and renews by itself' : kind === 'year' ? 'on for 12 months' : 'yours forever'}. Thank you! Set up the look in AstraGram. Renewal and refund are in the bot's app.`),
+  }).catch(() => null);
 }
 
-// Every hour, the bot's Stars history from where the last run stopped: a payment whose update was lost (a deploy drops
-// pending updates) still gives Plus, a refund made elsewhere takes it back, and a donation made before the launch gives
+// Every hour, the bot's Stars history from where the last run stopped: a payment whose update was lost or is late
+// still gives Plus, a refund made elsewhere takes it back, and a donation made before the launch gives
 // Plus forever. Telegram lists the oldest first.
 async function plusReconcile(env) {
   const launched = Number(await kvGet(env, 'plus_launch')) || 0;
@@ -1873,7 +1992,11 @@ async function plusReconcile(env) {
   const offset = Number(await kvGet(env, 'plus_tx_offset')) || 0;
   const reply = await tg(env, 'getStarTransactions', { offset, limit: 20 });
   const list = reply.ok && reply.result && Array.isArray(reply.result.transactions) ? reply.result.transactions : [];
+  let read = 0, told = 0;
   for (const x of list) {
+    // The rest is read in the next hour.
+    if (told >= PLUS_TELL_BATCH) break;
+    read++;
     const source = x.source && x.source.type === 'user' ? x.source : null;
     if (!source && x.receiver && x.receiver.type === 'user') {
       await plusRefunded(env, x.id, 1);
@@ -1885,15 +2008,24 @@ async function plusReconcile(env) {
     if (plus) {
       const earlier = plus[1] === 'month' && await env.DB.prepare("SELECT 1 FROM plus_payments WHERE tg_id = ? AND kind = 'month' AND refunded = 0 AND canceled = 0 AND created_at < ? AND expires_at > ?")
         .bind(source.user.id, x.date, x.date - PLUS_GRACE - 86400).first();
-      await plusRecord(env, { charge: x.id, tgId: source.user.id, kind: plus[1], stars: x.amount, expires: x.date + PLUS_PERIOD, date: x.date, renewal: Boolean(earlier) });
+      const t = now(), id = source.user.id;
+      if (await plusRecord(env, { charge: x.id, tgId: id, kind: plus[1], stars: x.amount, expires: x.date + PLUS_PERIOD, date: x.date, renewal: Boolean(earlier) })) {
+        const stopped = await plusStopReplaced(env, id, plus[1], x.date, t);
+        // Not about old payments, which a new database reads from the start.
+        if (x.date > t - PLUS_TELL) {
+          told++;
+          await plusThank(env, source.user, plus[1], x.amount, Boolean(earlier), stopped, await plusSpeaksRussian(env, id));
+        }
+      }
     } else if (PLUS_GIFT_PAYLOAD.test(payload)) {
       const [, kind, , to] = payload.match(PLUS_GIFT_PAYLOAD);
-      await plusGiftRecord(env, { charge: x.id, from: source.user.id, name: cleanName(source.user.first_name), to: Number(to), kind, stars: x.amount, date: x.date });
+      const gift = await plusGiftRecord(env, { charge: x.id, from: source.user.id, name: cleanName(source.user.first_name), to: Number(to), kind, stars: x.amount, date: x.date });
+      if (gift !== null) told++;
     } else if (launched && x.date < launched && payload.startsWith('donate:')) {
       await plusRecord(env, { charge: `donor:${source.user.id}`, tgId: source.user.id, kind: 'gift', stars: 0, date: x.date });
     }
   }
-  if (list.length) await kvSet(env, 'plus_tx_offset', offset + list.length);
+  if (read) await kvSet(env, 'plus_tx_offset', offset + read);
 }
 
 // What the owner chose to show: two or three colours for the name, and the app's names of a frame, a background and a
@@ -2245,6 +2377,8 @@ async function handleUnlink(request, env) {
     env.DB.prepare('DELETE FROM plus_media WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
     env.DB.prepare('DELETE FROM gram_transfers WHERE to_id = ? OR from_id = ?').bind(owner.tg_id, owner.tg_id),
+    env.DB.prepare('DELETE FROM gram_seen WHERE tg_id = ?').bind(owner.tg_id),
+    env.DB.prepare('DELETE FROM visual_gift_taken WHERE from_id = ?').bind(owner.tg_id),
   ]);
   return json({ ok: true });
 }
@@ -2267,13 +2401,14 @@ async function handleDelete(request, env) {
     if (!user) return json({ ok: false, error: 'not proven' }, 403);
     tgId = user.id;
   }
-  await deleteEverything(env, tgId);
-  return json({ ok: true });
+  // `renewalPending`: Telegram has not turned the renewal of Plus off yet (the cron goes on asking).
+  return json({ ok: true, ...((await deleteEverything(env, tgId)) ? {} : { renewalPending: true }) });
 }
 
+// Returns whether nothing of Plus renews any more.
 async function deleteEverything(env, tgId) {
   // Nobody should go on paying after deleting their data; Telegram's own list of subscriptions can stop it too.
-  await plusStopRenewal(env, tgId, now()).catch(() => false);
+  const stopped = await plusStopForSure(env, tgId, now());
   await plusClosePost(env, tgId, '✖️ Убран владельцем');
   // Created on first use by the streak sync, so it may not exist yet; a missing table would fail the whole batch.
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notified (owner_id INTEGER NOT NULL, friend_id INTEGER NOT NULL, PRIMARY KEY (owner_id, friend_id))').run();
@@ -2304,6 +2439,8 @@ async function deleteEverything(env, tgId) {
     env.DB.prepare('DELETE FROM plus_first WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_received WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
     env.DB.prepare('DELETE FROM gram_transfers WHERE to_id = ? OR from_id = ?').bind(tgId, tgId),
+    env.DB.prepare('DELETE FROM gram_seen WHERE tg_id = ?').bind(tgId),
+    env.DB.prepare('DELETE FROM visual_gift_taken WHERE from_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM visual_gift_sends WHERE from_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM check_budget WHERE tg_id = ?').bind(tgId),
     env.DB.prepare('DELETE FROM profiles WHERE tg_id = ?').bind(tgId),
@@ -2322,6 +2459,7 @@ async function deleteEverything(env, tgId) {
     // Kept with a restriction in force: it is what limits the "you are restricted" notes to one a day.
     env.DB.prepare('DELETE FROM kv WHERE key = ? AND NOT EXISTS (SELECT 1 FROM bot_bans WHERE tg_id = ?)').bind(`bannote:${tgId}`, tgId),
   ]);
+  return stopped;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2402,6 +2540,10 @@ async function streakRows(env, userId) {
   ).bind(userId, userId).all()).results || [];
 }
 
+// After an outage Telegram sends everything of the last day at once. A command older than this is carried out, but answered
+// only to someone the bot does not know yet; questions and payments are never too late.
+const LATE_MESSAGE = 600;
+
 async function handleMessage(env, message) {
   const from = message.from;
   if (!from || from.is_bot) return;
@@ -2454,8 +2596,14 @@ async function handleMessage(env, message) {
     else await supportFromChat(env, message, ru, t);
     return;
   }
+  const late = Boolean(message.date) && t - message.date > LATE_MESSAGE;
   if (section === 'reminders') {
     await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 1) ON CONFLICT (tg_id) DO UPDATE SET stopped = 1').bind(from.id, t).run();
+    if (late) return;
+  } else if (late) {
+    // The updates come side by side: this /start may be from before a /stop, so it turns nothing on again.
+    const added = text.startsWith('/start') && await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO NOTHING').bind(from.id, t).run();
+    if (!(added && added.meta && added.meta.changes)) return;
   } else if (text.startsWith('/start')) {
     await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO UPDATE SET stopped = 0').bind(from.id, t).run();
   }
@@ -2544,9 +2692,10 @@ async function supportFromChat(env, message, ru, t) {
   // Anyone who writes is reachable for broadcasts; never un-stop someone who turned them off.
   await env.DB.prepare('INSERT INTO friends (tg_id, started_at, stopped) VALUES (?, ?, 0) ON CONFLICT (tg_id) DO NOTHING').bind(from.id, t).run();
   const forwarded = file ? await handleSupport(env, message) : null;
-  const { answered } = await withTyping(env, from.id, siteSupport(env, from, text, ru, file ? { label: file[ru ? 1 : 2], forwarded } : null));
+  const { answered, reached } = await withTyping(env, from.id, siteSupport(env, from, text, ru, file ? { label: file[ru ? 1 : 2], forwarded } : null));
   await tg(env, 'sendMessage', { chat_id: from.id, ...openSite(ru, 'support', answered
     ? (ru ? 'Ответ на ваш вопрос уже в приложении бота.' : 'The answer to your question is in the bot\'s app.')
+    : !reached ? (ru ? 'Вопрос сохранён, но сразу до разработчика не дошёл. Если ответа долго нет, напишите ещё раз.' : 'Your question is saved, but it did not reach the developer at once. If there is no answer for long, write again.')
     : (ru ? 'Вопрос передан разработчику. Когда он ответит, я напишу сюда, а вся переписка — в приложении бота.' : 'Your question went to the developer. I will write here when they answer; the whole chat is in the bot\'s app.'), chatLabel) });
 }
 
@@ -3353,26 +3502,37 @@ async function enqueueBroadcast(env, fromChat, msgId) {
   return ids.length;
 }
 
+// Telegram did not answer properly: the same request may work later.
+const noAnswer = (res) => !res.ok && (!res.error_code || res.error_code >= 500);
+const BROADCAST_TRIES = 5;
+
+// Returns how many messages it tried to send.
 async function drainBroadcast(env) {
   // The rows are claimed (taken out of the queue) before sending, in one statement: a drain from the webhook and one
   // from the cron at the same time never get the same rows, so nobody gets the post twice.
   const rows = ((await env.DB.prepare('DELETE FROM broadcast_queue WHERE id IN (SELECT id FROM broadcast_queue ORDER BY id LIMIT ?) RETURNING *').bind(BROADCAST_BATCH).all()).results || [])
     .sort((a, b) => a.id - b.id);
   const touched = new Set();
-  // The counts are written once per broadcast at the end, not per message: with a query or two per message a batch
-  // went past the free plan's 50 D1 queries, and the query that failed came after its message had been sent.
+  // The counts are written once per broadcast at the end, not per message: each query is a trip to the
+  // database, and one that failed would come after its message had been sent.
   const counts = new Map();
   const stopped = [];
   let unsent = [];
   const log = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const res = await tg(env, 'copyMessage', { chat_id: row.chat_id, from_chat_id: row.from_chat, message_id: row.msg_id }, log);
+    const res = await tg(env, 'copyMessage', { chat_id: row.chat_id, from_chat_id: row.from_chat, message_id: row.msg_id }, log).catch(() => ({ ok: false }));
     // A copy comes back without its text: it is found by the broadcast it belongs to.
     if (res.ok && log.length) log[log.length - 1].text = postMark(row.broadcast_id);
     if (!res.ok && res.error_code === 429) {
       // Rate limited: stop and put the rest back for the next drain (the cron runs every minute).
       unsent = rows.slice(i);
+      break;
+    }
+    if (noAnswer(res) && row.tries + 1 < BROADCAST_TRIES) {
+      // The rest waits too, and this one goes to the end of the queue, so that a chat Telegram fails on holds nobody up.
+      // Whoever's answer was lost may get the post twice; that is better than twenty people getting nothing.
+      unsent = [...rows.slice(i + 1), { ...row, id: null, tries: row.tries + 1 }];
       break;
     }
     const c = counts.get(row.broadcast_id) || { delivered: 0, failed: 0 };
@@ -3393,10 +3553,10 @@ async function drainBroadcast(env) {
   for (const chatId of stopped) {
     statements.push(env.DB.prepare('UPDATE friends SET stopped = 1 WHERE tg_id = ?').bind(chatId));
   }
-  // Put back with their own ids, so the queue keeps its order.
+  // Put back with their own ids, so the queue keeps its order (no id: at the end).
   for (const r of unsent) {
-    statements.push(env.DB.prepare('INSERT INTO broadcast_queue (id, broadcast_id, chat_id, from_chat, msg_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(r.id, r.broadcast_id, r.chat_id, r.from_chat, r.msg_id, r.created_at));
+    statements.push(env.DB.prepare('INSERT INTO broadcast_queue (id, broadcast_id, chat_id, from_chat, msg_id, created_at, tries) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(r.id, r.broadcast_id, r.chat_id, r.from_chat, r.msg_id, r.created_at, r.tries));
   }
   if (statements.length) await env.DB.batch(statements);
   await logSent(env, log);
@@ -3414,10 +3574,11 @@ async function drainBroadcast(env) {
     }
     let text = `✅ <b>Рассылка завершена</b>\n\nДоставлено: <b>${b.delivered}</b> из <b>${b.total}</b>`;
     if (b.failed > 0) {
-      text += `\nНе доставлено: ${b.failed} (остановили бота)`;
+      text += `\nНе доставлено: ${b.failed} (остановили бота или Telegram отказал)`;
     }
     await tg(env, 'sendMessage', { chat_id: ADMIN_ID, text, parse_mode: 'HTML' });
   }
+  return rows.length;
 }
 
 // The admin's site as a button in the admin's chat; `section` as in site-admin.txt.
@@ -3807,6 +3968,13 @@ async function handleTelegram(request, env) {
       console.error('update failed', error && error.message);
       // A payment that was not written down: Telegram sends the update again (plusRecord takes a charge once).
       if (update.message && update.message.successful_payment) return new Response('retry', { status: 500 });
+      // Telegram does not repeat the rest, so the person is asked to. This needs no database, which may be what failed.
+      const message = update.message;
+      if (message && message.chat && message.chat.type === 'private' && message.from && !message.from.is_bot) {
+        await tg(env, 'sendMessage', { chat_id: message.from.id, text: isRussian(message.from)
+          ? 'На сервере сбой, сообщение могло не дойти. Если ответа нет, напишите ещё раз чуть позже.'
+          : 'The server had a failure and your message may not have arrived. If there is no answer, please write again a little later.' }).catch(() => null);
+      }
     }
   }
   return new Response('ok');
@@ -3818,8 +3986,10 @@ async function handleTelegram(request, env) {
 // Messages one reminder run sends at most (each is one Telegram call): the rest are sent by the next run, ten minutes
 // later in the same evening hour. Planted pairs that all fall due at once cannot take a run past its limits.
 const REMIND_BATCH = 40;
+// In a minute that has already sent a broadcast's part: together they stay under the 50 requests of a run (BROADCAST_BATCH).
+const REMIND_BATCH_SHARED = 25;
 
-async function remind(env) {
+async function remind(env, limit) {
   const t = now();
   const rows = (await env.DB.prepare(
     `SELECT p.*, o.name AS owner_name, o.tz AS tz, (SELECT lang FROM friend_lang l WHERE l.tg_id = p.friend_id) AS lang FROM pairs p
@@ -3833,22 +4003,34 @@ async function remind(env) {
     const localHour = Math.floor(((t + row.tz) % 86400) / 3600);
     const localDay = Math.floor((t + row.tz) / 86400);
     return localHour === 19 && localDay === row.day;
-  }).slice(0, REMIND_BATCH);
+  }).slice(0, limit);
   if (due.length === 0) return;
   // Marked first, in one batch: a run cut short sends nothing twice.
   await env.DB.batch(due.map((row) => env.DB.prepare('UPDATE pairs SET reminded_day = ? WHERE owner_id = ? AND friend_id = ?').bind(row.day, row.owner_id, row.friend_id)));
   const log = [];
-  for (const row of due) {
+  // Taken back at the end: the mark of those who got nothing (the next run tries again), and the reminders of those who
+  // blocked the bot.
+  const after = [];
+  const unmark = (row) => after.push(env.DB.prepare('UPDATE pairs SET reminded_day = ? WHERE owner_id = ? AND friend_id = ? AND reminded_day = ?').bind(row.reminded_day, row.owner_id, row.friend_id, row.day));
+  for (let i = 0; i < due.length; i++) {
+    const row = due[i];
     row.owner_name = cleanName(row.owner_name);
     const left = row.need - row.theirs;
     const shown = row.restorable_day !== null ? Math.max(row.count, row.lost_count) : row.count;
-    await tg(env, 'sendMessage', {
+    const res = await tg(env, 'sendMessage', {
       chat_id: row.friend_id,
       ...openSite(row.lang !== 'en', '', row.lang === 'en'
         ? `🔥 ${plural(shown, false)} with ${row.owner_name}: write ${left} more today to keep the streak alive.`
         : `🔥 ${plural(shown, true)} с ${row.owner_name}: напиши сегодня ещё ${left}, чтобы огонёк не погас.`),
-    }, log);
+    }, log).catch(() => ({ ok: false }));
+    if (res.error_code === 429) {
+      due.slice(i).forEach(unmark);
+      break;
+    }
+    if (noAnswer(res)) unmark(row);
+    if (res.error_code === 403) after.push(env.DB.prepare('UPDATE friends SET stopped = 1 WHERE tg_id = ?').bind(row.friend_id));
   }
+  if (after.length) await env.DB.batch(after);
   await logSent(env, log);
 }
 
@@ -3876,7 +4058,7 @@ async function cleanup(env) {
     env.DB.prepare("DELETE FROM kv WHERE key LIKE 'bannote:%' AND updated_at < ? AND CAST(SUBSTR(key, 9) AS INTEGER) NOT IN (SELECT tg_id FROM bot_bans)").bind(stale),
     env.DB.prepare('DELETE FROM badges WHERE updated_at < ?').bind(t - BADGE_DAYS * 86400),
     env.DB.prepare('DELETE FROM visual_gifts WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
-    // The app sends the rating with every refresh, so one this old belongs to an account that left.
+    // Every answer to the account's own app renews these (handleGifts), so one this old belongs to an account that left.
     env.DB.prepare('DELETE FROM custom_rating WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare('DELETE FROM custom_profile WHERE updated_at < ?').bind(t - VISUAL_GIFT_DAYS * 86400),
     env.DB.prepare(`UPDATE plus SET number = NULL, look = '' WHERE forever = 0 AND until < ? AND (number IS NOT NULL OR look != '')`).bind(t - PLUS_KEEP),
@@ -3901,6 +4083,8 @@ async function cleanup(env) {
     // The daily gift limit looks back one day; the hourly check budget one hour.
     env.DB.prepare('DELETE FROM visual_gift_sends WHERE created_at < ?').bind(t - 86400),
     env.DB.prepare('DELETE FROM gram_transfers WHERE created_at < ?').bind(t - GRAM_KEEP_DAYS * 86400),
+    env.DB.prepare('DELETE FROM gram_seen WHERE NOT EXISTS (SELECT 1 FROM gram_transfers g WHERE g.to_id = gram_seen.tg_id)'),
+    env.DB.prepare('DELETE FROM visual_gift_taken WHERE created_at < ?').bind(t - TAKEN_BACK_DAYS * 86400),
     env.DB.prepare('DELETE FROM check_budget WHERE period < ?').bind(Math.floor(t / 3600) - 1),
     // Restored days are needed only while the app's count can reach them (it looks back a year).
     env.DB.prepare('DELETE FROM streak_restores WHERE day < ?').bind(Math.floor(t / 86400) - 400),
@@ -3912,10 +4096,14 @@ async function cleanup(env) {
   ]);
 }
 
-// Points the bot's webhook at this worker, takes the command menus away and puts the site's button in their place. Safe to call by anyone: it can only point the bot at
-// this same worker. Returns the bot's username (public) so the app can be told where the bot is.
-async function handleSetup(url, env) {
+// Points the bot's webhook at this worker, takes the command menus away and puts the site's button in their place. It can only point the bot at
+// this same worker, but each call is some ten requests to Telegram: after the first one only whoever holds the bot token may
+// call it (the webhook's secret in the header, as the deploy does). Returns the bot's username (public) so the app can be
+// told where the bot is.
+async function handleSetup(request, url, env) {
   if (!env.BOT_TOKEN) return json({ ok: false, error: 'BOT_TOKEN is not set' }, 500);
+  const proven = timingSafeEqual(request.headers.get('x-telegram-bot-api-secret-token') || '', await webhookSecret(env));
+  if (!proven && (await kvGet(env, 'origin'))) return json({ ok: false, error: 'already set up' }, 403);
   const me = await tg(env, 'getMe', {});
   if (!me.ok) return json({ ok: false, error: 'the bot token is not valid' }, 500);
   const hook = await tg(env, 'setWebhook', {
@@ -3965,7 +4153,7 @@ export default {
     // The page the signed web-app data is requested for: the app reads the data from the address and never opens it.
     if (url.pathname === '/webapp') return new Response('<!doctype html><title>AstraGram</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
     if (request.method === 'POST' && url.pathname === '/api/ai-check') return handleAiCheck(request, env);
-    if (url.pathname === '/setup') return handleSetup(url, env);
+    if (url.pathname === '/setup') return handleSetup(request, url, env);
     return new Response('not found', { status: 404 });
   },
   async scheduled(event, env, ctx) {
@@ -3975,8 +4163,9 @@ export default {
       // minute 5 (each run sends at most REMIND_BATCH, the evening hour's later runs send the rest).
       const minute = new Date(event.scheduledTime).getUTCMinutes();
       if (!workerOrigin) workerOrigin = await kvGet(env, 'origin').catch(() => '');
+      let hasSent = true;
       try {
-        if (!(await drainUndo(env))) await drainBroadcast(env);
+        hasSent = (await drainUndo(env)) || (await drainBroadcast(env)) > 0;
       } catch (error) {
         console.error('undo or broadcast failed', error && error.message);
       }
@@ -3995,6 +4184,7 @@ export default {
       if (minute === 9) {
         try {
           await plusReconcile(env);
+          await plusStopMarked(env);
           await stopRenewalsWhenClosed(env);
         } catch (error) {
           console.error('Plus payments check failed', error && error.message);
@@ -4002,7 +4192,7 @@ export default {
       }
       if (minute % 10 === 5) {
         try {
-          if (!(await appClosed(env))) await remind(env);
+          if (!(await appClosed(env))) await remind(env, hasSent ? REMIND_BATCH_SHARED : REMIND_BATCH);
         } catch (error) {
           console.error('reminders failed', error && error.message);
         }
@@ -4440,8 +4630,7 @@ async function siteUserAction(env, ctx, who, action, body, t) {
       await askHuman(env, await knownUser(env, id));
       return { ok: true, ...(await siteDialog(env, id, false)) };
     case 'delete':
-      await deleteEverything(env, id);
-      return { ok: true };
+      return { ok: true, renewalPending: !(await deleteEverything(env, id)) };
     default:
       return { ok: false, text: 'unknown action' };
   }
@@ -4457,7 +4646,7 @@ function supportFloodText(ru) {
 
 // A message to support: the AI answers it, and the admin's inbox gets it either way. `file`: {label, forwarded} of a
 // photo or a video that is already in the inbox, whose caption `text` is (the AI does not see the file). Returns
-// {answered, topics}: the playbook's closest entries when nobody could answer at once.
+// {answered, topics, reached}: the playbook's closest entries when nobody could answer at once, and whether the inbox got it.
 async function siteSupport(env, from, text, ru, file = null) {
   const live = await isLive(env, from.id);
   const shown = [file && file.label, text].filter(Boolean).join('\n');
@@ -4473,13 +4662,13 @@ async function siteSupport(env, from, text, ru, file = null) {
   }
   if (live) await kvSet(env, `live:${from.id}`, String(now() + LIVE_WINDOW));
   await aiLog(env, from, shown, '', live ? 4 : 1);
-  if (file && file.forwarded) return { answered: false, topics };
+  if (file && file.forwarded) return { answered: false, topics, reached: true };
   const { key } = await sendInbox(env, 'support', {
     text: `💬 ${cleanName(from.first_name)}${from.username ? ` @${from.username}` : ''} (id ${from.id}):\n\n${shown}`,
     reply_markup: takeoverKeyboard(from.id, live),
   });
   if (key) await env.DB.prepare('INSERT OR REPLACE INTO support (admin_msg_id, user_id, created_at) VALUES (?, ?, ?)').bind(key, from.id, now()).run();
-  return { answered: false, topics };
+  return { answered: false, topics, reached: Boolean(key) };
 }
 
 async function sitePlus(env, id, ru, t) {

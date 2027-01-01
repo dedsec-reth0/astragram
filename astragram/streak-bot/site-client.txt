@@ -138,7 +138,7 @@ VIEWS.more = function (put) {
         var r = await act(null, 'delete');
         if (!r.ok) return;
         try { sessionStorage.removeItem(KEEP); } catch (e) {}
-        nav.hidden = true; app.replaceChildren(empty(T('Данные удалены', 'Your data is deleted'), T('AstraGram на ваших устройствах сам больше не подключится. Если снова открыть бота или подключить AstraGram, сервер начнёт с чистого листа.', 'AstraGram on your devices will not connect again by itself. If you open the bot or connect AstraGram again, the server starts from scratch.')));
+        nav.hidden = true; app.replaceChildren(empty(T('Данные удалены', 'Your data is deleted'), T('AstraGram на ваших устройствах сам больше не подключится. Если снова открыть бота или подключить AstraGram, сервер начнёт с чистого листа.', 'AstraGram on your devices will not connect again by itself. If you open the bot or connect AstraGram again, the server starts from scratch.') + (r.renewalPending ? T(' Продление Plus пока не отключилось: сервер будет пробовать каждый час. Проверьте в Telegram: Настройки → «Мои звёзды».', ' The renewal of Plus is not off yet: the server will try every hour. Check in Telegram: Settings → My Stars.') : '')));
       })));
 };
 function rules(put) {
