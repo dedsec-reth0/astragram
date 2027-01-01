@@ -249,7 +249,6 @@ public final class RoundVideoFaceMask {
     private boolean released;            // lock
 
     private final ArrayList<Spot> spots = new ArrayList<>();
-    private boolean searchedOnce;
     private long lastDrawMs;
     private int lastMode;
 
@@ -311,7 +310,6 @@ public final class RoundVideoFaceMask {
             found = null;
         }
         spots.clear();
-        searchedOnce = false;
     }
 
     int textureId() {
@@ -360,8 +358,9 @@ public final class RoundVideoFaceMask {
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uInverse"), 1, false, inverse, 0);
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uAspect"), aspect);
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uMode"), mode);
-        // a face to hide is never shown, not even while it is looked for the first time
-        final boolean whole = (mode == HIDE || mode == BLUR) && !searchedOnce;
+        // a face to hide is never shown: with none found, or one lost for long, all of the picture is hidden
+        boolean whole = mode == HIDE || mode == BLUR;
+        for (Spot spot : spots) whole &= spot.k < 1f;
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uWhole"), whole ? 1f : 0f);
         final float[] eyes = new float[MAX_FACES * 4], mouth = new float[MAX_FACES * 4];
         final int count = Math.min(MAX_FACES, spots.size());
@@ -413,7 +412,6 @@ public final class RoundVideoFaceMask {
             found = null;
         }
         if (faces == null) return;
-        searchedOnce = true;
         final ArrayList<Spot> left = new ArrayList<>(spots);
         for (float[] face : faces) {
             Spot nearest = null;
@@ -559,7 +557,7 @@ public final class RoundVideoFaceMask {
 
     private ArrayList<float[]> find(Bitmap bitmap) {
         final ArrayList<float[]> faces = search.detect(bitmap);
-        if (faces.isEmpty() && AstraStudio.isStudio(UserConfig.selectedAccount)) {
+        if (faces.isEmpty() && !AstraStudio.noFace && AstraStudio.isStudio(UserConfig.selectedAccount)) {
             // the emulator's camera has no faces: the invented account shows the masks on a made-up place
             final float d = bitmap.getWidth() * 0.17f, x = bitmap.getWidth() / 2f, y = bitmap.getHeight() * 0.45f;
             faces.add(new float[]{x, y, 1f, 0f, d, x, y + d * 1.1f});

@@ -92,6 +92,19 @@ def choose():
     cancel()
 
 
+def nobody():
+    """With no face found, hiding and blurring take all of the picture."""
+    d.opened('mask:2:noface', 2)
+    record()
+    time.sleep(8)
+    d.shot('round_nobody_hidden')
+    press('Маска на лицо')
+    press('Размыть')
+    time.sleep(2)
+    d.shot('round_nobody_blurred')
+    cancel()
+
+
 def sent():
     """The chosen mask is remembered and is in the recorded file too."""
     d.opened('mask:3', 2)
@@ -105,7 +118,9 @@ def sent():
     new = [f for f in files() if f not in before] or files()
     print('files', before, new)
     assert new, 'no file'
-    assert any('Document' in r['view'] for r in s.rows()[-2:]), 'no round video in the chat'
+    lowest = max(s.rows(), key=lambda r: r['y'])
+    d.results.append((True, 'the last message', str(lowest)))
+    assert 'Document' in lowest['view'], 'no round video in the chat: %s' % lowest
     data = d.adb('exec-out', 'run-as', d.APP, 'cat', new[-1]) if new[-1].startswith('/data') else d.adb('exec-out', 'cat', new[-1])
     with open(d.OUT + '/round.mp4', 'wb') as f:
         f.write(data)
@@ -128,5 +143,5 @@ def run(drive):
     time.sleep(3)
     for name in ('CAMERA', 'RECORD_AUDIO'):
         d.shell('pm grant %s android.permission.%s' % (d.APP, name))
-    for each in (scene(search), scene(choose), scene(sent)):
+    for each in (scene(search), scene(choose), scene(nobody), scene(sent)):
         d.step(each)

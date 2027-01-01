@@ -40,6 +40,8 @@ public class AstraStudio {
 
     /** The emulator always reports a real keyboard, a phone does not: a walk that needs the keyboards on the screen sets this. */
     public static boolean touch;
+    /** No made-up face for the round video's masks. */
+    public static volatile boolean noFace;
 
     private static boolean isDebug(Activity activity) {
         // Android Studio's emulator too, so that the release build can be looked at the same way.
@@ -894,7 +896,8 @@ public class AstraStudio {
                 update.message.flags |= TLRPC.MESSAGE_FLAG_EDITED;
                 update(account, update);
             } else if (what.startsWith("mask:")) {
-                org.telegram.messenger.MessagesController.getGlobalMainSettings().edit().putInt("vm_last_mask", Integer.parseInt(what.substring(5))).apply();
+                org.telegram.messenger.MessagesController.getGlobalMainSettings().edit().putInt("vm_last_mask", Integer.parseInt(what.substring(5, 6))).apply();
+                noFace = what.endsWith(":noface");
             } else if (what.startsWith("faces:")) {
                 org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> android.util.Log.i("AstraGram", "faces " + org.telegram.utils.recorder.round.RoundVideoFaceMask.searchFile(what.substring(6))));
             } else if (what.startsWith("press:")) {
