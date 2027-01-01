@@ -26,6 +26,9 @@ jobs:
           q "SELECT strftime('%s','now') AS now"
           q "SELECT handed_off, COUNT(*) AS n, MAX(created_at) AS last FROM ai_log GROUP BY handed_off"
           q "SELECT key, value, updated_at FROM kv WHERE key IN ('ai_off', 'ai_last_error', 'inbox_set')"
+          # The one-time look through the old posts about Plus backgrounds: counts only.
+          q "SELECT value, updated_at FROM kv WHERE key = 'plus_posts'"
+          q "SELECT COUNT(*) AS backgrounds, SUM(message_id != 0) AS with_post FROM plus_media WHERE id IS NOT NULL"
           q "SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM kv WHERE key LIKE 'aih:%'"
           q "SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM kv WHERE key LIKE 'sup:%'"
           q "SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM kv WHERE key LIKE 'live:%'"

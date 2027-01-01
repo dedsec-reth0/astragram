@@ -9,7 +9,7 @@ const here = new URL('./', import.meta.url);
 const source = (await readFile(new URL('../worker.js', here), 'utf8'))
   .replace("import KNOWLEDGE from './knowledge.txt';", "const KNOWLEDGE = '';")
   .replace(/^import (SITE_\w+) from .*;$/gm, "const $1 = '';")
-  + '\nexport { handlePlusMediaCallback, plusRecord, deleteEverything, ADMIN_ID };\n';
+  + '\nexport { handlePlusMediaCallback, plusRecord, deleteEverything, plusSweepPosts, ADMIN_ID };\n';
 const copy = new URL('./worker.plusmedia.mjs', here);
 await writeFile(copy, source);
 const bot = await import(copy.href);
@@ -93,6 +93,49 @@ editFails = false;
 check('the owner takes it off', [await call('/api/plus', 1, {}, JSON.stringify({ look: {}, media: false })), look(), lit(103), last(103)], [200, null, false, '✖️ Убран владельцем']);
 await upload(2);
 check('deleting the data closes the post too', [lit(104), await bot.deleteEverything(env, 2), lit(104), last(104)], [true, undefined, false, '✖️ Убран владельцем']);
+
+// The posts from before the fix: a group where the bot wrote several, seen only by forwarding them.
+const BOT = { id: 42 }, GROUP = -1001, feed = new Map(), copies = new Set();
+env.BOT_TOKEN = '42:x';
+db.prepare("INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('inbox', ?, ?)").run(JSON.stringify({ chat: GROUP, donate: 7, support: 8, bug: 9, idea: 10 }), t);
+db.exec("DELETE FROM plus_media");
+const put = (n, caption, unique, sender = BOT, date = t) => feed.set(n, { caption, photo: [{ file_id: `s${n}`, file_unique_id: `small${n}` }, { file_id: `f${n}`, file_unique_id: unique }], forward_origin: { type: 'user', sender_user: sender, date }, button: true });
+const cap = (id) => `🖼 Фон профиля Plus: Аня (id ${id})`;
+put(20, cap(1), 'old', BOT, 1798000000);          // older than backgrounds: the look ends with it
+put(21, cap(1), 'u21');                           // replaced
+put(22, cap(1), 'u22');                           // the one on the profile
+put(23, cap(1), 'u23', { id: 5 });                // the same words, but a person's
+put(24, `${cap(1)}\n♻️ Заменён новым`, 'u24');     // closed already
+put(25, cap(3), 'u25');                           // no background any more
+for (let n = 30; n < 50; n++) put(n, 'привет', `x${n}`);
+db.prepare("INSERT INTO plus_media (tg_id, id, file_id) VALUES (1, ?, 'cur')").run('c'.repeat(32));
+let limited = true, sent = 0;
+globalThis.fetch = async (url, init) => {
+  const method = String(url).split('/').pop(), b = JSON.parse(init.body);
+  const reply = (result, code = 400) => new Response(JSON.stringify(result ? { ok: true, result } : { ok: false, error_code: code }));
+  if (method === 'sendMessage') { sent++; return reply({ message_id: 52 }); }
+  if (method === 'forwardMessage') {
+    if (limited && b.message_id === 22) { limited = false; return reply(null, 429); }
+    const m = feed.get(b.message_id);
+    if (!m) return reply(null);
+    copies.add(1000 + b.message_id);
+    return reply({ ...m, message_id: 1000 + b.message_id });
+  }
+  if (method === 'deleteMessages') { b.message_ids.forEach((n) => copies.delete(n)); return reply(true); }
+  if (method === 'getFile') return reply({ file_unique_id: b.file_id === 'cur' ? 'u22' : '?' });
+  if (method === 'editMessageCaption') { const m = feed.get(b.message_id); m.caption = b.caption; m.button = false; }
+  return reply(true);
+};
+const sweep = () => JSON.parse(db.prepare("SELECT value FROM kv WHERE key = 'plus_posts'").get().value);
+let runs = 0;
+do { await bot.plusSweepPosts(env); runs++; } while (!sweep().done && runs < 20);
+check('old posts: the look ends, in steps', [sweep().done, runs, sweep().closed, sweep().kept, sent], [true, 4, 3, 1, 1]);
+check('the replaced and the gone ones are closed', [feed.get(21).button, feed.get(21).caption.endsWith('♻️ Заменён новым'), feed.get(25).button, feed.get(25).caption.endsWith('нет в профиле')], [false, true, false, true]);
+check('the live one, a person\'s message and everything else stay', [22, 23, 24, 35].map((n) => feed.get(n).button), [true, true, true, true]);
+check('the live one is noted for later', { ...db.prepare('SELECT chat_id, message_id FROM plus_media WHERE tg_id = 1').get() }, { chat_id: GROUP, message_id: 22 });
+check('no copy is left with the admin', copies.size, 0);
+await bot.plusSweepPosts(env);
+check('only once', sent, 1);
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);
