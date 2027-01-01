@@ -65,6 +65,9 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
         self.includeLabel.textColor = theme.list.itemPrimaryTextColor
         self.includeLabel.numberOfLines = 0
         self.includeAccount.isOn = false
+        // The switch of iOS 26 is wider: squeezed by a long label it stuck out of the margin.
+        self.includeAccount.setContentCompressionResistancePriority(.required, for: .horizontal)
+        self.includeAccount.setContentHuggingPriority(.required, for: .horizontal)
 
         self.noteLabel.font = UIFont.systemFont(ofSize: 13.0)
         self.noteLabel.textColor = theme.list.freeTextColor
@@ -98,6 +101,8 @@ final class AstraFeedbackController: UIViewController, UITextViewDelegate {
             scrollView.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor),
             stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 16.0),
             stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -16.0),
+            // Without a content width nothing scrolls to a field or to what VoiceOver reads.
+            scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
             stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16.0),
             stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16.0),
             self.textView.heightAnchor.constraint(equalToConstant: 200.0),

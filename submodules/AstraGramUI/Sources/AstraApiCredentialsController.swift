@@ -17,6 +17,7 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
     private let apiHashField = UITextField()
     private let errorLabel = UILabel()
     private let saveButton = UIButton(type: .system)
+    private var visibleHeight: CGFloat = 0.0
 
     public init(baseAppBundleId: String, isInitialSetup: Bool, completion: @escaping () -> Void) {
         self.baseAppBundleId = baseAppBundleId
@@ -54,6 +55,8 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
             self.scrollView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
             self.scrollView.topAnchor.constraint(equalTo: self.view.topAnchor),
             self.scrollView.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor),
+            // Without a content width nothing scrolls to a field or to what VoiceOver reads.
+            self.scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.widthAnchor),
             self.stackView.leadingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.leadingAnchor, constant: 24.0),
             self.stackView.trailingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.trailingAnchor, constant: -24.0),
             self.stackView.topAnchor.constraint(equalTo: self.scrollView.contentLayoutGuide.topAnchor, constant: 64.0),
@@ -208,6 +211,28 @@ public final class AstraApiCredentialsController: UIViewController, UITextFieldD
         self.view.layoutIfNeeded()
         self.scrollView.scrollRectToVisible(self.stackView.convert(self.errorLabel.frame.union(self.saveButton.frame), to: self.scrollView), animated: true)
         UIAccessibility.post(notification: .announcement, argument: text)
+    }
+
+    override public func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // The keyboard opened, closed or changed its height.
+        if self.visibleHeight != self.scrollView.bounds.height {
+            self.visibleHeight = self.scrollView.bounds.height
+            // After the scroll view has set its own offset for the new size.
+            DispatchQueue.main.async { [weak self] in
+                self?.revealActiveField()
+            }
+        }
+    }
+
+    /// The field being filled in with the save button, above the keyboard: the keyboard used to cover half of the API Hash field.
+    private func revealActiveField() {
+        guard let field = [self.apiIdField, self.apiHashField].first(where: { $0.isFirstResponder }) else {
+            return
+        }
+        let withButton = field.frame.union(self.saveButton.frame)
+        let target = withButton.height <= self.scrollView.bounds.height ? withButton : field.frame
+        self.scrollView.scrollRectToVisible(self.stackView.convert(target, to: self.scrollView).insetBy(dx: 0.0, dy: -10.0), animated: true)
     }
 
     public func textFieldShouldReturn(_ textField: UITextField) -> Bool {
