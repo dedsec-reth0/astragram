@@ -46,6 +46,7 @@ public enum PremiumIntroSource {
     case copyProtection
     case aiTools
     case richText
+    case videoMessages
     case auth(String, Int32)
     case premiumGift(TelegramMediaFile)
 }

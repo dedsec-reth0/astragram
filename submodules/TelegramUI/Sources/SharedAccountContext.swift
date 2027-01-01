@@ -3662,6 +3662,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             mappedSource = .aiTools
         case .richText:
             mappedSource = .richText
+        case .videoMessages:
+            mappedSource = .videoMessages
         case let .auth(price, days):
             mappedSource = .auth(price, days)
         case let .premiumGift(file):
