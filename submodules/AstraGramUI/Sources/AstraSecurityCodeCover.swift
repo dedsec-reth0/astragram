@@ -14,9 +14,16 @@ public enum AstraSecurityCodeChat {
         return peerId.id._internalGetInt64Value() == 777000 || peerId.isVerificationCodes
     }
 
+    private static let hiddenNowValue = Atomic<Bool>(value: false)
+
+    /// The latest value of `isHidden`, for rows laid out on any queue.
+    public static var isHiddenNow: Bool {
+        return AstraSecurityCodeChat.hiddenNowValue.with { $0 }
+    }
+
     /// Whether the chat must be hidden now, and every change of it. An incoming call that is not answered yet does not
     /// count: the code can still be read before answering.
-    static func isHidden(context: AccountContext) -> Signal<Bool, NoError> {
+    public static func isHidden(context: AccountContext) -> Signal<Bool, NoError> {
         let hasCall: Signal<Bool, NoError>
         if let callManager = context.sharedContext.callManager {
             let hasPrivateCall = callManager.currentCallSignal
@@ -53,6 +60,9 @@ public enum AstraSecurityCodeChat {
             }
             #endif
             return call || captured
+        }
+        |> beforeNext { hidden in
+            let _ = AstraSecurityCodeChat.hiddenNowValue.swap(hidden)
         }
         |> distinctUntilChanged
     }

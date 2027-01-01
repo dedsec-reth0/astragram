@@ -63,6 +63,7 @@ swift_library(
         "//submodules/ChatListFilterSettingsHeaderItem:ChatListFilterSettingsHeaderItem",
         "//submodules/TelegramStringFormatting:TelegramStringFormatting",
         "//submodules/TelegramCallsUI:TelegramCallsUI",
+        "//submodules/AstraGramUI:AstraGramUI",
         "//submodules/StickerResources:StickerResources",
         "//submodules/TextFormat:TextFormat",
         "//submodules/FetchManagerImpl:FetchManagerImpl",
