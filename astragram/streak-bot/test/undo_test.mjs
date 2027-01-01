@@ -127,6 +127,27 @@ check('at most 20 chats a minute and 100 messages a call', [deleted().length, Ma
 await cron();
 check('all done in the next minute', [(await agent({ action: 'undo_status' })).deleted, count('doomed = 1')], [174, 0]);
 
+// A broadcast while Telegram or the network fails: nobody is lost, and a chat that always fails does not hold up the rest.
+db.prepare('DELETE FROM broadcast_queue').run();
+db.prepare('INSERT INTO broadcasts (id, total, created_at) VALUES (8, 10, ?)').run(t);
+for (let i = 0; i < 10; i++) db.prepare('INSERT INTO broadcast_queue (broadcast_id, chat_id, from_chat, msg_id, created_at) VALUES (8, ?, 1, 1, ?)').run(3000 + i, t);
+const got = () => calls.filter((c) => c.method === 'copyMessage').map((c) => c.chat_id - 3000);
+const queue = () => db.prepare('SELECT chat_id - 3000 AS c FROM broadcast_queue ORDER BY id').all().map((x) => x.c);
+const result = () => { const b = db.prepare('SELECT delivered, failed, done FROM broadcasts WHERE id = 8').get(); return [b.delivered, b.failed, b.done]; };
+answer = (method, body) => { if (body.chat_id === 3002) throw new Error('network'); return null; };
+calls = [];
+await cron();
+check('a network error: counted so far, the rest waits', [got(), queue(), result()], [[0, 1, 2], [3, 4, 5, 6, 7, 8, 9, 2], [2, 0, 0]]);
+await cron();
+check('the others get it', [queue(), result()], [[2], [9, 0, 0]]);
+answer = (method, body) => body.chat_id === 3002 ? { ok: false, error_code: 502 } : null;
+for (let i = 0; i < 2; i++) await cron();
+check('still trying', [queue(), result()], [[2], [9, 0, 0]]);
+calls = [];
+await cron();
+check('five tries, and the report', [queue(), result(), calls.filter((c) => /Рассылка завершена/.test(c.text || '')).length], [[], [9, 1, 1], 1]);
+answer = null;
+
 put(3, 900, 'ещё', 60);
 await bot.deleteEverything(env, 3);
 check('"delete my data" takes them along', count('chat_id = 3'), 0);

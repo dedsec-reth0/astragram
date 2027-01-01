@@ -23,7 +23,8 @@ UI = os.path.join(REPO, 'submodules', 'AstraGramUI', 'Sources')
 
 def read(path):
     with open(path, encoding='utf-8') as f:
-        return f.read()
+        # The iPhone app names its own lock in its rows; for the bot it is Face ID.
+        return f.read().replace('\\(AstraStrings.biometry)', 'Face ID')
 
 
 def clean_markdown(text):
