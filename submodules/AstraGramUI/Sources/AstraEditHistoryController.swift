@@ -23,7 +23,7 @@ private final class AstraEditHistoryArguments {
 private enum AstraEditHistoryEntry: ItemListNodeEntry {
     /// `text` is the shown preview (with the media kind).
     case version(index: Int, title: String, date: String, text: String, version: AstraEditedMessageVersion)
-    case current(title: String, date: String, text: String, entities: [MessageTextEntity])
+    case current(title: String, date: String, preview: String, text: String, entities: [MessageTextEntity])
     case empty(String)
 
     var section: ItemListSectionId {
@@ -55,8 +55,8 @@ private enum AstraEditHistoryEntry: ItemListNodeEntry {
                 return true
             }
             return false
-        case let .current(title, date, text, entities):
-            if case let .current(rTitle, rDate, rText, rEntities) = rhs, title == rTitle, date == rDate, text == rText, entities == rEntities {
+        case let .current(title, date, preview, text, entities):
+            if case let .current(rTitle, rDate, rPreview, rText, rEntities) = rhs, title == rTitle, date == rDate, preview == rPreview, text == rText, entities == rEntities {
                 return true
             }
             return false
@@ -80,8 +80,8 @@ private enum AstraEditHistoryEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title + " · " + date, label: text, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.select(version)
             })
-        case let .current(title, date, text, entities):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title + " · " + date, label: text, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+        case let .current(title, date, preview, text, entities):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title + " · " + date, label: preview, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.copy(text, entities)
             })
         case let .empty(text):
@@ -157,15 +157,17 @@ public func astraEditHistoryController(context: AccountContext, message: EngineM
             }
         }
         let currentText = current.text
+        let (currentKind, currentFileName) = astraMediaKind(current.media)
         let currentDate = currentEditDate ?? current.timestamp
         let strings = AstraStrings(presentationData.strings)
+        let currentPreview = astraPreviewText(text: currentText, mediaKind: currentKind, fileName: currentFileName, strings: strings)
         var entries: [AstraEditHistoryEntry] = []
         for (index, version) in versions.enumerated() {
             let title = index == 0 ? strings.originalVersion : strings.versionN(index + 1)
             let text = astraPreviewText(text: version.text, mediaKind: version.mediaKind, fileName: nil, strings: strings)
             entries.append(.version(index: index, title: title, date: astraFormatDate(version.versionDate, withSeconds: true), text: text, version: version))
         }
-        entries.append(.current(title: strings.currentVersion, date: astraFormatDate(currentDate, withSeconds: true), text: currentText, entities: currentEntities))
+        entries.append(.current(title: strings.currentVersion, date: astraFormatDate(currentDate, withSeconds: true), preview: currentPreview, text: currentText, entities: currentEntities))
         // After the current row: the list expects its entries in order (section and stable id), and the note sorts last.
         if versions.isEmpty {
             entries.append(.empty(strings.noEditHistory))

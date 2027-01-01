@@ -132,7 +132,7 @@ struct AstraMessageSnapshot {
     }
 }
 
-func astraMediaKind(_ media: [Media]) -> (AstraSavedMediaKind, String?) {
+public func astraMediaKind(_ media: [Media]) -> (AstraSavedMediaKind, String?) {
     for item in media {
         if item is TelegramMediaImage {
             return (.photo, nil)
