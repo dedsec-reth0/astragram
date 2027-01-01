@@ -596,19 +596,19 @@ extension ReplayContext {
         }
     }
     
-    func applyUpdateAudioTranscription(_ messageId: MessageId, _ id: Int64, _ isPending: Bool, _ text: String) {
+    func applyUpdateAudioTranscription(_ messageId: MessageId, _ id: Int64, _ isPending: Bool, _ text: String, _ timestamps: [AudioTranscriptionMessageAttribute.Timestamp]) {
         transaction.updateMessage(messageId, update: { currentMessage in
             var attributes = currentMessage.attributes
             var found = false
             loop: for j in 0 ..< attributes.count {
                 if let attribute = attributes[j] as? AudioTranscriptionMessageAttribute {
-                    attributes[j] = AudioTranscriptionMessageAttribute(id: id, text: text, isPending: isPending, didRate: attribute.didRate, error: nil)
+                    attributes[j] = AudioTranscriptionMessageAttribute(id: id, text: text, isPending: isPending, didRate: attribute.didRate, error: nil, timestamps: timestamps)
                     found = true
                     break loop
                 }
             }
             if !found {
-                attributes.append(AudioTranscriptionMessageAttribute(id: id, text: text, isPending: isPending, didRate: false, error: nil))
+                attributes.append(AudioTranscriptionMessageAttribute(id: id, text: text, isPending: isPending, didRate: false, error: nil, timestamps: timestamps))
             }
 
             return .update(StoreMessage(updating: currentMessage, attributes: attributes, tags: currentMessage.tags))

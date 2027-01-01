@@ -43,9 +43,27 @@ public final class TelegramCollectibleItemInfo: Equatable {
     public let cryptoCurrency: String
     public let cryptoCurrencyAmount: Int64
     public let url: String
+    /// Whether the username may be assigned to the user's own bots (`bot_allowed`).
+    public let isBotAllowed: Bool
+    /// The colours of the username's card, compatible with gift backdrops.
+    public let backdrop: TelegramShareThemeBackdrop?
+    /// The peer the username is active on (`assigned_to`): only while it is publicly active there. An inactive
+    /// binding, and a username assigned to the wallet, have none.
+    public let assignedToPeerId: EnginePeer.Id?
+    /// The NFT's current owner, for display only (`owner_address`): an address, or a domain of the owner's (`.ton`, or
+    /// another `.t.me` than this one). Never compare it with a wallet address.
+    public let ownerAddress: String?
+    /// The NFT is on the user's wallet and the username is bound to it through TON DNS (`is_assigned_to_my_wallet`);
+    /// absent until a binding transaction is confirmed and indexed.
+    public let isAssignedToMyWallet: Bool
     
-    public init(subject: Subject, purchaseDate: Int32, currency: String, currencyAmount: Int64, cryptoCurrency: String, cryptoCurrencyAmount: Int64, url: String) {
+    public init(subject: Subject, purchaseDate: Int32, currency: String, currencyAmount: Int64, cryptoCurrency: String, cryptoCurrencyAmount: Int64, url: String, isBotAllowed: Bool, backdrop: TelegramShareThemeBackdrop?, assignedToPeerId: EnginePeer.Id?, ownerAddress: String?, isAssignedToMyWallet: Bool) {
         self.subject = subject
+        self.isBotAllowed = isBotAllowed
+        self.isAssignedToMyWallet = isAssignedToMyWallet
+        self.backdrop = backdrop
+        self.assignedToPeerId = assignedToPeerId
+        self.ownerAddress = ownerAddress
         self.purchaseDate = purchaseDate
         self.currency = currency
         self.currencyAmount = currencyAmount
@@ -77,6 +95,21 @@ public final class TelegramCollectibleItemInfo: Equatable {
             return false
         }
         if lhs.url != rhs.url {
+            return false
+        }
+        if lhs.isBotAllowed != rhs.isBotAllowed {
+            return false
+        }
+        if lhs.backdrop != rhs.backdrop {
+            return false
+        }
+        if lhs.assignedToPeerId != rhs.assignedToPeerId {
+            return false
+        }
+        if lhs.ownerAddress != rhs.ownerAddress {
+            return false
+        }
+        if lhs.isAssignedToMyWallet != rhs.isAssignedToMyWallet {
             return false
         }
         return true

@@ -4375,7 +4375,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return controller
     }
     
-    public func makeGiftStoreController(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift?) -> ViewController {
+    public func makeGiftStoreController(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift) -> ViewController {
         let controller = GiftStoreScreen(context: context, peerId: peerId, gift: gift)
         return controller
     }
@@ -4983,7 +4983,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return WalletScreen(
             context: context,
             walletContext: walletContext,
-            opensCollectibles: opensCollectibles
+            subject: subject
         )
     }
 

@@ -754,7 +754,7 @@ public class CollectibleItemInfoScreen: ViewControllerComponentContainer {
             case let .phoneNumber(phoneNumber):
                 return phoneNumber.info
             case let .astraNumber(number):
-                return TelegramCollectibleItemInfo(subject: .phoneNumber(number.phoneNumber), purchaseDate: 0, currency: "", currencyAmount: 0, cryptoCurrency: "", cryptoCurrencyAmount: 0, url: "")
+                return TelegramCollectibleItemInfo(subject: .phoneNumber(number.phoneNumber), purchaseDate: 0, currency: "", currencyAmount: 0, cryptoCurrency: "", cryptoCurrencyAmount: 0, url: "", isBotAllowed: false, backdrop: nil, assignedToPeerId: nil, ownerAddress: nil, isAssignedToMyWallet: false)
             }
         }
     }

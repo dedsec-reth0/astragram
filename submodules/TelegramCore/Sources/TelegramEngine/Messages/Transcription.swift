@@ -15,6 +15,17 @@ private enum InternalAudioTranscriptionResult {
     case limitExceeded(Int32)
 }
 
+extension AudioTranscriptionMessageAttribute {
+    static func timestamps(apiTimestamps: [Api.TranscriptionTimestamp]?) -> [Timestamp] {
+        return (apiTimestamps ?? []).map { apiTimestamp in
+            switch apiTimestamp {
+            case let .transcriptionTimestamp(data):
+                return Timestamp(offset: data.offset, milliseconds: data.timeMs)
+            }
+        }
+    }
+}
+
 func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: MessageId, storesError: Bool = true) -> Signal<EngineAudioTranscriptionResult, NoError> {
     return postbox.transaction { transaction -> Api.InputPeer? in
         return transaction.getPeer(messageId.peerId).flatMap(apiInputPeer)
@@ -52,7 +63,7 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
                     case let .transcribedAudio(transcribedAudioData):
                         let (flags, transcriptionId, text, trialRemainingCount, trialUntilDate) = (transcribedAudioData.flags, transcribedAudioData.transcriptionId, transcribedAudioData.text, transcribedAudioData.trialRemainsNum, transcribedAudioData.trialRemainsUntilDate)
                         let isPending = (flags & (1 << 0)) != 0
-                        updatedAttribute = AudioTranscriptionMessageAttribute(id: transcriptionId, text: text, isPending: isPending, didRate: false, error: nil)
+                        updatedAttribute = AudioTranscriptionMessageAttribute(id: transcriptionId, text: text, isPending: isPending, didRate: false, error: nil, timestamps: AudioTranscriptionMessageAttribute.timestamps(apiTimestamps: transcribedAudioData.timestamps))
                         
                         _internal_updateAudioTranscriptionTrialState(transaction: transaction) { current in
                             var updated = current

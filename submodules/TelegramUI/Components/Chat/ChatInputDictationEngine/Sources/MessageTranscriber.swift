@@ -444,7 +444,7 @@ public final class MessageTranscriber {
         }
 
         // Which language: tinylid on the speech of the first 90 s, waited for at most `identifierWait` the first time.
-        let (scores, speech, _) = self.scores(samples, callbackQueue: callbackQueue, downloadProgress: downloadProgress)
+        var (scores, speech, _) = self.scores(samples, callbackQueue: callbackQueue, downloadProgress: downloadProgress)
         if self.isCancelled {
             return .cancelled
         }
@@ -466,12 +466,13 @@ public final class MessageTranscriber {
         guard let route = decision.route else {
             return .server(decision.server ?? .noModel)
         }
-        return self.recognize(samples, route: route, start: start, speechAhead: speechAhead, callbackQueue: callbackQueue, downloadProgress: downloadProgress, update: update)
+        return self.recognize(samples, route: route, isSpeechSure: MessageTranscriber.isSpeechSure(scores, sureBar: self.configuration.sureBar), start: start, speechAhead: speechAhead, callbackQueue: callbackQueue, downloadProgress: downloadProgress, update: update)
     }
 
     /// tinyasr's whole-file mode in the route's languages. `start`: what the first text's and the real-time factor's
     /// times count from (a message's: before tinylid); `speechAhead`: the VAD's flags made beside tinylid, if any.
-    private func recognize(_ samples: [Float], route: SpeechRoute, start: CFAbsoluteTime = CFAbsoluteTimeGetCurrent(), speechAhead: SpeechAhead? = nil, callbackQueue: DispatchQueue, downloadProgress: @escaping (Double?) -> Void, update: @escaping (String) -> Void) -> Outcome {
+    /// `isSpeechSure` (AstraGram): tinylid is sure of the language, so a text that came out empty is heard again.
+    private func recognize(_ samples: [Float], route: SpeechRoute, isSpeechSure: Bool = false, start: CFAbsoluteTime = CFAbsoluteTimeGetCurrent(), speechAhead: SpeechAhead? = nil, callbackQueue: DispatchQueue, downloadProgress: @escaping (Double?) -> Void, update: @escaping (String) -> Void) -> Outcome {
         let rate = Double(DictationAudioStore.sampleRate)
         guard case let .pack(pack, languages) = route else {
             return .server(.noModel)
@@ -546,7 +547,7 @@ public final class MessageTranscriber {
         // AstraGram: the speech the pass wrote nothing for, heard again. A message it wrote nothing at all for, only in a
         // language surely heard: from murmur and noise the pieces make words up.
         let passWords = timedWords
-        let hearsAgain = !passWords.isEmpty || MessageTranscriber.isSpeechSure(scores, sureBar: self.configuration.sureBar)
+        let hearsAgain = !passWords.isEmpty || isSpeechSure
         if hearsAgain {
             timedWords = MessageGapFiller.fill(words: passWords, samples: samples, sampleRate: DictationAudioStore.sampleRate, decode: { piece, beam in
                 guard !self.isCancelled else {

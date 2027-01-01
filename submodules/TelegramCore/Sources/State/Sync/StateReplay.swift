@@ -555,8 +555,8 @@ final class ReplayContext {
                     // batchContentAndDeferStateOperations). The core path's refresh machine takes the update where the
                     // host receives it (`syncCoreRefreshTriggers`).
                     break
-                case let .UpdateAudioTranscription(messageId, id, isPending, text):
-                    self.applyUpdateAudioTranscription(messageId, id, isPending, text)
+                case let .UpdateAudioTranscription(messageId, id, isPending, text, timestamps):
+                    self.applyUpdateAudioTranscription(messageId, id, isPending, text, timestamps)
                 case .UpdateConfig:
                     self.applyUpdateConfig()
                 case let .UpdateExtendedMedia(messageId, apiExtendedMedia):

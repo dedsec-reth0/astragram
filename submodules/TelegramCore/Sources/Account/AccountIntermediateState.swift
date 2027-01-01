@@ -169,7 +169,7 @@ enum AccountStateMutationOperation {
     case UpdateGroupCallOpaqueMessage(id: Int64, authorId: PeerId, data: Data)
     case UpdateAutoremoveTimeout(peer: Api.Peer, value: CachedPeerAutoremoveTimeout.Value?)
     case UpdateAttachMenuBots
-    case UpdateAudioTranscription(messageId: MessageId, id: Int64, isPending: Bool, text: String)
+    case UpdateAudioTranscription(messageId: MessageId, id: Int64, isPending: Bool, text: String, timestamps: [AudioTranscriptionMessageAttribute.Timestamp])
     case UpdateConfig
     case UpdateExtendedMedia(MessageId, [Api.MessageExtendedMedia])
     case UpdateMessageWidgetData(MessageId, chatData: MessageWidgetDataChange, publicData: MessageWidgetDataChange, publicDataHash: Int64?)
@@ -765,8 +765,8 @@ struct AccountMutableState {
         self.addOperation(.UpdateAttachMenuBots)
     }
     
-    mutating func updateAudioTranscription(messageId: MessageId, id: Int64, isPending: Bool, text: String) {
-        self.addOperation(.UpdateAudioTranscription(messageId: messageId, id: id, isPending: isPending, text: text))
+    mutating func updateAudioTranscription(messageId: MessageId, id: Int64, isPending: Bool, text: String, timestamps: [AudioTranscriptionMessageAttribute.Timestamp]) {
+        self.addOperation(.UpdateAudioTranscription(messageId: messageId, id: id, isPending: isPending, text: text, timestamps: timestamps))
     }
     
     mutating func reloadConfig() {
