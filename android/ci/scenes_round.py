@@ -94,7 +94,7 @@ def choose():
 
 def sent():
     """The chosen mask is remembered and is in the recorded file too."""
-    d.opened('mask:2', 2)
+    d.opened('mask:3', 2)
     record()
     d.shot('round_remembered')
     time.sleep(12)  # the emulator takes seconds to begin, and a short recording is not sent
@@ -122,6 +122,8 @@ def run(drive):
     d = drive
     s.d = drive
     d.shell('svc power stayon true; settings put system screen_off_timeout 1800000')
+    # a pull from the bottom of the screen is the system's own gesture otherwise
+    d.shell('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton')
     d.shell('wm size 540x1200; wm density 210')  # a quarter of the pixels to draw
     time.sleep(3)
     for name in ('CAMERA', 'RECORD_AUDIO'):
