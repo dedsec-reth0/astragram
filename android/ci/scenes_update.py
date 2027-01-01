@@ -66,15 +66,16 @@ def codes_list():
     do('new:%d:%d:Код для входа: 48213. Никому его не говорите.' % (CODES, new_id()))
     d.fresh()
     d.shot('codes_list')
-    do('call:true', seconds=6)
+    def preview():
+        return [r['text'] for r in s.rows('preview') if r['id'] == CODES]
+    do('call:true')
     d.shot('codes_list_call')
-    during = d.texts()
-    do('call:false', seconds=6)
+    during = preview()
+    do('call:false')
     d.shot('codes_list_after')
-    after = d.texts()
-    print('\n'.join(each for each in s.log() if 'call' in each), flush=True)
-    assert any('Скрыто во время звонка' in each for each in during), 'the code is in the list during a call: %s' % during[:15]
-    assert not any('Скрыто во время звонка' in each for each in after), 'the code stays hidden after the call'
+    after = preview()
+    assert during == ['Скрыто во время звонка'], 'the code is in the list during a call: %s' % during
+    assert after and after[0].startswith('Код для входа'), 'the code stays hidden after the call: %s' % after
 
 
 def codes_hidden():

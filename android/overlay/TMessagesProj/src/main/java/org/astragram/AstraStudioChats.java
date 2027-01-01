@@ -58,7 +58,6 @@ class AstraStudioChats {
                     return true;
                 case "call": // call:true, as if a call were going on
                     AstraStudio.call = parts[1].equals("true");
-                    Log.i("AstraGram", "call\t" + AstraStudio.call + "\tanimation " + org.telegram.messenger.NotificationCenter.getGlobalInstance().isAnimationInProgress()); // TMPLOG
                     org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(AstraStudio.call ? org.telegram.messenger.NotificationCenter.didStartedCall : org.telegram.messenger.NotificationCenter.didEndCall);
                     return true;
                 case "style": // style:1, messages without bubbles
@@ -202,10 +201,24 @@ class AstraStudioChats {
         }
         if (dialog != 0) {
             found.append("chat\t").append(dialog).append('\t').append(visible.centerX()).append('\t').append(visible.centerY()).append('\t').append(view instanceof DialogCell ? unread((DialogCell) view) : 0).append('\t').append(view.getClass().getSimpleName()).append('\t').append(DialogObject.getName(account, dialog)).append('\n');
+            if (view instanceof DialogCell) { // what is drawn under the chat's name
+                found.append("preview\t").append(dialog).append('\t').append(visible.centerX()).append('\t').append(visible.centerY()).append("\t-\tDialogCell\t").append(preview((DialogCell) view)).append('\n');
+            }
         } else if (view instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
                 collect(account, ((ViewGroup) view).getChildAt(i), found);
             }
+        }
+    }
+
+    private static String preview(DialogCell cell) {
+        try {
+            java.lang.reflect.Field field = DialogCell.class.getDeclaredField("messageLayout");
+            field.setAccessible(true);
+            android.text.Layout layout = (android.text.Layout) field.get(cell);
+            return layout == null ? "" : layout.getText().toString().replace('\n', ' ');
+        } catch (Exception e) {
+            return String.valueOf(e);
         }
     }
 
