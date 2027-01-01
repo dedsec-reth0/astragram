@@ -3,6 +3,7 @@ package org.astragram;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessageObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -10,7 +11,7 @@ import java.util.Locale;
 
 public class AstraMessageDetails {
     /** The ID in the form the Bot API and other clients show it. */
-    public static long botApiId(TLRPC.Peer peer) {
+    public static long botApiId(TLGen_Peer peer) {
         if (peer == null) {
             return 0;
         }
@@ -88,7 +89,7 @@ public class AstraMessageDetails {
                     if (attribute.alt != null && !attribute.alt.isEmpty()) {
                         line(text, "Emoji", attribute.alt);
                     }
-                    if (attribute.stickerset instanceof TLRPC.TL_inputStickerSetID) {
+                    if (attribute.stickerset instanceof TLGen_InputStickerSet_inputStickerSetID) {
                         line(text, AstraStrings.detailsPackId(), attribute.stickerset.id);
                         line(text, AstraStrings.detailsPackOwner(), packOwner(attribute.stickerset.id));
                     } else if (attribute.stickerset != null && attribute.stickerset.short_name != null) {

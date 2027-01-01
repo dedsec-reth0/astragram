@@ -12,7 +12,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.VideoEditedInfo;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
@@ -32,7 +32,7 @@ public class AstraVideoNote {
     }
 
     public static boolean canSend(ChatActivity chat) {
-        TLRPC.UserFull person = chat.getCurrentUserInfo();
+        TLGen_UserFull person = chat.getCurrentUserInfo();
         return chat.getChatMode() == ChatActivity.MODE_DEFAULT && (person == null || !person.voice_messages_forbidden)
             && (chat.getCurrentChat() == null || ChatObject.canSendRoundVideo(chat.getCurrentChat()));
     }

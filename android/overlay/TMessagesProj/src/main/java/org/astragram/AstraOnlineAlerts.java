@@ -21,7 +21,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.LaunchActivity;
 
 import java.util.HashMap;
@@ -59,7 +59,7 @@ public class AstraOnlineAlerts {
         MessagesController controller = MessagesController.getInstance(account);
         int now = ConnectionsManager.getInstance(account).getCurrentTime();
         for (Long id : AstraConfig.onlineAlertPeerIds) {
-            TLRPC.User user = controller.getUser(id);
+            TLGen_User user = controller.getUser(id);
             if (user == null || user.status == null || user.self) {
                 continue;
             }
@@ -79,7 +79,7 @@ public class AstraOnlineAlerts {
     }
 
     /** The photo as a circle, null while it is not on this device. */
-    private static Bitmap photo(int account, TLRPC.User user) {
+    private static Bitmap photo(int account, TLGen_User user) {
         if (user.photo == null || user.photo.photo_small == null) {
             return null;
         }
@@ -96,7 +96,7 @@ public class AstraOnlineAlerts {
         return result;
     }
 
-    private static void show(int account, TLRPC.User user) {
+    private static void show(int account, TLGen_User user) {
         if (AstraScreens.isConcealed(account, user.id)) {
             return;
         }

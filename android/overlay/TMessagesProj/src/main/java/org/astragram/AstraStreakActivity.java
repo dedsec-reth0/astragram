@@ -25,7 +25,7 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -48,7 +48,7 @@ public class AstraStreakActivity extends AstraPage {
 
     /** A private chat with a real person has a button in the attachment menu. */
     public static boolean canOpen(org.telegram.ui.ChatActivity chat) {
-        TLRPC.User user = chat.getCurrentUser();
+        TLGen_User user = chat.getCurrentUser();
         return user != null && !chat.isSecretChat() && chat.getChatMode() == org.telegram.ui.ChatActivity.MODE_DEFAULT && !UserObject.isUserSelf(user)
             && !user.bot && !user.support && !UserObject.isDeleted(user) && !UserObject.isService(user.id) && !UserObject.isReplyUser(user);
     }
@@ -110,7 +110,7 @@ public class AstraStreakActivity extends AstraPage {
     }
 
     private static String name(int account, long friend) {
-        TLRPC.User user = MessagesController.getInstance(account).getUser(friend);
+        TLGen_User user = MessagesController.getInstance(account).getUser(friend);
         return user == null ? "" : UserObject.getFirstName(user);
     }
 
@@ -365,7 +365,7 @@ public class AstraStreakActivity extends AstraPage {
             looked.addAll(missing);
             MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
             storage.getStorageQueue().postRunnable(() -> {
-                ArrayList<TLRPC.User> users = new ArrayList<>();
+                ArrayList<TLGen_User> users = new ArrayList<>();
                 try {
                     storage.getUsersInternal(missing, users);
                 } catch (Exception e) {
@@ -378,7 +378,7 @@ public class AstraStreakActivity extends AstraPage {
             });
         }
 
-        private UserCell cell(TLRPC.User user, boolean divider) {
+        private UserCell cell(TLGen_User user, boolean divider) {
             UserCell cell = cells.get(user.id);
             if (cell == null) {
                 cell = new UserCell(getContext(), 6, 0, false);
@@ -401,13 +401,13 @@ public class AstraStreakActivity extends AstraPage {
             return AstraStrings.t("Огоньки", "Streaks");
         }
 
-        private void section(String title, ArrayList<TLRPC.User> people) {
+        private void section(String title, ArrayList<TLGen_User> people) {
             if (people.isEmpty()) {
                 return;
             }
             header(title);
             for (int i = 0; i < people.size(); i++) {
-                TLRPC.User user = people.get(i);
+                TLGen_User user = people.get(i);
                 items.add(UItem.asCustom(("user" + user.id).hashCode() & 0x0fffffff, cell(user, i < people.size() - 1)));
             }
             footer(null);
@@ -415,13 +415,13 @@ public class AstraStreakActivity extends AstraPage {
 
         @Override
         protected void rows() {
-            ArrayList<TLRPC.User> missed = new ArrayList<>(), burning = new ArrayList<>(), begun = new ArrayList<>();
+            ArrayList<TLGen_User> missed = new ArrayList<>(), burning = new ArrayList<>(), begun = new ArrayList<>();
             ArrayList<Long> missing = new ArrayList<>(), unknown = new ArrayList<>();
             for (AstraStreaks.Streak streak : AstraStreaks.all(currentAccount)) {
                 if (AstraHiddenChats.isHidden(currentAccount, streak.friend)) {
                     continue;
                 }
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(streak.friend);
+                TLGen_User user = MessagesController.getInstance(currentAccount).getUser(streak.friend);
                 if (user == null) {
                     if (!looked.contains(streak.friend)) {
                         missing.add(streak.friend);

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Locale;
+import org.telegram.tlgen.*;
 
 /**
  * The values people set for themselves in AstraGram: balances, a rating, a check mark, usernames, awards. They are only
@@ -409,12 +410,12 @@ public class AstraOwn {
     }
 
     /** The own number as the settings show it; null for none. */
-    public static String shownPhone(int account, org.telegram.tgnet.TLRPC.User user) {
+    public static String shownPhone(int account, TLGen_User user) {
         String own = values(account).optString("phone");
         return !own.isEmpty() ? own : AstraConfig.hideOwnPhone || android.text.TextUtils.isEmpty(user.phone) ? null : org.telegram.PhoneFormat.PhoneFormat.getInstance().format("+" + user.phone);
     }
 
-    public static String phoneRow(int account, org.telegram.tgnet.TLRPC.User user) {
+    public static String phoneRow(int account, TLGen_User user) {
         String shown = shownPhone(account, user);
         return shown == null ? AstraStrings.t("Номер скрыт", "Number Hidden") : shown + phoneMark(account);
     }
@@ -425,7 +426,7 @@ public class AstraOwn {
     }
 
     /** The username the settings show: Telegram's, or without one the first of the own ones. */
-    public static String shownUsername(int account, org.telegram.tgnet.TLRPC.User user) {
+    public static String shownUsername(int account, TLGen_User user) {
         String real = org.telegram.messenger.UserObject.getPublicUsername(user);
         JSONArray own = real != null || user == null ? null : values(account).optJSONArray("usernames");
         return own == null || own.length() == 0 ? real : own.optString(0);
@@ -436,7 +437,7 @@ public class AstraOwn {
         return values(account).optString("phone").isEmpty() ? "" : mark(account, user(account));
     }
 
-    public static String usernameMark(int account, org.telegram.tgnet.TLRPC.User user) {
+    public static String usernameMark(int account, TLGen_User user) {
         return org.telegram.messenger.UserObject.getPublicUsername(user) != null || shownUsername(account, user) == null ? "" : mark(account, user(account));
     }
 
@@ -450,7 +451,7 @@ public class AstraOwn {
         if (profile == null || !profile.optBoolean("check")) {
             return -1;
         }
-        org.telegram.tgnet.TLRPC.User user = MessagesController.getInstance(account).getUser(userId);
+        TLGen_User user = MessagesController.getInstance(account).getUser(userId);
         return user != null && user.verified ? -1 : style(profile.optString("style"));
     }
 
@@ -907,12 +908,12 @@ public class AstraOwn {
         int[] left = {names.length()};
         for (int i = 0; i < names.length(); i++) {
             String name = names.optString(i);
-            org.telegram.tgnet.tl.TL_account.checkUsername req = new org.telegram.tgnet.tl.TL_account.checkUsername();
+            TLMethod_account_checkUsername req = new TLMethod_account_checkUsername();
             req.username = name;
             org.telegram.tgnet.ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
-                if (response instanceof org.telegram.tgnet.TLRPC.TL_boolTrue) {
+                if (TLGen_Bool.boolTrue.is(response)) {
                     free.add(name);
-                } else if (response instanceof org.telegram.tgnet.TLRPC.TL_boolFalse || error != null && ("USERNAME_OCCUPIED".equals(error.text) || "USERNAME_PURCHASE_AVAILABLE".equals(error.text))) {
+                } else if (TLGen_Bool.boolFalse.is(response) || error != null && ("USERNAME_OCCUPIED".equals(error.text) || "USERNAME_PURCHASE_AVAILABLE".equals(error.text))) {
                     free.remove(name);
                 } else {
                     unclear[0] = true;
@@ -942,7 +943,7 @@ public class AstraOwn {
     }
 
     static String userName(int account, long user) {
-        org.telegram.tgnet.TLRPC.User found = MessagesController.getInstance(account).getUser(user);
+        TLGen_User found = MessagesController.getInstance(account).getUser(user);
         return found == null ? "ID " + user : org.telegram.messenger.UserObject.getUserName(found);
     }
 }

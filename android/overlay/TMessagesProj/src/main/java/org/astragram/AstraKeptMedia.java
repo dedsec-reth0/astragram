@@ -26,6 +26,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Cells.ChatMessageCell;
 
 import java.io.File;
@@ -290,7 +291,7 @@ public class AstraKeptMedia {
             return;
         }
         if (dialogId < 0) {
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+            TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
             if (chat != null && chat.noforwards || ChatObject.isChannelAndNotMegaGroup(chat) && (document != null || !wifi || !AstraConfig.saveDeletedInChannels)) {
                 return;
             }

@@ -9,8 +9,8 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Wallet.GramWallet;
 
@@ -141,12 +141,12 @@ public class AstraWallet extends GramWallet {
     }
 
     @Override
-    public void resolveWallet(TLRPC.User user, boolean force, Utilities.Callback2<TL_wallet.walletUserAddress, String> whenDone) {
+    public void resolveWallet(TLGen_User user, boolean force, Utilities.Callback2<TLGen_WalletUserAddress, String> whenDone) {
         whenDone.run(null, null);
     }
 
     @Override
-    public void resolveWallet(String address, Utilities.Callback2<TL_wallet.walletUserAddress, String> whenDone) {
+    public void resolveWallet(String address, Utilities.Callback2<TLGen_WalletUserAddress, String> whenDone) {
         whenDone.run(null, null);
     }
 
@@ -183,7 +183,7 @@ public class AstraWallet extends GramWallet {
 
     /** The link the card's QR code leads to: the profile, never an address of a wallet. */
     public static String profileLink(int account) {
-        TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+        TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
         String username = user == null ? null : UserObject.getPublicUsername(user);
         return TextUtils.isEmpty(username) ? null : "https://" + MessagesController.getInstance(account).linkPrefix + "/" + username;
     }
@@ -239,7 +239,7 @@ public class AstraWallet extends GramWallet {
     }
 
     /** The name on the card of play Gram, which tells it from Telegram's. */
-    public static String holder(int account, TLRPC.User user) {
+    public static String holder(int account, TLGen_User user) {
         String name = "ASTRAGRAM · " + UserObject.getUserName(user).toUpperCase(java.util.Locale.ROOT);
         return user == null || UserObject.isUserSelf(user) ? name : name + AstraOwn.mark(account, user.id);
     }

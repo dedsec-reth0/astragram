@@ -12,6 +12,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -172,14 +173,14 @@ public class AstraGiftSheet {
     }
 
     /** The variants of the gift's kind, for the list behind its model, symbol and backdrop. */
-    public static ArrayList<TL_stars.StarGiftAttribute> attributes(int account, AstraGifts.Saved saved) {
-        ArrayList<TL_stars.StarGiftAttribute> result = AstraGiftCatalog.known(account, saved.entry.gift);
+    public static ArrayList<TLGen_StarGiftAttribute> attributes(int account, AstraGifts.Saved saved) {
+        ArrayList<TLGen_StarGiftAttribute> result = AstraGiftCatalog.known(account, saved.entry.gift);
         return result == null ? new ArrayList<>() : result;
     }
 
     /** The gift's name and its owner's profile: AstraGram's gifts have no pages of their own. */
     public static String shareText(int account, AstraGifts.Saved saved) {
-        org.telegram.tgnet.TLRPC.User owner = org.telegram.messenger.MessagesController.getInstance(account).getUser(saved.owner);
+        TLGen_User owner = org.telegram.messenger.MessagesController.getInstance(account).getUser(saved.owner);
         String name = owner == null ? null : UserObject.getPublicUsername(owner);
         String text = "🎁 " + title(account, saved.entry) + AstraStrings.t(" в AstraGram", " in AstraGram");
         return name == null ? text : text + "\nhttps://" + org.telegram.messenger.MessagesController.getInstance(account).linkPrefix + "/" + name;
@@ -235,8 +236,8 @@ public class AstraGiftSheet {
     }
 
     /** The account's upgraded gifts, to pick from for a craft. */
-    public static ArrayList<TL_stars.SavedStarGift> craftable(int account) {
-        ArrayList<TL_stars.SavedStarGift> result = new ArrayList<>();
+    public static ArrayList<TLGen_SavedStarGift> craftable(int account) {
+        ArrayList<TLGen_SavedStarGift> result = new ArrayList<>();
         long self = AstraOwn.user(account);
         for (AstraGifts.Entry entry : AstraGifts.entries(account, self)) {
             AstraGifts.Saved saved = entry.look == null ? null : AstraGifts.saved(account, self, entry);
@@ -247,8 +248,8 @@ public class AstraGiftSheet {
         return result;
     }
 
-    public static ArrayList<TL_stars.SavedStarGift> pinned(int account) {
-        ArrayList<TL_stars.SavedStarGift> result = new ArrayList<>();
+    public static ArrayList<TLGen_SavedStarGift> pinned(int account) {
+        ArrayList<TLGen_SavedStarGift> result = new ArrayList<>();
         long self = AstraOwn.user(account);
         for (AstraGifts.Entry entry : AstraGifts.entries(account, self)) {
             AstraGifts.Saved saved = entry.pinned > 0 ? AstraGifts.saved(account, self, entry) : null;
@@ -467,7 +468,7 @@ public class AstraGiftSheet {
     }
 
     public interface Looks {
-        void run(ArrayList<TL_stars.StarGiftAttribute> looks);
+        void run(ArrayList<TLGen_StarGiftAttribute> looks);
     }
 
     /** The looks the free upgrade picks from, for the page before it. */
@@ -589,7 +590,7 @@ public class AstraGiftSheet {
         GiftRecipientSheet.Transfer transfer = new GiftRecipientSheet.Transfer();
         transfer.title = LocaleController.getString(R.string.Gift2TransferShort);
         transfer.onSelected = dialog -> {
-            org.telegram.tgnet.TLRPC.User user = dialog > 0 ? from.getMessagesController().getUser(dialog) : null;
+            TLGen_User user = dialog > 0 ? from.getMessagesController().getUser(dialog) : null;
             if (user == null || user.bot || UserObject.isUserSelf(user) || user.id == 777000) {
                 org.telegram.ui.Components.BulletinFactory.of(sheet[0].container, from.getResourceProvider()).createSimpleBulletin(R.raw.error, AstraStrings.t("Подарок AstraGram можно передать только человеку", "An AstraGram gift can only go to a person")).show();
                 return;
@@ -614,7 +615,7 @@ public class AstraGiftSheet {
         sheet[0].show();
     }
 
-    private static void askTransfer(BaseFragment from, android.content.Context context, TL_stars.StarGift gift, org.telegram.tgnet.TLRPC.User user, Utilities.Callback2<String, Boolean> done) {
+    private static void askTransfer(BaseFragment from, android.content.Context context, TL_stars.StarGift gift, TLGen_User user, Utilities.Callback2<String, Boolean> done) {
         Theme.ResourcesProvider colors = from.getResourceProvider();
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);

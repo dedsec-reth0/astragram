@@ -20,8 +20,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -98,7 +97,7 @@ public class AstraHiddenChats {
                     MessagesController.getInstance(account).sortDialogs(null);
                     org.telegram.messenger.MediaDataController hints = org.telegram.messenger.MediaDataController.getInstance(account);
                     int number = account;
-                    for (ArrayList<TLRPC.TL_topPeer> peers : java.util.Arrays.asList(hints.hints, hints.inlineBots, hints.guestBots, hints.webapps)) {
+                    for (ArrayList<TLGen_TopPeer> peers : java.util.Arrays.asList(hints.hints, hints.inlineBots, hints.guestBots, hints.webapps)) {
                         peers.removeIf(peer -> isHidden(number, org.telegram.messenger.DialogObject.getPeerDialogId(peer.peer)));
                     }
                     // The attach menu and the search read these lists as they are: without this their rows would not match.
@@ -178,12 +177,12 @@ public class AstraHiddenChats {
 
     // Lists of Telegram without the hidden chats. While nothing is hidden these are Telegram's own lists.
 
-    public static ArrayList<TLRPC.Dialog> dialogs(int account) {
-        ArrayList<TLRPC.Dialog> all = MessagesController.getInstance(account).getAllDialogs();
+    public static ArrayList<TLGen_Dialog> dialogs(int account) {
+        ArrayList<TLGen_Dialog> all = MessagesController.getInstance(account).getAllDialogs();
         if (!hidesAnything(account)) {
             return all;
         }
-        ArrayList<TLRPC.Dialog> result = new ArrayList<>(all);
+        ArrayList<TLGen_Dialog> result = new ArrayList<>(all);
         result.removeIf(dialog -> dialog == null || isHidden(account, dialog.id));
         return result;
     }
@@ -198,12 +197,12 @@ public class AstraHiddenChats {
         return result;
     }
 
-    public static ArrayList<TLRPC.TL_contact> contacts(int account) {
-        ArrayList<TLRPC.TL_contact> all = ContactsController.getInstance(account).contacts;
+    public static ArrayList<TLGen_Contact> contacts(int account) {
+        ArrayList<TLGen_Contact> all = ContactsController.getInstance(account).contacts;
         if (all == null || !hidesAnything(account)) {
             return all;
         }
-        ArrayList<TLRPC.TL_contact> result = new ArrayList<>(all);
+        ArrayList<TLGen_Contact> result = new ArrayList<>(all);
         result.removeIf(contact -> contact == null || isHidden(account, contact.user_id));
         return result;
     }
@@ -221,11 +220,11 @@ public class AstraHiddenChats {
         return result;
     }
 
-    public static ArrayList<TL_stories.PeerStories> stories(int account, ArrayList<TL_stories.PeerStories> all) {
+    public static ArrayList<TLGen_PeerStories> stories(int account, ArrayList<TLGen_PeerStories> all) {
         if (all == null || !hidesAnything(account)) {
             return all;
         }
-        ArrayList<TL_stories.PeerStories> result = new ArrayList<>(all);
+        ArrayList<TLGen_PeerStories> result = new ArrayList<>(all);
         result.removeIf(stories -> isHidden(account, DialogObject.getPeerDialogId(stories.peer)));
         return result;
     }
@@ -270,10 +269,10 @@ public class AstraHiddenChats {
         if (peer instanceof ContactsController.Contact) {
             peer = ((ContactsController.Contact) peer).user; // somebody of the phone book who is in Telegram
         }
-        if (peer instanceof org.telegram.tgnet.TLRPC.User) {
-            return isHidden(account, ((org.telegram.tgnet.TLRPC.User) peer).id);
+        if (peer instanceof TLGen_User) {
+            return isHidden(account, ((TLGen_User) peer).id);
         }
-        return peer instanceof org.telegram.tgnet.TLRPC.Chat && isHidden(account, -((org.telegram.tgnet.TLRPC.Chat) peer).id);
+        return peer instanceof TLGen_Chat && isHidden(account, -((TLGen_Chat) peer).id);
     }
 
     /** Hidden so that not even the owner's fingerprint opens it: the second passcode is in use. */
@@ -306,7 +305,7 @@ public class AstraHiddenChats {
     private static final java.util.Set<String> upgraded = java.util.Collections.synchronizedSet(new HashSet<>());
 
     /** A group the server now calls upgraded: once for each, as soon as it is known. */
-    public static void upgraded(int account, TLRPC.Chat chat) {
+    public static void upgraded(int account, TLGen_Chat chat) {
         long to = chat.migrated_to == null ? 0 : chat.migrated_to.channel_id;
         if (to != 0 && upgraded.add(UserConfig.getInstance(account).getClientUserId() + "_" + chat.id)) {
             long from = chat.id;
@@ -319,7 +318,7 @@ public class AstraHiddenChats {
         ArrayList<Long> result = new ArrayList<>(ids);
         result.removeIf(id -> {
             for (int account = 0; id < 0 && account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
-                TLRPC.Chat chat = UserConfig.getInstance(account).isClientActivated() ? MessagesController.getInstance(account).getChat(-id) : null;
+                TLGen_Chat chat = UserConfig.getInstance(account).isClientActivated() ? MessagesController.getInstance(account).getChat(-id) : null;
                 if (chat != null && chat.migrated_to != null && chat.migrated_to.channel_id != 0 && !ids.contains(-chat.migrated_to.channel_id)) {
                     return true;
                 }

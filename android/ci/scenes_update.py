@@ -1,0 +1,107 @@
+"""What came with Telegram 13.5.0, with the offline account: messages without bubbles, the chat with login codes during
+a call, the gift market. Uses the helpers of scenes_chats.py; run(d)."""
+import time
+import scenes_chats as s
+from scenes_chats import ALICE, LEV, chat, do, new_id, no, scene
+
+d = None
+CODES = 777000
+
+
+def style_switch():
+    """The switch of the appearance screen, touched by hand."""
+    d.opened('fragment:org.telegram.ui.ThemeActivity', 5)
+    d.shot('style_theme')
+    n = d.scroll_to('^(Без блоков|Без пузырей|Без .*|Plain)$')
+    d.shot('style_switch')
+    assert n, 'no choice of the style: %s' % d.texts()[:40]
+    d.tap(n['x'], n['y'])
+    time.sleep(3)
+    d.shot('style_plain')
+
+
+def plain_chats():
+    """Chats without bubbles: AstraGram's own marks stay, by day and by night."""
+    do('style:1')
+    number = new_id()
+    do('new:%d:%d:Первая запись' % (LEV, number))
+    d.opened('edit:%d:%d:Вторая запись' % (LEV, number), 3)
+    d.fresh()
+    for theme in ('day', 'night'):
+        d.opened('theme:' + theme, 4)
+        for person, name in ((LEV, 'edited'), (ALICE, 'alice'), (-990000500, 'group')):
+            d.fresh()
+            chat(person)
+            d.shot('plain_%s_%s' % (name, theme))
+            if person == LEV:
+                assert d.find('Первая запись'), 'no previous text: %s' % d.texts()[:30]
+    d.fresh()
+    chat(ALICE)
+    d.typed('bez blokov')
+    d.send()
+    n = d.message('bez blokov')
+    d.tap(n['x'], n['y'])
+    time.sleep(1)
+    d.shot('plain_menu')
+    d.click('^AstraGram$', 6)
+    time.sleep(1)
+    d.shot('plain_astra_menu')
+
+
+def plain_ios():
+    """The iPhone look together with messages without bubbles."""
+    do('style:1')
+    d.opened('look:ios', 3)
+    try:
+        d.fresh()
+        chat(ALICE)
+        d.shot('plain_ios')
+        assert d.message('адрес'), 'no messages'
+    finally:
+        d.opened('look:android', 3)
+
+
+def codes_hidden():
+    """During a call the chat with login codes is not opened; without one it is."""
+    do('call:true')
+    chat(CODES)  # a protected window: no pictures
+    assert d.top_name() == 'SecurityCodeChatHiddenActivity', 'the chat is open during a call: %s' % d.top_name()
+    d.back()
+    chat(ALICE)
+    assert d.top_name() == 'ChatActivity', 'another chat is hidden too: %s' % d.top_name()
+    d.back()
+    do('call:false')
+    chat(CODES)
+    assert d.top_name() == 'ChatActivity', 'the chat stays hidden after the call: %s' % d.top_name()
+
+
+def market():
+    """The row of the settings and the market's own screen; there is no server, so it stays without gifts."""
+    d.opened('settings0', 5)
+    n = d.scroll_to('^(Маркет подарков|Gift Market|Маркет|Market)')
+    d.shot('market_row')
+    assert n, 'no row in the settings: %s' % d.texts()[:40]
+    d.tap(n['x'], n['y'])
+    time.sleep(5)
+    d.shot('market')
+    assert d.top_name() == 'ResaleGiftsFragment', 'not the market: %s' % d.top_name()
+
+
+def all_scenes():
+    return [
+        scene(style_switch, 'style:0'),
+        scene(plain_chats, 'style:0'),
+        scene(plain_ios, 'style:0'),
+        scene(codes_hidden, 'call:false'),
+        scene(market),
+    ]
+
+
+def run(drive):
+    global d
+    d = drive
+    s.d = drive
+    d.top_name = lambda: s.top().split('.')[-1]
+    d.shell('svc power stayon true; settings put system screen_off_timeout 1800000')
+    for each in all_scenes():
+        d.step(each)

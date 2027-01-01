@@ -2,9 +2,8 @@ package org.astragram;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.tgnet.tl.TL_stats;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Stars.BotStarsActivity;
 
 /** Telegram's page of statistics of Stars, told from the history of the account's AstraGram Stars. */
@@ -31,7 +30,7 @@ public class AstraStarsStats extends BotStarsActivity {
     }
 
     @Override
-    protected TLRPC.TL_payments_starsRevenueStats astraStats() {
+    protected TLGen_payments_StarsRevenueStats astraStats() {
         JSONArray history = AstraOwn.operations(currentAccount, "starsHistory");
         long offset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000;
         long today = (AstraOwn.now() + offset) / DAY;
@@ -60,12 +59,12 @@ public class AstraStarsStats extends BotStarsActivity {
         JSONObject graph = AstraBot.json("columns", new JSONArray().put(x).put(plus).put(minus), "types", AstraBot.json("x", "x", "y0", "bar", "y1", "bar"), "stacked", true,
             "names", AstraBot.json("y0", AstraStrings.t("Получено", "Received"), "y1", AstraStrings.t("Потрачено", "Spent")),
             "colors", AstraBot.json("y0", "YELLOW#E7A03A", "y1", "BLUE#3896E8"));
-        TLRPC.TL_payments_starsRevenueStats result = new TLRPC.TL_payments_starsRevenueStats();
-        TL_stats.TL_statsGraph chart = new TL_stats.TL_statsGraph();
-        chart.json = new TLRPC.TL_dataJSON();
+        TLGen_payments_StarsRevenueStats result = new TLGen_payments_StarsRevenueStats();
+        TLGen_StatsGraph_statsGraph chart = new TLGen_StatsGraph_statsGraph();
+        chart.json = new TLGen_DataJSON();
         chart.json.data = graph.toString();
         result.revenue_graph = chart;
-        result.status = new TLRPC.TL_starsRevenueStatus();
+        result.status = new TLGen_StarsRevenueStatus();
         result.status.available_balance = TL_stars.StarsAmount.ofStars(AstraOwn.stars(currentAccount));
         result.status.current_balance = TL_stars.StarsAmount.ofStars(all[0]);
         result.status.overall_revenue = TL_stars.StarsAmount.ofStars(all[1]);

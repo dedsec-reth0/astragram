@@ -12,6 +12,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 
 import java.text.DateFormatSymbols;
@@ -100,7 +101,7 @@ public class AstraLook {
     }
 
     /** What the chat's header says instead of "last seen recently", null when nothing was noticed. */
-    public static String observed(int account, TLRPC.User user) {
+    public static String observed(int account, TLGen_User user) {
         if (!AstraConfig.showObservedActivity || user == null || user.bot || user.status == null || user.status.expires >= 0) {
             return null;
         }
@@ -167,7 +168,7 @@ public class AstraLook {
             return false;
         }
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
-            TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+            TLGen_User self = UserConfig.getInstance(account).getCurrentUser();
             if (self != null && (isSame(self.emoji_status, status) || isSame(AstraLooks.status(self), status))) {
                 return false;
             }
@@ -188,7 +189,7 @@ public class AstraLook {
     }
 
     /** ◆ before the name of a channel that writes to a group. */
-    public static String channelName(MessageObject message, TLRPC.Chat author, String name) {
+    public static String channelName(MessageObject message, TLGen_Chat author, String name) {
         if (AstraConfig.channelBadge && message != null && author != null && author.broadcast && message.getDialogId() != -author.id) {
             return "◆ " + name;
         }
@@ -467,7 +468,7 @@ public class AstraLook {
     }
 
     /** The text of an AstraGram row in a profile, null when there is nothing to show. */
-    public static String rowText(int account, int row, TLRPC.User user, TLRPC.Chat chat) {
+    public static String rowText(int account, int row, TLGen_User user, TLGen_Chat chat) {
         switch (row) {
             case ROW_ID:
                 if (!AstraConfig.showPeerId || user != null && user.self) {
@@ -491,8 +492,8 @@ public class AstraLook {
         }
     }
 
-    private static String registered(int account, TLRPC.User user) {
-        TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user.id);
+    private static String registered(int account, TLGen_User user) {
+        TLGen_UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user.id);
         String month = full != null && full.settings != null ? full.settings.registration_month : null;
         if (month != null) {
             String[] parts = month.split("\\.");

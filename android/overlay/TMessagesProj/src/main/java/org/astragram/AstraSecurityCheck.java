@@ -3,9 +3,9 @@ package org.astragram;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 
 import java.io.File;
@@ -31,7 +31,7 @@ class AstraSecurityCheck {
         }
     }
 
-    private static void ask(int account, Report report, TLObject request, java.util.function.Consumer<TLObject> read, Runnable done) {
+    private static void ask(int account, Report report, TLMethod<?> request, java.util.function.Consumer<TLObject> read, Runnable done) {
         report.waiting++;
         boolean[] answered = {false};
         java.util.function.Consumer<TLObject> finish = answer -> {
@@ -48,19 +48,19 @@ class AstraSecurityCheck {
         AndroidUtilities.runOnUIThread(() -> finish.accept(null), 10000);
     }
 
-    private static void privacy(int account, Report report, TLRPC.InputPrivacyKey key, String title, Runnable done) {
-        TL_account.getPrivacy request = new TL_account.getPrivacy();
+    private static void privacy(int account, Report report, TLGen_InputPrivacyKey key, String title, Runnable done) {
+        TLMethod_account_getPrivacy request = new TLMethod_account_getPrivacy();
         request.key = key;
         ask(account, report, request, response -> {
-            if (!(response instanceof TL_account.privacyRules)) {
+            if (!(response instanceof TLGen_account_PrivacyRules)) {
                 report.unknown(title);
                 return;
             }
             boolean everyone = false;
             boolean contacts = false;
-            for (TLRPC.PrivacyRule rule : ((TL_account.privacyRules) response).rules) {
-                everyone |= rule instanceof TLRPC.TL_privacyValueAllowAll;
-                contacts |= rule instanceof TLRPC.TL_privacyValueAllowContacts;
+            for (TLGen_PrivacyRule rule : ((TLGen_account_PrivacyRules) response).rules) {
+                everyone |= rule instanceof TLGen_PrivacyRule_privacyValueAllowAll;
+                contacts |= rule instanceof TLGen_PrivacyRule_privacyValueAllowContacts;
             }
             report.add(!everyone, title + ": " + (everyone ? t("все", "everybody") : contacts ? t("контакты", "contacts") : t("никто", "nobody")) + ".");
         }, done);
@@ -90,26 +90,26 @@ class AstraSecurityCheck {
                 callback.run(text.toString(), null);
             };
             report.waiting = 1;
-            ask(account, report, new TL_account.getPassword(), response -> {
-                if (!(response instanceof TL_account.Password)) {
+            ask(account, report, new TLMethod_account_getPassword(), response -> {
+                if (!(response instanceof TLGen_account_Password)) {
                     report.unknown(t("Облачный пароль", "Cloud password"));
                     return;
                 }
-                boolean on = ((TL_account.Password) response).has_password;
+                boolean on = ((TLGen_account_Password) response).has_password;
                 report.add(on, on ? t("Облачный пароль включён.", "The cloud password is on.") : t("Облачный пароль не включён. Без него в аккаунт можно войти, перехватив код из SMS.", "The cloud password is off. Without it, whoever intercepts the SMS code can log in."));
             }, done);
-            ask(account, report, new TL_account.getAuthorizations(), response -> {
-                if (!(response instanceof TL_account.authorizations)) {
+            ask(account, report, new TLMethod_account_getAuthorizations(), response -> {
+                if (!(response instanceof TLGen_account_Authorizations)) {
                     report.unknown(t("Активные сеансы", "Active sessions"));
                     return;
                 }
-                int count = ((TL_account.authorizations) response).authorizations.size();
+                int count = ((TLGen_account_Authorizations) response).authorizations.size();
                 report.add(count <= 1, t("Активных сеансов: ", "Active sessions: ") + count + "." + (count > 1 ? " " + t("Проверьте, что все устройства ваши.", "Check that every device is yours.") : ""));
             }, done);
-            privacy(account, report, new TLRPC.TL_inputPrivacyKeyPhoneNumber(), t("Номер телефона видят", "Phone number is seen by"), done);
-            privacy(account, report, new TLRPC.TL_inputPrivacyKeyAddedByPhone(), t("Найти вас по номеру могут", "You can be found by your number by"), done);
-            privacy(account, report, new TLRPC.TL_inputPrivacyKeyPhoneP2P(), t("Прямое соединение в звонках (раскрывает IP-адрес)", "Peer-to-peer in calls (reveals the IP address)"), done);
-            privacy(account, report, new TLRPC.TL_inputPrivacyKeyChatInvite(), t("Добавлять вас в группы могут", "You can be added to groups by"), done);
+            privacy(account, report, TLGen_InputPrivacyKey.inputPrivacyKeyPhoneNumber, t("Номер телефона видят", "Phone number is seen by"), done);
+            privacy(account, report, TLGen_InputPrivacyKey.inputPrivacyKeyAddedByPhone, t("Найти вас по номеру могут", "You can be found by your number by"), done);
+            privacy(account, report, TLGen_InputPrivacyKey.inputPrivacyKeyPhoneP2P, t("Прямое соединение в звонках (раскрывает IP-адрес)", "Peer-to-peer in calls (reveals the IP address)"), done);
+            privacy(account, report, TLGen_InputPrivacyKey.inputPrivacyKeyChatInvite, t("Добавлять вас в группы могут", "You can be added to groups by"), done);
             if (--report.waiting == 0) {
                 done.run();
             }

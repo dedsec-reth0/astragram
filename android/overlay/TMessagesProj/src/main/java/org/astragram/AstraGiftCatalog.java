@@ -11,6 +11,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Stars.StarsController;
 
 import java.io.ByteArrayOutputStream;
@@ -55,13 +56,13 @@ public class AstraGiftCatalog {
     private static final LongSparseArray<TL_stars.StarGift>[] caches = new LongSparseArray[org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT];
     private static final int[] sizes = new int[org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT];
     /** The upgrade variants by account and gift. */
-    private static final HashMap<String, ArrayList<TL_stars.StarGiftAttribute>> attributes = new HashMap<>();
+    private static final HashMap<String, ArrayList<TLGen_StarGiftAttribute>> attributes = new HashMap<>();
     private static final HashMap<String, ArrayList<Attributes>> waiting = new HashMap<>();
     private static final HashMap<String, Long> failed = new HashMap<>();
 
     public interface Attributes {
         /** Empty when they could not be loaded. */
-        void run(ArrayList<TL_stars.StarGiftAttribute> list);
+        void run(ArrayList<TLGen_StarGiftAttribute> list);
     }
 
     /** Null until Telegram's catalog has loaded; the catalog's gifts first, then the dropped ones. */
@@ -199,7 +200,7 @@ public class AstraGiftCatalog {
         document.attributes.add(name);
         TLRPC.TL_documentAttributeSticker sticker = new TLRPC.TL_documentAttributeSticker();
         sticker.alt = "🎁";
-        sticker.stickerset = new TLRPC.TL_inputStickerSetEmpty();
+        sticker.stickerset = new TLGen_InputStickerSet_inputStickerSetEmpty();
         document.attributes.add(sticker);
         TLRPC.TL_documentAttributeImageSize size = new TLRPC.TL_documentAttributeImageSize();
         size.w = size.h = 512;
@@ -237,14 +238,14 @@ public class AstraGiftCatalog {
 
     // Upgraded looks.
 
-    static ArrayList<TL_stars.StarGiftAttribute> known(int account, long gift) {
+    static ArrayList<TLGen_StarGiftAttribute> known(int account, long gift) {
         return attributes.get(account + "_" + gift);
     }
 
     /** Models, patterns and backdrops an upgrade of the gift can give; the callback runs on the main thread. */
     static void attributes(int account, long id, Attributes callback) {
         String key = account + "_" + id;
-        ArrayList<TL_stars.StarGiftAttribute> known = attributes.get(key);
+        ArrayList<TLGen_StarGiftAttribute> known = attributes.get(key);
         Long last = failed.get(key);
         if (known != null || last != null && System.currentTimeMillis() - last < 20000) {
             callback.run(known == null ? new ArrayList<>() : known);
@@ -287,7 +288,7 @@ public class AstraGiftCatalog {
     }
 
     private static void load(int account, long id, Attributes done) {
-        TL_stars.getStarGiftUpgradeAttributes req = new TL_stars.getStarGiftUpgradeAttributes();
+        TLMethod_payments_getStarGiftUpgradeAttributes req = new TLMethod_payments_getStarGiftUpgradeAttributes();
         req.gift_id = id;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() ->
             done.run(response instanceof TL_stars.starGiftUpgradeAttributes ? ((TL_stars.starGiftUpgradeAttributes) response).attributes : new ArrayList<>())));
@@ -312,19 +313,19 @@ public class AstraGiftCatalog {
                 return;
             }
             Utilities.globalQueue.postRunnable(() -> {
-                ArrayList<TL_stars.StarGiftAttribute> result = new ArrayList<>();
+                ArrayList<TLGen_StarGiftAttribute> result = new ArrayList<>();
                 for (int i = 0; i < MODELS.length; i++) {
-                    TL_stars.starGiftAttributeModel model = new TL_stars.starGiftAttributeModel();
+                    TLGen_StarGiftAttribute_starGiftAttributeModel model = new TLGen_StarGiftAttribute_starGiftAttributeModel();
                     model.name = MODELS[i];
-                    TL_stars.TL_starGiftAttributeRarity rarity = new TL_stars.TL_starGiftAttributeRarity();
+                    TLGen_StarGiftAttributeRarity_starGiftAttributeRarity rarity = new TLGen_StarGiftAttributeRarity_starGiftAttributeRarity();
                     rarity.permille = (int) COLORS[i][0];
                     model.rarity = rarity;
                     byte[] recolored = i == 0 ? null : recolor(data, COLORS[i]);
                     model.document = recolored == null ? gift.sticker : document(account, gift.id * 31 + i, null, recolored);
                     result.add(model);
                 }
-                for (TL_stars.StarGiftAttribute look : looks) {
-                    if (look instanceof TL_stars.starGiftAttributePattern || look instanceof TL_stars.starGiftAttributeBackdrop) {
+                for (TLGen_StarGiftAttribute look : looks) {
+                    if (look instanceof TLGen_StarGiftAttribute_starGiftAttributePattern || look instanceof TLGen_StarGiftAttribute_starGiftAttributeBackdrop) {
                         result.add(look);
                     }
                 }

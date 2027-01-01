@@ -14,8 +14,10 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -169,10 +171,10 @@ class AstraAskSearch {
             return;
         }
         ArrayList<Long> all = new ArrayList<>();
-        ArrayList<TLRPC.Dialog> dialogs = new ArrayList<>(MessagesController.getInstance(account).getAllDialogs());
+        ArrayList<TLGen_Dialog> dialogs = new ArrayList<>(MessagesController.getInstance(account).getAllDialogs());
         java.util.Collections.sort(dialogs, (a, b) -> Integer.compare(b.last_message_date, a.last_message_date));
-        for (TLRPC.Dialog each : dialogs) {
-            if (!(each instanceof TLRPC.TL_dialogFolder) && !isExcluded(account, each.id) && !isBroadcast(account, each.id)) {
+        for (TLGen_Dialog each : dialogs) {
+            if (!(each instanceof TLGen_Dialog_dialogFolder) && !isExcluded(account, each.id) && !isBroadcast(account, each.id)) {
                 all.add(each.id);
             }
         }
@@ -208,14 +210,14 @@ class AstraAskSearch {
         if (--waiting > 0 || cancelled) {
             return;
         }
-        ArrayList<TLObject> requests = new ArrayList<>();
+        ArrayList<TLMethod<?>> requests = new ArrayList<>();
         ArrayList<AstraAsk> questions = new ArrayList<>();
         if (everywhere) {
             for (String each : question.queries()) {
-                TLRPC.TL_messages_searchGlobal request = new TLRPC.TL_messages_searchGlobal();
+                TLMethod_messages_searchGlobal request = new TLMethod_messages_searchGlobal();
                 request.q = each;
-                request.filter = new TLRPC.TL_inputMessagesFilterEmpty();
-                request.offset_peer = new TLRPC.TL_inputPeerEmpty();
+                request.filter = new TLGen_MessagesFilter_inputMessagesFilterEmpty();
+                request.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
                 request.limit = 100;
                 requests.add(request);
                 questions.add(question);
@@ -228,10 +230,10 @@ class AstraAskSearch {
                 // Several chats of the same name share the requests.
                 ArrayList<String> queries = chat.question.queries();
                 for (String each : queries.subList(0, Math.min(chats.size() == 1 ? 6 : 3, queries.size()))) {
-                    TLRPC.TL_messages_search request = new TLRPC.TL_messages_search();
+                    TLMethod_messages_search request = new TLMethod_messages_search();
                     request.peer = MessagesController.getInstance(account).getInputPeer(chat.id);
                     request.q = each;
-                    request.filter = new TLRPC.TL_inputMessagesFilterEmpty();
+                    request.filter = new TLGen_MessagesFilter_inputMessagesFilterEmpty();
                     request.limit = 100;
                     requests.add(request);
                     questions.add(chat.question);
@@ -250,8 +252,8 @@ class AstraAskSearch {
                 if (finished) {
                     return;
                 }
-                if (response instanceof TLRPC.messages_Messages) {
-                    TLRPC.messages_Messages page = (TLRPC.messages_Messages) response;
+                if (response instanceof TLGen_messages_Messages) {
+                    TLGen_messages_Messages page = (TLGen_messages_Messages) response;
                     MessagesController.getInstance(account).putUsers(page.users, false);
                     MessagesController.getInstance(account).putChats(page.chats, false);
                     ArrayList<TLRPC.Message> messages = new ArrayList<>();

@@ -10,7 +10,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.HashSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -110,7 +110,7 @@ public class AstraBlocked {
     }
 
     private static void load(int account, long user, int offset, HashSet<Long> found) {
-        TLRPC.TL_contacts_getBlocked request = new TLRPC.TL_contacts_getBlocked();
+        TLMethod_contacts_getBlocked request = new TLMethod_contacts_getBlocked();
         request.offset = offset;
         request.limit = PAGE;
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -118,7 +118,7 @@ public class AstraBlocked {
                 loading.remove(user);
                 return;
             }
-            if (!(response instanceof TLRPC.contacts_Blocked)) {
+            if (!(response instanceof TLGen_contacts_Blocked)) {
                 loading.remove(user);
                 // Without its end the list is better than none, but worse than the one there is.
                 if (!found.isEmpty() && list(user).isEmpty() && store(user, found)) {
@@ -126,12 +126,12 @@ public class AstraBlocked {
                 }
                 return;
             }
-            TLRPC.contacts_Blocked page = (TLRPC.contacts_Blocked) response;
-            for (TLRPC.TL_peerBlocked blocked : page.blocked) {
+            TLGen_contacts_Blocked page = (TLGen_contacts_Blocked) response;
+            for (TLGen_PeerBlocked blocked : page.blocked) {
                 found.add(MessageObject.getPeerId(blocked.peer_id));
             }
             int next = offset + page.blocked.size();
-            if (page instanceof TLRPC.TL_contacts_blockedSlice && !page.blocked.isEmpty() && next < page.count && next < MOST) {
+            if (page instanceof TLGen_contacts_Blocked_blockedSlice && !page.blocked.isEmpty() && next < page.count && next < MOST) {
                 load(account, user, next, found);
                 return;
             }

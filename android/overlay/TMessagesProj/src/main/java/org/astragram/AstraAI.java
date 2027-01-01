@@ -9,7 +9,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_aicompose;
+import org.telegram.tlgen.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -141,7 +141,7 @@ public class AstraAI {
      * hand. `done` gets null when it was declined or failed. False: Telegram's own notice stands, as for a translation or
      * a style of the server's, whose prompt is not known here.
      */
-    public static boolean composeInstead(int account, TLRPC.TL_messages_composeMessageWithAI request, TLRPC.TL_error error, Utilities.Callback<TLRPC.TL_composedMessageWithAI> done) {
+    public static boolean composeInstead(int account, TLMethod_messages_composeMessageWithAI request, TLRPC.TL_error error, Utilities.Callback<TLGen_messages_ComposedMessageWithAI> done) {
         if (error == null || !"AICOMPOSE_FLOOD_PREMIUM".equalsIgnoreCase(error.text) || UserConfig.getInstance(account).isRealPremium()
                 || request.translate_to_lang != null || request.text == null || request.text.text == null || request.text.text.trim().isEmpty()) {
             return false;
@@ -151,10 +151,10 @@ public class AstraAI {
         if (request.proofread) {
             task.append("Fix grammar, spelling and punctuation in the text, changing nothing else. ");
         } else {
-            if (request.tone instanceof TL_aicompose.inputAiComposeToneSingleUse) {
-                task.append("Rewrite the text as this instruction says: ").append(((TL_aicompose.inputAiComposeToneSingleUse) request.tone).custom_prompt).append("\n");
-            } else if (request.tone instanceof TL_aicompose.inputAiComposeToneDefault) {
-                task.append("Rewrite the text in this style: ").append(((TL_aicompose.inputAiComposeToneDefault) request.tone).tone).append(".\n");
+            if (request.tone instanceof TLGen_InputAiComposeTone_inputAiComposeToneSingleUse) {
+                task.append("Rewrite the text as this instruction says: ").append(((TLGen_InputAiComposeTone_inputAiComposeToneSingleUse) request.tone).custom_prompt).append("\n");
+            } else if (request.tone instanceof TLGen_InputAiComposeTone_inputAiComposeToneDefault) {
+                task.append("Rewrite the text in this style: ").append(((TLGen_InputAiComposeTone_inputAiComposeToneDefault) request.tone).tone).append(".\n");
             } else if (request.tone != null) {
                 return false;
             }
@@ -170,7 +170,7 @@ public class AstraAI {
                 done.run(null);
                 return;
             }
-            TLRPC.TL_composedMessageWithAI result = new TLRPC.TL_composedMessageWithAI();
+            TLGen_messages_ComposedMessageWithAI result = new TLGen_messages_ComposedMessageWithAI();
             result.result_text = new TLRPC.TL_textWithEntities();
             result.result_text.text = text;
             done.run(result);

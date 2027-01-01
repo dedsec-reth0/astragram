@@ -18,6 +18,7 @@ import org.telegram.messenger.Emoji;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.SimpleTextView;
@@ -112,7 +113,7 @@ public class AstraSettingsHeader {
         balance.updatePosition(dp(12), dp(21));
         balance.setVisibility(View.GONE);
         balance.setOnClickListener(v -> {
-            TLRPC.User self = fragment.getUserConfig().getCurrentUser();
+            TLGen_User self = fragment.getUserConfig().getCurrentUser();
             AstraMoney.Card card = AstraMoney.walletCard(account, user);
             if (self != null && card != null && fragment.getParentActivity() != null) {
                 fragment.showDialog(new ProfileWalletCardDialog(fragment, balance, self, card));
@@ -136,7 +137,7 @@ public class AstraSettingsHeader {
     }
 
     /** Reads the own values again; true if the header takes another height. */
-    public boolean update(TLRPC.User self) {
+    public boolean update(TLGen_User self) {
         if (self == null) {
             return false;
         }
