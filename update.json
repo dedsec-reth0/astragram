@@ -1,0 +1,7 @@
+{
+  "build": 5,
+  "version": "1.0.139",
+  "url": "https://github.com/dedsec-reth0/astragram/releases/download/android/AstraGram-1.0.139.apk",
+  "notes_ru": "• Поиск в настройках Telegram находит и настройки AstraGram\n• Исправлен вылет после пополнения звёзд для платной реакции\n• Снова работают «Снимок сообщения», отправка длинного текста и копирование фото\n• Подарки, звёзды и Gram не теряются при обрыве связи и на втором устройстве\n• Скрытые чаты больше не показываются в подсказках и поиске\n• Исправления Telegram против повреждённых видео и музыки",
+  "notes_en": "• Telegram's settings search finds AstraGram's settings too\n• No crash after topping up Stars for a paid reaction\n• Message shots, sharing long texts and copying photos work again\n• Gifts, Stars and Gram survive a lost connection and a second device\n• Hidden chats stay out of suggestions and search\n• Telegram's repairs against broken video and music"
+}
