@@ -361,6 +361,21 @@ extension ReplayContext {
         deletedMessageIds.append(contentsOf: ids.map { .messageId($0) })
     }
     
+    /// By the ids of the stored messages, as if the server had named them: what a deletion does beside removing them
+    /// (kept deleted messages, a thread's counts) stays the same.
+    func applyDeleteMessagesUpTo(_ id: MessageId, threadId: Int64?) {
+        guard id.id >= 1 else {
+            return
+        }
+        var ids = transaction.messageIdsInRange(peerId: id.peerId, namespace: id.namespace, range: 1 ... id.id, limit: Int(Int32.max))
+        if let threadId {
+            ids = ids.filter { transaction.getMessage($0)?.threadId == threadId }
+        }
+        if !ids.isEmpty {
+            self.applyDeleteMessages(ids)
+        }
+    }
+    
     func applyUpdateMinAvailableMessage(_ id: MessageId) {
         if let message = transaction.getMessage(id) {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)

@@ -10,7 +10,7 @@ private let getSavedDialogsByID = "messages.getSavedDialogsByID"
 
 /// Api values only these tests need.
 private enum MonoforumFillApi {
-    /// `message#7600b9d3` in channel `channelId` from user `fromUserId`, in the monoforum thread of user
+    /// `message#f901a47e` in channel `channelId` from user `fromUserId`, in the monoforum thread of user
     /// `savedPeerUserId`: `from_id` flags.8, `saved_peer_id` flags.28, `reply_to` flags.3. The saved peer is the
     /// thread: the message is stored with `threadId` = that user's peer id (StoreMessage_Telegram.swift).
     static func message(id: Int32, channelId: Int64, fromUserId: Int64, savedPeerUserId: Int64, date: Int32, replyToMessageId: Int32? = nil) -> Api.Message {
@@ -18,7 +18,7 @@ private enum MonoforumFillApi {
         if replyToMessageId != nil {
             flags |= 1 << 3
         }
-        return .message(.init(flags: flags, flags2: 0, id: id, fromId: StateSyncApi.peerUser(fromUserId), fromBoostsApplied: nil, fromRank: nil, peerId: StateSyncApi.peerChannel(channelId), savedPeerId: StateSyncApi.peerUser(savedPeerUserId), fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { StateSyncApi.replyHeader(toMessageId: $0) }, date: date, message: "text", media: nil, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: nil, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
+        return .message(.init(flags: flags, flags2: 0, id: id, fromId: StateSyncApi.peerUser(fromUserId), fromBoostsApplied: nil, fromRank: nil, peerId: StateSyncApi.peerChannel(channelId), savedPeerId: StateSyncApi.peerUser(savedPeerUserId), fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: replyToMessageId.flatMap { StateSyncApi.replyHeader(toMessageId: $0) }, date: date, message: "text", transcriptionTimestamps: nil, media: nil, replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: nil, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
     }
 
     /// Answer to `messages.getSavedDialogsByID`: no dialogs.
@@ -98,7 +98,7 @@ final class MonoforumHistoryFillTests: StateSyncTestCase {
         self.fixture.seedChannel(StateSyncFixture.makeChannel(id: monoforumId, accessHash: 1, title: "M320", isBroadcast: false).withUpdatedFlags([.isMonoforum]), state: nil)
         let _ = self.seedUserChat(205)
         let storyId = StoryId(peerId: StateSyncFixture.userPeerId(205), id: 9)
-        let top: Api.Message = .message(.init(flags: (1 << 8) | (1 << 9) | (1 << 28), flags2: 0, id: 12, fromId: StateSyncApi.peerUser(400), fromBoostsApplied: nil, fromRank: nil, peerId: StateSyncApi.peerChannel(320), savedPeerId: StateSyncApi.peerUser(400), fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: nil, date: self.baseDate + 5, message: "", media: .messageMediaStory(.init(flags: 0, peer: StateSyncApi.peerUser(205), id: 9, story: nil)), replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: nil, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
+        let top: Api.Message = .message(.init(flags: (1 << 8) | (1 << 9) | (1 << 28), flags2: 0, id: 12, fromId: StateSyncApi.peerUser(400), fromBoostsApplied: nil, fromRank: nil, peerId: StateSyncApi.peerChannel(320), savedPeerId: StateSyncApi.peerUser(400), fwdFrom: nil, viaBotId: nil, viaBusinessBotId: nil, guestchatViaFrom: nil, replyTo: nil, date: self.baseDate + 5, message: "", transcriptionTimestamps: nil, media: .messageMediaStory(.init(flags: 0, peer: StateSyncApi.peerUser(205), id: 9, story: nil)), replyMarkup: nil, entities: nil, views: nil, forwards: nil, replies: nil, editDate: nil, postAuthor: nil, groupedId: nil, reactions: nil, restrictionReason: nil, ttlPeriod: nil, quickReplyShortcutId: nil, effect: nil, factcheck: nil, reportDeliveryUntilDate: nil, paidMessageStars: nil, suggestedPost: nil, scheduleRepeatPeriod: nil, summaryFromLanguage: nil, richMessage: nil))
         let users = [StateSyncApi.user(id: 400, firstName: "Sender"), StateSyncApi.user(id: 205, firstName: "U205")]
         self.server.on(getHistory, .result(StateSyncApi.channelMessages(pts: 20, [
             MonoforumFillApi.message(id: 11, channelId: 320, fromUserId: 400, savedPeerUserId: 400, date: self.baseDate)

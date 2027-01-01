@@ -440,6 +440,8 @@ extension Api.Update {
                         let chatId = chatParticipantsForbiddenData.chatId
                         return [PeerId(namespace: Namespaces.Peer.CloudGroup, id: PeerId.Id._internalFromInt64Value(chatId))]
                 }
+            case let .updateDeleteMessagesUpTo(updateDeleteMessagesUpToData):
+                return [updateDeleteMessagesUpToData.peer.peerId]
             case let .updateDeleteChannelMessages(updateDeleteChannelMessagesData):
                 let channelId = updateDeleteChannelMessagesData.channelId
                 return [PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(channelId))]

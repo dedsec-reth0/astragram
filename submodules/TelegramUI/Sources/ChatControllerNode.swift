@@ -4519,6 +4519,17 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
         }
     }
+
+    /// While a video message recorder covers the chat its round videos' muted autoplay holds still: under the
+    /// recorder's blur they were decoded and drawn for nothing (on an iPhone XS three dual messages cost Telegram half a
+    /// core and the compositor as much), and the blur and the recorder's glass sampled them again each frame.
+    func updateRoundVideoAutoplaySuspended(_ isSuspended: Bool) {
+        self.historyNode.forEachItemNode { itemNode in
+            if let itemNode = itemNode as? ChatMessageItemView {
+                itemNode.updateRoundVideoAutoplaySuspended(isSuspended)
+            }
+        }
+    }
     
     var isInputViewFocused: Bool {
         if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {

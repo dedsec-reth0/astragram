@@ -41,6 +41,12 @@ public enum AstraUpdateChecker {
         return Bundle.main.infoDictionary?["AstraSeparateID"] as? Bool ?? false
     }
 
+    /// AstraGram opened inside LiveContainer, which sets this variable for the apps it runs. AltStore must not be offered
+    /// there: it would install a second, empty AstraGram next to the one with the data.
+    private static var isInLiveContainer: Bool {
+        return getenv("LC_HOME_PATH") != nil
+    }
+
     private static func fetchLatest(completion: @escaping (Release?) -> Void) {
         guard let url = URL(string: "https://api.github.com/repos/\(AstraUpdateChecker.repository)/releases/latest") else {
             completion(nil)
@@ -109,6 +115,15 @@ public enum AstraUpdateChecker {
         })
     }
 
+    /// "Update" under a message this version cannot show, and every other place of Telegram's that leads to its App Store
+    /// page: AstraGram's own update, not the official Telegram.
+    public static func openUpdate(window: UIWindow?) {
+        guard let controller = AstraUpdateChecker.topViewController(window), !(controller is UIAlertController) else {
+            return
+        }
+        AstraUpdateChecker.checkNow(from: controller)
+    }
+
     /// "Check for Updates" in AstraGram settings. `completion` is called before the answer shows.
     public static func checkNow(from controller: UIViewController, completion: @escaping () -> Void = {}) {
         AstraUpdateChecker.fetchLatest(completion: { release in
@@ -119,9 +134,15 @@ public enum AstraUpdateChecker {
                 let text = release == nil ? AstraUpdateChecker.t("Не удалось проверить обновления. Проверьте подключение к интернету.", "Could not check for updates. Check your internet connection.") : AstraUpdateChecker.t("У вас последняя версия.", "You have the latest version.")
                 let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default))
-                alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Добавить источник в AltStore", "Add Source to AltStore"), style: .default, handler: { _ in
-                    AstraUpdateChecker.openSideStoreSource()
-                }))
+                if AstraUpdateChecker.isInLiveContainer {
+                    alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Скопировать адрес источника", "Copy Source Address"), style: .default, handler: { _ in
+                        UIPasteboard.general.string = AstraUpdateChecker.sourceUrl
+                    }))
+                } else {
+                    alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Добавить источник в AltStore", "Add Source to AltStore"), style: .default, handler: { _ in
+                        AstraUpdateChecker.openSideStoreSource()
+                    }))
+                }
                 alert.astraFollowTheme()
                 controller.present(alert, animated: true)
             }
@@ -131,15 +152,34 @@ public enum AstraUpdateChecker {
     private static func presentUpdate(_ release: Release, from controller: UIViewController, allowSkip: Bool) {
         // The version people see elsewhere: one step per build after 103783 (as in astragram/ci/publish_release.py).
         let version = (release.build > 103783 ? "1.0.\(release.build - 103783)" : "1.0.0") + " (Telegram \(release.version))"
-        var message = AstraUpdateChecker.t("Версия \(version). Обновление устанавливает AltStore, данные и вход сохранятся.", "Version \(version). AltStore installs the update; your data and login are kept.")
+        let inLiveContainer = AstraUpdateChecker.isInLiveContainer
+        var message: String
+        if inLiveContainer {
+            // LiveContainer's own names of the tab and the buttons; in its question the app is listed by its folder.
+            let folder = Bundle.main.bundleURL.lastPathComponent
+            message = AstraUpdateChecker.t("Версия \(version). В LiveContainer откройте «Источники», нажмите «Установить» у AstraGram и выберите красную строку \(folder), а не «Установить как новый». Данные и вход сохранятся.", "Version \(version). In LiveContainer open Sources, tap Install next to AstraGram and choose the red line \(folder), not \"Install as new\". Your data and login are kept.")
+        } else {
+            message = AstraUpdateChecker.t("Версия \(version). Обновление устанавливает AltStore, данные и вход сохранятся.", "Version \(version). AltStore installs the update; your data and login are kept.")
+        }
         let notes = release.notes.components(separatedBy: "\n").first?.trimmingCharacters(in: .whitespaces) ?? ""
         if !notes.isEmpty {
             message += "\n\n" + notes
         }
         let alert = UIAlertController(title: AstraUpdateChecker.t("Доступно обновление AstraGram", "AstraGram Update Available"), message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Обновить в AltStore", "Update in AltStore"), style: .default, handler: { _ in
-            AstraUpdateChecker.openSideStoreInstall(release)
-        }))
+        if inLiveContainer {
+            alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Открыть LiveContainer", "Open LiveContainer"), style: .default, handler: { _ in
+                // The address is at hand if the source is not added yet. LiveContainer refuses install links while an
+                // app runs in it, so this only leads to its own screen.
+                UIPasteboard.general.string = AstraUpdateChecker.sourceUrl
+                if let url = URL(string: "livecontainer://livecontainer-launch?bundle-name=ui") {
+                    UIApplication.shared.open(url)
+                }
+            }))
+        } else {
+            alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Обновить в AltStore", "Update in AltStore"), style: .default, handler: { _ in
+                AstraUpdateChecker.openSideStoreInstall(release)
+            }))
+        }
         if allowSkip {
             alert.addAction(UIAlertAction(title: AstraUpdateChecker.t("Пропустить эту версию", "Skip This Version"), style: .default, handler: { _ in
                 UserDefaults.standard.set(release.build, forKey: AstraUpdateChecker.skippedBuildKey)

@@ -84,6 +84,11 @@ func apiUpdatePtsRange(_ update: Api.Update) -> SequenceSpan? {
         case let .updateDeleteMessages(updateDeleteMessagesData):
             let (pts, ptsCount) = (updateDeleteMessagesData.pts, updateDeleteMessagesData.ptsCount)
             return SequenceSpan(end: pts, count: ptsCount)
+        case let .updateDeleteMessagesUpTo(updateDeleteMessagesUpToData):
+            guard updateDeleteMessagesUpToData.peer.peerId.namespace != Namespaces.Peer.CloudChannel else {
+                return nil
+            }
+            return SequenceSpan(end: updateDeleteMessagesUpToData.pts, count: updateDeleteMessagesUpToData.ptsCount)
         case let .updateNewMessage(updateNewMessageData):
             let (pts, ptsCount) = (updateNewMessageData.pts, updateNewMessageData.ptsCount)
             return SequenceSpan(end: pts, count: ptsCount)

@@ -46,6 +46,13 @@ private func sortedUpdates(_ updates: [Api.Update]) -> [Api.Update] {
                 } else {
                     updatesByChannel[peerId]!.append(update)
                 }
+            case let .updateDeleteMessagesUpTo(updateDeleteMessagesUpToData):
+                let peerId = updateDeleteMessagesUpToData.peer.peerId
+                if peerId.namespace == Namespaces.Peer.CloudChannel {
+                    updatesByChannel[peerId, default: []].append(update)
+                } else {
+                    otherUpdates.append(update)
+                }
             case let .updatePinnedChannelMessages(updatePinnedChannelMessagesData):
                 let peerId = PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(updatePinnedChannelMessagesData.channelId))
                 if updatesByChannel[peerId] == nil {
@@ -102,6 +109,8 @@ private func sortedUpdates(_ updates: [Api.Update]) -> [Api.Update] {
             switch lhs {
                 case let .updateDeleteChannelMessages(updateDeleteChannelMessagesData):
                     lhsPts = updateDeleteChannelMessagesData.pts
+                case let .updateDeleteMessagesUpTo(updateDeleteMessagesUpToData):
+                    lhsPts = updateDeleteMessagesUpToData.pts
                 case let .updateNewChannelMessage(updateNewChannelMessageData):
                     lhsPts = updateNewChannelMessageData.pts
                 case let .updateChannelWebPage(updateChannelWebPageData):
@@ -117,6 +126,8 @@ private func sortedUpdates(_ updates: [Api.Update]) -> [Api.Update] {
             switch rhs {
                 case let .updateDeleteChannelMessages(updateDeleteChannelMessagesData):
                     rhsPts = updateDeleteChannelMessagesData.pts
+                case let .updateDeleteMessagesUpTo(updateDeleteMessagesUpToData):
+                    rhsPts = updateDeleteMessagesUpToData.pts
                 case let .updateNewChannelMessage(updateNewChannelMessageData):
                     rhsPts = updateNewChannelMessageData.pts
                 case let .updateChannelWebPage(updateChannelWebPageData):
@@ -275,6 +286,8 @@ struct UpdateInterpreter {
                 self.applyChannelWebPage(updateChannelWebPageData)
             case let .updateChannelAvailableMessages(updateChannelAvailableMessagesData):
                 self.applyChannelAvailableMessages(updateChannelAvailableMessagesData)
+            case let .updateDeleteMessagesUpTo(updateDeleteMessagesUpToData):
+                self.applyDeleteMessagesUpTo(updateDeleteMessagesUpToData)
             case let .updateDeleteMessages(updateDeleteMessagesData):
                 self.applyDeleteMessages(updateDeleteMessagesData)
             case let .updatePinnedMessages(updatePinnedMessagesData):

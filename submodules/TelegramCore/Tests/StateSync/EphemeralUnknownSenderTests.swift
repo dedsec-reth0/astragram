@@ -12,14 +12,14 @@ import TelegramApi
 /// replaced it never returns ephemeral messages: the reply was lost. Only the chat the message is stored in is
 /// required now, so an unknown chat still refuses the batch.
 final class EphemeralUnknownSenderTests: StateSyncTestCase {
-    /// `ephemeralMessage#dd27bee9` from user `fromUserId` in channel `channelId`: `peer_id` flags.9, and
+    /// `ephemeralMessage#fb9b5858` from user `fromUserId` in channel `channelId`: `peer_id` flags.9, and
     /// `anchor_msg_id` flags.11 when an anchor is given.
     private func ephemeralMessage(id: Int32, fromUserId: Int64, channelId: Int64, anchorMsgId: Int32?) -> Api.EphemeralMessage {
         var flags: Int32 = 1 << 9
         if anchorMsgId != nil {
             flags |= 1 << 11
         }
-        return .ephemeralMessage(.init(flags: flags, id: id, fromId: StateSyncApi.peerUser(fromUserId), peerId: StateSyncApi.peerChannel(channelId), receiverId: StateSyncFixture.accountPeerId.id._internalGetInt64Value(), topMsgId: nil, date: self.baseDate + 2, message: "the post is now unlocked", entities: nil, media: nil, replyMarkup: nil, replyTo: nil, richMessage: nil, chatInstance: nil, anchorMsgId: anchorMsgId))
+        return .ephemeralMessage(.init(flags: flags, id: id, fromId: StateSyncApi.peerUser(fromUserId), peerId: StateSyncApi.peerChannel(channelId), receiverId: StateSyncFixture.accountPeerId.id._internalGetInt64Value(), topMsgId: nil, date: self.baseDate + 2, message: "the post is now unlocked", transcriptionTimestamps: nil, entities: nil, media: nil, replyMarkup: nil, replyTo: nil, richMessage: nil, chatInstance: nil, anchorMsgId: anchorMsgId))
     }
 
     private func pushEphemeralMessage(_ message: Api.EphemeralMessage) {

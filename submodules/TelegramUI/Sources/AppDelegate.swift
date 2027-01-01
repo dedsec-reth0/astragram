@@ -1105,10 +1105,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
             }
         }, openAppStorePage: {
-            let appStoreId = buildConfig.appStoreId
-            if let url = URL(string: "itms-apps://itunes.apple.com/app/id\(appStoreId)") {
-                UIApplication.shared.open(url, options: [:], completionHandler: nil)
-            }
+            // AstraGram: its own update, not the official Telegram in the App Store.
+            AstraUpdateChecker.openUpdate(window: self.window)
         }, openSubscriptions: {
             if #available(iOS 15, *), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
                 let _ = Task {
