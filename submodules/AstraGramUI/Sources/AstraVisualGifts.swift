@@ -2489,6 +2489,7 @@ public enum AstraVisualGifts {
         AstraVisualGifts.activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { [weak context] _ in
             if let context {
                 AstraVisualGifts.lookUpOwnPlus(context: context)
+                AstraVisualGifts.settleGrams(context: context)
             }
         })
         if AstraVisualGifts.ownStatusListeners[peerId]?.account != ObjectIdentifier(context.account) {
@@ -2513,7 +2514,24 @@ public enum AstraVisualGifts {
                 }
                 AstraVisualGifts.wear(context: context, entry: nil, completion: { _ in })
             })
+            // A transfer without an answer is asked again as soon as the connection is back, as its message promises.
+            let online = (context.account.networkState
+            |> map { state -> Bool in
+                if case .online = state {
+                    return true
+                } else {
+                    return false
+                }
+            }
+            |> distinctUntilChanged
+            |> filter { $0 }
+            |> deliverOnMainQueue).start(next: { [weak context] _ in
+                if let context {
+                    AstraVisualGifts.settleGrams(context: context)
+                }
+            })
             AstraVisualGifts.ownStatusListeners[peerId] = (ObjectIdentifier(context.account), ActionDisposable {
+                online.dispose()
                 disposable.dispose()
                 cards.dispose()
             })
