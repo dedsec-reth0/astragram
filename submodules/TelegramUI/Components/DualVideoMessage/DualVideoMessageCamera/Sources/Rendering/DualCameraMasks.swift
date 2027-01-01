@@ -36,6 +36,34 @@ public enum DualCameraMask: Int, CaseIterable {
     fileprivate var followsFace: Bool {
         return self != .none
     }
+
+    /// AstraGram: the mask is there to hide who it is, so the face must not show for a single frame.
+    var hidesFace: Bool {
+        return self == .incognito || self == .blur
+    }
+}
+
+/// AstraGram: how much of the whole picture a mask that hides the face covers, 0…1: all of it until the face is found
+/// and at once when it is lost (the oval would lie where the face no longer is), easing off once the face is back.
+struct DualCameraFaceCover {
+    /// With no answer from Vision (it may be busy for a few frames) the face counts as lost after this long.
+    static let lostAfter = 0.2
+    private static let easeDuration = 0.25
+
+    private var foundAt: Double?
+
+    /// Every frame, in order; `seenAt`: when the face was last seen (nil: it is not in the
+    /// last frame looked at).
+    mutating func amount(at time: Double, seenAt: Double?) -> CGFloat {
+        guard let seenAt, abs(time - seenAt) < Self.lostAfter else {
+            self.foundAt = nil
+            return 1.0
+        }
+        let foundAt = self.foundAt ?? time
+        self.foundAt = foundAt
+        let t = CGFloat(min(max((time - foundAt) / Self.easeDuration, 0.0), 1.0))
+        return 1.0 - t * t * (3.0 - 2.0 * t)
+    }
 }
 
 /// Puts the chosen mask on the front camera's frames as they arrive, so the screen and the file get it alike.
@@ -47,6 +75,7 @@ final class DualCameraMasks {
     private let beauty = BeautyRetouch()
 
     // Capture queue.
+    private var cover = DualCameraFaceCover()
     private var shown = DualCameraMask.none
     private var previous = DualCameraMask.none
     private var changeTime = -Double.greatestFiniteMagnitude
@@ -92,6 +121,10 @@ final class DualCameraMasks {
                 }
                 self.changeTime = time
             }
+            if mask.hidesFace && !self.shown.hidesFace {
+                // AstraGram: at once, not through a mix with the bare face (a mask chosen before the take too).
+                self.changeTime = -Double.greatestFiniteMagnitude
+            }
             self.shown = mask
         }
         let fade = (time - self.changeTime) / Self.fadeDuration
@@ -106,24 +139,26 @@ final class DualCameraMasks {
             }
             face = self.faces.face(at: time)
         }
-        let output = self.render(mask, image, face: face)
+        // AstraGram: a mask that hides the face covers the whole picture while there is no face to follow.
+        let cover = mask.hidesFace || (isFading && self.previous.hidesFace) ? self.cover.amount(at: time, seenAt: self.faces.seenAt) : 1.0
+        let output = self.render(mask, image, face: face, cover: cover)
         guard isFading else {
             return output
         }
         let t = CGFloat(fade * fade * (3.0 - 2.0 * fade))
-        return self.render(self.previous, image, face: face).applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: output, kCIInputTimeKey: t]).cropped(to: image.extent)
+        return self.render(self.previous, image, face: face, cover: cover).applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: output, kCIInputTimeKey: t]).cropped(to: image.extent)
     }
 
-    private func render(_ mask: DualCameraMask, _ image: CIImage, face: (face: FaceTracker.Face, amount: CGFloat)?) -> CIImage {
+    private func render(_ mask: DualCameraMask, _ image: CIImage, face: (face: FaceTracker.Face, amount: CGFloat)?, cover: CGFloat) -> CIImage {
         switch mask {
         case .none:
             return image
         case .beauty:
             return face.map { self.beauty.apply(to: image, face: $0.face, amount: $0.amount) } ?? image
         case .incognito:
-            return face.map { Self.incognito(image, face: $0.face, amount: $0.amount, blurred: false) } ?? image
+            return Self.hidden(image, face: face?.face, cover: cover, blurred: false)
         case .blur:
-            return face.map { Self.incognito(image, face: $0.face, amount: $0.amount, blurred: true) } ?? image
+            return Self.hidden(image, face: face?.face, cover: cover, blurred: true)
         case .meme:
             return face.map { Self.meme(image, face: $0.face, amount: $0.amount) } ?? image
         }
@@ -152,8 +187,30 @@ final class DualCameraMasks {
         return output.cropped(to: extent)
     }
 
+    /// AstraGram: the head hidden where the face is, the whole picture where it is not known (`cover`).
+    private static func hidden(_ image: CIImage, face: FaceTracker.Face?, cover: CGFloat, blurred: Bool) -> CIImage {
+        let extent = image.extent
+        let head = face.map { Self.incognito(image, face: $0, blurred: blurred) }
+        if let head, cover <= 0.0 {
+            return head
+        }
+        let covered: CIImage
+        if blurred {
+            covered = image.clampedToExtent().applyingGaussianBlur(sigma: Double(max(extent.width / 10.0, 8.0))).cropped(to: extent)
+        } else {
+            covered = image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
+                kCIInputCenterKey: CIVector(x: extent.minX, y: extent.minY),
+                kCIInputScaleKey: max((extent.width / 10.0 / 4.0).rounded() * 4.0, 8.0),
+            ]).cropped(to: extent)
+        }
+        guard let head, cover < 1.0 else {
+            return covered
+        }
+        return head.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: covered, kCIInputTimeKey: cover]).cropped(to: extent)
+    }
+
     /// The head in big pixels, or blurred beyond recognition: an oval over the face and up over the hair, soft at its edge, tilted with it.
-    private static func incognito(_ image: CIImage, face: FaceTracker.Face, amount: CGFloat, blurred: Bool) -> CIImage {
+    private static func incognito(_ image: CIImage, face: FaceTracker.Face, blurred: Bool) -> CIImage {
         let extent = image.extent
         let box = CGRect(x: extent.minX + face.bounds.minX * extent.width, y: extent.minY + face.bounds.minY * extent.height, width: face.bounds.width * extent.width, height: face.bounds.height * extent.height)
         let eyes = face.eyes.map { CGPoint(x: extent.minX + $0.x * extent.width, y: extent.minY + $0.y * extent.height) }
@@ -172,11 +229,11 @@ final class DualCameraMasks {
             kCIInputCenterKey: CIVector(x: 0.0, y: 0.0),
             "inputRadius0": 86.0,
             "inputRadius1": 100.0,
-            "inputColor0": CIColor(red: amount, green: amount, blue: amount),
+            "inputColor0": CIColor(red: 1.0, green: 1.0, blue: 1.0),
             "inputColor1": CIColor(red: 0.0, green: 0.0, blue: 0.0),
         ])?.outputImage?.transformed(by: CGAffineTransform(translationX: center.x, y: center.y).rotated(by: roll).scaledBy(x: box.width * 0.72 / 100.0, y: box.height * 0.9 / 100.0)).cropped(to: extent)
         guard let oval else {
-            return image
+            return pixels
         }
         return pixels.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: image, kCIInputMaskImageKey: oval])
     }
@@ -505,6 +562,16 @@ private final class FaceTracker {
     private var amount: CGFloat = 0.0
     private var lastQuery: Double?
 
+    /// AstraGram: the last frame looked at had no face in it.
+    private var isMissing = true
+
+    /// Any queue: when the face was last seen (nil: never, or not in the last frame looked at).
+    var seenAt: Double? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.isMissing ? nil : self.latest?.time
+    }
+
     /// Capture queue: looks for the face in this frame, unless still busy with the last one.
     func offer(_ pixelBuffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) {
         self.lock.lock()
@@ -519,6 +586,7 @@ private final class FaceTracker {
             // The biggest face (the nearest).
             let face = (self.request.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width }).flatMap(Face.init)
             self.lock.lock()
+            self.isMissing = face == nil
             if let face {
                 // A little smoothed: Vision's points tremble.
                 if let last = self.latest, time - last.time < 0.25 {
