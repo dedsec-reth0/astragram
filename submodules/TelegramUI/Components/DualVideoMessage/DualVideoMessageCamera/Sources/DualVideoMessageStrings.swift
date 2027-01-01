@@ -96,6 +96,7 @@ public struct DualVideoMessageStrings {
             .none: text(strings.DualVideo_Mask_None, "Без маски"),
             .beauty: text(strings.DualVideo_Mask_Beauty, "Макияж"),
             .incognito: text(strings.DualVideo_Mask_Incognito, "Скрыть лицо"),
+            .blur: text("Blur", "Размыть"),
             .meme: text(strings.DualVideo_Mask_Meme, "Мем")
         ]
     }

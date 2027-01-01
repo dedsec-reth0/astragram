@@ -13,6 +13,8 @@ public enum DualCameraMask: Int, CaseIterable {
     case none
     case beauty
     case incognito
+    /// AstraGram: the same oval as incognito's, softly blurred.
+    case blur
     case meme
 
     /// On the dial: its icon (an SF Symbol); its name is `DualVideoMessageStrings.maskNames`.
@@ -24,6 +26,8 @@ public enum DualCameraMask: Int, CaseIterable {
             return "sparkles"
         case .incognito:
             return "square.grid.3x3"
+        case .blur:
+            return "drop"
         case .meme:
             return "eyes"
         }
@@ -117,7 +121,9 @@ final class DualCameraMasks {
         case .beauty:
             return face.map { self.beauty.apply(to: image, face: $0.face, amount: $0.amount) } ?? image
         case .incognito:
-            return face.map { Self.incognito(image, face: $0.face, amount: $0.amount) } ?? image
+            return face.map { Self.incognito(image, face: $0.face, amount: $0.amount, blurred: false) } ?? image
+        case .blur:
+            return face.map { Self.incognito(image, face: $0.face, amount: $0.amount, blurred: true) } ?? image
         case .meme:
             return face.map { Self.meme(image, face: $0.face, amount: $0.amount) } ?? image
         }
@@ -146,17 +152,22 @@ final class DualCameraMasks {
         return output.cropped(to: extent)
     }
 
-    /// The head in big pixels: an oval over the face and up over the hair, soft at its edge, tilted with it.
-    private static func incognito(_ image: CIImage, face: FaceTracker.Face, amount: CGFloat) -> CIImage {
+    /// The head in big pixels, or blurred beyond recognition: an oval over the face and up over the hair, soft at its edge, tilted with it.
+    private static func incognito(_ image: CIImage, face: FaceTracker.Face, amount: CGFloat, blurred: Bool) -> CIImage {
         let extent = image.extent
         let box = CGRect(x: extent.minX + face.bounds.minX * extent.width, y: extent.minY + face.bounds.minY * extent.height, width: face.bounds.width * extent.width, height: face.bounds.height * extent.height)
         let eyes = face.eyes.map { CGPoint(x: extent.minX + $0.x * extent.width, y: extent.minY + $0.y * extent.height) }
         let roll = atan2(eyes[1].y - eyes[0].y, eyes[1].x - eyes[0].x)
         let center = CGPoint(x: box.midX, y: box.midY + box.height * 0.1)
-        let pixels = image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
-            kCIInputCenterKey: CIVector(x: extent.minX, y: extent.minY),
-            kCIInputScaleKey: max((box.width / 8.0 / 4.0).rounded() * 4.0, 8.0),
-        ]).cropped(to: extent)
+        let pixels: CIImage
+        if blurred {
+            pixels = image.clampedToExtent().applyingGaussianBlur(sigma: Double(max(box.width / 7.0, 8.0))).cropped(to: extent)
+        } else {
+            pixels = image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
+                kCIInputCenterKey: CIVector(x: extent.minX, y: extent.minY),
+                kCIInputScaleKey: max((box.width / 8.0 / 4.0).rounded() * 4.0, 8.0),
+            ]).cropped(to: extent)
+        }
         let oval = CIFilter(name: "CIRadialGradient", parameters: [
             kCIInputCenterKey: CIVector(x: 0.0, y: 0.0),
             "inputRadius0": 86.0,
