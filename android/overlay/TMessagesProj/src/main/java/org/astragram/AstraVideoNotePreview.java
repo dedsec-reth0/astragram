@@ -83,6 +83,8 @@ class AstraVideoNotePreview extends BottomSheet implements VideoPlayer.VideoPlay
         layout.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 20, 16, 20, 12));
 
         int side = Math.min(AndroidUtilities.dp(280), Math.min(AndroidUtilities.displaySize.x - AndroidUtilities.dp(48), (int) (AndroidUtilities.displaySize.y * 0.42f)));
+        // On its side the phone has room for the buttons and little more.
+        side = Math.max(AndroidUtilities.dp(80), Math.min(side, AndroidUtilities.displaySize.y - AndroidUtilities.dp(270)));
         boolean turned = info.rotationValue == 90 || info.rotationValue == 270;
         float width = turned ? info.originalHeight : info.originalWidth;
         float height = turned ? info.originalWidth : info.originalHeight;

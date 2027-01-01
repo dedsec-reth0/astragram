@@ -237,26 +237,14 @@ public class AstraScreens {
                 redrawChats();
                 break;
             case "localPremium":
-                AstraGifts.changed();
-                for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
-                    if (UserConfig.getInstance(account).isClientActivated()) {
-                        AstraGifts.sendProfile(account);
-                    }
-                }
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.premiumStatusChangedGlobal);
-                NotificationCenter.getInstance(from.getCurrentAccount()).postNotificationName(NotificationCenter.currentUserPremiumStatusChanged);
+                premiumChanged();
                 redrawChats();
                 if (value) {
                     welcomePremium(from);
                 }
                 break;
             case "iosLook":
-                new org.telegram.ui.ActionBar.AlertDialog.Builder(from.getParentActivity(), from.getResourceProvider())
-                    .setTitle(AstraStrings.iosLook())
-                    .setMessage(AstraStrings.iosLookRestart())
-                    .setPositiveButton(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.OK), (dialog, which) -> AstraGram.restart(from.getParentActivity()))
-                    .setNegativeButton(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.Cancel), null)
-                    .show();
+                askRestart(() -> AstraConfig.set("iosLook", AstraIOS.on()));
                 break;
             case "hideAppBadge":
                 badgeChanged();
@@ -292,13 +280,28 @@ public class AstraScreens {
         }, 400);
     }
 
-    /** Every setting may be different now: a backup was imported or the settings were reset. */
+    /** Local Premium was switched, by hand, by a reset or by a backup: the server and the screens have to know. */
     static void premiumChanged() {
+        AstraGifts.changed();
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            if (UserConfig.getInstance(account).isClientActivated()) {
+                AstraGifts.sendProfile(account);
+            }
+        }
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.premiumStatusChangedGlobal);
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
             if (UserConfig.getInstance(account).isClientActivated()) {
                 NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.currentUserPremiumStatusChanged);
             }
+        }
+    }
+
+    /** The look is read at the start of the app: another one needs a restart. */
+    private static void askRestart(Runnable refused) {
+        if (AstraConfig.iosLook != AstraIOS.on()) {
+            android.content.Context context = AstraUI.context();
+            AstraUI.confirm(context, AstraStrings.iosLook(), AstraStrings.iosLookRestart(), org.telegram.messenger.LocaleController.getString(R.string.OK), false,
+                () -> AstraGram.restart((android.app.Activity) context), refused);
         }
     }
 
@@ -310,6 +313,7 @@ public class AstraScreens {
         }
     }
 
+    /** Every setting may be different now: a backup was imported or the settings were reset. */
     static void settingsReplaced() {
         badgeChanged();
         AstraGhost.onSettingsChanged();
@@ -320,6 +324,7 @@ public class AstraScreens {
         AstraBlocked.refresh();
         callsTabChanged();
         redrawChats();
+        askRestart(null);
     }
 
     /** Rebuilds the chats and lists that are open, so that a change of their look shows at once. */

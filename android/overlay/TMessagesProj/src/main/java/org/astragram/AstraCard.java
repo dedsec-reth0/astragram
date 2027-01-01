@@ -70,6 +70,53 @@ public class AstraCard {
         editor.apply();
     }
 
+    /** For the transfer file; null when nothing was ever put on the card here. */
+    static JSONArray toTransfer(int account) {
+        JSONArray card = read(account);
+        return card.length() > 0 || places(account).contains("touched") ? card : null;
+    }
+
+    /** The card of a transfer file in place of the one here. */
+    static void replace(int account, JSONArray card) {
+        SharedPreferences places = places(account);
+        SharedPreferences.Editor editor = places.edit();
+        for (String key : places.getAll().keySet()) {
+            if (key.matches("[or][0-9]+")) {
+                editor.remove(key);
+            }
+        }
+        editor.remove("style").putBoolean("touched", true);
+        java.util.HashSet<String> refs = new java.util.HashSet<>();
+        boolean colored = false;
+        for (int i = 0; i < card.length() && refs.size() < LIMIT; i++) {
+            JSONObject gift = card.optJSONObject(i);
+            double x = gift == null ? -1 : gift.optDouble("x", -1), y = gift == null ? -1 : gift.optDouble("y", -1);
+            double angle = gift == null ? 0 : gift.optDouble("angle", 0), scale = gift == null ? 0 : gift.optDouble("scale", 0);
+            if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1 && scale > 0) || Double.isNaN(angle) || Double.isInfinite(angle) || Double.isInfinite(scale)
+                || !gift.optString("ref").matches("[or][1-9][0-9]{0,18}") || !refs.add(gift.optString("ref"))) {
+                continue;
+            }
+            editor.putString(gift.optString("ref"), AstraBot.json("x", x, "y", y, "r", Math.toDegrees(angle), "s", Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale))).toString());
+            if (gift.optBoolean("color") && !colored) {
+                colored = true;
+                editor.putString("style", gift.optString("ref"));
+            }
+        }
+        editor.apply();
+    }
+
+    /** The gift is gone: one of the same kind got later does not lie on the card by itself. */
+    static void forget(int account, String ref) {
+        SharedPreferences places = places(account);
+        if (places.contains(ref)) {
+            SharedPreferences.Editor editor = places.edit().remove(ref);
+            if (ref.equals(places.getString("style", null))) {
+                editor.remove("style");
+            }
+            editor.apply();
+        }
+    }
+
     private static JSONArray read(int account) {
         JSONArray result = new JSONArray();
         SharedPreferences places = places(account);

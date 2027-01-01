@@ -972,7 +972,7 @@ public class AstraDeleted {
         return true;
     }
 
-    private static long mediaId(TLRPC.Message message) {
+    static long mediaId(TLRPC.Message message) {
         TLRPC.MessageMedia media = message.media;
         if (media == null) {
             return 0;
@@ -1439,25 +1439,38 @@ public class AstraDeleted {
     /** The user deletes messages (or, with {@code ids} null, a whole chat) on this device: they go for good. */
     public static void forget(int account, long dialogId, ArrayList<Integer> ids) {
         final long user = user(account);
+        if (ids != null && ids.isEmpty()) {
+            return;
+        }
         final String mids = ids == null ? null : TextUtils.join(",", ids);
         ensureLoaded();
         dropWiped(user, dialogId, ids);
         synchronized (AstraDeleted.class) {
             HashMap<Long, HashMap<Integer, Integer>> dialogs = kept.get(user);
             HashMap<Integer, Integer> map = dialogs == null ? null : dialogs.get(dialogId);
-            if (map == null) {
-                return;
+            if (map != null) {
+                if (ids == null) {
+                    dialogs.remove(dialogId);
+                } else {
+                    map.keySet().removeAll(ids);
+                }
             }
-            if (ids == null) {
-                dialogs.remove(dialogId);
-            } else {
-                map.keySet().removeAll(ids);
+            HashMap<String, String> texts = previous.get(user);
+            if (texts != null && ids == null) {
+                texts.keySet().removeIf(key -> key.startsWith(dialogId + "_"));
+            } else if (texts != null) {
+                for (int mid : ids) {
+                    texts.remove(dialogId + "_" + mid);
+                }
             }
         }
         queue.postRunnable(() -> {
             try {
                 db().execSQL("UPDATE deleted SET kept = 0 WHERE user = " + user + " AND dialog = " + dialogId + (mids == null ? "" : " AND mid IN (" + mids + ")"));
                 deleteRecords(db(), user, "deleted", "kept = 0 AND logged = 0");
+                // The earlier versions of a message that is in neither the chat nor the log.
+                deleteRecords(db(), user, "edits", "dialog = " + dialogId + (mids == null ? "" : " AND mid IN (" + mids + ")")
+                    + " AND mid NOT IN (SELECT mid FROM deleted WHERE user = " + user + " AND dialog = " + dialogId + ")");
             } catch (Throwable e) {
                 FileLog.e(e);
             }

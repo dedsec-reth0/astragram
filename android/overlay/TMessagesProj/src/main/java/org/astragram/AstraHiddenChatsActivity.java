@@ -86,7 +86,7 @@ public class AstraHiddenChatsActivity extends AstraPage {
         AstraLock.authenticate(AstraStrings.lockedChatsReason(), false, ok -> {
             if (ok) {
                 AstraSettingsActivity.pickChats(from, AstraStrings.t("Чаты под замком", "Locked Chats"), AstraConfig.lockedChats, ids -> {
-                    AstraConfig.set("lockedChats", ids);
+                    AstraConfig.set("lockedChats", AstraHiddenChats.withoutUpgraded(ids));
                     AstraHiddenChats.closedChanged();
                     AstraScreens.redrawChats();
                 });
@@ -131,6 +131,7 @@ public class AstraHiddenChatsActivity extends AstraPage {
             boolean pin = SharedConfig.passcodeType == SharedConfig.PASSCODE_TYPE_PIN;
             AstraUI.input(getParentActivity(), AstraStrings.secondPasscode(), pin ? AstraStrings.t("Четыре цифры.", "Four digits.") : null, "", "", inputType(), pin ? 4 : 0, code -> {
                 if (code.isEmpty() || pin && code.length() != 4) {
+                    AstraUI.toast(this, pin ? AstraStrings.t("Нужны четыре цифры", "Four digits are needed") : AstraStrings.t("Код-пароль не введён", "No passcode was entered"));
                     return;
                 }
                 if (SharedConfig.checkPasscode(code)) {

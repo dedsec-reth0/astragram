@@ -216,15 +216,17 @@ public class AstraStreakActivity extends AstraPage {
                 Runnable send = () -> send(this, friend, inviteText());
                 if (AstraBot.isLinked(currentAccount)) {
                     send.run();
+                    AstraUI.done(this, AstraStrings.t("Огонёк начат, приглашение отправлено", "Streak started, invitation sent"));
                 } else {
+                    AstraUI.done(this, AstraStrings.t("Огонёк начат", "Streak started"));
                     AstraBot.link(currentAccount, ok -> {
                         if (ok) {
                             AstraBotGate.done(AstraBot.userId(currentAccount));
                         }
                         send.run();
+                        AstraUI.done(this, AstraStrings.t("Приглашение отправлено", "Invitation sent"));
                     });
                 }
-                AstraUI.done(this, AstraStrings.t("Огонёк начат, приглашение отправлено", "Streak started, invitation sent"));
             });
         showDialog(builder.create());
     }
@@ -301,7 +303,7 @@ public class AstraStreakActivity extends AstraPage {
     private void disconnect() {
         AstraUI.confirm(getParentActivity(), AstraStrings.t("Отключить бота?", "Disconnect the bot?"),
             AstraStrings.t("Подключение к серверу AstraGram выключится: сервер удалит ваши огоньки, значок, подарки и оформление, и приложение больше ничего туда не отправит — аккаунт сам не подключится снова. Подарки AstraGram и значок тоже перестанут работать, а подарки, которые вы дарили друзьям, пропадут и у них. Удалить всё, включая имя: «Конфиденциальность и данные».",
-                "The AstraGram server connection turns off: the server deletes your streaks, badge, gifts and look, and the app sends it nothing more — the account won't connect again by itself. AstraGram gifts and the badge stop working too, and the gifts you gave friends disappear from their profiles. To delete everything, including your name: Privacy & Data."),
+                "The AstraGram server connection turns off: the server deletes your streaks, badge, gifts and look, and the app sends it nothing more — the account won't connect again by itself. AstraGram gifts and the badge stop working too, and the gifts you gave friends disappear from their profiles. To delete everything, including your name: Privacy & Data.") + AstraPlus.staysNote(),
             AstraStrings.t("Отключить", "Disconnect"), true, () -> {
                 AstraConfig.set("astraBadge", false); // it needs the bot: left on, it would connect it again
                 AstraBot.unlinkAll();
@@ -327,7 +329,7 @@ public class AstraStreakActivity extends AstraPage {
                         AstraBotGate.done(AstraBot.userId(account));
                         syncNow(fragment);
                     } else {
-                        AstraUI.toast(fragment, AstraStrings.t("Не удалось подключить бота огоньков", "Couldn't connect the streak bot"));
+                        AstraBot.tellNotLinked(fragment, AstraStrings.t("Не удалось подключить бота огоньков", "Couldn't connect the streak bot"));
                     }
                     if (done != null) {
                         done.run();
@@ -370,10 +372,8 @@ public class AstraStreakActivity extends AstraPage {
                     FileLog.e(e);
                 }
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (!users.isEmpty()) {
-                        MessagesController.getInstance(currentAccount).putUsers(users, true);
-                        update();
-                    }
+                    MessagesController.getInstance(currentAccount).putUsers(users, true);
+                    update();
                 });
             });
         }
@@ -416,7 +416,7 @@ public class AstraStreakActivity extends AstraPage {
         @Override
         protected void rows() {
             ArrayList<TLRPC.User> missed = new ArrayList<>(), burning = new ArrayList<>(), begun = new ArrayList<>();
-            ArrayList<Long> missing = new ArrayList<>();
+            ArrayList<Long> missing = new ArrayList<>(), unknown = new ArrayList<>();
             for (AstraStreaks.Streak streak : AstraStreaks.all(currentAccount)) {
                 if (AstraHiddenChats.isHidden(currentAccount, streak.friend)) {
                     continue;
@@ -425,6 +425,8 @@ public class AstraStreakActivity extends AstraPage {
                 if (user == null) {
                     if (!looked.contains(streak.friend)) {
                         missing.add(streak.friend);
+                    } else {
+                        unknown.add(streak.friend);
                     }
                     continue;
                 }
@@ -435,7 +437,13 @@ public class AstraStreakActivity extends AstraPage {
             section(AstraStrings.t("НУЖНО ВОССТАНОВИТЬ", "NEEDS A RESTORE"), missed);
             section(AstraStrings.t("ГОРЯТ", "BURNING"), burning);
             section(AstraStrings.t("НАЧАТЫ", "JUST STARTED"), begun);
-            footer(missed.isEmpty() && burning.isEmpty() && begun.isEmpty()
+            for (long id : unknown) { // not in Telegram's database any more, but the streak is there
+                button("ID " + id, AstraStreaks.summary(currentAccount, id), () -> open(this, id));
+            }
+            if (!unknown.isEmpty()) {
+                footer(null);
+            }
+            footer(unknown.isEmpty() && missed.isEmpty() && burning.isEmpty() && begun.isEmpty()
                 ? AstraStrings.t("Огоньков пока нет. Откройте профиль собеседника → «Огонёк» → «Начать огонёк».", "No streaks yet. Open someone's profile → Streak → Start a Streak.")
                 : AstraStrings.t("Огонёк растёт, когда вы оба пишете каждый день хотя бы по " + AstraStreaks.PER_DAY + " сообщения. Число видно у имени в списке чатов.", "A streak grows when both of you write at least " + AstraStreaks.PER_DAY + " messages every day. The number is beside the name in the chat list."));
             if (!AstraBot.isAvailable()) {
@@ -613,14 +621,14 @@ public class AstraStreakActivity extends AstraPage {
             items.add(UItem.asCustomShadow(1, layout));
             items.add(UItem.asCustom(2, stageCard));
             footer(null);
-            header(AstraStrings.t("Сегодня", "Today"));
+            header(AstraStrings.t("СЕГОДНЯ", "TODAY"));
             items.add(UItem.asCustom(3, todayCard));
             int left = state == null ? AstraStreaks.RESTORES : state.restoresLeft;
             footer(AstraStrings.t("Восстановлений на неделе: " + left + " из " + AstraStreaks.RESTORES, "Restores this week: " + left + " of " + AstraStreaks.RESTORES));
             if (state != null && state.restorableDay != 0) {
                 items.add(UItem.asCustomShadow(4, restore));
             }
-            header(AstraStrings.t("Гардероб", "Wardrobe"));
+            header(AstraStrings.t("ГАРДЕРОБ", "WARDROBE"));
             items.add(UItem.asCustom(5, wardrobe));
             footer(null);
             button(AstraStrings.t("Подробнее об огоньке", "Streak Details"), () -> open(this, friend)).accent();
@@ -630,7 +638,7 @@ public class AstraStreakActivity extends AstraPage {
         private void rename() {
             AstraStreakPet.Look look = AstraStreakPet.look(currentAccount, friend);
             AstraUI.input(getParentActivity(), AstraStrings.t("Имя серийчика", "Buddy's Name"), null, AstraStrings.t("Например, Искорка", "For example, Sparky"), look.name, value -> {
-                look.name = value.length() > 24 ? value.substring(0, 24) : value;
+                look.name = AstraUI.cut(value, 24);
                 AstraStreakPet.saveLook(currentAccount, friend, look);
             });
         }
@@ -654,7 +662,7 @@ public class AstraStreakActivity extends AstraPage {
                 AstraStrings.t("Вчера пропустили — серийчику грустно. Восстановите день, пока не поздно", "Yesterday was missed — your buddy is sad. Restore the day while you can"),
                 AstraStrings.t("Серийчик спит. Напишите друг другу по " + AstraStreaks.PER_DAY + " сообщения, чтобы разбудить", "Your buddy is asleep. Write " + AstraStreaks.PER_DAY + " messages each to wake it up")};
             String next = stage + 1 < AstraStreakPet.STAGE_FROM.length
-                ? AstraStrings.t("Стадия: " + AstraStreakPet.stageName(stage) + ". До «" + AstraStreakPet.stageName(stage + 1) + "» ещё " + AstraStreaks.daysText(AstraStreakPet.STAGE_FROM[stage + 1] - days),
+                ? AstraStrings.t("Стадия: " + AstraStreakPet.stageName(stage) + ". До стадии «" + AstraStreakPet.stageName(stage + 1) + "»: " + AstraStreaks.daysText(AstraStreakPet.STAGE_FROM[stage + 1] - days),
                     "Stage: " + AstraStreakPet.stageName(stage) + ". " + AstraStreaks.daysText(AstraStreakPet.STAGE_FROM[stage + 1] - days) + " to " + AstraStreakPet.stageName(stage + 1))
                 : AstraStrings.t("Стадия: " + AstraStreakPet.stageName(stage) + " — высшая!", "Stage: " + AstraStreakPet.stageName(stage) + " — the highest!");
             String friendName = name(currentAccount, friend);

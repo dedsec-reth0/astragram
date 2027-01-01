@@ -68,6 +68,7 @@ public class AstraUpdates {
 
     /** At launch and on a return to the app, at most twice a day. */
     public static void check() {
+        offerReady();
         long now = System.currentTimeMillis();
         if (!AstraConfig.checkForUpdates || Math.abs(now - AstraConfig.prefs().getLong("updateCheckTime", 0)) < INTERVAL) {
             return;
@@ -82,6 +83,37 @@ public class AstraUpdates {
                 AstraPrompts.add("update", () -> show(LaunchActivity.instance, update, true));
             }
         });
+    }
+
+    private static File file(int build) {
+        return new File(new File(ApplicationLoader.applicationContext.getCacheDir(), "updates"), "AstraGram-" + build + ".apk");
+    }
+
+    /** The app was closed on the way from "Allow installing" to "Install", as Android itself does with that switch. */
+    private static boolean readyOffered;
+
+    private static void offerReady() {
+        int build = AstraConfig.prefs().getInt("updateReady", 0);
+        if (build == 0 || readyOffered) {
+            return;
+        }
+        if (build <= AstraVersion.CODE || !file(build).exists()) {
+            file(build).delete();
+            AstraConfig.prefs().edit().remove("updateReady").apply();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !ApplicationLoader.applicationContext.getPackageManager().canRequestPackageInstalls()) {
+            return;
+        }
+        readyOffered = true;
+        AstraPrompts.add("updateReady", () -> {
+            AstraConfig.prefs().edit().remove("updateReady").apply();
+            offerInstall(LaunchActivity.instance, file(build));
+        });
+    }
+
+    private static void offerInstall(Activity activity, File file) {
+        AstraUI.confirm(activity, "AstraGram", AstraStrings.t("Обновление загружено.", "The update is downloaded."), AstraStrings.t("Установить", "Install"), false, () -> launch(activity, file));
     }
 
     private static boolean whatsNewAsked;
@@ -159,7 +191,9 @@ public class AstraUpdates {
     }
 
     static void checkNow(BaseFragment fragment) {
+        AlertDialog spinner = AstraUI.spinner(fragment);
         fetch((update, failed) -> {
+            AstraUI.hide(spinner);
             if (update != null && update.build > AstraVersion.CODE) {
                 show(fragment.getParentActivity(), update, false);
             } else {
@@ -193,8 +227,13 @@ public class AstraUpdates {
         if (downloading) {
             return;
         }
+        File target = file(update.build);
+        if (target.exists()) { // it gets this name only when it is complete
+            install(activity, target, update.build);
+            return;
+        }
         downloading = true;
-        File folder = new File(ApplicationLoader.applicationContext.getCacheDir(), "updates");
+        File folder = target.getParentFile();
         File[] old = folder.listFiles();
         if (old != null) {
             for (File file : old) {
@@ -205,7 +244,7 @@ public class AstraUpdates {
         AlertDialog progress = new AlertDialog(activity, AlertDialog.ALERT_TYPE_LOADING);
         progress.setMessage(AstraStrings.t("Загрузка…", "Downloading…"));
         progress.show();
-        AstraHttp.download(update.url, new File(folder, "AstraGram-" + update.build + ".apk"),
+        AstraHttp.download(update.url, target,
             (loaded, total) -> progress.setProgress(total > 0 ? (int) (loaded * 100 / total) : 0),
             file -> {
                 downloading = false;
@@ -217,19 +256,21 @@ public class AstraUpdates {
                 if (file == null) {
                     AstraUI.toast(AstraStrings.t("Обновление не загрузилось. Попробуйте ещё раз.", "The update did not download. Try again."));
                 } else {
-                    install(activity, file);
+                    install(activity, file, update.build);
                 }
             });
     }
 
-    private static void install(Activity activity, File file) {
+    private static void install(Activity activity, File file, int build) {
         try {
             if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+                AstraConfig.prefs().edit().putInt("updateReady", build).apply();
+                readyOffered = true; // below, unless the app is closed by then
                 AstraUI.confirm(activity, AstraStrings.t("Разрешите установку", "Allow Installing"),
                     AstraStrings.t("Включите для AstraGram «Разрешить установку из этого источника», вернитесь и нажмите «Установить».", "Turn on Allow from This Source for AstraGram, come back and tap Install."),
                     AstraStrings.t("Открыть", "Open"), false, () -> {
                         activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
-                        AstraUI.confirm(activity, "AstraGram", AstraStrings.t("Обновление загружено.", "The update is downloaded."), AstraStrings.t("Установить", "Install"), false, () -> launch(activity, file));
+                        offerInstall(activity, file);
                     });
                 return;
             }
@@ -246,6 +287,7 @@ public class AstraUpdates {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
         } catch (Exception e) {
             FileLog.e(e);
+            AstraUI.toast(AstraStrings.t("Не удалось открыть установщик. Попробуйте ещё раз.", "Could not open the installer. Try again."));
         }
     }
 }

@@ -53,6 +53,7 @@ class AstraBulkSave extends AstraPage {
     private String status;
     private int saved, skipped, failed, total, before;
     private int offset;
+    private int refused;
     private boolean lastPage;
     private final ArrayList<MessageObject> page = new ArrayList<>();
     private final HashSet<Integer> seen = new HashSet<>();
@@ -244,9 +245,19 @@ class AstraBulkSave extends AstraPage {
                 return;
             }
             if (!(response instanceof TLRPC.messages_Messages)) {
+                if (refused++ < 3) {
+                    int wait = error == null || error.text == null || !error.text.startsWith("FLOOD_WAIT_") ? 0 : org.telegram.messenger.Utilities.parseInt(error.text);
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (running) {
+                            load();
+                        }
+                    }, (wait > 0 ? Math.min(wait, 120) + 1 : 2 * refused) * 1000L);
+                    return;
+                }
                 stop(AstraStrings.t("Не удалось загрузить список вложений.", "Could not load attachments."));
                 return;
             }
+            refused = 0;
             TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
             MessagesController.getInstance(currentAccount).putUsers(result.users, false);
             MessagesController.getInstance(currentAccount).putChats(result.chats, false);
@@ -335,8 +346,8 @@ class AstraBulkSave extends AstraPage {
             type = known == null ? "application/octet-stream" : known;
         }
         Context context = ApplicationLoader.applicationContext;
+        Uri target = null;
         try {
-            Uri target;
             if (folder != null) {
                 Uri parent = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder));
                 target = DocumentsContract.createDocument(context.getContentResolver(), parent, type, name);
@@ -351,7 +362,15 @@ class AstraBulkSave extends AstraPage {
                 File directory = new File(Environment.getExternalStoragePublicDirectory(video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES), "AstraGram");
                 directory.mkdirs();
                 File copy = new File(directory, message.getId() + "_" + name);
-                if (!AndroidUtilities.copyFile(file, copy)) {
+                boolean copied = false;
+                try {
+                    copied = AndroidUtilities.copyFile(file, copy);
+                } finally {
+                    if (!copied) {
+                        copy.delete();
+                    }
+                }
+                if (!copied) {
                     return false;
                 }
                 AndroidUtilities.addMediaToGallery(copy);
@@ -374,6 +393,16 @@ class AstraBulkSave extends AstraPage {
             return true;
         } catch (Throwable e) {
             FileLog.e(e);
+            // Not a file cut off half way.
+            try {
+                if (target != null && folder != null) {
+                    DocumentsContract.deleteDocument(context.getContentResolver(), target);
+                } else if (target != null) {
+                    context.getContentResolver().delete(target, null, null);
+                }
+            } catch (Throwable again) {
+                FileLog.e(again);
+            }
             return false;
         }
     }

@@ -345,6 +345,7 @@ public class AstraMessageMenu {
             AstraUI.done(chat, AstraStrings.copied());
         } catch (Throwable e) {
             FileLog.e(e);
+            AstraUI.toast(chat, AstraStrings.t("Не получилось скопировать", "Could not copy"));
         }
     }
 
@@ -439,6 +440,7 @@ public class AstraMessageMenu {
             activity.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), AstraStrings.messageShot()));
         } catch (Throwable e) {
             FileLog.e(e);
+            AstraUI.toast(chat, AstraStrings.t("Не получилось сделать снимок сообщения", "Could not take a picture of the message"));
         }
     }
 

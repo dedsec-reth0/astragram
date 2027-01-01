@@ -17,8 +17,6 @@ public class AstraStrings {
         return ru() ? ru : en;
     }
 
-    public static String title() { return t("AstraGram", "AstraGram"); }
-    public static String ghostHeader() { return t("РЕЖИМ ПРИЗРАКА", "GHOST MODE"); }
     public static String ghostMode() { return t("Режим призрака", "Ghost Mode"); }
     public static String ghostFooter() { return t("Включает все переключатели ниже. Быстро включить режим можно кнопкой с призраком над списком чатов.", "Turns on all the switches below. The ghost button above the chat list turns it on and off too."); }
     public static String hideOnline() { return t("Не отправлять «в сети»", "Hide Online Status"); }
@@ -37,12 +35,9 @@ public class AstraStrings {
     public static String chatReveal() { return t("Изнанка чата", "Reverse Side of a Chat"); }
     public static String saveEdits() { return t("Сохранять историю правок", "Save Edit History"); }
     public static String keepSelfDestructing() { return t("Не сжигать одноразовые медиа", "Keep View-Once Media"); }
-    public static String restoreViewOnce() { return t("Вернуть пропавшие одноразовые", "Restore Lost View-Once Media"); }
     public static String deletedMessages() { return t("Удалённые сообщения", "Deleted Messages"); }
     public static String ghostExceptions() { return t("Исключения", "Exceptions"); }
     public static String ghostSchedule() { return t("По расписанию", "On a Schedule"); }
-    public static String ghostScheduleHint() { return t("Режим призрака сам включится в начале этого времени, а в конце вернутся ваши прежние настройки.", "Ghost mode turns on at the start of this time; at the end your previous settings come back."); }
-    public static String ghostPlusFooter() { return t("В чатах-исключениях прочтение и «печатает» отправляются как обычно («печатает» — только если «в сети» не скрыто).", "In exception chats, read receipts and typing are sent as usual (typing only while your online status is not hidden)."); }
     public static String onlineAlerts() { return t("Уведомлять, когда в сети", "Notify When Online"); }
     public static String onlineAlertsFooter() { return t("Уведомление, когда выбранный человек появляется в сети. Работает, только если он сам показывает вам своё время: кто его скрыл, о том уведомлений не будет. Пока приложение под код-паролем, имя не показывается.", "A notification when a chosen person comes online. Works only for people who show you their last seen: those who hide it are never reported. While the app is behind the passcode, the name is not shown."); }
     public static String onlineAlertBody() { return t("в сети", "is online"); }
@@ -73,25 +68,19 @@ public class AstraStrings {
     public static String hideSponsored() { return t("Скрыть рекламу в каналах", "Hide Sponsored Messages"); }
     public static String hideStoriesInList() { return t("Скрыть истории над чатами", "Hide Stories Above Chats"); }
     public static String confirmSticker() { return t("Подтверждать стикеры", "Confirm Stickers"); }
-    public static String confirmStickerQuestion() { return t("Отправить стикер?", "Send this sticker?"); }
-    public static String confirmGifQuestion() { return t("Отправить GIF?", "Send this GIF?"); }
-    public static String send() { return t("Отправить", "Send"); }
     public static String haptics() { return t("Тактильный отклик", "Haptic Feedback"); }
-    public static String appearanceFooter() { return t("Темы, шрифты и иконки — в разделе «Оформление» Telegram.", "Themes, fonts and icons are in Telegram's Appearance settings."); }
     public static String openAppearance() { return t("Оформление и темы", "Appearance and Themes"); }
     public static String filtersHeader() { return t("ФИЛЬТРЫ СООБЩЕНИЙ", "MESSAGE FILTERS"); }
     public static String filters() { return t("Фильтры сообщений", "Message Filters"); }
     public static String filtersEnabled() { return t("Включить фильтры", "Enable filters"); }
-    public static String addFilter() { return t("Добавить фильтр", "Add Filter"); }
     public static String filterPlaceholder() { return t("слово или /регулярное выражение/", "word or /regular expression/"); }
     public static String filtersFooter() { return t("Сообщения со словом из списка или подходящие под /регулярное выражение/ скрываются.", "Messages with a listed word or matching a /regular expression/ are hidden."); }
     public static String invalidRegex() { return t("Неверное регулярное выражение", "Invalid regular expression"); }
     public static String translatorHeader() { return t("ПЕРЕВОДЧИК", "TRANSLATOR"); }
     public static String translatorSettings() { return t("Язык и перевод", "Language and Translation"); }
     public static String translatorFooter() { return t("Кнопка «Перевести» в меню сообщения и перевод чатов.", "The Translate button in the message menu and chat translation."); }
-    public static String aboutHeader() { return t("О ПРИЛОЖЕНИИ", "ABOUT"); }
     public static String resetSettings() { return t("Сбросить настройки AstraGram", "Reset AstraGram Settings"); }
-    public static String resetConfirm() { return t("Все настройки AstraGram вернутся к стандартным. Ключ AI, чаты под замком, отпечаток для настроек и выбор подключения к серверу AstraGram останутся.", "All AstraGram settings return to their defaults. The AI key, locked chats, the fingerprint for these settings and your AstraGram server connection choice stay."); }
+    public static String resetConfirm() { return t("Все настройки AstraGram вернутся к стандартным. Ключ AI, чаты под замком, отпечаток для настроек и выбор подключения к серверу AstraGram останутся. Шаблоны, фильтры и ключевые слова удалятся.", "All AstraGram settings return to their defaults. The AI key, locked chats, the fingerprint for these settings and your AstraGram server connection choice stay. Templates, filters and keywords are deleted."); }
     public static String resetDone() { return t("Настройки AstraGram сброшены", "AstraGram settings reset"); }
     public static String noDeletedMessages() { return t("Здесь появятся сообщения, которые были удалены.", "Deleted messages will appear here."); }
     public static String allChats() { return t("Все чаты", "All Chats"); }
@@ -131,7 +120,6 @@ public class AstraStrings {
     public static String detailsPackOwner() { return t("ID автора набора", "Pack author ID"); }
     public static String detailsPack() { return t("Набор", "Pack"); }
     public static String detailsPhoto() { return t("Фото", "Photo"); }
-    public static String ghostButtonHint() { return t("", ""); }
     public static String markReadAfterReaction() { return t("Читать при реакции", "Read When Reacting"); }
     public static String sendViaSchedule() { return t("Отправлять через отложку", "Send via Schedule"); }
     public static String sendViaScheduleFooter() { return t("Сообщения уходят как отложенные через 12 секунд — так отправка не показывает вас «в сети». Одноразовые и исчезающие медиа Telegram отложить не даёт: они уходят сразу, и вы можете на мгновение появиться «в сети».", "Messages are sent as scheduled in 12 seconds, so sending doesn't show you online. Telegram does not let view-once and self-destructing media be scheduled: they are sent at once, and you may appear online for a moment."); }
@@ -140,7 +128,6 @@ public class AstraStrings {
     public static String allowScreenshots() { return t("Разрешить скриншоты", "Allow Screenshots"); }
     public static String streamerMode() { return t("Режим стримера", "Streamer Mode"); }
     public static String privacyFooter() { return t("Позволяет копировать и сохранять из защищённых чатов и делать скриншоты без уведомления. Режим стримера скрывает приложение на записи экрана.", "Copy and save from protected chats and take screenshots without notice. Streamer Mode hides the app from screen recording."); }
-    public static String chatsHeader() { return t("ЧАТЫ", "CHATS"); }
     public static String hideBlocked() { return t("Скрывать заблокированных", "Hide Blocked Users"); }
     public static String hideSimilarChannels() { return t("Скрывать похожие каналы", "Hide Similar Channels"); }
     public static String hideFolderCounters() { return t("Скрывать счётчики на папках", "Hide Folder Unread Counters"); }
@@ -157,54 +144,32 @@ public class AstraStrings {
     public static String pluginsFooter() { return t("Плагины на JavaScript меняют сообщения и добавляют команды. Плагины из магазина проверены. Из файла ставьте только те, которым доверяете.", "JavaScript plugins change messages and add commands. The store's plugins are checked. From a file, install only ones you trust."); }
     public static String pluginsInstall() { return t("Установить из файла", "Install from File"); }
     public static String pluginsInstallFromClipboard() { return t("Установить из буфера обмена", "Install from Clipboard"); }
-    public static String pluginsInstalled() { return t("УСТАНОВЛЕННЫЕ", "INSTALLED"); }
     public static String pluginsEmpty() { return t("Плагинов пока нет. Готовые есть в магазине. Свой плагин — это файл .js с описанием в начале.", "No plugins yet. The store has ready ones. A plugin of your own is a .js file with a header."); }
     public static String pluginsDelete() { return t("Удалить", "Delete"); }
     public static String pluginsInvalid() { return t("Не удалось загрузить плагин", "Could not load the plugin"); }
-    public static String pluginsNoSource() { return t("Буфер обмена пуст или Android не дал его прочитать. Скопируйте код плагина ещё раз.", "The clipboard is empty or Android did not let AstraGram read it. Copy the plugin's code again."); }
-    public static String pluginsNoHeader() { return t("Это не плагин AstraGram: в первых строках нет «// @id …». Пример — в разделе «Как писать плагины».", "This is not an AstraGram plugin: its first lines have no \"// @id …\". See Writing Plugins for an example."); }
+    public static String pluginsNoHeader() { return t("Это не плагин AstraGram: в первых строках нет «// @id …».", "This is not an AstraGram plugin: its first lines have no \"// @id …\"."); }
     public static String pluginsInstalledDone() { return t("Плагин установлен", "Plugin installed"); }
-    public static String pluginsHelp() { return t("Как писать плагины", "Writing Plugins"); }
     public static String burnNow() { return t("Сжечь сейчас", "Burn Now"); }
     public static String burnDone() { return t("Медиа сожжено", "Media burned"); }
     public static String messageShot() { return t("Скриншот сообщения", "Message Shot"); }
-    public static String registrationDate() { return t("Регистрация", "Registered"); }
     public static String localPremium() { return t("Локальный Premium", "Local Premium"); }
     public static String showRegistrationDate() { return t("Дата регистрации", "Registration Date"); }
     public static String localPremiumFooter() { return t("Открывает функции Premium и Telegram для бизнеса. Они работают на этом устройстве: другим эмодзи придут обычными, список дел придёт текстом. Приветствие и «нет на месте» уходят, пока AstraGram работает. Если у аккаунта есть настоящий Premium, переключатель ничего не меняет.", "Unlocks Premium features and Telegram Business. They work on this device: others get ordinary emoji and checklists as text. Greeting and away messages are sent while AstraGram is running. If the account has real Premium, the switch changes nothing."); }
     public static String hiddenMenus() { return t("Скрытые меню Telegram", "Hidden Telegram Menus"); }
-    public static String hiddenMenuNewProfile() { return t("Новый экран профиля", "New Profile Screen"); }
-    public static String hiddenMenuNewSettings() { return t("Новый экран настроек", "New Settings Screen"); }
-    public static String hiddenMenuSpringSend() { return t("Пружинная отправка сообщений", "Spring Send Animation"); }
-    public static String hiddenMenuKeepChats() { return t("Не закрывать предыдущий чат", "Keep Previous Chat Open"); }
-    public static String hiddenMenuClearGlass() { return t("Прозрачное стекло в чате", "Clear Glass in Chats"); }
-    public static String hiddenMenuSwitchesFooter() { return t("Эти функции есть в Telegram, но разработчики держат их выключенными, поэтому в них бывают недоделки. Новый экран настроек появится после перезапуска.", "Telegram has these but keeps them off, so some may be unfinished. The new settings screen appears after a restart."); }
     public static String hiddenMenuGestures() { return t("МЕНЮ, КОТОРЫЕ ОТКРЫВАЮТСЯ ЖЕСТОМ", "MENUS OPENED BY A GESTURE"); }
     public static String hiddenMenuDebug() { return t("Меню разработчиков", "Debug Menu"); }
-    public static String hiddenMenuDebugFooter() { return t("То же меню, что открывают десять нажатий на вкладку «Настройки». Оно сделано для разработчиков, на английском, и некоторые кнопки удаляют данные.", "The same menu ten taps on the Settings tab open. It is made for developers, and some of its buttons delete data."); }
-    public static String apiCredentials() { return t("API ID и Hash", "API ID and Hash"); }
     public static String viewHeader() { return t("ВИД СООБЩЕНИЙ", "MESSAGES"); }
     public static String wideMessages() { return t("Широкие сообщения", "Wide Messages"); }
     public static String channelBadge() { return t("Значок ◆ у постов от каналов", "◆ for Posts as Channel"); }
     public static String checkForUpdates() { return t("Проверять обновления", "Check for Updates"); }
     public static String checkUpdatesNow() { return t("Проверить обновления сейчас", "Check for Updates Now"); }
-    public static String notificationsHeader() { return t("УВЕДОМЛЕНИЯ", "NOTIFICATIONS"); }
     public static String backgroundNotifications() { return t("Уведомления без push", "Notifications Without Push"); }
     public static String quietMentionsAndPins() { return t("Тихие упоминания и закрепы", "Quiet Mentions and Pins"); }
-    public static String keepAliveInBackground() { return t("Держать соединение в фоне", "Stay Connected in Background"); }
-    public static String backgroundNotificationsFooter() { return t("AstraGram не пользуется push-уведомлениями Google. «Держать соединение в фоне» доставляет сообщения сразу, но тратит больше заряда.", "AstraGram does not use Google's push notifications. Staying connected delivers messages at once but uses more battery."); }
     public static String shortcutGhostOn() { return t("Включить режим призрака", "Turn On Ghost Mode"); }
     public static String shortcutGhostOff() { return t("Выключить режим призрака", "Turn Off Ghost Mode"); }
-    public static String shortcutStateOn() { return t("Сейчас включён", "Now on"); }
-    public static String shortcutStateOff() { return t("Сейчас выключен", "Now off"); }
     public static String shortcutDedsecOn() { return t("DEDSEC: тишина групп и каналов", "DEDSEC: Silence Groups & Channels"); }
     public static String shortcutDedsecOff() { return t("DEDSEC: вернуть звук групп и каналов", "DEDSEC: Unmute Groups & Channels"); }
     public static String shortcutDedsecSubtitleOn() { return t("Группы и каналы молчат", "Groups and channels are silent"); }
-    public static String shortcutDedsecSubtitleOff() { return t("Одна кнопка для всех групп и каналов", "One switch for all groups and channels"); }
-    public static String ghostToastOn() { return t("Режим призрака включён", "Ghost Mode is on"); }
-    public static String ghostToastOff() { return t("Режим призрака выключен", "Ghost Mode is off"); }
-    public static String dedsecToastOn() { return t("DEDSEC: группы и каналы без звука и уведомлений", "DEDSEC: groups and channels are silent"); }
-    public static String dedsecToastOff() { return t("DEDSEC: уведомления групп и каналов включены", "DEDSEC: group and channel notifications are on"); }
     public static String dedsecHeader() { return t("DEDSEC", "DEDSEC"); }
     public static String dedsecSilence() { return t("Тишина групп и каналов", "Silence Groups and Channels"); }
     public static String dedsecFooter() { return t("Выключает уведомления всех групп и каналов, включая новые. Исключения задаются в профиле чата.", "Mutes all groups and channels, new ones too. Set exceptions in a chat's profile."); }
@@ -214,12 +179,6 @@ public class AstraStrings {
     public static String aiModel() { return t("Модель", "Model"); }
     public static String aiTest() { return t("Проверить подключение", "Test Connection"); }
     public static String aiFooter() { return t("Без ключа работает бесплатный сервис Pollinations (1 запрос в 45 секунд). Со своим ключом ограничений нет. Текст уходит в сервис только по вашему действию.", "Without a key, the free Pollinations service is used (1 request per 45 s). With your own key there are no limits. Text is sent only when you choose an AI action."); }
-    public static String bookmarks() { return t("Закладки", "Bookmarks"); }
-    public static String bookmarksEmpty() { return t("Закладок больше нет. Сохраняйте сообщения в «Избранное»: долгое нажатие на сообщение → AstraGram → «В Избранное».", "No bookmarks left. Keep messages in Saved Messages: long press a message → AstraGram → Save to Saved Messages."); }
-    public static String bookmarksMove() { return t("Перенести в «Избранное»", "Move to Saved Messages"); }
-    public static String bookmarksMoveFooter() { return t("Вместо закладок теперь «Избранное» Telegram: оно есть на всех ваших устройствах. Сообщения перешлются туда. Закладки на удалённые сообщения, на чаты с запретом пересылки и на чаты другого аккаунта останутся здесь.", "Telegram's Saved Messages replace bookmarks: they are on all your devices. The messages are forwarded there. Bookmarks of deleted messages, of chats that forbid forwarding and of another account's chats stay here."); }
-    public static String bookmarksClear() { return t("Удалить все закладки", "Delete All Bookmarks"); }
-    public static String bookmarksClearConfirm() { return t("Удалить все закладки? Сами сообщения останутся в чатах.", "Delete all bookmarks? The messages stay in their chats."); }
     public static String toolsHeader() { return t("ИНСТРУМЕНТЫ", "TOOLS"); }
     public static String aiSettings() { return t("AI", "AI"); }
     public static String templates() { return t("Шаблоны сообщений", "Message Templates"); }
@@ -227,7 +186,6 @@ public class AstraStrings {
     public static String templatesFooter() { return t("Шаблон пишется как «имя = текст» (\\n — перенос строки). Отправьте «;имя», и вместо этого уйдёт текст шаблона.", "Write a template as \"name = text\" (\\n is a line break). Send \";name\" and the template text is sent instead."); }
     public static String keywordAlerts() { return t("Уведомления по словам", "Keyword Alerts"); }
     public static String keywordPlaceholder() { return t("слово или фраза", "word or phrase"); }
-    public static String keywordAlertsFooter() { return t("Сообщения с этими словами уведомляют, даже если чат без звука (работает вместе с «Уведомления без push»).", "Messages with these words notify even when the chat is muted (works with Notifications without push)."); }
     public static String backupExport() { return t("Экспорт настроек AstraGram", "Export AstraGram Settings"); }
     public static String backupImport() { return t("Импорт настроек AstraGram", "Import AstraGram Settings"); }
     public static String backupDone() { return t("Настройки восстановлены", "Settings restored"); }
@@ -249,7 +207,6 @@ public class AstraStrings {
     public static String ocr() { return t("Распознать текст на фото", "Recognize Text"); }
     public static String exportChat() { return t("Экспорт чата и статистика", "Export Chat and Statistics"); }
     public static String exportChatTitle() { return t("Статистика чата", "Chat Statistics"); }
-    public static String aiNotConfiguredShort() { return t("Сначала добавьте ключ в Настройки → AstraGram → AI", "First add a key in Settings → AstraGram → AI"); }
     public static String aiFree() { return t("Бесплатно", "Free"); }
     public static String lookHeader() { return t("ВИД", "LOOK"); }
     public static String roundProfileButtons() { return t("Круглые кнопки в профиле", "Round Profile Buttons"); }
@@ -260,26 +217,14 @@ public class AstraStrings {
     public static String iosLook() { return t("Оформление как на iPhone", "iPhone Look"); }
     public static String iosLookRestart() { return t("Оформление сменится, когда приложение запустится заново.", "The look changes when the app starts again."); }
     public static String monochrome() { return t("Монохромное оформление", "Monochrome Look"); }
-    public static String lookFooter() { return t("Монохром оставляет только чёрный, белый и серые. Значок AstraGram виден у тех, у кого он тоже включён. Часть изменений применяется после перезапуска.", "Monochrome keeps only black, white and grays. The AstraGram badge is seen by people who have it on too. Some changes apply after a restart."); }
     public static String restartApp() { return t("Перезапустить AstraGram", "Restart AstraGram"); }
-    public static String restartFooter() { return t("AstraGram закроется и пришлёт уведомление, чтобы открыться снова.", "AstraGram closes and sends a notification to reopen it."); }
-    public static String restartWithoutNotification() { return t("Уведомления для AstraGram выключены, поэтому напоминание не придёт. Приложение закроется — откройте его снова с экрана «Домой».", "Notifications are off for AstraGram, so no reminder will come. The app will close: open it again from the Home Screen."); }
-    public static String restartClose() { return t("Закрыть", "Close"); }
     public static String remotelyOffSuffix() { return t(" (временно недоступно)", " (temporarily unavailable)"); }
-    public static String restartNotificationTitle() { return t("AstraGram закрыт", "AstraGram is closed"); }
-    public static String restartNotificationText() { return t("Нажмите, чтобы открыть снова.", "Tap to open it again."); }
-    public static String glassMaterial() { return t("Материал стекла", "Glass Material"); }
-    public static String glassMaterialStandard() { return t("Стандартный", "Standard"); }
-    public static String glassMaterialClear() { return t("Прозрачный", "Clear"); }
-    public static String glassMaterialMatte() { return t("Матовый", "Matte"); }
     public static String springPresses() { return t("Пружинящие нажатия", "Springy Presses"); }
     public static String showOwnVisualMarks() { return t("Пометка ✎ на своих значениях", "✎ Mark on My Own Values"); }
     public static String showOthersVisualMarks() { return t("Пометка AstraGram ✎ у других людей", "AstraGram ✎ Mark on Other People"); }
-    public static String visualGiftNote() { return t("Подарок AstraGram ✎", "An AstraGram gift ✎"); }
     public static String showAstraGiftRibbon() { return t("Надпись AstraGram на подарках", "AstraGram Label on Gifts"); }
     public static String doubleTapAction() { return t("Двойной тап по сообщению", "Double Tap on a Message"); }
     public static String hideShareButton() { return t("Скрыть кнопку «Поделиться» у постов", "Hide Share Button on Posts"); }
-    public static String onDeviceTranscription() { return t("Расшифровка на устройстве", "On-Device Transcription"); }
     public static String hideKeyboardOnScroll() { return t("Скрывать клавиатуру при прокрутке", "Hide Keyboard on Scroll"); }
     public static String commaAfterMention() { return t("Запятая после упоминания", "Comma After Mention"); }
     public static String disableMarkdown() { return t("Отправлять **разметку** как есть", "Send **Markdown** as Typed"); }
@@ -301,12 +246,11 @@ public class AstraStrings {
     public static String inlineCalculator() { return t("Калькулятор в поле ввода (2+2=)", "Calculator in Message Field (2+2=)"); }
     public static String pauseMediaOnMinimize() { return t("Пауза медиа при сворачивании", "Pause Media When Minimized"); }
     public static String galleryVideoNoteButton() { return t("Кнопка «Кружок» во вложениях", "Video Note Button in Attachments"); }
-    public static String showAppStoreRestricted() { return t("Каналы, скрытые на Android", "Channels Hidden on Android"); }
     public static String showObservedActivity() { return t("Последняя активность в шапке чата", "Last Activity in Chat Header"); }
     public static String relativeLastSeen() { return t("«Был(а) 3 ч. назад»", "\u201CLast Seen 3 Hours Ago\u201D"); }
     public static String chatListTitle() { return t("Заголовок списка чатов", "Chat List Title"); }
-    public static String chatListTitleDefault() { return t("Чаты", "Chats"); }
-    public static String chatListTitleHint() { return t("Пусто — обычный «Чаты». До 32 символов.", "Empty for the usual \u201CChats\u201D. Up to 32 characters."); }
+    public static String chatListTitleDefault() { return AstraIOS.on() ? t("Чаты", "Chats") : "AstraGram"; }
+    public static String chatListTitleHint() { return t("Если пусто, останется «" + chatListTitleDefault() + "». До 32 символов.", "Empty for the usual \u201C" + chatListTitleDefault() + "\u201D. Up to 32 characters."); }
     public static String hideOwnPhone() { return t("Скрыть свой номер в настройках", "Hide My Number in Settings"); }
     public static String showDataCenter() { return t("Показывать DC в профиле", "Show DC in Profiles"); }
     public static String squareAvatars() { return t("Квадратные аватарки (с перезапуска)", "Square Avatars (After Restart)"); }
@@ -325,7 +269,6 @@ public class AstraStrings {
     public static String soundpadNameHint() { return t("Эмодзи в начале станет картинкой кнопки. Берутся первые 10 секунд.", "An emoji at the start becomes the button's picture. The first 10 seconds are used."); }
     public static String soundpadNamePlaceholder() { return t("😂 Название", "😂 Name"); }
     public static String soundpadNameDefault() { return t("🎙 Голосовое", "🎙 Voice"); }
-    public static String soundpadSave() { return t("Сохранить", "Save"); }
     public static String soundpadRename() { return t("Переименовать", "Rename"); }
     public static String soundpadDelete() { return t("Удалить", "Delete"); }
     public static String soundpadAdded() { return t("Добавлено. Звук ждёт на кнопке «Саундпад» во время звонка.", "Added. The sound is on the Soundpad button during a call."); }
@@ -337,27 +280,20 @@ public class AstraStrings {
     public static String hidePremiumStatuses() { return t("Скрыть эмодзи-статусы у имён", "Hide Emoji Statuses"); }
     public static String allMessagesFromUser() { return t("Все сообщения участника", "All Messages from Member"); }
     public static String copyPhoto() { return t("Копировать фото", "Copy Photo"); }
-    public static String hideAppBadge() { return t("Без цифры на иконке приложения", "No Badge on App Icon"); }
     public static String screenEffects() { return t("Эффекты на экране", "Screen Effects"); }
     public static String keyboardLook() { return t("Клавиатуры", "Keyboards"); }
     public static String saveToSavedMessages() { return t("В Избранное", "Save to Saved Messages"); }
     public static String savedToSavedMessages() { return t("Сохранено в Избранное", "Saved to Saved Messages"); }
     public static String monochromePlainBackground() { return t("Однотонный фон чатов", "Plain Chat Background"); }
     public static String astraBadge() { return t("Значок AstraGram у имени", "AstraGram Badge by My Name"); }
-    public static String streaks() { return t("🔥 Огоньки", "🔥 Streaks"); }
     public static String astraBadgeClear() { return t("Убрать метку из имени", "Remove Mark from Name"); }
     public static String astraBadgeCleared() { return t("Метка AstraGram убрана из имени, значок выключен", "The AstraGram mark is removed from your name and the badge is off"); }
     public static String astraBadgeNothing() { return t("В имени нет метки AstraGram, значок выключен", "Your name has no AstraGram mark; the badge is off"); }
-    public static String securityHeader() { return t("БЕЗОПАСНОСТЬ", "SECURITY"); }
     public static String securityCheck() { return t("Проверка безопасности", "Security Check"); }
-    public static String lockedChats() { return t("Чаты под замком", "Locked Chats"); }
     public static String bulkSave() { return t("Сохранить медиа и файлы", "Save Media and Files"); }
-    public static String installation() { return t("Установка и подпись", "Installation and Signing"); }
     public static String hiddenChats() { return t("Скрытые чаты", "Hidden Chats"); }
     public static String hiddenChatsReason() { return t("Открыть скрытые чаты", "Open hidden chats"); }
     public static String hiddenChatsEmpty() { return t("Скрытых чатов нет.", "No hidden chats."); }
-    public static String hiddenChatsNote() { return t("Скрытые чаты не видны в списке и поиске. Уведомления отключены. Для входа нужен отпечаток или код устройства. Удерживайте чат, чтобы вернуть его в список.", "Hidden chats are excluded from the list, search and notifications. Use a fingerprint or the device passcode to open them. Touch and hold a chat to unhide it."); }
-    public static String hiddenChatsNeedsPasscode() { return t("Сначала установите код-пароль в настройках устройства. Он понадобится для доступа к скрытым чатам.", "Set a passcode in your device settings first. You’ll need it to access hidden chats."); }
     public static String unhideChat() { return t("Показать чат", "Unhide Chat"); }
     public static String unhideChatConfirm() { return t("Вернуть чат в список и поиск? Уведомления снова будут зависеть от настроек чата.", "Show this chat in the list and search again? Its usual notification settings will apply."); }
     public static String secondPasscode() { return t("Второй код-пароль", "Second Passcode"); }
@@ -367,7 +303,6 @@ public class AstraStrings {
     public static String secondPasscodeChange() { return t("Изменить второй код", "Change Second Passcode"); }
     public static String secondPasscodeNote() { return t("Введите его на экране блокировки вместо обычного, и AstraGram откроется без выбранных чатов. Вернуть их может только обычный код.", "Enter it on the lock screen instead of the ordinary one, and AstraGram opens without the chosen chats. Only the ordinary passcode brings them back."); }
     public static String secondPasscodeChats() { return t("Скрываемые чаты", "Chats to Hide"); }
-    public static String secondPasscodeChatsNote() { return t("С обычным кодом они остаются на своих местах. У каждого аккаунта свой список: выберите чаты и в остальных. Виджет не показывает эти чаты никогда.", "With the ordinary passcode they stay where they are. Each account has a list of its own, so choose chats in the others too. The widget never shows these chats."); }
     public static String secondPasscodeRules() { return t("Со вторым кодом не видно и чатов из «Скрытых», а этой строки нет в настройках. Кошелёк им не открыть, обычный код-пароль не выключить.\n\nПока второй код включён, отпечаток не открывает AstraGram: иначе он показал бы все чаты. После входа по второму коду отпечаток работает и чаты не возвращает.\n\nЗвонок от человека из скрытого чата будет виден: его показывает сам телефон.", "With the second passcode, the chats in Hidden Chats are gone too, and this row is not in the settings. It neither opens the wallet nor turns the ordinary passcode off.\n\nWhile the second passcode is on, the fingerprint does not open AstraGram, as it would show every chat. After the second passcode is entered, the fingerprint works and does not bring the chats back.\n\nA call from a person in a hidden chat still shows: the phone displays it."); }
     public static String secondPasscodeSame() { return t("Второй код совпадает с обычным. Придумайте другой.", "The second passcode is the same as the ordinary one. Choose another."); }
     public static String secondPasscodeFailed() { return t("Не получилось сохранить. Попробуйте ещё раз.", "Could not save. Please try again."); }
@@ -378,16 +313,11 @@ public class AstraStrings {
     public static String hiddenChatsEdit() { return t("Изменить список", "Edit list"); }
     public static String lockedChatsNone() { return t("Нет", "None"); }
     public static String lockedChatsReason() { return t("Изменить список защищённых чатов", "Change the list of locked chats"); }
-    public static String biometricForAstraGram() { return t("Отпечаток для настроек AstraGram", "Fingerprint for AstraGram Settings"); }
-    public static String hideInAppSwitcher() { return t("Скрывать в переключателе", "Hide in App Switcher"); }
-    public static String blockThirdPartyKeyboards() { return t("Запретить сторонние клавиатуры", "Block Third-Party Keyboards"); }
     public static String botWidgets() { return t("Интерактивные сообщения ботов", "Interactive Bot Messages"); }
     public static String warnSuspiciousLinks() { return t("Предупреждать о ссылках", "Warn About Links"); }
     public static String stripLinkTrackers() { return t("Убирать трекеры из ссылок", "Remove Trackers from Links"); }
     public static String clipboardExpire() { return t("Очищать буфер через минуту", "Clear Clipboard in a Minute"); }
-    public static String clipboardLocalOnly() { return t("Буфер только на этом устройстве", "Local-Only Clipboard"); }
     public static String telegramPrivacy() { return t("Конфиденциальность Telegram", "Telegram Privacy"); }
-    public static String securityFooter() { return t("Чаты под замком скрывают текст в списке. Сторонние клавиатуры видят всё, что вы набираете.", "Locked chats hide their text in the chat list. Third-party keyboards see everything you type."); }
     public static String pluginInstallTitle() { return t("Установить плагин?", "Install the Plugin?"); }
     public static String pluginInstallWarning() { return t("Плагин — это программа: она видит ваши сообщения и может менять то, что вы отправляете. Устанавливайте плагины только из источников, которым доверяете.", "A plugin is a program: it sees your messages and can change what you send. Install plugins only from sources you trust."); }
     public static String pluginInstallConfirm() { return t("Установить", "Install"); }
@@ -419,10 +349,6 @@ public class AstraStrings {
     public static String ownProfilePhone() { return t("Номер", "Number"); }
     public static String serverPremiumCopyProtection() { return t("Запрет пересылки для двоих включает сервер Telegram, для него нужен Telegram Premium", "Telegram's server turns sharing off for both of you, and it takes Telegram Premium"); }
     public static String serverPremiumWallpaper() { return t("Фон поставлен у вас. Для собеседника его ставит сервер Telegram, для этого нужен Telegram Premium", "The wallpaper is set for you. For the other person it is set by Telegram's server, which takes Telegram Premium"); }
-    public static String diceStakeTitle() { return t("Ставка на кубик", "Dice Stake"); }
-    public static String diceStakeText() { return t("Поставьте Gram с баланса в разделе «Деньги» и бросьте кубик. Выигрыш вернётся на тот же баланс.", "Stake Gram from your Money balance and roll the dice. What you win returns to the same balance."); }
-    public static String gramCopyLink() { return t("Скопировать ссылку", "Copy Link"); }
-    public static String gramReceiveText() { return t("Откройте профиль по ссылке\nили отсканируйте QR-код.", "Open the profile by the link\nor scan the QR code."); }
     public static String gramInfoTitle() { return t("Gram в AstraGram", "Gram in AstraGram"); }
     public static String gramInfoText() { return t("Баланс в профиле и переводы прямо в чате.", "A balance in your profile and transfers right in the chat."); }
     public static String gramInfoSendTitle() { return t("Переводы друзьям", "Transfers to Friends"); }
@@ -437,8 +363,6 @@ public class AstraStrings {
     public static String ownProfileUsernamesHint() { return t("До 5 через пробел, от 4 символов: латиница, цифры и _. Свободные увидят и другие пользователи AstraGram, с пометкой. Занятые кем-то видны только вам. Пустое поле уберёт их.", "Up to 5 separated by spaces, from 4 characters: Latin letters, digits and _. Other AstraGram users see the free ones too, marked. The ones somebody has are visible only to you. An empty field takes them off."); }
     public static String ownProfileCheckAdded() { return t("Галочка в профиле. У себя вы видите синюю, другие пользователи AstraGram видят фиолетовую с пометкой ✎", "The check mark is on your profile. You see a blue one, other AstraGram users a purple one marked ✎"); }
     public static String ownProfileCheckStyle() { return t("Вид значка", "Badge Style"); }
-    public static String ownProfileCheckStyleHint() { return t("Значок рядом с именем. Другие пользователи AstraGram увидят его фиолетовым.", "The badge beside the name. Other AstraGram users see it in purple."); }
-    public static String visualBadgeLabel() { return t("Значок AstraGram", "AstraGram badge"); }
     public static String ownProfileProgress() { return t("Прогресс рейтинга", "Rating Progress"); }
     public static String ownProfileProgressHint() { return t("Очки и сколько нужно до следующего уровня, например 62711/90000. Видно только вам. Пустое поле вернёт обычный прогресс.", "The points and what the next level takes, such as 62711/90000. Only you see it. An empty field brings the usual progress back."); }
     public static String ownProfileChannel() { return t("Канал", "Channel"); }
@@ -540,20 +464,14 @@ public class AstraStrings {
     public static String plusFirstText() { return t("Этот аккаунт пользовался AstraGram ещё до запуска Plus. Купить эту надпись нельзя", "This account used AstraGram before Plus was launched. This can't be bought"); }
     public static String moneyTopUp() { return t("Пополнить", "Add Funds"); }
     public static String moneyToppedUp() { return t("Пополнение", "Top-up"); }
-    public static String moneySend() { return t("Отправить", "Send"); }
-    public static String moneyOperations() { return t("Операции", "Transactions"); }
-    public static String moneyCollectibles() { return t("Коллекционное", "Collectibles"); }
-    public static String moneyNoOperations() { return t("Операций пока нет.", "No transactions yet."); }
     public static String giftUpgradeText() { return t("Подарок получит свой номер, модель, фон и узор. Его увидят пользователи AstraGram.", "The gift gets its own number, model, backdrop and symbol. AstraGram users see it."); }
     public static String giftUpgradePriceTitle() { return t("Своя цена", "Your Price"); }
     public static String giftUpgradePrice() { return t("На подарке можно указать цену. Продать его за деньги нельзя.", "You can put a price on the gift. It can't be sold for money."); }
     public static String giftUpgradeWear() { return t("Подарок можно носить у имени: это видят пользователи AstraGram.", "You can wear the gift by your name: AstraGram users see it."); }
-    public static String moneyNoCollectibles() { return t("Здесь появятся ваш номер и улучшенные подарки.", "Your number and upgraded gifts will be here."); }
     public static String moneyFooter() { return t("Это игровые Gram из AstraGram, не деньги: их нельзя вывести или потратить в Telegram.", "This is play Gram from AstraGram, not money: it cannot be withdrawn or spent on Telegram."); }
     public static String moneyMayNotReachTitle() { return t("Gram могут не дойти", "The Gram may not arrive"); }
     public static String moneySendAnyway() { return t("Всё равно отправить", "Send Anyway"); }
     public static String moneyTopUpHint() { return t("Сколько Gram добавить.", "How many Gram to add."); }
-    public static String moneyEmpty() { return t("Сначала пополните баланс", "Add funds first"); }
     public static String moneyNotEnough() { return t("На балансе столько нет", "The balance does not have that much"); }
     public static String moneyFailed() { return t("Не получилось отправить, Gram вернулись на баланс. Проверьте интернет и попробуйте ещё раз", "Couldn't send, the Gram is back on the balance. Check the connection and try again"); }
     public static String moneyLimit() { return t("Сегодня уже 30 переводов, больше можно завтра", "30 transfers today already, more tomorrow"); }
@@ -562,28 +480,17 @@ public class AstraStrings {
     public static String moneyQrCode() { return t("QR-код профиля", "Profile QR Code"); }
     public static String moneyQrCodeText() { return t("Покажите код, и вас откроют в Telegram, чтобы написать или отправить Gram.", "Show the code, and it opens you in Telegram to write or to send Gram."); }
     public static String starsHistory() { return t("История звёзд", "Stars History"); }
-    public static String starsHistoryEmpty() { return t("Операций пока нет. Здесь появятся пополнения и покупки за звёзды.", "No transactions yet. Top-ups and what you buy with Stars will be here."); }
-    public static String starsGift() { return t("Подарок", "Gift"); }
-    public static String giftNotReady() { return t("Не получилось загрузить подарок. Проверьте интернет и попробуйте ещё раз", "Couldn't load the gift. Check the connection and try again"); }
-    public static String cardOperation() { return t("Операция", "Transaction"); }
-    public static String cardService() { return t("Сервис", "Service"); }
-    public static String cardOpenMoney() { return t("Открыть «Деньги»", "Open Money"); }
     public static String cardPlayGram() { return t("Это игровые Gram", "This is play Gram"); }
-    public static String cardChange() { return t("Изменить", "Change"); }
     public static String cardOwnCheck() { return t("Показывается рядом с именем в вашем профиле.", "Shown beside the name on your profile."); }
-    public static String cardOwnAward() { return t("Показывается в вашем профиле.", "Shown on your profile."); }
-    public static String cardOwnUsername() { return t("Показан в вашем профиле.", "Shown on your profile."); }
     public static String giftNumber() { return t("Номер подарка", "Gift Number"); }
     public static String giftNumberTaken() { return t("Этот номер уже занят, звёзды вернулись. Выберите другой", "This number is taken, the stars are back. Pick another"); }
     public static String giftNumberFailed() { return t("Не получилось, звёзды вернулись. Проверьте интернет и попробуйте ещё раз", "It didn't work, the stars are back. Check the connection and try again"); }
     public static String visualWalletExplanation() { return t("Баланс AstraGram: человек поставил его себе сам, этих денег в кошельке нет.", "An AstraGram balance the person set themselves: this money is not in the wallet."); }
-    public static String visualUsername() { return t("юзернейм", "username"); }
     public static String visualUsernameExplanation() { return t("Юзернейм AstraGram: человек добавил его себе сам. В Telegram он ему не принадлежит.", "An AstraGram username the person added themselves. It is not theirs on Telegram."); }
     public static String ownProfileAwards() { return t("Награды", "Awards"); }
     public static String ownProfileAwardsText() { return t("Награды в профиле. Уровень бустов, место в аукционе и метку увидят и другие пользователи AstraGram, с пометкой ✎. Призы и доход видны только вам.", "Awards on your profile. Other AstraGram users see the boost level, the auction place and the tag too, marked ✎. Prizes and income are visible only to you."); }
     public static String ownProfileTag() { return t("Метка участника", "Member Tag"); }
     public static String ownProfileTagHint() { return t("До 16 символов. Увидят и другие пользователи AstraGram, с пометкой. Пустое поле уберёт метку.", "Up to 16 characters. Other AstraGram users see it too, marked. An empty field takes it off."); }
-    public static String visualAwardExplanation() { return t("Награда AstraGram: человек поставил её себе сам, в Telegram её нет.", "An AstraGram award the person set themselves; it is not on Telegram."); }
     public static String ownProfileReset() { return t("Вернуть настоящие", "Bring Back the Real Ones"); }
     public static String ownProfileResetTitle() { return t("Вернуть настоящие значения?", "Bring back the real values?"); }
     public static String ownProfileResetText() { return t("Всё, что вы поставили сами, удалится: звёзды AstraGram, баланс и кошелёк Gram, рейтинг, номер, юзернеймы, галочка и награды. Подарки останутся. Их цены, значок, канал, прогресс рейтинга и история операций тоже удалятся.", "Everything you set yourself will be deleted: AstraGram Stars, the Gram balance and wallet, the rating, the number, the usernames, the check mark and the awards. The gifts stay. Their prices, the badge, the channel, the rating progress and the history of operations are deleted too."); }
@@ -591,7 +498,6 @@ public class AstraStrings {
     public static String ownProfileLocalHint() { return t("Видно только вам. Пустое поле вернёт настоящее значение.", "Only you see it. An empty field brings the real value back."); }
     public static String ownProfileRatingHint() { return t("Уровень от 1 до 999. Его увидят и другие пользователи AstraGram, с пометкой ✎, если включено подключение к серверу AstraGram. Пустое поле вернёт настоящий.", "A level from 1 to 999. Other AstraGram users see it too, marked ✎, while the AstraGram server connection is on. An empty field brings the real one back."); }
     public static String ownProfileBadValue() { return t("Такое значение не подходит", "This value does not fit"); }
-    public static String ownProfilePhoneText() { return t("Показан в вашем профиле.", "Shown on your profile."); }
     public static String pinHistory() { return t("История закрепов", "Pin History"); }
     public static String pinHistoryLost() { return t("ПРОПАВШИЕ ЗАКРЕПЫ", "LOST PINS"); }
     public static String pinHistoryLostEmpty() { return t("Закрепы сами не пропадали.", "No pins were lost."); }
@@ -610,7 +516,6 @@ public class AstraStrings {
     public static String pageChats() { return t("Чаты и медиа", "Chats and Media"); }
     public static String pageNotifications() { return t("Уведомления", "Notifications"); }
     public static String pageStreaks() { return t("Огоньки", "Streaks"); }
-    public static String pageGiftShop() { return t("Магазин подарков", "Gift Shop"); }
     public static String pageFeedback() { return t("Ошибки и идеи", "Bugs and Ideas"); }
     public static String pageDonate() { return t("Поддержать AstraGram", "Support AstraGram"); }
     public static String pageShareApp() { return t("Рассказать друзьям", "Tell Friends"); }
@@ -679,7 +584,7 @@ public class AstraStrings {
             case 163: return t("Под постами в каналах не видно реакций.", "No reactions under posts in channels.");
             case 164: return t("У пузырей сообщений нет «хвостика» — просто скруглённые углы. Применяется после перезапуска.", "Message bubbles have no tail, just round corners. Applies after a restart.");
             case 165: return t("Просмотры, подписчики и счётчики показываются полностью: 12 345, а не 12K.", "Views, subscribers and counters in full: 12,345, not 12K.");
-            case 166: return t("Убирает кнопку «Новое сообщение» в шапке списка чатов. Кнопка призрака остаётся.", "Removes the New Message button at the top of the chat list. The ghost button stays.");
+            case 166: return t("Убирает из списка чатов кнопку «Новое сообщение». Кнопка призрака остаётся.", "Removes the New Message button from the chat list. The ghost button stays.");
             case 167: return t("Фото из меню вложений всегда уходят в высоком качестве, без нажатия «HD».", "Photos from the attachment menu always go in HD, no need to tap HD.");
             case 168: return t("Убирает живое превью камеры в начале сетки фото.", "Removes the live camera tile at the start of the photo grid.");
             case 169: return t("На сколько секунд перематывает двойной тап по видео: 5, 10, 15 или 30.", "How far a double tap on a video skips: 5, 10, 15 or 30 seconds.");

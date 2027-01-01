@@ -44,7 +44,9 @@ class AstraPlusPage extends AstraPage {
     private JSONObject draft;
     /** A photo or a clip only this device has so far. */
     private JSONObject ownMedia;
-    private boolean isSaving, isSaveWaiting, isUploading, isBusy, isGone;
+    /** What was chosen before the server's first answer: put over the look it has. */
+    private final ArrayList<Change> early = new ArrayList<>();
+    private boolean isLoading, isSaving, isSaveWaiting, isUploading, isBusy, isGone;
     /** Ends the wait for a payment when another one starts or the screen goes. */
     private int paymentWait;
     private LinearLayout top;
@@ -77,8 +79,10 @@ class AstraPlusPage extends AstraPage {
     }
 
     private void load() {
-        if (AstraBot.isLinked(currentAccount)) {
+        if (AstraBot.isLinked(currentAccount) && !isLoading) {
+            isLoading = true;
             request(new JSONObject(), (state, object, status) -> {
+                isLoading = false;
                 if (state != null) {
                     accept(state);
                 } else if (this.state == null) {
@@ -100,11 +104,19 @@ class AstraPlusPage extends AstraPage {
         boolean isFirst = state == null, wasActive = isActive();
         state = next;
         JSONObject worn = next.look();
-        if (isFirst && ownMedia == null) {
+        if (isFirst && (ownMedia == null || next.isActive)) {
             // What the account really wears, also after Plus has ended; the showcase only for one that never had a look.
             if (next.isActive || worn.length() > 0) {
                 draft = worn;
+                for (Change change : early) {
+                    tryOn(change);
+                }
             }
+            if (next.isActive && !early.isEmpty()) {
+                save();
+                upload();
+            }
+            early.clear();
         } else if (next.isActive && !wasActive) {
             // What was tried on before is worn now.
             if (worn.has("number")) {
@@ -131,6 +143,9 @@ class AstraPlusPage extends AstraPage {
     }
 
     private void tryOn(Change change) {
+        if (state == null) {
+            early.add(change);
+        }
         try {
             change.run(draft);
         } catch (JSONException e) {
@@ -149,6 +164,8 @@ class AstraPlusPage extends AstraPage {
     private void saveIfActive() {
         if (isActive()) {
             save();
+        } else if (state == null) {
+            load();
         }
     }
 

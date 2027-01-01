@@ -11,6 +11,15 @@ import java.util.ArrayList;
 /** Whose deleted messages were saved: a row for all chats and one for each. */
 class AstraDeletedChatsPage extends AstraPage {
     private ArrayList<AstraDeleted.Chat> chats;
+    private AstraUI.Waiting waiting;
+
+    @Override
+    public View createView(android.content.Context context) {
+        View view = super.createView(context);
+        waiting = new AstraUI.Waiting(contentView);
+        waiting.set(chats == null);
+        return view;
+    }
 
     @Override
     protected CharSequence getTitle() {
@@ -22,6 +31,9 @@ class AstraDeletedChatsPage extends AstraPage {
         super.onResume();
         AstraDeleted.loadChats(currentAccount, result -> {
             chats = result;
+            if (waiting != null) {
+                waiting.set(false);
+            }
             update();
         });
     }

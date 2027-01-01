@@ -68,6 +68,9 @@ public class AstraOwn {
     /** Pairs of a key and its value, null to clear it. */
     static void set(int account, Object... pairs) {
         long user = user(account);
+        if (java.util.Arrays.asList(pairs).contains("rating")) {
+            prefs().edit().remove("sentRating" + user).apply(); // the same one again must go too: another device may have changed it
+        }
         JSONObject copy;
         try {
             copy = new JSONObject(values(account).toString());
@@ -134,6 +137,24 @@ public class AstraOwn {
         return result;
     }
 
+    /**
+     * Whether the server has not taken this value from this device: one that did not change here is not sent again, as the
+     * account's other device may have a newer one. An older server drops what nobody sent for 90 days.
+     */
+    private static boolean isNew(int account, String kind, Object value) {
+        long user = user(account);
+        return !value.toString().equals(prefs().getString("sent" + kind + user, null)) || AstraGifts.api(account) < 2 && Math.abs(now() - prefs().getInt("sent" + kind + "At" + user, 0)) > 30 * 86400;
+    }
+
+    private static void markSent(int account, String kind, Object value) {
+        long user = user(account);
+        if (value != null && value != JSONObject.NULL) {
+            prefs().edit().putString("sent" + kind + user, value.toString()).putInt("sent" + kind + "At" + user, now()).apply();
+        } else {
+            prefs().edit().remove("sent" + kind + user).apply();
+        }
+    }
+
     /** Adds the rating and the profile to a request, when there is something to tell or to take back. */
     static void addTo(int account, JSONObject body) {
         long user = user(account);
@@ -141,7 +162,9 @@ public class AstraOwn {
         try {
             Object look = AstraLocalPremium.shared(account);
             if (look != JSONObject.NULL) {
-                body.put("premiumLook", look);
+                if (isNew(account, "Look", look)) {
+                    body.put("premiumLook", look);
+                }
                 if (!prefs().getBoolean("lookSent" + user, false)) {
                     prefs().edit().putBoolean("lookSent" + user, true).apply();
                 }
@@ -150,7 +173,9 @@ public class AstraOwn {
                 body.put("premiumLook", look);
             }
             if (values.has("rating")) {
-                body.put("rating", values.optInt("rating"));
+                if (isNew(account, "Rating", values.optInt("rating"))) {
+                    body.put("rating", values.optInt("rating"));
+                }
             } else if (prefs().getBoolean("ratingSent" + user, false)) {
                 body.put("rating", JSONObject.NULL);
             }
@@ -160,9 +185,15 @@ public class AstraOwn {
                 profile.put("card", card);
             }
             if (profile.length() > 0) {
-                body.put("profile", profile);
+                if (isNew(account, "Profile", profile)) {
+                    body.put("profile", profile);
+                }
             } else if (prefs().getBoolean("profileSent" + user, false)) {
                 body.put("profile", JSONObject.NULL);
+            }
+            long counted = prefs().getLong("gramLast" + user, 0);
+            if (prefs().getBoolean("counting" + user, false) && counted > prefs().getLong("gramSeen" + user, 0)) {
+                body.put("gramSeen", counted);
             }
         } catch (Exception ignore) {
         }
@@ -171,6 +202,18 @@ public class AstraOwn {
     /** The server took {@code body}: what it took back need not be sent again. */
     static void noteSent(int account, JSONObject body, JSONObject answer) {
         long user = user(account);
+        if (body.has("premiumLook") && answer.has("premiumLooks")) {
+            markSent(account, "Look", body.opt("premiumLook"));
+        }
+        if (body.has("rating") && answer.has("ratings")) {
+            markSent(account, "Rating", body.opt("rating"));
+        }
+        if (body.has("profile") && answer.has("profiles")) {
+            markSent(account, "Profile", body.opt("profile"));
+        }
+        if (body.has("gramSeen") && AstraGifts.api(account) >= 2) {
+            prefs().edit().putLong("gramSeen" + user, body.optLong("gramSeen")).apply();
+        }
         if (body.isNull("premiumLook") && body.has("premiumLook") && answer.has("premiumLooks")) {
             prefs().edit().remove("lookSent" + user).apply();
         }
@@ -199,6 +242,7 @@ public class AstraOwn {
             return;
         }
         JSONObject profile = profiles.optJSONObject("" + user);
+        boolean hadRating = has(account, "rating"), hadProfile = shared(values(account)).length() > 0, hadLook = AstraLocalPremium.get(account, "look") != null;
         ArrayList<Object> pairs = new ArrayList<>();
         int rating = ratings.optInt("" + user);
         if (rating >= 1 && rating <= MAX_RATING && !has(account, "rating")) {
@@ -241,6 +285,16 @@ public class AstraOwn {
             set(account, pairs.toArray());
         }
         AstraLocalPremium.restore(account, looks.optJSONObject("" + user));
+        // What just came from the server need not go back.
+        if (!hadRating && has(account, "rating")) {
+            markSent(account, "Rating", values(account).optInt("rating"));
+        }
+        if (!hadProfile && shared(values(account)).length() > 0) {
+            markSent(account, "Profile", shared(values(account)));
+        }
+        if (!hadLook && AstraLocalPremium.get(account, "look") != null) {
+            markSent(account, "Look", AstraLocalPremium.shared(account));
+        }
         prefs().edit().putBoolean("restored" + user, true).apply();
         changed();
     }
@@ -257,6 +311,7 @@ public class AstraOwn {
                 newest = Math.max(newest, item.optLong("id"));
             }
         }
+        prefs().edit().putBoolean("counting" + user, true).apply();
         if (fresh.isEmpty()) {
             return;
         }
@@ -447,7 +502,7 @@ public class AstraOwn {
 
     static String grams(long nano) {
         String fraction = String.format(Locale.US, "%09d", nano % NANO).replaceAll("0+$", "");
-        return grouped(nano / NANO) + (fraction.isEmpty() ? "" : AstraStrings.t(",", ".") + fraction);
+        return grouped(nano / NANO) + (fraction.isEmpty() ? "" : "." + fraction);
     }
 
     static String grouped(long value) {
@@ -539,8 +594,11 @@ public class AstraOwn {
         JSONArray old = operations(account, list);
         JSONArray result = new JSONArray();
         result.put(operation);
-        for (int i = 0; i < Math.min(199, old.length()); i++) {
-            result.put(old.opt(i));
+        for (int i = 0; i < old.length(); i++) {
+            JSONObject each = old.optJSONObject(i);
+            if (result.length() < 200 || each != null && each.optString("state").equals("pending")) { // its Gram may have to come back
+                result.put(old.opt(i));
+            }
         }
         prefs().edit().putString(list + user(account), result.toString()).apply();
         changed();
@@ -582,7 +640,7 @@ public class AstraOwn {
         if (!takeGram(account, amount)) {
             return null;
         }
-        String id = addOperation(account, "gram", AstraBot.json("kind", "sent", "amount", amount, "date", now(), "user", user, "comment", comment == null ? "" : comment, "state", "pending"));
+        String id = addOperation(account, "gram", AstraBot.json("kind", "sent", "amount", amount, "date", now(), "user", user, "comment", comment == null ? "" : comment, "state", "pending", "key", java.util.UUID.randomUUID().toString()));
         flying.add(id);
         changed();
         return id;
@@ -610,19 +668,86 @@ public class AstraOwn {
         }
     }
 
+    /** A transfer waits for its answer: the balance is already without it. */
+    static boolean isSending(int account) {
+        JSONArray list = operations(account, "gram");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject each = list.optJSONObject(i);
+            if (each != null && each.optString("state").equals("pending")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static boolean isFlying(String id) {
         return flying.contains(id);
     }
 
-    /** The app was closed before the answer: such a transfer counts as failed. */
-    static void endLostGram(int account) {
+    /**
+     * The transfers whose answer was lost or whose app was closed: asked about again with the same key, which pays once.
+     * An older server knows no keys, there they count as failed.
+     */
+    static void settleGram(int account) {
         JSONArray list = operations(account, "gram");
         for (int i = 0; i < list.length(); i++) {
             JSONObject each = list.optJSONObject(i);
-            if (each != null && each.optString("state").equals("pending") && !flying.contains(each.optString("id"))) {
+            if (each == null || !each.optString("state").equals("pending") || flying.contains(each.optString("id"))) {
+                continue;
+            }
+            boolean isKnown = AstraGifts.isApiKnown(account);
+            if (each.optString("key").isEmpty() || isKnown && AstraGifts.api(account) < 2) {
                 endGram(account, each.optString("id"), "failed");
+            } else if (isKnown && AstraBot.isLinked(account)) { // otherwise it waits for the account to be connected again
+                flying.add(each.optString("id"));
+                AstraMoney.request(account, each, null);
             }
         }
+    }
+
+    /**
+     * The account was disconnected, and the server deletes what it has of it, the transfers' keys too. The same key would
+     * pay again after a new connection, so what had no answer comes back; what was shared goes anew then.
+     */
+    static void disconnected(long user) {
+        SharedPreferences.Editor editor = prefs().edit();
+        for (String kind : new String[]{"Look", "Rating", "Profile"}) {
+            editor.remove("sent" + kind + user).remove("sent" + kind + "At" + user);
+        }
+        editor.remove("gramSeen" + user);
+        try {
+            JSONArray list = new JSONArray(prefs().getString("gram" + user, "[]"));
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject each = list.optJSONObject(i);
+                if (each != null && each.optString("state").equals("pending")) {
+                    each.put("key", "");
+                }
+            }
+            editor.putString("gram" + user, list.toString());
+        } catch (Exception ignore) {
+        }
+        editor.apply();
+        for (int account = 0; user != 0 && account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            if (user(account) == user) {
+                settleGram(account);
+            }
+        }
+    }
+
+    static JSONObject gramOperation(int account, String id) {
+        JSONArray list = operations(account, "gram");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject each = list.optJSONObject(i);
+            if (each != null && id.equals(each.optString("id"))) {
+                return each;
+            }
+        }
+        return null;
+    }
+
+    /** No answer: the transfer stays pending and is asked about again. */
+    static void landGram(String id) {
+        flying.remove(id);
     }
 
     static void noteGram(int account, String kind, long amount, long user, String comment) {
@@ -646,9 +771,30 @@ public class AstraOwn {
         return incoming;
     }
 
-    /** The transfers to this account the server knows of: the new ones go to the balance. */
-    static void takeIncoming(int account, JSONArray list) {
+    /** Once: the accounts an earlier version had here go on counting from where they were. A new install asks the server. */
+    static void startCounting() {
+        if (prefs().getBoolean("countingStarted", false)) {
+            return;
+        }
+        SharedPreferences.Editor editor = prefs().edit().putBoolean("countingStarted", true);
+        for (SharedPreferences each : new SharedPreferences[]{prefs(), AstraGifts.prefs(), AstraBot.prefs()}) {
+            for (String key : each.getAll().keySet()) {
+                String user = key.replaceAll("\\D", "");
+                if (!user.isEmpty()) {
+                    editor.putBoolean("counting" + user, true);
+                }
+            }
+        }
+        editor.apply();
+    }
+
+    /** The transfers to this account the server knows of: the new ones go to the balance. {@code seen}: the last one the account ever counted. */
+    static void takeIncoming(int account, JSONArray list, long seen) {
         long user = user(account);
+        startCounting();
+        if (list != null && !prefs().getBoolean("counting" + user, false)) {
+            prefs().edit().putBoolean("counting" + user, true).putLong("gramLast" + user, Math.max(seen, prefs().getLong("gramLast" + user, 0))).apply();
+        }
         if (list == null || list.toString().equals(incoming(account).toString())) {
             return;
         }
@@ -707,12 +853,12 @@ public class AstraOwn {
             editor.putString("gram" + user, gram.toString());
         }
         if (lastIncoming >= 0) {
-            editor.putLong("gramLast" + user, lastIncoming).remove("gramIn" + user);
+            editor.putLong("gramLast" + user, lastIncoming).putBoolean("counting" + user, true).remove("gramIn" + user);
         }
         editor.apply();
         set(account, pairs.toArray());
         if (lastIncoming >= 0) {
-            takeIncoming(account, list); // what came here after the file was made is not in its balance
+            takeIncoming(account, list, 0); // what came here after the file was made is not in its balance
         }
     }
 
@@ -725,6 +871,7 @@ public class AstraOwn {
         }
         set(account, pairs.toArray());
         prefs().edit().remove("gram" + user).remove("starsHistory" + user).apply();
+        AstraDice.reset(account);
         AstraGifts.sendProfile(account);
     }
 

@@ -406,8 +406,8 @@ public class AstraConfig {
         return value;
     }
 
-    /** What a reset leaves: the AI key, which the user would have to find again, and what protects the chats. */
-    private static final java.util.List<String> KEPT = java.util.Arrays.asList("aiApiKey", "lockedChats", "biometricForAstraGram", "serverConnection");
+    /** What a reset leaves: the AI key with the server it belongs to, which the user would have to find again, and what protects the chats. */
+    private static final java.util.List<String> KEPT = java.util.Arrays.asList("aiApiKey", "aiEndpoint", "aiModel", "aiConsentEndpoint", "lockedChats", "biometricForAstraGram", "serverConnection");
 
     /** Back to the defaults. */
     public static synchronized void reset() {

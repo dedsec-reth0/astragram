@@ -63,7 +63,7 @@ public class AstraSend {
         }
         AstraActivityStats.noteSent(account);
         if (message.scheduleDate == 0 && message.payStars == 0 && message.stars == 0 && message.monoForumPeer == 0 && message.ephemeralReceiverBotId == 0
-                && message.replyToStoryItem == null && message.sendingStory == null && message.suggestionParams == null && message.game == null && message.invoice == null && (message.dice_stake == 0 || AstraDice.isOwn(account))
+                && message.replyToStoryItem == null && message.sendingStory == null && message.suggestionParams == null && message.game == null && message.invoice == null && (message.dice_stake == 0 || message.astraOwnStake)
                 && canSchedule(account, message.peer)) {
             if (message.ttl != 0) {
                 notice(() -> AstraStrings.t("Одноразовое отправлено сразу: отложить его Telegram не даёт. Вы могли на мгновение появиться «в сети»", "View-once media was sent at once: Telegram does not let it be scheduled. You may have appeared online for a moment"), 5000);

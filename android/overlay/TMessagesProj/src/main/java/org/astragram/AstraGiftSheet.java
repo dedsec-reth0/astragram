@@ -542,7 +542,7 @@ public class AstraGiftSheet {
                 if (ok) {
                     AndroidUtilities.runOnUIThread(action, 1500);
                 } else {
-                    AstraUI.toast(from, AstraStrings.t("Не получилось подключиться. Попробуйте позже", "Couldn't connect. Try again later"));
+                    AstraBot.tellNotLinked(from, AstraStrings.t("Не получилось подключиться. Попробуйте позже", "Couldn't connect. Try again later"));
                 }
             }));
     }
@@ -671,14 +671,10 @@ public class AstraGiftSheet {
     static void takeBack(BaseFragment from, long owner, AstraGifts.Entry entry) {
         int account = from.getCurrentAccount();
         String name = AstraOwn.userName(account, owner);
-        TL_stars.StarGift gift = AstraGiftCatalog.gift(account, entry.gift);
         AstraUI.confirm(from.getParentActivity(), AstraStrings.t("Забрать подарок?", "Take the gift back?"),
             AstraStrings.t("Подарок исчезнет из профиля получателя, а звёзды вернутся вам. Сообщение о подарке останется в чате. Получатель: " + name + ".", "The gift leaves " + name + "'s profile, and its Stars come back to you. The message about it stays in the chat."),
             AstraStrings.t("Забрать", "Take Back"), true, () -> AstraGifts.takeBack(account, owner, entry, (result, answer) -> {
                 if (result == AstraGifts.Result.DONE) {
-                    long price = gift == null ? 0 : gift.stars;
-                    AstraOwn.giveStarsBack(account, price);
-                    AstraOwn.noteStars(account, "returned", price, owner, gift == null ? "" : gift.title);
                     AstraUI.done(from, AstraStrings.t("Подарок забран, звёзды вернулись", "The gift is taken back, and its Stars are yours again"));
                 } else if (result == AstraGifts.Result.REFUSED) {
                     AstraUI.toast(from, AstraStrings.t("Подарок уже улучшили или убрали из профиля: забрать его нельзя", "The gift was upgraded or taken off the profile: it can't be taken back"));

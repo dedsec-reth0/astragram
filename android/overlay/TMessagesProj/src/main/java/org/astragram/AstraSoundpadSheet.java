@@ -33,6 +33,8 @@ public class AstraSoundpadSheet extends BottomSheet {
     private long playingSince;
     private long playingFor;
     private boolean muted;
+    /** Opened from the settings: there is no call, the sounds play on this phone only. */
+    private final boolean preview;
     private final Runnable finished = () -> setPlaying(null, 0);
     private final Runnable watch = new Runnable() {
         @Override
@@ -56,6 +58,8 @@ public class AstraSoundpadSheet extends BottomSheet {
         super(context, false);
         setBackgroundColor(0xff1c1c1e);
         fixNavigationBar(0xff1c1c1e);
+        behindKeyboardColorKey = -1;
+        behindKeyboardColor = 0xff1c1c1e;
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
         TextView title = text(context, 20, 0xffffffff);
@@ -93,7 +97,12 @@ public class AstraSoundpadSheet extends BottomSheet {
         setCustomView(layout);
         fill();
         VoIPService service = VoIPService.getSharedInstance();
-        muted = service != null && !service.isMicMute();
+        preview = service == null;
+        if (preview) {
+            updateHint();
+            return;
+        }
+        muted = !service.isMicMute();
         watch.run();
     }
 
@@ -122,7 +131,7 @@ public class AstraSoundpadSheet extends BottomSheet {
     }
 
     private void updateHint() {
-        hint.setText(muted ? AstraStrings.soundpadMuted() : AstraSoundpad.sounds().get(0).isOwn() ? AstraStrings.soundpadHint() : AstraStrings.soundpadHintOwn());
+        hint.setText(muted ? AstraStrings.soundpadMuted() : preview ? AstraStrings.t("Сейчас звуки слышите только вы. Во время звонка их слышат все.", "Only you hear the sounds now. In a call, everyone does.") : AstraSoundpad.sounds().get(0).isOwn() ? AstraStrings.soundpadHint() : AstraStrings.soundpadHintOwn());
         hint.setTextColor(muted ? 0xffff9f0a : 0x99ffffff);
     }
 
@@ -248,6 +257,9 @@ public class AstraSoundpadSheet extends BottomSheet {
     public void dismiss() {
         AndroidUtilities.cancelRunOnUIThread(watch);
         AndroidUtilities.cancelRunOnUIThread(finished);
+        if (preview) {
+            AstraSoundpad.stop();
+        }
         super.dismiss();
     }
 }

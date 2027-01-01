@@ -23,6 +23,8 @@ public class AstraBlocked {
     /** User -> the people that user blocked. A list is never changed, only replaced. */
     private static final ConcurrentHashMap<Long, HashSet<Long>> lists = new ConcurrentHashMap<>();
     private static final HashSet<Long> loading = new HashSet<>();
+    /** User -> who was blocked or unblocked while that user's list was loading: its pages may not know. */
+    private static final ConcurrentHashMap<Long, ConcurrentHashMap<Long, Boolean>> meanwhile = new ConcurrentHashMap<>();
     private static final Runnable tick = AstraBlocked::refresh;
 
     static void start() {
@@ -62,10 +64,17 @@ public class AstraBlocked {
 
     /** Somebody was blocked or unblocked, here or on another device. */
     public static void changed(int account, long id, boolean blocked) {
-        if (!AstraConfig.hideBlockedUsersMessages || has(account, id) == blocked) {
+        if (!AstraConfig.hideBlockedUsersMessages) {
             return;
         }
         long user = UserConfig.getInstance(account).getClientUserId();
+        ConcurrentHashMap<Long, Boolean> changes = meanwhile.get(user);
+        if (changes != null) {
+            changes.put(id, blocked);
+        }
+        if (has(account, id) == blocked) {
+            return;
+        }
         HashSet<Long> list = new HashSet<>(list(user));
         if (blocked) {
             list.add(id);
@@ -92,6 +101,7 @@ public class AstraBlocked {
             if (UserConfig.getInstance(account).isClientActivated()) {
                 long user = UserConfig.getInstance(account).getClientUserId();
                 if (loading.add(user)) {
+                    meanwhile.put(user, new ConcurrentHashMap<>());
                     load(account, user, 0, new HashSet<>());
                 }
             }
@@ -126,6 +136,16 @@ public class AstraBlocked {
                 return;
             }
             loading.remove(user);
+            ConcurrentHashMap<Long, Boolean> changes = meanwhile.remove(user);
+            if (changes != null) {
+                for (java.util.Map.Entry<Long, Boolean> change : changes.entrySet()) {
+                    if (change.getValue()) {
+                        found.add(change.getKey());
+                    } else {
+                        found.remove(change.getKey());
+                    }
+                }
+            }
             if (store(user, found)) {
                 AstraMessageFilter.changed();
             }

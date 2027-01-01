@@ -190,7 +190,7 @@ public class AstraIOS {
             Theme.key_chats_sentCheck, Theme.key_chats_sentReadCheck, Theme.key_chats_actionBackground, Theme.key_chats_actionPressedBackground, Theme.key_dialogTextBlue2, Theme.key_dialogButton,
             Theme.key_chat_messagePanelSend, Theme.key_chat_messagePanelVoiceBackground);
         set(c, tinted ? 0xffff6767 : 0xffeb5545, Theme.key_text_RedBold, Theme.key_text_RedRegular, Theme.key_fill_RedNormal);
-        set(c, 0xff39393d, Theme.key_switchTrack, Theme.key_switch2Track, Theme.key_switchTrackBlue);
+        set(c, tinted ? 0xff55606b : 0xff39393d, Theme.key_switchTrack, Theme.key_switch2Track, Theme.key_switchTrackBlue);
         set(c, 0xff30d158, Theme.key_switchTrackChecked, Theme.key_switch2TrackChecked, Theme.key_switchTrackBlueChecked);
         c.put(Theme.key_profile_tabSelectedText, Color.WHITE);
         c.put(Theme.key_chats_pinnedOverlay, 0x0fffffff);

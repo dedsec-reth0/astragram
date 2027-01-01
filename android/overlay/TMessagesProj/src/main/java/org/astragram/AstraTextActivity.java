@@ -148,6 +148,7 @@ public class AstraTextActivity extends AstraPage {
             activity.startActivity(Intent.createChooser(intent, title));
         } catch (Throwable e) {
             FileLog.e(e);
+            AstraUI.toast(this, AstraStrings.t("Не получилось поделиться", "Could not share"));
         }
     }
 

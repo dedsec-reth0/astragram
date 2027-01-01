@@ -299,7 +299,7 @@ public class AstraBadges {
                 AstraBot.link(account, ok -> {
                     if (!ok) {
                         off.run();
-                        AstraUI.toast(from, AstraStrings.plusFailed());
+                        AstraBot.tellNotLinked(from, AstraStrings.plusFailed());
                     }
                 });
             })

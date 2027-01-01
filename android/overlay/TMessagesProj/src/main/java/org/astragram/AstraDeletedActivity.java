@@ -40,6 +40,7 @@ public class AstraDeletedActivity extends BaseFragment {
     private final ArrayList<AstraDeleted.Entry> entries = new ArrayList<>();
     private RecyclerListView listView;
     private TextView emptyView;
+    private AstraUI.Waiting waiting;
     private String query = "";
     private int request;
     private boolean loading;
@@ -110,6 +111,7 @@ public class AstraDeletedActivity extends BaseFragment {
     private void load(AstraDeleted.Entry after) {
         int id = ++request;
         loading = true;
+        waiting.set(entries.isEmpty() && emptyView.getVisibility() != View.VISIBLE);
         AstraDeleted.loadDeleted(currentAccount, dialogId, query, after, PAGE_SIZE, result -> {
             if (id != request || listView == null) {
                 return;
@@ -126,7 +128,9 @@ public class AstraDeletedActivity extends BaseFragment {
             } else {
                 listView.getAdapter().notifyItemRangeInserted(loaded, result.size());
             }
+            emptyView.setText(query.trim().isEmpty() ? AstraStrings.noDeletedMessages() : LocaleController.getString(R.string.NoResult));
             emptyView.setVisibility(entries.isEmpty() ? View.VISIBLE : View.GONE);
+            waiting.set(false);
         });
     }
 
@@ -178,7 +182,8 @@ public class AstraDeletedActivity extends BaseFragment {
             }
         });
         search.setSearchFieldHint(LocaleController.getString(R.string.Search));
-        menu.addItem(2, R.drawable.msg_delete);
+        search.setContentDescription(LocaleController.getString(R.string.Search));
+        menu.addItem(2, R.drawable.msg_delete).setContentDescription(AstraStrings.clearChatHistory());
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -240,6 +245,7 @@ public class AstraDeletedActivity extends BaseFragment {
         emptyView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         emptyView.setVisibility(View.GONE);
         layout.addView(emptyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 32, 0, 32, 0));
+        waiting = new AstraUI.Waiting(layout);
         reload();
         return fragmentView = layout;
     }

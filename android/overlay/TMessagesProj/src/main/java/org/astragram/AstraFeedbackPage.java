@@ -185,19 +185,20 @@ class AstraFeedbackPage extends AstraPage {
                 return;
             }
             AstraUI.inputNumber(fragment.getParentActivity(), AstraStrings.t("Сколько звёзд?", "How many stars?"), "1–10000", 0, value -> {
-                try {
-                    int stars = Integer.parseInt(value.trim());
-                    if (stars >= 1 && stars <= 10000) {
-                        donate(fragment, stars);
-                    }
-                } catch (NumberFormatException ignore) {
+                int stars = value.length() > 5 ? 0 : org.telegram.messenger.Utilities.parseInt(value);
+                if (stars >= 1 && stars <= 10000) {
+                    donate(fragment, stars);
+                } else {
+                    AstraUI.toast(fragment, AstraStrings.t("От 1 до 10000 звёзд", "From 1 to 10,000 Stars"));
                 }
             });
         });
     }
 
     private static void donate(BaseFragment fragment, int stars) {
+        org.telegram.ui.ActionBar.AlertDialog spinner = AstraUI.spinner(fragment);
         AstraBot.call("/api/donate", "", AstraBot.json("stars", stars, "lang", AstraStrings.t("ru", "en")), false, (object, status) -> {
+            AstraUI.hide(spinner);
             String link = object == null ? "" : object.optString("link");
             if (link.startsWith("https://t.me/") && fragment.getParentActivity() != null) {
                 Browser.openUrl(fragment.getParentActivity(), link);

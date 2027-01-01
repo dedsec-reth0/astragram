@@ -246,33 +246,37 @@ def second_passcode():
 
 
 def wrong_codes():
-    """Three wrong codes make one wait; after that the right one is taken."""
+    """After several wrong codes the right one is refused for a while, then taken. The count starts high, so the wait is half a minute:
+    five seconds, the first wait, pass too quickly for a slow emulator."""
     do('passcode:' + PIN)
+    d.shell('am force-stop ' + d.APP)
+    time.sleep(1)
+    text = d.as_text('cat shared_prefs/userconfing.xml')
+    text = re.sub(r'\s*<int name="badPasscodeTries"[^>]*/>', '', text[text.index('<'):text.rindex('</map>')])
+    d.as_app('cat > shared_prefs/userconfing.xml', (text + '<int name="badPasscodeTries" value="7" /></map>').encode())
+    d.launch()
     d.opened('page:1003', 5)
     row = d.scroll_to('^(Второй код-пароль|Second Passcode)')
 
     def answer(code):
         d.tap(row['x'], row['y'])
+        time.sleep(1.5)  # a code typed before the field is there would not count as a try
         d.write(code)
         d.shell('input keyevent 66')
 
     answer('9999')
+    began = time.time()
     time.sleep(0.6)
     d.shot('wrong_code')
-    answer('9999')
-    # The wait is five seconds long, so the third wrong one and the right one go in one command.
-    one = 'input tap %d %d; sleep 0.8; input text %s; input keyevent 66'
-    took = d.shell('A=$(date +%s%N); ' + one % (row['x'], row['y'], '9999') + '; B=$(date +%s%N); sleep 0.6; ' + one % (row['x'], row['y'], PIN) + '; C=$(date +%s%N); echo $(( (C - B) / 1000000 ))')
+    answer(PIN)
+    time.sleep(0.6)
     d.shot('must_wait')
-    in_time = int(re.findall(r'\d+', took)[-1]) < 4800
-    if in_time:
-        assert top() != 'SecondPasscode', 'the right code is taken during the wait'
-    time.sleep(6)
-    if top() != 'SecondPasscode':
-        answer(PIN)
-        time.sleep(2)
-        assert top() == 'SecondPasscode', 'the right code is refused after the wait: %s' % d.texts()[:30]
-    return '' if in_time else 'too slow here to see the wait itself'
+    assert time.time() - began < 25, 'the emulator is too slow for this'
+    assert top() != 'SecondPasscode', 'the right code is taken during the wait'
+    time.sleep(max(1, began + 34 - time.time()))
+    answer(PIN)
+    time.sleep(2)
+    assert top() == 'SecondPasscode', 'the right code is refused after the wait: %s' % d.texts()[:30]
 
 
 def locked_unknown():

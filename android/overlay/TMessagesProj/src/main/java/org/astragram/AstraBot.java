@@ -87,9 +87,9 @@ public class AstraBot {
     private static void setToken(long userId, String token) {
         SharedPreferences.Editor editor = prefs().edit();
         if (token == null) {
-            editor.remove("token" + userId);
+            editor.remove("token" + userId).remove("loggedIn" + userId).remove("relinked" + userId).remove("pending" + userId);
         } else {
-            editor.putString("token" + userId, token).remove("declined" + userId);
+            editor.putString("token" + userId, token).putLong("loggedIn" + userId, System.currentTimeMillis()).remove("declined" + userId).remove("relinked" + userId).remove("pending" + userId);
             for (String key : prefs().getAll().keySet()) {
                 if (key.startsWith("unlink" + userId + "_")) {
                     editor.remove(key);
@@ -213,8 +213,52 @@ public class AstraBot {
         }, ConnectionsManager.RequestFlagFailOnServerErrors);
     }
 
-    /** Connects the account without a message in the bot's chat; when that fails, by what pressing Start would send. */
+    /**
+     * Connects the account without a message in the bot's chat. When that fails the bot gets what pressing Start would
+     * send and asks there: the account is connected once its user confirms, until then {@code callback} hears no.
+     */
     static void link(int account, Done callback) {
+        link(account, true, callback);
+    }
+
+    /** The bot asked to confirm the connection, less than a day ago. */
+    private static String pending(long userId) {
+        String[] parts = prefs().getString("pending" + userId, "").split(" ");
+        return parts.length == 2 && Math.abs(System.currentTimeMillis() - Long.parseLong(parts[1])) < 24 * 3600000L && !AstraBotGate.isDeclined(userId) ? parts[0] : null;
+    }
+
+    private static void checkConfirmed(int account, int tries) {
+        long userId = userId(account);
+        String token = pending(userId);
+        if (token == null || !isAvailable()) {
+            return;
+        }
+        call("/api/hello", token, json(), false, (object, status) -> {
+            if (userId(account) != userId || !token.equals(pending(userId))) {
+                return;
+            }
+            if (status == 200) {
+                setToken(userId, token);
+                AstraBotGate.done(userId);
+                AstraStreaks.syncNow(account, null);
+            } else if (tries > 0) {
+                AndroidUtilities.runOnUIThread(() -> checkConfirmed(account, tries - 1), 10000);
+            }
+        });
+    }
+
+    /** What to say after {@link #link} did not connect: to confirm in the bot, or {@code otherwise}. */
+    static void tellNotLinked(org.telegram.ui.ActionBar.BaseFragment from, String otherwise) {
+        if (pending(userId(from.getCurrentAccount())) == null || from.getParentActivity() == null) {
+            AstraUI.toast(from, otherwise);
+            return;
+        }
+        AstraUI.confirm(from.getParentActivity(), AstraStrings.t("Подтвердите в боте", "Confirm in the Bot"),
+            AstraStrings.t("Бот @" + username() + " прислал вопрос о подключении. Откройте его и подтвердите, AstraGram подключится сам.", "The bot @" + username() + " sent a question about the connection. Open it and confirm, AstraGram connects by itself."),
+            AstraStrings.t("Открыть бота", "Open the Bot"), false, () -> org.telegram.messenger.browser.Browser.openUrl(from.getParentActivity(), "https://t.me/" + username()));
+    }
+
+    private static void link(int account, boolean byHand, Done callback) {
         long userId = userId(account);
         if (!isAvailable() || isTest(account) || userId == 0) {
             callback.run(false);
@@ -227,6 +271,10 @@ public class AstraBot {
                 return;
             }
             Runnable fallback = () -> {
+                if (!byHand) {
+                    callback.run(false);
+                    return;
+                }
                 TLRPC.TL_messages_startBot req = new TLRPC.TL_messages_startBot();
                 req.bot = MessagesController.getInstance(account).getInputUser(bot);
                 req.peer = MessagesController.getInstance(account).getInputPeer(bot.id);
@@ -235,9 +283,10 @@ public class AstraBot {
                 ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     if (error == null) {
                         MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
-                        setToken(userId, token);
+                        prefs().edit().putString("pending" + userId, token + " " + System.currentTimeMillis()).apply();
+                        AndroidUtilities.runOnUIThread(() -> checkConfirmed(account, 18), 10000);
                     }
-                    callback.run(error == null);
+                    callback.run(false);
                 }), ConnectionsManager.RequestFlagFailOnServerErrors);
             };
             signedData(account, bot, data -> {
@@ -265,6 +314,7 @@ public class AstraBot {
         }
         long userId = userId(account);
         String token = token(userId);
+        checkConfirmed(account, 0);
         if (token == null && (!AstraBotGate.isDone(userId) || AstraBotGate.isDeclined(userId))) {
             return;
         }
@@ -275,14 +325,13 @@ public class AstraBot {
         }
         lastTry.put(userId, now);
         Runnable relink = () -> {
-            String key = "relinked" + userId;
-            if (token != null && Math.abs(System.currentTimeMillis() - prefs().getLong(key, 0)) < 24 * 3600000L) {
+            // The server did take this token: it may not know it yet.
+            if (token != null && Math.abs(System.currentTimeMillis() - prefs().getLong("loggedIn" + userId, 0)) < 24 * 3600000L) {
                 return;
             }
-            link(account, ok -> {
+            link(account, false, ok -> {
                 if (ok) {
                     failures.remove(userId);
-                    prefs().edit().putLong(key, System.currentTimeMillis()).apply();
                     AstraGifts.refresh(account, true);
                     AstraStreaks.syncNow(account, null);
                     return;
@@ -310,7 +359,6 @@ public class AstraBot {
 
     private static void forget(long userId) {
         setToken(userId, null);
-        prefs().edit().remove("relinked" + userId).commit();
         lastTry.remove(userId);
         failures.remove(userId);
     }
@@ -331,6 +379,7 @@ public class AstraBot {
             prefs().edit().putString("unlink" + userId + "_" + System.currentTimeMillis(), token).commit();
         }
         forget(userId);
+        AstraOwn.disconnected(userId);
         sendUnlinks(true);
     }
 
@@ -362,6 +411,7 @@ public class AstraBot {
         for (long id : linkedUsers()) {
             if (token.equals(token(id))) {
                 forget(id);
+                AstraOwn.disconnected(id);
                 AstraBotGate.decline(id);
                 if (linkedUsers().isEmpty()) {
                     AstraConfig.set("serverConnection", false);
@@ -377,8 +427,12 @@ public class AstraBot {
             boolean ok = object != null && object.optBoolean("ok");
             if (ok) {
                 forget(userId);
+                AstraOwn.disconnected(userId);
             }
             callback.run(ok);
+            if (ok && object.optBoolean("renewalPending") && AstraUI.fragment() != null) {
+                AstraUI.message(AstraUI.fragment().getParentActivity(), "AstraGram Plus", AstraStrings.t("Продление Plus пока не отключилось. Проверьте в Telegram: Настройки → «Мои звёзды».", "The renewal of Plus is not off yet. Check Telegram Settings → My Stars."));
+            }
         };
         Runnable signed = () -> findBot(account, bot -> {
             if (bot == null) {

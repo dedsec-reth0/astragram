@@ -90,7 +90,7 @@ public class AstraSettingsHeader {
         });
         gifts = new ProfileGiftsView(context, account, user, avatar, null, fragment.getResourceProvider());
         gifts.setBubbles(true);
-        gifts.setAstraOnly(!AstraConfig.iosLook);
+        gifts.setAstraOnly(!AstraIOS.on());
         gifts.setCollapseProgress(1, false);
         gifts.astraPlus = plus;
         content.addView(gifts, content.indexOfChild(gooey), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -151,7 +151,7 @@ public class AstraSettingsHeader {
             status.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueIcon, fragment.getResourceProvider()));
         }
         title.setRightDrawable(emoji != 0 ? status : null);
-        gifts.setAstraOnly(!AstraConfig.iosLook);
+        gifts.setAstraOnly(!AstraIOS.on());
         gifts.update();
         frame.invalidate();
         AstraMoney.Card card = AstraMoney.walletCard(account, user);
@@ -166,7 +166,7 @@ public class AstraSettingsHeader {
 
     /** Telegram's gifts, which the header has with the iPhone look only. */
     public void load() {
-        if (!AstraConfig.iosLook) {
+        if (!AstraIOS.on()) {
             return;
         }
         StarsController.GiftsList loaded = StarsController.getInstance(account).getProfileGiftsList(user);

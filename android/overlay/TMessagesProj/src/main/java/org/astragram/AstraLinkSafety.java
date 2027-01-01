@@ -76,7 +76,10 @@ public class AstraLinkSafety {
         }
         // A capital I reads as a small l ("teIegram"): compared before lowercasing.
         host = host.replace('I', 'l').toLowerCase(Locale.ROOT);
-        boolean ascii = host.chars().allMatch(c -> c < 128);
+        boolean ascii = true;
+        for (int i = 0; i < host.length(); i++) { // chars() is not there on Android 6
+            ascii &= host.charAt(i) < 128;
+        }
         if (host.contains("xn--") || !ascii) {
             return AstraStrings.t("В адресе сайта буквы из другого алфавита. Так подделывают известные сайты.", "The site's address has letters of another alphabet. Known sites are imitated this way.");
         }

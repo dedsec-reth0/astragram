@@ -30,6 +30,7 @@ public class AstraBackup {
         object.put("version", 1);
         JSONObject settings = AstraConfig.toJson();
         settings.put("aiApiKey", "");
+        AstraGhostSchedule.putOwn(settings);
         for (String name : CHATS) {
             JSONArray ids = settings.optJSONArray(name), result = new JSONArray();
             for (int i = 0; ids != null && i < ids.length(); i++) {
@@ -91,12 +92,17 @@ public class AstraBackup {
         return kind == 0 ? id : kind == 1 || kind == 2 ? -id : 0;
     }
 
+    static boolean isBackup(JSONObject object) {
+        return FORMAT.equals(object.optString("format")) && (object.optJSONObject("settings") != null || object.optJSONArray("plugins") != null);
+    }
+
     public static boolean importFrom(JSONObject object) throws Exception {
         if (!FORMAT.equals(object.optString("format"))) {
             return false;
         }
         JSONObject settings = object.optJSONObject("settings");
         if (settings != null) {
+            AstraGhostSchedule.restoreOwn();
             // Android's own files up to 1.0.134 had its own numbers; only they have this setting and not the mark.
             if (object.has("peerIds") || !settings.has("iosLook")) {
                 for (String name : CHATS) {
