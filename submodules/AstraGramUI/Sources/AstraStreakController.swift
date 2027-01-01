@@ -1758,9 +1758,9 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                 }
                 let name = peer.compactDisplayTitle
                 let alert = UIAlertController(
-                    title: isRussian ? "Начать огонёк с \(name)?" : "Start a streak with \(name)?",
+                    title: isRussian ? "Начать огонёк · \(name)?" : "Start a streak with \(name)?",
                     message: isRussian
-                        ? "У \(name) обычный Telegram, поэтому счёт \(name) увидит в боте @\(AstraStreakBot.username). AstraGram сам подключит бота с вашей стороны и отправит \(name) ссылку на бота — \(name) достаточно один раз нажать в нём «Старт». Боту уходят только числа: счёт и сколько сообщений написано сегодня, тексты — никогда."
+                        ? "У собеседника обычный Telegram, поэтому счёт он увидит в боте @\(AstraStreakBot.username). AstraGram сам подключит бота с вашей стороны и отправит в чат ссылку на бота: собеседнику достаточно один раз нажать в нём «Старт». Боту уходят только числа: счёт и сколько сообщений написано сегодня, тексты — никогда."
                         : "\(name) uses plain Telegram, so \(name) sees the count in the bot @\(AstraStreakBot.username). AstraGram connects the bot on your side and sends \(name) a link to it; \(name) only presses Start in it once. The bot gets only numbers: the count and how many messages were written today, never texts.",
                     preferredStyle: .alert
                 )
@@ -1944,7 +1944,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
         }
 
         if isOn {
-            entries.append(.header(1, 0, isRussian ? "ОГОНЁК С \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
+            entries.append(.header(1, 0, isRussian ? "ОГОНЁК · \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
             if let state = state {
                 entries.append(.row(2, 0, AstraStreakIcons.flame, nil, isRussian ? "Огонёк" : "Streak", astraDaysText(state.displayCount, isRussian: isRussian), .none))
                 entries.append(.row(3, 0, AstraStreakIcons.calendar, nil, isRussian ? "Осталось восстановлений" : "Restores Left", isRussian ? "\(state.restoresLeft) из \(AstraStreak.restoresPerWeek)" : "\(state.restoresLeft) of \(AstraStreak.restoresPerWeek)", .none))
@@ -1963,7 +1963,7 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
                     formatter.locale = Locale(identifier: isRussian ? "ru_RU" : "en_US")
                     formatter.setLocalizedDateFormatFromTemplate("d MMMM")
                     let dateText = formatter.string(from: AstraStreak.date(ofDay: lastBreak.day))
-                    entries.append(.footer(6, 0, isRussian ? "Огонёк прервался \(dateText): сообщений от вас \(lastBreak.mine), от \(name) \(lastBreak.theirs), а нужно по \(need). Один пропущенный день можно вернуть в течение недели." : "The streak broke on \(dateText): \(lastBreak.mine) messages from you, \(lastBreak.theirs) from \(name), \(need) each are needed. One missed day can be brought back within a week."))
+                    entries.append(.footer(6, 0, isRussian ? "Огонёк прервался \(dateText): сообщений от вас \(lastBreak.mine), от собеседника \(lastBreak.theirs), а нужно по \(need). Один пропущенный день можно вернуть в течение недели." : "The streak broke on \(dateText): \(lastBreak.mine) messages from you, \(lastBreak.theirs) from \(name), \(need) each are needed. One missed day can be brought back within a week."))
                 }
 
                 entries.append(.header(10, 1, isRussian ? "СЕГОДНЯ" : "TODAY"))
@@ -2003,19 +2003,19 @@ public func astraStreakController(context: AccountContext, peerId: EnginePeer.Id
 
             if AstraStreakBot.isAvailable, let peer = peer, !peer.astraUsesAstraGram {
                 entries.append(.header(30, 3, isRussian ? "БОТ ОГОНЬКОВ" : "STREAK BOT"))
-                entries.append(.button(31, 3, isRussian ? "Пригласить \(name) в бота" : "Invite \(name) to the Bot", .generic, .invite))
+                entries.append(.button(31, 3, isRussian ? "Пригласить собеседника в бота" : "Invite \(name) to the Bot", .generic, .invite))
                 if botLinked {
                     entries.append(.button(32, 3, isRussian ? "Отключить бота" : "Disconnect Bot", .destructive, .unlinkBot))
                 } else {
                     entries.append(.button(32, 3, isRussian ? "Подключить бота" : "Connect Bot", .generic, .linkBot))
                 }
-                entries.append(.footer(39, 3, isRussian ? "У \(name) нет AstraGram: счёт, напоминания и восстановление — в боте @\(AstraStreakBot.username). Боту уходят только числа." : "\(name) doesn't use AstraGram: the count, reminders and restores are in the bot @\(AstraStreakBot.username). The bot gets only numbers."))
+                entries.append(.footer(39, 3, isRussian ? "У собеседника нет AstraGram: счёт, напоминания и восстановление — в боте @\(AstraStreakBot.username). Боту уходят только числа." : "\(name) doesn't use AstraGram: the count, reminders and restores are in the bot @\(AstraStreakBot.username). The bot gets only numbers."))
             }
 
             entries.append(.button(40, 4, isRussian ? "Выключить огонёк" : "Turn Off Streak", .destructive, .stop))
             entries.append(.footer(49, 4, isRussian ? "Пропущенный день можно восстановить на следующий день — до \(AstraStreak.restoresPerWeek) раз в неделю." : "A missed day can be restored the next day — up to \(AstraStreak.restoresPerWeek) times a week."))
         } else {
-            entries.append(.header(1, 0, isRussian ? "ОГОНЁК С \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
+            entries.append(.header(1, 0, isRussian ? "ОГОНЁК · \(name.uppercased())" : "STREAK WITH \(name.uppercased())"))
             entries.append(.row(2, 0, AstraStreakIcons.flame, nil, isRussian ? "Начать огонёк" : "Start a Streak", "", .start))
             entries.append(.footer(9, 0, isRussian ? "Пишите друг другу каждый день хотя бы по \(need) сообщения — огонёк будет расти, а Серийчик в чате взрослеть. Работает и с теми, у кого нет AstraGram." : "Write at least \(need) messages each every day — the streak grows and the buddy in the chat grows up. Works with people without AstraGram too."))
         }
