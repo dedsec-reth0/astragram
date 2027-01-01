@@ -490,11 +490,12 @@ def attach_menu():
 
 def video_note():
     """A video becomes a round one: the converted file and the message are on the device although nothing is sent."""
-    shell('screenrecord --time-limit 4 /sdcard/Download/t.mp4', 30)
-    as_app('mkdir -p files; cat > files/t.mp4', adb('exec-out', 'cat', '/sdcard/Download/t.mp4'))
+    film = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'film.mp4'), 'rb').read()
+    as_app('mkdir -p files; cat > files/t.mp4', film)
     opened('chat:990000004')
     opened('note:/data/data/%s/files/t.mp4' % APP, 12)
     shot('note')
+    assert wait('^(Отправить|Send)$', 10) and not find('Не удалось|Couldn'), 'no video note: %s' % texts()[:20]
 
 
 def confirm_voice():
