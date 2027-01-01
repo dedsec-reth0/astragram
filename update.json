@@ -1,0 +1,7 @@
+{
+  "build": 6,
+  "version": "1.0.141",
+  "url": "https://github.com/dedsec-reth0/astragram/releases/download/android/AstraGram-1.0.141.apk",
+  "notes_ru": "• В «Вид сообщений» можно выбрать сообщения без блоков: текст идёт прямо по фону\n• «Маркет подарков» в настройках: подарки всех коллекций, поиск и фильтры\n• Код для входа не подсмотреть: во время звонка чат с кодами закрыт, а в списке чатов код скрыт\n• Основа обновлена до Telegram 13.5.0 со всеми его новинками для Android\n• Закрытые чаты и скрытые сообщения сразу пропадают из списка чатов",
+  "notes_en": "• Messages without bubbles\n• The gift market of all collections, with search and filters\n• Login codes are hidden during calls\n• Based on Telegram 13.5.0\n• Locked chats and hidden messages leave the chat list at once"
+}
