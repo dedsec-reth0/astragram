@@ -11,6 +11,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -93,10 +94,10 @@ class AstraAskReader {
         if (dialog != 0) {
             chats.add(dialog);
         } else {
-            ArrayList<TLRPC.Dialog> dialogs = new ArrayList<>(MessagesController.getInstance(account).getAllDialogs());
+            ArrayList<TLGen_Dialog> dialogs = new ArrayList<>(MessagesController.getInstance(account).getAllDialogs());
             java.util.Collections.sort(dialogs, (a, b) -> Integer.compare(b.last_message_date, a.last_message_date));
-            for (TLRPC.Dialog each : dialogs) {
-                TLRPC.User user = DialogObject.isUserDialog(each.id) ? MessagesController.getInstance(account).getUser(each.id) : null;
+            for (TLGen_Dialog each : dialogs) {
+                TLGen_User user = DialogObject.isUserDialog(each.id) ? MessagesController.getInstance(account).getUser(each.id) : null;
                 if (user != null && !user.bot && !user.deleted && !AstraAskSearch.isExcluded(account, each.id) && chats.size() < 20) {
                     chats.add(each.id);
                 }
@@ -138,10 +139,10 @@ class AstraAskReader {
             return;
         }
         long chat = chats.get(index / 2);
-        TLRPC.TL_messages_search request = new TLRPC.TL_messages_search();
+        TLMethod_messages_search request = new TLMethod_messages_search();
         request.peer = MessagesController.getInstance(account).getInputPeer(chat);
         request.q = "";
-        request.filter = index % 2 == 0 ? new TLRPC.TL_inputMessagesFilterRoundVoice() : new TLRPC.TL_inputMessagesFilterPhotos();
+        request.filter = index % 2 == 0 ? new TLGen_MessagesFilter_inputMessagesFilterRoundVoice() : new TLGen_MessagesFilter_inputMessagesFilterPhotos();
         request.offset_id = offset;
         request.limit = Math.min(100, limit - had);
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -149,8 +150,8 @@ class AstraAskReader {
                 return;
             }
             int last = offset, count = 0;
-            if (response instanceof TLRPC.messages_Messages) {
-                TLRPC.messages_Messages page = (TLRPC.messages_Messages) response;
+            if (response instanceof TLGen_messages_Messages) {
+                TLGen_messages_Messages page = (TLGen_messages_Messages) response;
                 MessagesController.getInstance(account).putUsers(page.users, false);
                 MessagesController.getInstance(account).putChats(page.chats, false);
                 count = page.messages.size();

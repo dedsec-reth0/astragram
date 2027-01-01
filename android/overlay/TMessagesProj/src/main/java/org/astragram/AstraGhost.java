@@ -12,12 +12,12 @@ import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.RequestDelegateTimestamp;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
-import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_forum;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tgnet.TLEnumObject;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -66,7 +66,10 @@ public class AstraGhost {
         int dollar = simple.lastIndexOf('$');
         String outer = dollar > 0 ? simple.substring(0, dollar) : "";
         String inner = simple.substring(dollar + 1);
-        if (inner.startsWith("TL_")) {
+        if (inner.startsWith("TLMethod_")) {
+            // Telegram's generated classes, TLMethod_messages_sendMessage (proguard-rules.pro keeps their names)
+            inner = inner.substring(9).replaceFirst("_layer\\d+$", "");
+        } else if (inner.startsWith("TL_")) {
             inner = inner.substring(3);
         }
         int underscore = inner.indexOf('_');
@@ -124,10 +127,10 @@ public class AstraGhost {
             return false;
         }
         try {
-            if (object instanceof TL_account.updateStatus) {
+            if (object instanceof TLMethod_account_updateStatus) {
                 // "Offline" sent while the account is offline already would move "last seen" to now, so Telegram's own
                 // timer does not send either of the two: AstraGram sends "offline" when something showed the account.
-                return AstraConfig.hideOnlineStatus && answer(onComplete, onCompleteTimestamp, new TLRPC.TL_boolTrue(), null);
+                return AstraConfig.hideOnlineStatus && answer(onComplete, onCompleteTimestamp, new TLEnumObject<>(TLGen_Bool.boolTrue), null);
             }
             if (AstraStudio.translate(account, object, onComplete, onCompleteTimestamp) || AstraNews.intercept(account, object, onComplete, onCompleteTimestamp)) {
                 return true;
@@ -191,15 +194,15 @@ public class AstraGhost {
      * queue, ahead of the request's own callback (which is posted there after this).
      */
     private static void keepLocalReads(int account, TLObject request, TLObject response) {
-        ArrayList<TLRPC.Dialog> dialogs = null;
+        ArrayList<TLGen_Dialog> dialogs = null;
         ArrayList<TLRPC.TL_forumTopic> topics = null;
         long forum = 0;
-        if (response instanceof TLRPC.messages_Dialogs) {
-            dialogs = ((TLRPC.messages_Dialogs) response).dialogs;
-        } else if (response instanceof TLRPC.TL_messages_peerDialogs) {
-            dialogs = ((TLRPC.TL_messages_peerDialogs) response).dialogs;
-        } else if (response instanceof TLRPC.TL_updates_channelDifferenceTooLong) {
-            TLRPC.TL_updates_channelDifferenceTooLong difference = (TLRPC.TL_updates_channelDifferenceTooLong) response;
+        if (response instanceof TLGen_messages_Dialogs) {
+            dialogs = ((TLGen_messages_Dialogs) response).dialogs;
+        } else if (response instanceof TLGen_messages_PeerDialogs) {
+            dialogs = ((TLGen_messages_PeerDialogs) response).dialogs;
+        } else if (response instanceof TLGen_updates_ChannelDifference_channelDifferenceTooLong) {
+            TLGen_updates_ChannelDifference_channelDifferenceTooLong difference = (TLGen_updates_ChannelDifference_channelDifferenceTooLong) response;
             if (difference.dialog != null) {
                 dialogs = new ArrayList<>(Collections.singletonList(difference.dialog));
                 DialogObject.initDialog(difference.dialog);
@@ -211,15 +214,15 @@ public class AstraGhost {
                     topics.add((TLRPC.TL_forumTopic) difference.topics.get(i));
                 }
             }
-        } else if (response instanceof TLRPC.TL_messages_forumTopics) {
-            topics = ((TLRPC.TL_messages_forumTopics) response).topics;
-            forum = DialogObject.getPeerDialogId(request instanceof TL_forum.TL_messages_getForumTopics ? ((TL_forum.TL_messages_getForumTopics) request).peer
-                : request instanceof TL_forum.TL_messages_getForumTopicsByID ? ((TL_forum.TL_messages_getForumTopicsByID) request).peer : null);
-        } else if (response instanceof TLRPC.messages_SavedDialogs) {
-            TLRPC.InputPeer parent = request instanceof TLRPC.TL_messages_getSavedDialogs ? ((TLRPC.TL_messages_getSavedDialogs) request).parent_peer
-                : request instanceof TLRPC.TL_messages_getSavedDialogsByID ? ((TLRPC.TL_messages_getSavedDialogsByID) request).parent_peer : null;
-            ArrayList<TLRPC.savedDialog> saved = response instanceof TLRPC.TL_messages_savedDialogs ? ((TLRPC.TL_messages_savedDialogs) response).dialogs
-                : response instanceof TLRPC.TL_messages_savedDialogsSlice ? ((TLRPC.TL_messages_savedDialogsSlice) response).dialogs : null;
+        } else if (response instanceof TLGen_messages_ForumTopics) {
+            topics = ((TLGen_messages_ForumTopics) response).topics;
+            forum = DialogObject.getPeerDialogId(request instanceof TLMethod_messages_getForumTopics ? ((TLMethod_messages_getForumTopics) request).peer
+                : request instanceof TLMethod_messages_getForumTopicsByID ? ((TLMethod_messages_getForumTopicsByID) request).peer : null);
+        } else if (response instanceof TLGen_messages_SavedDialogs) {
+            TLGen_InputPeer parent = request instanceof TLMethod_messages_getSavedDialogs ? ((TLMethod_messages_getSavedDialogs) request).parent_peer
+                : request instanceof TLMethod_messages_getSavedDialogsByID ? ((TLMethod_messages_getSavedDialogsByID) request).parent_peer : null;
+            ArrayList<TLGen_SavedDialog> saved = response instanceof TLGen_messages_SavedDialogs_savedDialogs ? ((TLGen_messages_SavedDialogs_savedDialogs) response).dialogs
+                : response instanceof TLGen_messages_SavedDialogs_savedDialogsSlice ? ((TLGen_messages_SavedDialogs_savedDialogsSlice) response).dialogs : null;
             if (parent != null && saved != null && !saved.isEmpty()) {
                 long id = DialogObject.getPeerDialogId(parent);
                 if (hidesRead(id)) {
@@ -230,7 +233,7 @@ public class AstraGhost {
         } else {
             return;
         }
-        ArrayList<TLRPC.Dialog> finalDialogs = dialogs;
+        ArrayList<TLGen_Dialog> finalDialogs = dialogs;
         ArrayList<TLRPC.TL_forumTopic> finalTopics = forum != 0 && hidesRead(forum) ? topics : null;
         long finalForum = forum;
         Utilities.stageQueue.postRunnable(() -> {
@@ -247,12 +250,12 @@ public class AstraGhost {
         });
     }
 
-    private static void keepDialogs(int account, ArrayList<TLRPC.Dialog> dialogs) {
-        HashMap<Long, TLRPC.Dialog> unread = new HashMap<>();
+    private static void keepDialogs(int account, ArrayList<TLGen_Dialog> dialogs) {
+        HashMap<Long, TLGen_Dialog> unread = new HashMap<>();
         for (int i = 0; i < dialogs.size(); i++) {
-            TLRPC.Dialog dialog = dialogs.get(i);
+            TLGen_Dialog dialog = dialogs.get(i);
             DialogObject.initDialog(dialog);
-            if (dialog instanceof TLRPC.TL_dialog && (dialog.unread_count != 0 || dialog.unread_mark) && hidesRead(dialog.id)) {
+            if (dialog instanceof TLGen_Dialog_dialog && (dialog.unread_count != 0 || dialog.unread_mark) && hidesRead(dialog.id)) {
                 unread.put(dialog.id, dialog);
             }
         }
@@ -260,7 +263,7 @@ public class AstraGhost {
             return;
         }
         HashMap<Long, int[]> local = marks(account, "SELECT did, last_mid, inbox_max, unread_count, flags FROM dialogs WHERE did IN (" + android.text.TextUtils.join(",", unread.keySet()) + ")");
-        for (TLRPC.Dialog dialog : unread.values()) {
+        for (TLGen_Dialog dialog : unread.values()) {
             int[] mark = local.get(dialog.id);
             if (mark == null) {
                 continue;
@@ -295,18 +298,24 @@ public class AstraGhost {
         }
     }
 
+    private static boolean marked(TLGen_SavedDialog dialog) {
+        return dialog instanceof TLGen_SavedDialog_monoForumDialog && ((TLGen_SavedDialog_monoForumDialog) dialog).unread_mark;
+    }
+
     /** The chats of a channel's direct messages. */
-    private static void keepSavedDialogs(int account, long dialogId, ArrayList<TLRPC.savedDialog> dialogs) {
+    private static void keepSavedDialogs(int account, long dialogId, ArrayList<TLGen_SavedDialog> dialogs) {
         try {
             HashMap<Long, int[]> local = topicMarks(account, dialogId);
             for (int i = 0; i < dialogs.size(); i++) {
-                TLRPC.savedDialog dialog = dialogs.get(i);
-                int[] mark = dialog.unread_count == 0 && !dialog.unread_mark || dialog.peer == null ? null : local.get(DialogObject.getPeerDialogId(dialog.peer));
+                TLGen_SavedDialog dialog = dialogs.get(i);
+                int[] mark = dialog.unread_count == 0 && !marked(dialog) || dialog.peer == null ? null : local.get(DialogObject.getPeerDialogId(dialog.peer));
                 if (mark != null && Math.min(mark[0], mark[1]) > dialog.read_inbox_max_id) {
                     int read = Math.min(mark[0], mark[1]);
                     dialog.unread_count = left(dialog.top_message, dialog.unread_count, read, mark);
                     dialog.read_inbox_max_id = read;
-                    dialog.unread_mark = false;
+                    if (dialog instanceof TLGen_SavedDialog_monoForumDialog) {
+                        ((TLGen_SavedDialog_monoForumDialog) dialog).unread_mark = false;
+                    }
                 }
             }
         } catch (Throwable e) {
@@ -355,42 +364,42 @@ public class AstraGhost {
     private static boolean isHidden(TLObject object) {
         // Typing shows the account online whatever chat it is in.
         if (AstraConfig.hideTyping || AstraConfig.hideOnlineStatus) {
-            if (object instanceof TLRPC.TL_messages_setTyping) {
-                TLRPC.TL_messages_setTyping request = (TLRPC.TL_messages_setTyping) object;
+            if (object instanceof TLMethod_messages_setTyping) {
+                TLMethod_messages_setTyping request = (TLMethod_messages_setTyping) object;
                 // Speaking in a call is not input.
-                return !(request.action instanceof TLRPC.TL_speakingInGroupCallAction)
+                return !(request.action instanceof TLGen_SendMessageAction_speakingInGroupCallAction)
                     && (AstraConfig.hideOnlineStatus || !isException(DialogObject.getPeerDialogId(request.peer)));
             }
-            if (object instanceof TLRPC.TL_messages_setEncryptedTyping) {
-                return AstraConfig.hideOnlineStatus || !isException(DialogObject.makeEncryptedDialogId(((TLRPC.TL_messages_setEncryptedTyping) object).peer.chat_id));
+            if (object instanceof TLMethod_messages_setEncryptedTyping) {
+                return AstraConfig.hideOnlineStatus || !isException(DialogObject.makeEncryptedDialogId(((TLMethod_messages_setEncryptedTyping) object).peer.chat_id));
             }
         }
         if (AstraConfig.hideReadReceipts) {
-            if (object instanceof TLRPC.TL_messages_reportReadMetrics) {
+            if (object instanceof TLMethod_messages_reportReadMetrics) {
                 return true;
             }
-            if (object instanceof TLRPC.TL_messages_readHistory) {
-                return hidesRead(DialogObject.getPeerDialogId(((TLRPC.TL_messages_readHistory) object).peer));
+            if (object instanceof TLMethod_messages_readHistory) {
+                return hidesRead(DialogObject.getPeerDialogId(((TLMethod_messages_readHistory) object).peer));
             }
-            if (object instanceof TLRPC.TL_channels_readHistory) {
-                return hidesRead(-((TLRPC.TL_channels_readHistory) object).channel.channel_id);
+            if (object instanceof TLMethod_channels_readHistory) {
+                return hidesRead(-((TLMethod_channels_readHistory) object).channel.channel_id);
             }
-            if (object instanceof TLRPC.TL_messages_readDiscussion) {
-                return hidesRead(DialogObject.getPeerDialogId(((TLRPC.TL_messages_readDiscussion) object).peer));
+            if (object instanceof TLMethod_messages_readDiscussion) {
+                return hidesRead(DialogObject.getPeerDialogId(((TLMethod_messages_readDiscussion) object).peer));
             }
-            if (object instanceof TLRPC.TL_messages_readSavedHistory) {
-                return hidesRead(DialogObject.getPeerDialogId(((TLRPC.TL_messages_readSavedHistory) object).parent_peer));
+            if (object instanceof TLMethod_messages_readSavedHistory) {
+                return hidesRead(DialogObject.getPeerDialogId(((TLMethod_messages_readSavedHistory) object).parent_peer));
             }
-            if (object instanceof TLRPC.TL_messages_readEncryptedHistory) {
-                return hidesRead(DialogObject.makeEncryptedDialogId(((TLRPC.TL_messages_readEncryptedHistory) object).peer.chat_id));
+            if (object instanceof TLMethod_messages_readEncryptedHistory) {
+                return hidesRead(DialogObject.makeEncryptedDialogId(((TLMethod_messages_readEncryptedHistory) object).peer.chat_id));
             }
         }
         // Listened voice messages stop in hidesContentRead: seen mentions and reactions use the same request and go through.
-        if (AstraConfig.hideMessageContentsRead && object instanceof TLRPC.TL_messages_reportMusicListen) {
+        if (AstraConfig.hideMessageContentsRead && object instanceof TLMethod_messages_reportMusicListen) {
             return true;
         }
         if (AstraConfig.hideStoryViews) {
-            return object instanceof TL_stories.TL_stories_readStories || object instanceof TL_stories.TL_stories_incrementStoryViews;
+            return object instanceof TLMethod_stories_readStories || object instanceof TLMethod_stories_incrementStoryViews;
         }
         return false;
     }
@@ -426,35 +435,35 @@ public class AstraGhost {
                 peer = DialogObject.getPeerDialogId(request.peer);
                 topic = topic(account, peer, request.reply_to, 0);
                 scheduled = request.schedule_date != 0;
-            } else if (object instanceof TLRPC.TL_messages_sendMultiMedia) {
-                TLRPC.TL_messages_sendMultiMedia request = (TLRPC.TL_messages_sendMultiMedia) object;
+            } else if (object instanceof TLMethod_messages_sendMultiMedia) {
+                TLMethod_messages_sendMultiMedia request = (TLMethod_messages_sendMultiMedia) object;
                 peer = DialogObject.getPeerDialogId(request.peer);
                 topic = topic(account, peer, request.reply_to, 0);
                 scheduled = request.schedule_date != 0;
-            } else if (object instanceof TLRPC.TL_messages_sendInlineBotResult) {
-                TLRPC.TL_messages_sendInlineBotResult request = (TLRPC.TL_messages_sendInlineBotResult) object;
+            } else if (object instanceof TLMethod_messages_sendInlineBotResult) {
+                TLMethod_messages_sendInlineBotResult request = (TLMethod_messages_sendInlineBotResult) object;
                 peer = DialogObject.getPeerDialogId(request.peer);
                 topic = topic(account, peer, request.reply_to, 0);
                 scheduled = request.schedule_date != 0;
-            } else if (object instanceof TLRPC.TL_messages_forwardMessages) {
-                TLRPC.TL_messages_forwardMessages request = (TLRPC.TL_messages_forwardMessages) object;
+            } else if (object instanceof TLMethod_messages_forwardMessages) {
+                TLMethod_messages_forwardMessages request = (TLMethod_messages_forwardMessages) object;
                 peer = DialogObject.getPeerDialogId(request.to_peer);
                 topic = topic(account, peer, request.reply_to, request.top_msg_id);
                 scheduled = request.schedule_date != 0;
-            } else if (object instanceof TLRPC.TL_messages_sendReaction) {
-                TLRPC.TL_messages_sendReaction request = (TLRPC.TL_messages_sendReaction) object;
+            } else if (object instanceof TLMethod_messages_sendReaction) {
+                TLMethod_messages_sendReaction request = (TLMethod_messages_sendReaction) object;
                 // Taking a reaction back does not read the chat.
                 peer = request.reaction == null || request.reaction.isEmpty() ? 0 : DialogObject.getPeerDialogId(request.peer);
                 message = request.msg_id;
                 interaction = true;
-            } else if (object instanceof TLRPC.TL_messages_sendVote) {
-                peer = DialogObject.getPeerDialogId(((TLRPC.TL_messages_sendVote) object).peer);
-                message = ((TLRPC.TL_messages_sendVote) object).msg_id;
+            } else if (object instanceof TLMethod_messages_sendVote) {
+                peer = DialogObject.getPeerDialogId(((TLMethod_messages_sendVote) object).peer);
+                message = ((TLMethod_messages_sendVote) object).msg_id;
                 interaction = true;
-            } else if (object instanceof TLRPC.TL_messages_sendEncrypted) {
-                peer = DialogObject.makeEncryptedDialogId(((TLRPC.TL_messages_sendEncrypted) object).peer.chat_id);
-            } else if (object instanceof TLRPC.TL_messages_sendEncryptedFile) {
-                peer = DialogObject.makeEncryptedDialogId(((TLRPC.TL_messages_sendEncryptedFile) object).peer.chat_id);
+            } else if (object instanceof TLMethod_messages_sendEncrypted) {
+                peer = DialogObject.makeEncryptedDialogId(((TLMethod_messages_sendEncrypted) object).peer.chat_id);
+            } else if (object instanceof TLMethod_messages_sendEncryptedFile) {
+                peer = DialogObject.makeEncryptedDialogId(((TLMethod_messages_sendEncryptedFile) object).peer.chat_id);
             }
             final long finalPeer = peer;
             final int finalTopic = topic;
@@ -488,17 +497,17 @@ public class AstraGhost {
         }
     }
 
-    private static int topic(int account, long peer, TLRPC.InputReplyTo replyTo, int topMessage) {
+    private static int topic(int account, long peer, TLGen_InputReplyTo replyTo, int topMessage) {
         if (topMessage != 0) {
             return topMessage;
         }
         if (peer >= 0) {
             return 0;
         }
-        if (replyTo != null && replyTo.top_msg_id != 0) {
-            return replyTo.top_msg_id;
+        if (replyTo instanceof TLGen_InputReplyTo_inputReplyToMessage && ((TLGen_InputReplyTo_inputReplyToMessage) replyTo).top_msg_id != 0) {
+            return ((TLGen_InputReplyTo_inputReplyToMessage) replyTo).top_msg_id;
         }
-        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-peer);
+        TLGen_Chat chat = MessagesController.getInstance(account).getChat(-peer);
         if (chat == null || !chat.forum) {
             return 0;
         }
@@ -507,14 +516,14 @@ public class AstraGhost {
 
     private static void pushReadOfSecretChat(int account, long dialogId) {
         MessagesController controller = MessagesController.getInstance(account);
-        TLRPC.Dialog dialog = controller.dialogs_dict.get(dialogId);
+        TLGen_Dialog dialog = controller.dialogs_dict.get(dialogId);
         TLRPC.EncryptedChat chat = controller.getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
         // Unread here too: it was answered from a notification, not read.
         if (dialog == null || dialog.unread_count != 0 || !(chat instanceof TLRPC.TL_encryptedChat)) {
             return;
         }
-        TLRPC.TL_messages_readEncryptedHistory request = new TLRPC.TL_messages_readEncryptedHistory();
-        request.peer = new TLRPC.TL_inputEncryptedChat();
+        TLMethod_messages_readEncryptedHistory request = new TLMethod_messages_readEncryptedHistory();
+        request.peer = new TLGen_InputEncryptedChat();
         request.peer.chat_id = chat.id;
         request.peer.access_hash = chat.access_hash;
         request.max_date = dialog.last_message_date;
@@ -523,7 +532,7 @@ public class AstraGhost {
 
     /** The user reacted to or voted in a message: in a forum its topic is read, not the whole chat. */
     private static void pushReadOfMessage(int account, long dialogId, int messageId) {
-        TLRPC.Chat chat = dialogId < 0 ? MessagesController.getInstance(account).getChat(-dialogId) : null;
+        TLGen_Chat chat = dialogId < 0 ? MessagesController.getInstance(account).getChat(-dialogId) : null;
         if (chat == null || !chat.forum) {
             pushRead(account, dialogId, 0);
             return;
@@ -567,8 +576,8 @@ public class AstraGhost {
             return;
         }
         MessagesController controller = MessagesController.getInstance(account);
-        TLRPC.Chat chat = controller.getChat(-dialogId);
-        TLRPC.Dialog dialog = controller.dialogs_dict.get(dialogId);
+        TLGen_Chat chat = controller.getChat(-dialogId);
+        TLGen_Dialog dialog = controller.dialogs_dict.get(dialogId);
         if (chat != null && chat.forum && (chat.forum_tabs || dialog != null && dialog.view_forum_as_messages) && controller.getTopicsController().findTopic(-dialogId, topicId) != null) {
             pushRead(account, dialogId, 0);
         }
@@ -580,7 +589,7 @@ public class AstraGhost {
         if (topicId != 0) {
             TLRPC.TL_forumTopic topic = controller.getTopicsController().findTopic(-dialogId, topicId);
             if (topic != null && topic.read_inbox_max_id > 0) {
-                TLRPC.TL_messages_readDiscussion request = new TLRPC.TL_messages_readDiscussion();
+                TLMethod_messages_readDiscussion request = new TLMethod_messages_readDiscussion();
                 request.peer = controller.getInputPeer(dialogId);
                 request.msg_id = topicId;
                 request.read_max_id = topic.read_inbox_max_id;
@@ -601,16 +610,16 @@ public class AstraGhost {
             return;
         }
         MessagesController controller = MessagesController.getInstance(account);
-        TLObject request;
+        TLMethod<?> request;
         if (dialogId < 0 && org.telegram.messenger.ChatObject.isMonoForum(controller.getChat(-dialogId))) {
             // A channel's direct messages: the thread is a person's id, not a message's.
-            TLRPC.TL_messages_readSavedHistory saved = new TLRPC.TL_messages_readSavedHistory();
+            TLMethod_messages_readSavedHistory saved = new TLMethod_messages_readSavedHistory();
             saved.parent_peer = controller.getInputPeer(dialogId);
             saved.peer = controller.getInputPeer(threadId);
             saved.max_id = maxId;
             request = saved;
         } else {
-            TLRPC.TL_messages_readDiscussion discussion = new TLRPC.TL_messages_readDiscussion();
+            TLMethod_messages_readDiscussion discussion = new TLMethod_messages_readDiscussion();
             discussion.peer = controller.getInputPeer(dialogId);
             discussion.msg_id = (int) threadId;
             discussion.read_max_id = maxId;
@@ -627,23 +636,23 @@ public class AstraGhost {
     /** "Read until here": a receipt up to {@code maxId} only. */
     public static void pushRead(int account, long dialogId, int maxId, Runnable done) {
         MessagesController controller = MessagesController.getInstance(account);
-        TLObject request;
-        TLRPC.InputPeer peer = controller.getInputPeer(dialogId);
-        if (peer instanceof TLRPC.TL_inputPeerChannel) {
-            TLRPC.TL_channels_readHistory channel = new TLRPC.TL_channels_readHistory();
+        TLMethod<?> request;
+        TLGen_InputPeer peer = controller.getInputPeer(dialogId);
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
+            TLMethod_channels_readHistory channel = new TLMethod_channels_readHistory();
             channel.channel = controller.getInputChannel(-dialogId);
             channel.max_id = maxId;
             request = channel;
         } else {
-            TLRPC.TL_messages_readHistory history = new TLRPC.TL_messages_readHistory();
+            TLMethod_messages_readHistory history = new TLMethod_messages_readHistory();
             history.peer = peer;
             history.max_id = maxId;
             request = history;
         }
         allowed.add(request);
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> {
-            if (response instanceof TLRPC.TL_messages_affectedMessages) {
-                TLRPC.TL_messages_affectedMessages affected = (TLRPC.TL_messages_affectedMessages) response;
+            if (response instanceof TLGen_messages_AffectedMessages) {
+                TLGen_messages_AffectedMessages affected = (TLGen_messages_AffectedMessages) response;
                 controller.processNewDifferenceParams(-1, affected.pts, -1, affected.pts_count);
             }
             if (done != null && error == null) {
@@ -656,24 +665,24 @@ public class AstraGhost {
     public static void reportOpened(int account, long dialogId, int mid) {
         MessagesController controller = MessagesController.getInstance(account);
         if (DialogObject.isChatDialog(dialogId) && org.telegram.messenger.ChatObject.isChannel(controller.getChat(-dialogId))) {
-            TLRPC.TL_channels_readMessageContents request = new TLRPC.TL_channels_readMessageContents();
+            TLMethod_channels_readMessageContents request = new TLMethod_channels_readMessageContents();
             request.channel = controller.getInputChannel(-dialogId);
             request.id.add(mid);
             send(account, request);
         } else {
-            TLRPC.TL_messages_readMessageContents request = new TLRPC.TL_messages_readMessageContents();
+            TLMethod_messages_readMessageContents request = new TLMethod_messages_readMessageContents();
             request.id.add(mid);
             allowed.add(request);
             ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> {
-                if (response instanceof TLRPC.TL_messages_affectedMessages) {
-                    TLRPC.TL_messages_affectedMessages affected = (TLRPC.TL_messages_affectedMessages) response;
+                if (response instanceof TLGen_messages_AffectedMessages) {
+                    TLGen_messages_AffectedMessages affected = (TLGen_messages_AffectedMessages) response;
                     controller.processNewDifferenceParams(-1, affected.pts, -1, affected.pts_count);
                 }
             });
         }
     }
 
-    private static void send(int account, TLObject request) {
+    private static void send(int account, TLMethod<?> request) {
         allowed.add(request);
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> {
         });
@@ -687,7 +696,7 @@ public class AstraGhost {
             }
             offlineSentAt[account] = now;
         }
-        TL_account.updateStatus request = new TL_account.updateStatus();
+        TLMethod_account_updateStatus request = new TLMethod_account_updateStatus();
         request.offline = true;
         send(account, request);
     }
@@ -723,8 +732,8 @@ public class AstraGhost {
     }
 
     /** The server tells the account's own status, on the main thread. */
-    public static void onOwnStatus(int account, TLRPC.UserStatus status) {
-        if (!AstraConfig.hideOnlineStatus || !(status instanceof TLRPC.TL_userStatusOnline) || status.expires <= ConnectionsManager.getInstance(account).getCurrentTime() + 2) {
+    public static void onOwnStatus(int account, TLGen_UserStatus status) {
+        if (!AstraConfig.hideOnlineStatus || !(status instanceof TLGen_UserStatus_userStatusOnline) || status.expires <= ConnectionsManager.getInstance(account).getCurrentTime() + 2) {
             return;
         }
         long now = android.os.SystemClock.elapsedRealtime();
@@ -761,13 +770,13 @@ public class AstraGhost {
 
     /** Asks the server how it shows the account, and answers "offline" when it is online. */
     private static void checkOwnStatus(int account) {
-        TLRPC.TL_users_getUsers request = new TLRPC.TL_users_getUsers();
-        request.id.add(new TLRPC.TL_inputUserSelf());
+        TLMethod_users_getUsers request = new TLMethod_users_getUsers();
+        request.id.add(new TLGen_InputUser_inputUserSelf());
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> {
             if (response instanceof Vector && !((Vector) response).objects.isEmpty()) {
                 Object user = ((Vector) response).objects.get(0);
-                if (user instanceof TLRPC.User && ((TLRPC.User) user).status instanceof TLRPC.TL_userStatusOnline
-                    && ((TLRPC.User) user).status.expires > ConnectionsManager.getInstance(account).getCurrentTime() + 2) {
+                if (user instanceof TLGen_User && ((TLGen_User) user).status instanceof TLGen_UserStatus_userStatusOnline
+                    && ((TLGen_User) user).status.expires > ConnectionsManager.getInstance(account).getCurrentTime() + 2) {
                     sendOffline(account);
                 }
             }

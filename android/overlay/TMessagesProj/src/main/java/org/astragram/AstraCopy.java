@@ -16,6 +16,7 @@ import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -36,12 +37,12 @@ public class AstraCopy {
     public static boolean isProtected(int account, long dialogId) {
         MessagesController controller = MessagesController.getInstance(account);
         if (dialogId > 0) {
-            TLRPC.UserFull user = controller.getUserFull(dialogId);
+            TLGen_UserFull user = controller.getUserFull(dialogId);
             return user != null && (user.noforwards_peer_enabled || user.noforwards_my_enabled);
         }
-        TLRPC.Chat chat = controller.getChat(-dialogId);
+        TLGen_Chat chat = controller.getChat(-dialogId);
         if (chat != null && chat.migrated_to != null) {
-            TLRPC.Chat migrated = controller.getChat(chat.migrated_to.channel_id);
+            TLGen_Chat migrated = controller.getChat(chat.migrated_to.channel_id);
             if (migrated != null) {
                 chat = migrated;
             }
@@ -96,7 +97,7 @@ public class AstraCopy {
 
     public static int forward(int account, ArrayList<MessageObject> messages, long peer, boolean fromMyName, boolean hideCaption, boolean notify, int scheduleDate, int scheduleRepeatPeriod, MessageObject replyToTop, int videoTimestamp, long payStars, long monoForumPeer, MessageSuggestionParams suggestion) {
         SendMessagesHelper helper = SendMessagesHelper.getInstance(account);
-        TLRPC.Chat chat = peer < 0 ? MessagesController.getInstance(account).getChat(-peer) : null;
+        TLGen_Chat chat = peer < 0 ? MessagesController.getInstance(account).getChat(-peer) : null;
         ArrayList<Copy> copies = new ArrayList<>();
         ArrayList<Object> parts = new ArrayList<>();
         int result = 0;
@@ -256,7 +257,7 @@ public class AstraCopy {
                 }
                 request = SendMessagesHelper.SendMessageParams.of((TLRPC.TL_document) copy.message.getDocument(), null, null, peer, null, replyToTop, null, null, null, params, notify, scheduleDate, scheduleRepeatPeriod, 0, copy.message, null, false);
             } else if (message.media instanceof TLRPC.TL_messageMediaContact) {
-                TLRPC.User user = new TLRPC.TL_userContact_old2();
+                TLGen_User user = new TLRPC.TL_userContact_old2();
                 user.phone = message.media.phone_number;
                 user.first_name = message.media.first_name;
                 user.last_name = message.media.last_name;
@@ -265,7 +266,7 @@ public class AstraCopy {
             } else if (message.media instanceof TLRPC.TL_messageMediaGeo || message.media instanceof TLRPC.TL_messageMediaVenue) {
                 request = SendMessagesHelper.SendMessageParams.of(message.media, peer, null, replyToTop, null, params, notify, scheduleDate, scheduleRepeatPeriod);
             } else {
-                TLRPC.WebPage page = message.media == null ? null : message.media.webpage;
+                TLGen_WebPage page = message.media == null ? null : message.media.webpage;
                 request = SendMessagesHelper.SendMessageParams.of(text, peer, null, replyToTop, page, page != null, entities, null, params, notify, scheduleDate, scheduleRepeatPeriod, null, false);
             }
             request.payStars = payStars;

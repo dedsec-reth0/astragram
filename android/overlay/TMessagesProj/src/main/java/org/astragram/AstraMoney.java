@@ -17,7 +17,7 @@ import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ChatActivity;
@@ -90,7 +90,7 @@ public class AstraMoney {
     }
 
     /** Telegram's screen of a transfer, with AstraGram's play Gram. */
-    public static void send(BaseFragment from, TLRPC.User user) {
+    public static void send(BaseFragment from, TLGen_User user) {
         from.presentFragment(new WalletSendEnterAmount(user, true).setAllowOpenChat());
     }
 
@@ -103,7 +103,7 @@ public class AstraMoney {
     }
 
     /** Sends play Gram: the connection, a warning when AstraGram is not seen at the recipient's, the transfer. */
-    public static void send(BaseFragment from, TLRPC.User user, long amount, String comment, SendCallback callback) {
+    public static void send(BaseFragment from, TLGen_User user, long amount, String comment, SendCallback callback) {
         int account = from.getCurrentAccount();
         String name = UserObject.getUserName(user);
         if (amount > AstraOwn.number(account, "wallet")) {
@@ -179,7 +179,7 @@ public class AstraMoney {
         });
     }
 
-    private static void transfer(BaseFragment from, TLRPC.User user, long amount, String comment, SendCallback callback) {
+    private static void transfer(BaseFragment from, TLGen_User user, long amount, String comment, SendCallback callback) {
         int account = from.getCurrentAccount();
         String operation = AstraOwn.startGram(account, amount, user.id, AstraGiftMessages.comment(comment));
         if (operation == null) {
@@ -288,7 +288,7 @@ public class AstraMoney {
             }
             String name = text.replaceAll("^(https?://)?t\\.me/", "").replace("@", "").replaceAll("[/?].*$", "");
             from.getMessagesController().getUserNameResolver().resolve(name, id -> AndroidUtilities.runOnUIThread(() -> {
-                TLRPC.Chat chat = id == null || id >= 0 ? null : from.getMessagesController().getChat(-id);
+                TLGen_Chat chat = id == null || id >= 0 ? null : from.getMessagesController().getChat(-id);
                 if (chat == null || !ChatObject.isChannelAndNotMegaGroup(chat)) {
                     AstraUI.toast(from, AstraStrings.ownProfileChannelNotFound());
                 } else {
@@ -311,12 +311,12 @@ public class AstraMoney {
         return result.toString();
     }
 
-    public static boolean hasPhone(int account, TLRPC.User user) {
+    public static boolean hasPhone(int account, TLGen_User user) {
         return user != null && user.self && !AstraOwn.values(account).optString("phone").isEmpty();
     }
 
     /** The own number, null when the row has Telegram's. */
-    public static String phone(int account, TLRPC.User user) {
+    public static String phone(int account, TLGen_User user) {
         return user != null && user.self && AstraOwn.coversPhone(account) ? AstraOwn.phoneRow(account, user) + (hasPhone(account, user) ? AstraOwn.mark(account, user.id) : "") : null;
     }
 
@@ -335,7 +335,7 @@ public class AstraMoney {
     }
 
     /** One of the own usernames among Telegram's. */
-    public static class Name extends TLRPC.TL_username {
+    public static class Name extends TLGen_Username {
         public final String mark;
 
         Name(String name, String mark) {
@@ -345,7 +345,7 @@ public class AstraMoney {
         }
     }
 
-    public static boolean hasNames(int account, TLRPC.User user) {
+    public static boolean hasNames(int account, TLGen_User user) {
         return user != null && user.self && AstraOwn.has(account, "usernames");
     }
 
@@ -354,14 +354,14 @@ public class AstraMoney {
         return names == null || names.length() == 0 ? null : "@" + names.optString(0);
     }
 
-    public static void addNames(int account, TLRPC.User user, ArrayList<TLRPC.TL_username> to) {
+    public static void addNames(int account, TLGen_User user, ArrayList<TLGen_Username> to) {
         JSONArray names = hasNames(account, user) ? AstraOwn.values(account).optJSONArray("usernames") : null;
         for (int i = 0; names != null && i < names.length(); i++) {
             to.add(new Name(names.optString(i), AstraOwn.mark(account, user.id)));
         }
     }
 
-    public static String nameMark(TLRPC.TL_username name) {
+    public static String nameMark(TLGen_Username name) {
         return name instanceof Name ? ((Name) name).mark : "";
     }
 
@@ -554,12 +554,12 @@ public class AstraMoney {
     }
 
     /** The rating a tap shows: the one a person set, or Telegram's. */
-    public static org.telegram.tgnet.tl.TL_stars.Tl_starsRating shownRating(int account, long user, TLRPC.UserFull full) {
+    public static TLGen_StarsRating shownRating(int account, long user, TLGen_UserFull full) {
         int level = AstraOwn.rating(account, user);
         if (level <= 0) {
             return full == null ? null : full.stars_rating;
         }
-        org.telegram.tgnet.tl.TL_stars.Tl_starsRating result = new org.telegram.tgnet.tl.TL_stars.Tl_starsRating();
+        TLGen_StarsRating result = new TLGen_StarsRating();
         result.flags = 1;
         result.level = level;
         JSONObject values = user == AstraOwn.user(account) ? AstraOwn.values(account) : null;
@@ -671,7 +671,7 @@ public class AstraMoney {
 
     /** Null without play Gram, and with a card of Telegram's own. */
     public static Card walletCard(int account, long user) {
-        TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user);
+        TLGen_UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user);
         long wallet = full != null && full.wallet_card != null ? 0 : AstraBot.big(AstraOwn.profile(account, user), "wallet");
         if (wallet <= 0) {
             return null;
@@ -701,7 +701,7 @@ public class AstraMoney {
             result.add(new String[]{AstraOwn.CHECK_SYMBOLS[style] + " " + AstraOwn.styleName(style) + mark, AstraStrings.t("Человек поставил его себе сам. Telegram аккаунт не подтверждал", "Added by the person themselves. Telegram has not verified the account"), "check"});
         }
         if (own && profile.optBoolean("check") && !profile.optString("style").isEmpty()) {
-            TLRPC.User self = org.telegram.messenger.MessagesController.getInstance(account).getUser(user);
+            TLGen_User self = org.telegram.messenger.MessagesController.getInstance(account).getUser(user);
             if (self == null || !self.verified) {
                 result.add(new String[]{AstraOwn.CHECK_SYMBOLS[style] + " " + AstraOwn.styleName(style) + mark, AstraStrings.t("Значок AstraGram", "AstraGram badge"), "check"});
             }

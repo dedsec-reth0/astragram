@@ -22,8 +22,8 @@ import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_stories;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tgnet.TLEnumObject;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -38,10 +38,10 @@ public class AstraLocalBusiness {
     private static final int FIRST_ID = 1000000;
 
     private static class Reply {
-        TLRPC.TL_quickReply reply;
+        TLGen_QuickReply reply;
         final ArrayList<TLRPC.Message> messages = new ArrayList<>();
 
-        TLRPC.TL_quickReply refresh() {
+        TLGen_QuickReply refresh() {
             reply.count = messages.size();
             reply.top_message = messages.isEmpty() ? 0 : messages.get(messages.size() - 1).id;
             return reply;
@@ -58,7 +58,7 @@ public class AstraLocalBusiness {
         int count = data.readInt32(true);
         for (int i = 0; i < count; i++) {
             Reply each = new Reply();
-            each.reply = TLRPC.TL_quickReply.TLdeserialize(data, data.readInt32(true), true);
+            each.reply = TLGen_QuickReply.TLdeserialize(data, data.readInt32(true), true);
             int messages = data.readInt32(true);
             for (int j = 0; j < messages; j++) {
                 TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(true), true);
@@ -106,29 +106,29 @@ public class AstraLocalBusiness {
         return null;
     }
 
-    private static TLRPC.TL_updates updates(int account, TLRPC.Update... list) {
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+    private static TLGen_Updates_updates updates(int account, TLGen_Update... list) {
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.date = ConnectionsManager.getInstance(account).getCurrentTime();
-        for (TLRPC.Update each : list) {
+        for (TLGen_Update each : list) {
             updates.updates.add(each);
         }
         return updates;
     }
 
     static TLObject answer(int account, TLObject object) {
-        if (object instanceof TLRPC.TL_messages_getQuickReplies) {
+        if (object instanceof TLMethod_messages_getQuickReplies) {
             // The server may have some too: `received` puts the ones of this device after them.
-            ((TLRPC.TL_messages_getQuickReplies) object).hash = 0;
+            ((TLMethod_messages_getQuickReplies) object).hash = 0;
             int state = ConnectionsManager.getInstance(account).getConnectionState();
-            return !AstraStudio.isStudio(account) && (state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating) ? null : withReplies(account, new TLRPC.TL_messages_quickReplies());
+            return !AstraStudio.isStudio(account) && (state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating) ? null : withReplies(account, new TLGen_messages_QuickReplies_quickReplies());
         }
-        if (object instanceof TLRPC.TL_messages_getQuickReplyMessages) {
-            if (((TLRPC.TL_messages_getQuickReplyMessages) object).shortcut_id < FIRST_ID) {
+        if (object instanceof TLMethod_messages_getQuickReplyMessages) {
+            if (((TLMethod_messages_getQuickReplyMessages) object).shortcut_id < FIRST_ID) {
                 return null;
             }
-            TLRPC.TL_messages_messages result = new TLRPC.TL_messages_messages();
-            Reply reply = find(load(account), ((TLRPC.TL_messages_getQuickReplyMessages) object).shortcut_id, null);
-            ArrayList<Integer> ids = ((TLRPC.TL_messages_getQuickReplyMessages) object).id;
+            TLGen_messages_Messages_messages result = new TLGen_messages_Messages_messages();
+            Reply reply = find(load(account), ((TLMethod_messages_getQuickReplyMessages) object).shortcut_id, null);
+            ArrayList<Integer> ids = ((TLMethod_messages_getQuickReplyMessages) object).id;
             if (reply != null) {
                 for (TLRPC.Message each : reply.messages) {
                     if (ids.isEmpty() || ids.contains(each.id)) {
@@ -138,34 +138,34 @@ public class AstraLocalBusiness {
             }
             return result;
         }
-        if (object instanceof TLRPC.TL_messages_checkQuickReplyShortcut) {
-            return find(load(account), 0, ((TLRPC.TL_messages_checkQuickReplyShortcut) object).shortcut) == null ? null : new TLRPC.TL_boolFalse();
+        if (object instanceof TLMethod_messages_checkQuickReplyShortcut) {
+            return find(load(account), 0, ((TLMethod_messages_checkQuickReplyShortcut) object).shortcut) == null ? null : new TLEnumObject<>(TLGen_Bool.boolFalse);
         }
-        if (object instanceof TLRPC.TL_messages_reorderQuickReplies) {
+        if (object instanceof TLMethod_messages_reorderQuickReplies) {
             ArrayList<Reply> replies = load(account);
-            ArrayList<Integer> order = ((TLRPC.TL_messages_reorderQuickReplies) object).order;
+            ArrayList<Integer> order = ((TLMethod_messages_reorderQuickReplies) object).order;
             java.util.Collections.sort(replies, (a, b) -> Integer.compare(order.indexOf(a.reply.shortcut_id), order.indexOf(b.reply.shortcut_id)));
             save(account, replies);
             order.removeIf(id -> id >= FIRST_ID);
-            return order.isEmpty() ? new TLRPC.TL_boolTrue() : null;
+            return order.isEmpty() ? new TLEnumObject<>(TLGen_Bool.boolTrue) : null;
         }
-        if (object instanceof TLRPC.TL_messages_editQuickReplyShortcut && ((TLRPC.TL_messages_editQuickReplyShortcut) object).shortcut_id >= FIRST_ID) {
+        if (object instanceof TLMethod_messages_editQuickReplyShortcut && ((TLMethod_messages_editQuickReplyShortcut) object).shortcut_id >= FIRST_ID) {
             ArrayList<Reply> replies = load(account);
-            Reply reply = find(replies, ((TLRPC.TL_messages_editQuickReplyShortcut) object).shortcut_id, null);
+            Reply reply = find(replies, ((TLMethod_messages_editQuickReplyShortcut) object).shortcut_id, null);
             if (reply != null) {
-                reply.reply.shortcut = ((TLRPC.TL_messages_editQuickReplyShortcut) object).shortcut;
+                reply.reply.shortcut = ((TLMethod_messages_editQuickReplyShortcut) object).shortcut;
                 save(account, replies);
             }
-            return new TLRPC.TL_boolTrue();
+            return new TLEnumObject<>(TLGen_Bool.boolTrue);
         }
-        if (object instanceof TLRPC.TL_messages_deleteQuickReplyShortcut && ((TLRPC.TL_messages_deleteQuickReplyShortcut) object).shortcut_id >= FIRST_ID) {
+        if (object instanceof TLMethod_messages_deleteQuickReplyShortcut && ((TLMethod_messages_deleteQuickReplyShortcut) object).shortcut_id >= FIRST_ID) {
             ArrayList<Reply> replies = load(account);
-            replies.remove(find(replies, ((TLRPC.TL_messages_deleteQuickReplyShortcut) object).shortcut_id, null));
+            replies.remove(find(replies, ((TLMethod_messages_deleteQuickReplyShortcut) object).shortcut_id, null));
             save(account, replies);
-            return new TLRPC.TL_boolTrue();
+            return new TLEnumObject<>(TLGen_Bool.boolTrue);
         }
-        if (object instanceof TLRPC.TL_messages_deleteQuickReplyMessages && ((TLRPC.TL_messages_deleteQuickReplyMessages) object).shortcut_id >= FIRST_ID) {
-            TLRPC.TL_messages_deleteQuickReplyMessages request = (TLRPC.TL_messages_deleteQuickReplyMessages) object;
+        if (object instanceof TLMethod_messages_deleteQuickReplyMessages && ((TLMethod_messages_deleteQuickReplyMessages) object).shortcut_id >= FIRST_ID) {
+            TLMethod_messages_deleteQuickReplyMessages request = (TLMethod_messages_deleteQuickReplyMessages) object;
             ArrayList<Reply> replies = load(account);
             Reply reply = find(replies, request.shortcut_id, null);
             if (reply != null) {
@@ -175,7 +175,7 @@ public class AstraLocalBusiness {
                 }
                 save(account, replies);
             }
-            TL_update.TL_updateDeleteQuickReplyMessages update = new TL_update.TL_updateDeleteQuickReplyMessages();
+            TLGen_Update_updateDeleteQuickReplyMessages update = new TLGen_Update_updateDeleteQuickReplyMessages();
             update.shortcut_id = request.shortcut_id;
             update.messages = request.id;
             return updates(account, update);
@@ -186,12 +186,12 @@ public class AstraLocalBusiness {
             messages.add(message(account, request.message, request.entities, null, request.invert_media, request.random_id));
             return add(account, request.quick_reply_shortcut, messages);
         }
-        if (object instanceof TLRPC.TL_messages_editMessage && ((TLRPC.TL_messages_editMessage) object).quick_reply_shortcut_id >= FIRST_ID && !isMedia(((TLRPC.TL_messages_editMessage) object).media)) {
-            return edit(account, (TLRPC.TL_messages_editMessage) object, null);
+        if (object instanceof TLMethod_messages_editMessage && ((TLMethod_messages_editMessage) object).quick_reply_shortcut_id >= FIRST_ID && !isMedia(((TLMethod_messages_editMessage) object).media)) {
+            return edit(account, (TLMethod_messages_editMessage) object, null);
         }
-        if (object instanceof TLRPC.TL_messages_sendQuickReplyMessages && ((TLRPC.TL_messages_sendQuickReplyMessages) object).shortcut_id >= FIRST_ID) {
-            TLRPC.TL_messages_sendQuickReplyMessages request = (TLRPC.TL_messages_sendQuickReplyMessages) object;
-            long dialog = request.peer instanceof TLRPC.TL_inputPeerSelf ? AstraLocalPremium.self(account) : DialogObject.getPeerDialogId(request.peer);
+        if (object instanceof TLMethod_messages_sendQuickReplyMessages && ((TLMethod_messages_sendQuickReplyMessages) object).shortcut_id >= FIRST_ID) {
+            TLMethod_messages_sendQuickReplyMessages request = (TLMethod_messages_sendQuickReplyMessages) object;
+            long dialog = request.peer instanceof TLGen_InputPeer_inputPeerSelf ? AstraLocalPremium.self(account) : DialogObject.getPeerDialogId(request.peer);
             AndroidUtilities.runOnUIThread(() -> send(account, dialog, request.shortcut_id));
             return updates(account);
         }
@@ -199,7 +199,7 @@ public class AstraLocalBusiness {
         return bot != null ? bot : links(account, object);
     }
 
-    private static TLRPC.TL_messages_quickReplies withReplies(int account, TLRPC.TL_messages_quickReplies result) {
+    private static TLGen_messages_QuickReplies_quickReplies withReplies(int account, TLGen_messages_QuickReplies_quickReplies result) {
         for (Reply each : load(account)) {
             result.quick_replies.add(each.refresh());
             result.messages.addAll(each.messages);
@@ -208,11 +208,11 @@ public class AstraLocalBusiness {
     }
 
     /** A shortcut the server has takes its messages there. */
-    private static boolean isKept(TLRPC.InputQuickReplyShortcut shortcut) {
-        return shortcut instanceof TLRPC.TL_inputQuickReplyShortcut || shortcut instanceof TLRPC.TL_inputQuickReplyShortcutId && ((TLRPC.TL_inputQuickReplyShortcutId) shortcut).shortcut_id >= FIRST_ID;
+    private static boolean isKept(TLGen_InputQuickReplyShortcut shortcut) {
+        return shortcut instanceof TLGen_InputQuickReplyShortcut_inputQuickReplyShortcut || shortcut instanceof TLGen_InputQuickReplyShortcut_inputQuickReplyShortcutId && ((TLGen_InputQuickReplyShortcut_inputQuickReplyShortcutId) shortcut).shortcut_id >= FIRST_ID;
     }
 
-    private static synchronized TLObject edit(int account, TLRPC.TL_messages_editMessage request, TLRPC.MessageMedia media) {
+    private static synchronized TLObject edit(int account, TLMethod_messages_editMessage request, TLRPC.MessageMedia media) {
             ArrayList<Reply> replies = load(account);
             Reply reply = find(replies, request.quick_reply_shortcut_id, null);
             if (reply != null) {
@@ -228,7 +228,7 @@ public class AstraLocalBusiness {
                         each.edit_date = ConnectionsManager.getInstance(account).getCurrentTime();
                         each.flags |= 32768 | 128;
                         save(account, replies);
-                        TL_update.TL_updateQuickReplyMessage update = new TL_update.TL_updateQuickReplyMessage();
+                        TLGen_Update_updateQuickReplyMessage update = new TLGen_Update_updateQuickReplyMessage();
                         update.message = each;
                         return updates(account, update);
                     }
@@ -244,9 +244,9 @@ public class AstraLocalBusiness {
         message.message = text == null ? "" : text;
         message.entities = entities == null ? new ArrayList<>() : entities;
         message.date = ConnectionsManager.getInstance(account).getCurrentTime();
-        message.from_id = new TLRPC.TL_peerUser();
+        message.from_id = new TLGen_Peer_peerUser();
         message.from_id.user_id = self;
-        message.peer_id = new TLRPC.TL_peerUser();
+        message.peer_id = new TLGen_Peer_peerUser();
         message.peer_id.user_id = self;
         message.dialog_id = self;
         message.media = media == null ? new TLRPC.TL_messageMediaEmpty() : media;
@@ -256,21 +256,21 @@ public class AstraLocalBusiness {
         return message;
     }
 
-    private static synchronized TLObject add(int account, TLRPC.InputQuickReplyShortcut shortcut, ArrayList<TLRPC.TL_message> messages) {
+    private static synchronized TLObject add(int account, TLGen_InputQuickReplyShortcut shortcut, ArrayList<TLRPC.TL_message> messages) {
         ArrayList<Reply> replies = load(account);
-        String name = shortcut instanceof TLRPC.TL_inputQuickReplyShortcut ? ((TLRPC.TL_inputQuickReplyShortcut) shortcut).shortcut : null;
-        Reply reply = find(replies, name != null ? 0 : ((TLRPC.TL_inputQuickReplyShortcutId) shortcut).shortcut_id, name);
+        String name = shortcut instanceof TLGen_InputQuickReplyShortcut_inputQuickReplyShortcut ? ((TLGen_InputQuickReplyShortcut_inputQuickReplyShortcut) shortcut).shortcut : null;
+        Reply reply = find(replies, name != null ? 0 : ((TLGen_InputQuickReplyShortcut_inputQuickReplyShortcutId) shortcut).shortcut_id, name);
         boolean isNew = reply == null;
         int id = nextId(replies);
         if (isNew) {
             reply = new Reply();
-            reply.reply = new TLRPC.TL_quickReply();
+            reply.reply = new TLGen_QuickReply();
             reply.reply.shortcut = name == null ? "reply" : name;
             reply.reply.shortcut_id = id++;
             replies.add(reply);
         }
-        TLRPC.TL_updates result = updates(account);
-        ArrayList<TLRPC.Update> added = new ArrayList<>();
+        TLGen_Updates_updates result = updates(account);
+        ArrayList<TLGen_Update> added = new ArrayList<>();
         long group = messages.size() > 1 ? Utilities.random.nextLong() : 0;
         for (TLRPC.TL_message message : messages) {
             message.id = id++;
@@ -280,17 +280,17 @@ public class AstraLocalBusiness {
                 message.flags |= 131072;
             }
             reply.messages.add(message);
-            TL_update.TL_updateMessageID number = new TL_update.TL_updateMessageID();
+            TLGen_Update_updateMessageID number = new TLGen_Update_updateMessageID();
             number.id = message.id;
             number.random_id = message.random_id;
             result.updates.add(number);
-            TL_update.TL_updateQuickReplyMessage update = new TL_update.TL_updateQuickReplyMessage();
+            TLGen_Update_updateQuickReplyMessage update = new TLGen_Update_updateQuickReplyMessage();
             update.message = message;
             added.add(update);
         }
         save(account, replies);
         if (isNew) {
-            TL_update.TL_updateNewQuickReply fresh = new TL_update.TL_updateNewQuickReply();
+            TLGen_Update_updateNewQuickReply fresh = new TLGen_Update_updateNewQuickReply();
             fresh.quick_reply = reply.refresh();
             result.updates.add(fresh);
         }
@@ -314,19 +314,19 @@ public class AstraLocalBusiness {
                 return false;
             }
             media.add(request.media);
-        } else if (object instanceof TLRPC.TL_messages_sendMultiMedia) {
-            TLRPC.TL_messages_sendMultiMedia request = (TLRPC.TL_messages_sendMultiMedia) object;
+        } else if (object instanceof TLMethod_messages_sendMultiMedia) {
+            TLMethod_messages_sendMultiMedia request = (TLMethod_messages_sendMultiMedia) object;
             if (!isKept(request.quick_reply_shortcut)) {
                 return false;
             }
-            for (TLRPC.TL_inputSingleMedia each : request.multi_media) {
+            for (TLGen_InputSingleMedia each : request.multi_media) {
                 if (!isMedia(each.media)) {
                     return false;
                 }
                 media.add(each.media);
             }
-        } else if (object instanceof TLRPC.TL_messages_editMessage) {
-            TLRPC.TL_messages_editMessage request = (TLRPC.TL_messages_editMessage) object;
+        } else if (object instanceof TLMethod_messages_editMessage) {
+            TLMethod_messages_editMessage request = (TLMethod_messages_editMessage) object;
             if (request.quick_reply_shortcut_id < FIRST_ID || !isMedia(request.media)) {
                 return false;
             }
@@ -353,8 +353,8 @@ public class AstraLocalBusiness {
     }
 
     private static TLObject keep(int account, TLObject object, ArrayList<TLRPC.MessageMedia> files) {
-        if (object instanceof TLRPC.TL_messages_editMessage) {
-            return edit(account, (TLRPC.TL_messages_editMessage) object, files.get(0));
+        if (object instanceof TLMethod_messages_editMessage) {
+            return edit(account, (TLMethod_messages_editMessage) object, files.get(0));
         }
         ArrayList<TLRPC.TL_message> messages = new ArrayList<>();
         if (object instanceof TLRPC.TL_messages_sendMedia) {
@@ -362,9 +362,9 @@ public class AstraLocalBusiness {
             messages.add(message(account, request.message, request.entities, files.get(0), request.invert_media, request.random_id));
             return add(account, request.quick_reply_shortcut, messages);
         }
-        TLRPC.TL_messages_sendMultiMedia request = (TLRPC.TL_messages_sendMultiMedia) object;
+        TLMethod_messages_sendMultiMedia request = (TLMethod_messages_sendMultiMedia) object;
         for (int i = 0; i < files.size(); i++) {
-            TLRPC.TL_inputSingleMedia each = request.multi_media.get(i);
+            TLGen_InputSingleMedia each = request.multi_media.get(i);
             messages.add(message(account, each.message, each.entities, files.get(i), request.invert_media, each.random_id));
         }
         return add(account, request.quick_reply_shortcut, messages);
@@ -407,15 +407,15 @@ public class AstraLocalBusiness {
             return;
         }
         if (place != null) {
-            place.geo = new TLRPC.TL_geoPoint();
+            place.geo = new TLGen_GeoPoint_geoPoint();
             place.geo.lat = next.geo_point.lat;
             place.geo._long = next.geo_point._long;
             files.add(place);
             upload(account, media, files, done);
             return;
         }
-        TLRPC.TL_messages_uploadMedia request = new TLRPC.TL_messages_uploadMedia();
-        request.peer = new TLRPC.TL_inputPeerSelf();
+        TLMethod_messages_uploadMedia request = new TLMethod_messages_uploadMedia();
+        request.peer = new TLGen_InputPeer_inputPeerSelf();
         request.media = next;
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> {
             boolean isFile = response instanceof TLRPC.TL_messageMediaPhoto || response instanceof TLRPC.TL_messageMediaDocument;
@@ -458,33 +458,33 @@ public class AstraLocalBusiness {
 
     // The chat bot: kept as it was set, the server connects it only for real Premium.
 
-    private static TL_account.TL_connectedBot keptBot(int account) {
+    private static TLGen_ConnectedBot keptBot(int account) {
         String saved = AstraLocalPremium.get(account, "bot");
         if (TextUtils.isEmpty(saved)) {
             return null;
         }
         SerializedData data = AstraLocalPremium.data(saved);
-        return TL_account.TL_connectedBot.TLdeserialize(data, data.readInt32(false), false);
+        return TLGen_ConnectedBot.TLdeserialize(data, data.readInt32(false), false);
     }
 
-    private static ArrayList<Long> ids(int account, ArrayList<TLRPC.InputUser> users) {
+    private static ArrayList<Long> ids(int account, ArrayList<TLGen_InputUser> users) {
         ArrayList<Long> result = new ArrayList<>();
-        for (TLRPC.InputUser each : users) {
-            result.add(each instanceof TLRPC.TL_inputUserSelf ? AstraLocalPremium.self(account) : each.user_id);
+        for (TLGen_InputUser each : users) {
+            result.add(each instanceof TLGen_InputUser_inputUserSelf ? AstraLocalPremium.self(account) : each.user_id);
         }
         return result;
     }
 
     private static TLObject bot(int account, TLObject object) {
-        if (object instanceof TL_account.getConnectedBots) {
+        if (object instanceof TLMethod_account_getConnectedBots) {
             if (AstraLocalPremium.get(account, "bot") == null) {
                 return null;
             }
-            TL_account.connectedBots result = new TL_account.connectedBots();
-            TL_account.TL_connectedBot bot = keptBot(account);
+            TLGen_account_ConnectedBots result = new TLGen_account_ConnectedBots();
+            TLGen_ConnectedBot bot = keptBot(account);
             if (bot != null) {
                 result.connected_bots.add(bot);
-                TLRPC.User user = MessagesController.getInstance(account).getUser(bot.bot_id);
+                TLGen_User user = MessagesController.getInstance(account).getUser(bot.bot_id);
                 if (user == null) {
                     user = MessagesStorage.getInstance(account).getUserSync(bot.bot_id);
                 }
@@ -494,11 +494,11 @@ public class AstraLocalBusiness {
             }
             return result;
         }
-        if (!(object instanceof TL_account.updateConnectedBot)) {
+        if (!(object instanceof TLMethod_account_updateConnectedBot)) {
             return null;
         }
-        TL_account.updateConnectedBot request = (TL_account.updateConnectedBot) object;
-        TL_account.TL_connectedBot current = keptBot(account);
+        TLMethod_account_updateConnectedBot request = (TLMethod_account_updateConnectedBot) object;
+        TLGen_ConnectedBot current = keptBot(account);
         if (request.bot == null) {
             return null;
         }
@@ -511,11 +511,11 @@ public class AstraLocalBusiness {
             }
             return updates(account);
         }
-        TL_account.TL_connectedBot bot = new TL_account.TL_connectedBot();
+        TLGen_ConnectedBot bot = new TLGen_ConnectedBot();
         bot.bot_id = request.bot.user_id;
         bot.rights = request.rights != null ? request.rights : current != null && current.bot_id == bot.bot_id ? current.rights : new TL_account.TL_businessBotRights();
-        bot.recipients = new TL_account.TL_businessBotRecipients();
-        TL_account.TL_inputBusinessBotRecipients chosen = request.recipients;
+        bot.recipients = new TLGen_BusinessBotRecipients();
+        TLGen_InputBusinessBotRecipients chosen = request.recipients;
         if (chosen != null) {
             bot.recipients.existing_chats = chosen.existing_chats;
             bot.recipients.new_chats = chosen.new_chats;
@@ -534,32 +534,32 @@ public class AstraLocalBusiness {
 
     private static final String MARK = "&astra=";
 
-    private static ArrayList<TL_account.TL_businessChatLink> loadLinks(int account) {
+    private static ArrayList<TLGen_BusinessChatLink> loadLinks(int account) {
         String saved = AstraLocalPremium.get(account, "links");
-        ArrayList<TL_account.TL_businessChatLink> result = new ArrayList<>();
+        ArrayList<TLGen_BusinessChatLink> result = new ArrayList<>();
         if (!TextUtils.isEmpty(saved)) {
             for (String each : saved.split(" ")) {
                 SerializedData data = AstraLocalPremium.data(each);
-                result.add(TL_account.TL_businessChatLink.TLdeserialize(data, data.readInt32(true), true));
+                result.add(TLGen_BusinessChatLink.TLdeserialize(data, data.readInt32(true), true));
             }
         }
         return result;
     }
 
-    private static void saveLinks(int account, ArrayList<TL_account.TL_businessChatLink> links) {
+    private static void saveLinks(int account, ArrayList<TLGen_BusinessChatLink> links) {
         ArrayList<String> parts = new ArrayList<>();
-        for (TL_account.TL_businessChatLink each : links) {
+        for (TLGen_BusinessChatLink each : links) {
             parts.add(AstraLocalPremium.bytes(each));
         }
         ApplicationLoader.applicationContext.getSharedPreferences("astragram_premium", 0).edit().putString(AstraLocalPremium.self(account) + "_links", TextUtils.join(" ", parts)).apply();
     }
 
-    private static boolean isSame(TL_account.TL_businessChatLink link, String slug) {
+    private static boolean isSame(TLGen_BusinessChatLink link, String slug) {
         return slug != null && slug.contains(MARK) && link.link.endsWith(slug.substring(slug.indexOf(MARK)));
     }
 
     private static boolean isKept(int account, String slug) {
-        for (TL_account.TL_businessChatLink each : loadLinks(account)) {
+        for (TLGen_BusinessChatLink each : loadLinks(account)) {
             if (isSame(each, slug)) {
                 return true;
             }
@@ -568,12 +568,12 @@ public class AstraLocalBusiness {
     }
 
     private static TLObject links(int account, TLObject object) {
-        boolean creates = object instanceof TL_account.createBusinessChatLink;
-        if (creates || object instanceof TL_account.editBusinessChatLink) {
-            if (!creates && !isKept(account, ((TL_account.editBusinessChatLink) object).slug)) {
+        boolean creates = object instanceof TLMethod_account_createBusinessChatLink;
+        if (creates || object instanceof TLMethod_account_editBusinessChatLink) {
+            if (!creates && !isKept(account, ((TLMethod_account_editBusinessChatLink) object).slug)) {
                 return null;
             }
-            TL_account.TL_inputBusinessChatLink input = creates ? ((TL_account.createBusinessChatLink) object).link : ((TL_account.editBusinessChatLink) object).link;
+            TLGen_InputBusinessChatLink input = creates ? ((TLMethod_account_createBusinessChatLink) object).link : ((TLMethod_account_editBusinessChatLink) object).link;
             String username = UserObject.getPublicUsername(UserConfig.getInstance(account).getCurrentUser());
             if (username == null) {
                 AndroidUtilities.runOnUIThread(() -> {
@@ -587,12 +587,12 @@ public class AstraLocalBusiness {
                 error.text = "USERNAME_REQUIRED";
                 return error;
             }
-            ArrayList<TL_account.TL_businessChatLink> links = loadLinks(account);
-            TL_account.TL_businessChatLink link = null;
+            ArrayList<TLGen_BusinessChatLink> links = loadLinks(account);
+            TLGen_BusinessChatLink link = null;
             String id = "" + System.currentTimeMillis();
             if (!creates) {
-                String slug = ((TL_account.editBusinessChatLink) object).slug;
-                for (TL_account.TL_businessChatLink each : links) {
+                String slug = ((TLMethod_account_editBusinessChatLink) object).slug;
+                for (TLGen_BusinessChatLink each : links) {
                     if (isSame(each, slug)) {
                         link = each;
                         id = each.link.substring(each.link.indexOf(MARK) + MARK.length());
@@ -600,7 +600,7 @@ public class AstraLocalBusiness {
                 }
             }
             if (link == null) {
-                link = new TL_account.TL_businessChatLink();
+                link = new TLGen_BusinessChatLink();
                 links.add(link);
             }
             link.message = input.message;
@@ -611,15 +611,15 @@ public class AstraLocalBusiness {
             saveLinks(account, links);
             return link;
         }
-        if (object instanceof TL_account.deleteBusinessChatLink) {
-            String slug = ((TL_account.deleteBusinessChatLink) object).slug;
+        if (object instanceof TLMethod_account_deleteBusinessChatLink) {
+            String slug = ((TLMethod_account_deleteBusinessChatLink) object).slug;
             if (!isKept(account, slug)) {
                 return null;
             }
-            ArrayList<TL_account.TL_businessChatLink> links = loadLinks(account);
+            ArrayList<TLGen_BusinessChatLink> links = loadLinks(account);
             links.removeIf(each -> isSame(each, slug));
             saveLinks(account, links);
-            return new TLRPC.TL_boolTrue();
+            return new TLEnumObject<>(TLGen_Bool.boolTrue);
         }
         return null;
     }
@@ -652,11 +652,11 @@ public class AstraLocalBusiness {
     }
 
     /** The server's own slots with the ones of this device after them. */
-    private static TL_stories.TL_premium_myBoosts withBoosts(int account, TL_stories.TL_premium_myBoosts result) {
+    private static TLGen_premium_MyBoosts withBoosts(int account, TLGen_premium_MyBoosts result) {
         Boosts boosts = new Boosts(account);
         int now = ConnectionsManager.getInstance(account).getCurrentTime();
         for (int i = 0; i < 4; i++) {
-            TL_stories.TL_myBoost boost = new TL_stories.TL_myBoost();
+            TLGen_MyBoost boost = new TLGen_MyBoost();
             boost.slot = FIRST_ID + i;
             boost.date = boosts.dates[i] != 0 ? boosts.dates[i] : now;
             boost.expires = now + 30 * 86400;
@@ -667,7 +667,7 @@ public class AstraLocalBusiness {
                     boost.cooldown_until_date = boosts.dates[i] + 86400;
                     boost.flags |= 2;
                 }
-                TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-boosts.dialogs[i]);
+                TLGen_Chat chat = MessagesController.getInstance(account).getChat(-boosts.dialogs[i]);
                 if (chat != null && !result.chats.contains(chat)) {
                     result.chats.add(chat);
                 }
@@ -678,10 +678,10 @@ public class AstraLocalBusiness {
     }
 
     static TLObject boosts(int account, TLObject object) {
-        if (!(object instanceof TL_stories.TL_premium_applyBoost)) {
+        if (!(object instanceof TLMethod_premium_applyBoost)) {
             return null;
         }
-        TL_stories.TL_premium_applyBoost request = (TL_stories.TL_premium_applyBoost) object;
+        TLMethod_premium_applyBoost request = (TLMethod_premium_applyBoost) object;
         Boosts boosts = new Boosts(account);
         ArrayList<Integer> own = new ArrayList<>();
         for (int slot : request.slots) {
@@ -704,22 +704,22 @@ public class AstraLocalBusiness {
         }
         boosts.save(account);
         request.slots.removeIf(slot -> slot >= FIRST_ID);
-        return request.slots.isEmpty() ? withBoosts(account, new TL_stories.TL_premium_myBoosts()) : null;
+        return request.slots.isEmpty() ? withBoosts(account, new TLGen_premium_MyBoosts()) : null;
     }
 
     static void received(int account, TLObject request, TLObject response) {
-        if (response instanceof TL_stories.TL_premium_myBoosts) {
-            withBoosts(account, (TL_stories.TL_premium_myBoosts) response);
-        } else if (request instanceof TLRPC.TL_messages_getQuickReplies && response instanceof TLRPC.TL_messages_quickReplies) {
-            withReplies(account, (TLRPC.TL_messages_quickReplies) response);
-        } else if (request instanceof TL_account.getBusinessChatLinks && response instanceof TL_account.businessChatLinks) {
-            ((TL_account.businessChatLinks) response).links.addAll(loadLinks(account));
+        if (response instanceof TLGen_premium_MyBoosts) {
+            withBoosts(account, (TLGen_premium_MyBoosts) response);
+        } else if (request instanceof TLMethod_messages_getQuickReplies && response instanceof TLGen_messages_QuickReplies_quickReplies) {
+            withReplies(account, (TLGen_messages_QuickReplies_quickReplies) response);
+        } else if (request instanceof TLMethod_account_getBusinessChatLinks && response instanceof TLGen_account_BusinessChatLinks) {
+            ((TLGen_account_BusinessChatLinks) response).links.addAll(loadLinks(account));
         }
-        if (!(request instanceof TL_stories.TL_premium_getBoostsStatus) || !(response instanceof TL_stories.TL_premium_boostsStatus)) {
+        if (!(request instanceof TLMethod_premium_getBoostsStatus) || !(response instanceof TLGen_premium_BoostsStatus)) {
             return;
         }
-        TL_stories.TL_premium_boostsStatus status = (TL_stories.TL_premium_boostsStatus) response;
-        long dialog = DialogObject.getPeerDialogId(((TL_stories.TL_premium_getBoostsStatus) request).peer);
+        TLGen_premium_BoostsStatus status = (TLGen_premium_BoostsStatus) response;
+        long dialog = DialogObject.getPeerDialogId(((TLMethod_premium_getBoostsStatus) request).peer);
         Boosts boosts = new Boosts(account);
         for (int i = 0; i < 4; i++) {
             if (boosts.dialogs[i] != 0 && boosts.dialogs[i] == dialog) {
@@ -739,19 +739,19 @@ public class AstraLocalBusiness {
 
     /** What this device has, where the server refuses to say what it has. */
     static TLObject refused(int account, TLObject request) {
-        if (request instanceof TLRPC.TL_messages_getQuickReplies) {
-            return withReplies(account, new TLRPC.TL_messages_quickReplies());
+        if (request instanceof TLMethod_messages_getQuickReplies) {
+            return withReplies(account, new TLGen_messages_QuickReplies_quickReplies());
         }
-        if (request instanceof TLRPC.TL_messages_checkQuickReplyShortcut) {
-            return new TLRPC.TL_boolTrue();
+        if (request instanceof TLMethod_messages_checkQuickReplyShortcut) {
+            return new TLEnumObject<>(TLGen_Bool.boolTrue);
         }
-        if (request instanceof TL_account.getBusinessChatLinks) {
-            TL_account.businessChatLinks result = new TL_account.businessChatLinks();
+        if (request instanceof TLMethod_account_getBusinessChatLinks) {
+            TLGen_account_BusinessChatLinks result = new TLGen_account_BusinessChatLinks();
             result.links = loadLinks(account);
             return result;
         }
-        if (request instanceof TL_stories.TL_premium_getMyBoosts) {
-            return withBoosts(account, new TL_stories.TL_premium_myBoosts());
+        if (request instanceof TLMethod_premium_getMyBoosts) {
+            return withBoosts(account, new TLGen_premium_MyBoosts());
         }
         return null;
     }
@@ -774,7 +774,7 @@ public class AstraLocalBusiness {
         }
     }
 
-    private static boolean includes(TL_account.TL_businessRecipients recipients, long user, boolean contact, boolean fresh) {
+    private static boolean includes(TLGen_BusinessRecipients recipients, long user, boolean contact, boolean fresh) {
         if (recipients == null) {
             return false;
         }
@@ -782,12 +782,12 @@ public class AstraLocalBusiness {
         return recipients.exclude_selected != listed;
     }
 
-    private static boolean isOpen(TL_account.TL_businessWorkHours hours, int time) {
+    private static boolean isOpen(TLGen_BusinessWorkHours hours, int time) {
         TimeZone zone = TimeZone.getTimeZone(hours.timezone_id);
         Calendar calendar = Calendar.getInstance(zone);
         calendar.setTimeInMillis(time * 1000L);
         int minute = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7 * 1440 + calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE);
-        for (TL_account.TL_businessWeeklyOpen each : hours.weekly_open) {
+        for (TLGen_BusinessWeeklyOpen each : hours.weekly_open) {
             // Sunday's night hours run on past the end of the week.
             if (minute >= each.start_minute && minute < each.end_minute || minute + 10080 >= each.start_minute && minute + 10080 < each.end_minute) {
                 return true;
@@ -796,15 +796,15 @@ public class AstraLocalBusiness {
         return false;
     }
 
-    private static boolean isAway(TL_account.BusinessAwayMessageSchedule schedule, TL_account.TL_businessWorkHours hours, int time) {
-        if (schedule instanceof TL_account.TL_businessAwayMessageScheduleOutsideWorkHours) {
+    private static boolean isAway(TLGen_BusinessAwayMessageSchedule schedule, TLGen_BusinessWorkHours hours, int time) {
+        if (schedule instanceof TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleOutsideWorkHours) {
             return hours != null && !isOpen(hours, time);
         }
-        if (schedule instanceof TL_account.TL_businessAwayMessageScheduleCustom) {
-            TL_account.TL_businessAwayMessageScheduleCustom custom = (TL_account.TL_businessAwayMessageScheduleCustom) schedule;
+        if (schedule instanceof TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom) {
+            TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom custom = (TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom) schedule;
             return time >= custom.start_date && time < custom.end_date;
         }
-        return schedule instanceof TL_account.TL_businessAwayMessageScheduleAlways;
+        return schedule instanceof TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleAlways;
     }
 
     private static String sentKey(int account, String kind, long user) {
@@ -818,34 +818,34 @@ public class AstraLocalBusiness {
     /** These are real messages to real people, so everything unsure means "do not send". */
     private static void answer(int account, long user, MessageObject message) {
         MessagesController controller = MessagesController.getInstance(account);
-        TLRPC.User person = controller.getUser(user);
-        if (message.isOut() || message.messageOwner.action != null && !(message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) || message.getId() <= 0 || person == null || person.bot || person.support || person.deleted || user == 777000
+        TLGen_User person = controller.getUser(user);
+        if (message.isOut() || message.messageOwner.action != null && !(message.messageOwner.action instanceof TLGen_MessageAction_messageActionEmpty) || message.getId() <= 0 || person == null || person.bot || person.support || person.deleted || user == 777000
             || user == AstraLocalPremium.self(account) || controller.blockePeers.indexOfKey(user) >= 0) {
             return;
         }
-        TLRPC.UserFull business = AstraLocalPremium.business(account);
-        TL_account.TL_businessGreetingMessage greeting = business.business_greeting_message;
-        TL_account.TL_businessAwayMessage away = business.business_away_message;
+        TLGen_UserFull business = AstraLocalPremium.business(account);
+        TLGen_BusinessGreetingMessage greeting = business.business_greeting_message;
+        TLGen_BusinessAwayMessage away = business.business_away_message;
         if (greeting == null && away == null) {
             return;
         }
         int now = ConnectionsManager.getInstance(account).getCurrentTime();
         int date = message.messageOwner.date;
         // The server knows what was in the chat before; without its answer nothing is sent.
-        TLRPC.TL_messages_getHistory request = new TLRPC.TL_messages_getHistory();
+        TLMethod_messages_getHistory request = new TLMethod_messages_getHistory();
         request.peer = controller.getInputPeer(user);
         request.offset_id = 0;
         request.limit = 10;
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!(response instanceof TLRPC.messages_Messages) || !AstraLocalPremium.is(account)) {
+            if (!(response instanceof TLGen_messages_Messages) || !AstraLocalPremium.is(account)) {
                 return;
             }
             int previous = 0;
-            for (TLRPC.Message each : ((TLRPC.messages_Messages) response).messages) {
+            for (TLRPC.Message each : ((TLGen_messages_Messages) response).messages) {
                 if (each.id > message.getId() && each.out) {
                     return;
                 }
-                if (each.id < message.getId() && each.date < date - 2 && !(each.action instanceof TLRPC.TL_messageActionContactSignUp)) {
+                if (each.id < message.getId() && each.date < date - 2 && !(each.action instanceof TLGen_MessageAction_messageActionContactSignUp)) {
                     previous = Math.max(previous, each.date);
                 }
             }

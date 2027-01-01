@@ -22,7 +22,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AvatarDrawable;
 
@@ -45,7 +45,7 @@ class AstraPlusCard extends View {
     AstraPlusCard(Context context, int account) {
         super(context);
         this.account = account;
-        TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+        TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
         AvatarDrawable placeholder = new AvatarDrawable(user);
         avatar.setForUserOrChat(user, placeholder);
         avatar.setRoundRadius(dp(AVATAR));
@@ -108,7 +108,7 @@ class AstraPlusCard extends View {
 
         JSONObject layout = look.optJSONObject("layout");
         String font = AstraPlusArt.string(layout, "font"), gifts = AstraPlusArt.string(layout, "gifts");
-        TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+        TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
         text.setTypeface(AstraPlusArt.font(font));
         text.setTextScaleX(AstraPlusArt.fontWidth(font));
         text.setTextSize(dpf2(24) * AstraPlusArt.fontSize(font));

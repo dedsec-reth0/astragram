@@ -7,6 +7,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Stars.StarsController;
 import org.telegram.ui.Stars.StarsIntroActivity;
@@ -68,7 +69,7 @@ public class AstraOwnReactions {
         if (kept == null) {
             return;
         }
-        TLRPC.TL_messageReactions reactions = local(message.reactions);
+        TLGen_MessageReactions reactions = local(message.reactions);
         MessageObject.addPaidReactions(account, reactions, count(kept), Long.parseLong(kept.split(" ")[1]), true);
         reactions.astraOwn = count(kept);
         message.reactions = reactions;
@@ -76,22 +77,22 @@ public class AstraOwnReactions {
     }
 
     /** The server's reactions to put this device's own among: another queue may be saving the object itself. */
-    static TLRPC.TL_messageReactions local(TLRPC.TL_messageReactions from) {
+    static TLGen_MessageReactions local(TLGen_MessageReactions from) {
         if (from == null) {
-            from = new TLRPC.TL_messageReactions();
+            from = new TLGen_MessageReactions_messageReactions();
         }
-        TLRPC.TL_messageReactions result = copy(from);
+        TLGen_MessageReactions result = copy(from);
         if (result.astraServer == null) {
             result.astraServer = from;
         }
         return result;
     }
 
-    public static TLRPC.TL_messageReactions copy(TLRPC.TL_messageReactions from) {
+    public static TLGen_MessageReactions copy(TLGen_MessageReactions from) {
         if (from == null) {
             return null;
         }
-        TLRPC.TL_messageReactions result = new TLRPC.TL_messageReactions();
+        TLGen_MessageReactions result = new TLGen_MessageReactions_messageReactions();
         result.flags = from.flags;
         result.min = from.min;
         result.can_see_list = from.can_see_list;
@@ -109,8 +110,8 @@ public class AstraOwnReactions {
             count.count = each.count;
             result.results.add(count);
         }
-        for (TLRPC.MessageReactor each : new ArrayList<>(from.top_reactors)) {
-            TLRPC.TL_messageReactor reactor = new TLRPC.TL_messageReactor();
+        for (TLGen_MessageReactor each : new ArrayList<>(from.top_reactors)) {
+            TLGen_MessageReactor_messageReactor reactor = new TLGen_MessageReactor_messageReactor();
             reactor.flags = each.flags;
             reactor.top = each.top;
             reactor.my = each.my;
@@ -122,20 +123,35 @@ public class AstraOwnReactions {
         return result;
     }
 
+    /** Writes a message's reactions: what is stored or sent is the server's, without this device's own. */
+    public static void store(TLGen_MessageReactions reactions, org.telegram.tgnet.OutputSerializedData stream) {
+        if (reactions instanceof TLGen_MessageReactions_messageReactions) {
+            TLGen_MessageReactions all = (TLGen_MessageReactions) reactions;
+            if (all.astraServer != null) {
+                store(all.astraServer, stream);
+                return;
+            }
+            if (all.astraOwn != 0) {
+                reactions = without(all);
+            }
+        }
+        reactions.serializeToStream(stream);
+    }
+
     /** The reactions as the storage gets them. */
-    public static TLRPC.TL_messageReactions without(TLRPC.TL_messageReactions from) {
-        TLRPC.TL_messageReactions result = new TLRPC.TL_messageReactions();
+    public static TLGen_MessageReactions without(TLGen_MessageReactions from) {
+        TLGen_MessageReactions result = new TLGen_MessageReactions_messageReactions();
         result.min = from.min;
         result.can_see_list = from.can_see_list;
         result.reactions_as_tags = from.reactions_as_tags;
         result.recent_reactions = from.recent_reactions;
         result.flags = from.flags;
         boolean chosen = false;
-        for (TLRPC.MessageReactor each : new ArrayList<>(from.top_reactors)) {
+        for (TLGen_MessageReactor each : new ArrayList<>(from.top_reactors)) {
             if (!each.my) {
                 result.top_reactors.add(each);
             } else if (each.count > from.astraOwn) {
-                TLRPC.TL_messageReactor copy = new TLRPC.TL_messageReactor();
+                TLGen_MessageReactor_messageReactor copy = new TLGen_MessageReactor_messageReactor();
                 copy.flags = each.flags;
                 copy.top = each.top;
                 copy.my = chosen = true;

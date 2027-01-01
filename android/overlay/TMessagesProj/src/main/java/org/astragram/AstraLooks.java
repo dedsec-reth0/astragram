@@ -22,6 +22,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.HashMap;
@@ -144,12 +145,12 @@ public class AstraLooks {
         TLRPC.TL_emojiStatusCollectible status = new TLRPC.TL_emojiStatusCollectible();
         status.collectible_id = unique.id;
         // Names draw Telegram's files only: a colour made here stays the gift's own there.
-        TLRPC.Document model = ((TL_stars.starGiftAttributeModel) unique.attributes.get(0)).document;
+        TLRPC.Document model = ((TLGen_StarGiftAttribute_starGiftAttributeModel) unique.attributes.get(0)).document;
         status.document_id = model.file_reference == null || model.file_reference.length == 0 ? gift.sticker.id : model.id;
         status.title = unique.title + " #" + unique.num;
         status.slug = "";
-        status.pattern_document_id = ((TL_stars.starGiftAttributePattern) unique.attributes.get(1)).document.id;
-        TL_stars.starGiftAttributeBackdrop backdrop = (TL_stars.starGiftAttributeBackdrop) unique.attributes.get(2);
+        status.pattern_document_id = ((TLGen_StarGiftAttribute_starGiftAttributePattern) unique.attributes.get(1)).document.id;
+        TLGen_StarGiftAttribute_starGiftAttributeBackdrop backdrop = (TLGen_StarGiftAttribute_starGiftAttributeBackdrop) unique.attributes.get(2);
         status.center_color = backdrop.center_color;
         status.edge_color = backdrop.edge_color;
         status.pattern_color = backdrop.pattern_color;
@@ -157,7 +158,7 @@ public class AstraLooks {
         return status;
     }
 
-    public static TLRPC.EmojiStatus status(TLRPC.User user) {
+    public static TLRPC.EmojiStatus status(TLGen_User user) {
         if (user == null) {
             return null;
         }
@@ -166,23 +167,23 @@ public class AstraLooks {
     }
 
     /** The status Telegram has, or the gift of an account with Local Premium: what the colours' screen starts from. */
-    public static TLRPC.EmojiStatus giftStatus(TLRPC.User user) {
+    public static TLRPC.EmojiStatus giftStatus(TLGen_User user) {
         TLRPC.EmojiStatus status = user == null ? null : giftStatuses.get(user.id);
         return status == null && user != null ? user.emoji_status : status;
     }
 
-    public static TLRPC.PeerColor color(TLRPC.User user) {
+    public static TLRPC.PeerColor color(TLGen_User user) {
         TLRPC.PeerColor color = user == null ? null : giftColors.get(user.id);
         return color == null && user != null ? user.color : color;
     }
 
     /** Local Premium, this account's own or that of somebody whose AstraGram shared it. */
-    public static boolean looksPremium(int account, TLRPC.User user) {
+    public static boolean looksPremium(int account, TLGen_User user) {
         return premium.containsKey(user.id) && (user.id != UserConfig.getInstance(account).getClientUserId() || AstraLocalPremium.is(account));
     }
 
     /** Whether the profile's colour is AstraGram's: of the Plus background, a worn gift or Local Premium, not Telegram's own. */
-    public static boolean coloursProfile(int account, TLRPC.User user) {
+    public static boolean coloursProfile(int account, TLGen_User user) {
         if (user == null) {
             return false;
         }
@@ -194,7 +195,7 @@ public class AstraLooks {
     }
 
     /** nameColor, backgroundEmoji, profileColor or profileBackgroundEmoji of a Local Premium look; `value` without one. */
-    public static long premium(TLRPC.User user, String key, long value) {
+    public static long premium(TLGen_User user, String key, long value) {
         JSONObject look = user == null ? null : premium.get(user.id);
         return look != null && look.has(key) ? AstraBot.big(look, key) : value;
     }
@@ -267,7 +268,7 @@ public class AstraLooks {
     }
 
     /** The width AstraGram's star takes after an author's name in a chat; 0 without one. */
-    public static int nameBadge(int account, TLRPC.User author, long dialogId, Paint paint) {
+    public static int nameBadge(int account, TLGen_User author, long dialogId, Paint paint) {
         if (author == null || author.id == dialogId || author.bot || author.verified || author.scam || author.fake || !AstraBadges.has(account, author.id)) {
             return 0;
         }
@@ -281,7 +282,7 @@ public class AstraLooks {
     private static final HashMap<String, Drawable> badges = new HashMap<>();
 
     /** The badge of a person in a list of people; null without one. */
-    public static Drawable badge(int account, TLRPC.User user) {
+    public static Drawable badge(int account, TLGen_User user) {
         if (user == null || user.scam || user.fake || user.verified) {
             return null;
         }

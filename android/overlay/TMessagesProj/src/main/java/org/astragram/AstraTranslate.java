@@ -18,6 +18,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.ChatAttachAlert;
 import org.telegram.ui.Components.TranslateAlert2;
@@ -315,7 +316,7 @@ public class AstraTranslate {
             AndroidUtilities.runOnUIThread(() -> done.run(of("[" + language + (casual ? ", casual" : "") + "] " + text.text, null), false), 1500);
             return;
         }
-        TLRPC.TL_messages_translateText request = new TLRPC.TL_messages_translateText();
+        TLMethod_messages_translateText request = new TLMethod_messages_translateText();
         request.flags = 2;
         request.text.add(text);
         request.to_lang = TranslateController.normalizeLanguage("nb".equals(language) ? "no" : language);
@@ -325,8 +326,8 @@ public class AstraTranslate {
         }
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             TLRPC.TL_textWithEntities translated = null;
-            if (response instanceof TLRPC.TL_messages_translateResult && !((TLRPC.TL_messages_translateResult) response).result.isEmpty()) {
-                translated = TranslateAlert2.preprocess(text, ((TLRPC.TL_messages_translateResult) response).result.get(0));
+            if (response instanceof TLGen_messages_TranslatedText && !((TLGen_messages_TranslatedText) response).result.isEmpty()) {
+                translated = TranslateAlert2.preprocess(text, ((TLGen_messages_TranslatedText) response).result.get(0));
             }
             done.run(translated, error != null);
         }));

@@ -19,6 +19,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -101,19 +102,21 @@ public class AstraLostMedia {
                     asking.remove(asked);
                     return;
                 }
-                TLRPC.TL_messages_getMessages request = new TLRPC.TL_messages_getMessages();
-                request.id.add(message.getId());
+                TLMethod_messages_getMessages request = new TLMethod_messages_getMessages();
+                TLGen_InputMessage_inputMessageID input = new TLGen_InputMessage_inputMessageID();
+                input.id = message.getId();
+                request.id.add(input);
                 ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     asking.remove(asked);
-                    if (response instanceof TLRPC.messages_Messages) {
-                        answer(account, key, asked, message.getId(), (TLRPC.messages_Messages) response);
+                    if (response instanceof TLGen_messages_Messages) {
+                        answer(account, key, asked, message.getId(), (TLGen_messages_Messages) response);
                     }
                 }));
             });
         });
     }
 
-    private static void answer(int account, String key, String asked, int id, TLRPC.messages_Messages messages) {
+    private static void answer(int account, String key, String asked, int id, TLGen_messages_Messages messages) {
         for (TLRPC.Message message : messages.messages) {
             if (message.id != id || message instanceof TLRPC.TL_messageEmpty) {
                 continue;

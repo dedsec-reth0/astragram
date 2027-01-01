@@ -39,6 +39,8 @@ public class AstraConfig {
     public static volatile boolean sendViaSchedule = true;
     public static volatile boolean hideBlockedUsersMessages = false;
     public static volatile boolean removeCopyRestrictions = true;
+    /** Telegram 13.5.0 lets a person connect a model of their own provider to an agent bot: not in AstraGram. */
+    public static final boolean AI_PROVIDERS = false;
     public static volatile boolean allowScreenshots = true;
     public static volatile boolean streamerMode = false;
     public static volatile boolean showServiceMessageTime = false;

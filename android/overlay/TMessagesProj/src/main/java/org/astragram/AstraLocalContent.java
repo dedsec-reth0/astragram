@@ -16,10 +16,11 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.RequestDelegateTimestamp;
 import org.telegram.tgnet.SerializedData;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_ephemeral;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -92,8 +93,8 @@ class AstraLocalContent {
         return AstraLocalPremium.self(account) + "_m" + channel + "_" + id;
     }
 
-    private static long dialog(int account, TLRPC.InputPeer peer) {
-        return peer instanceof TLRPC.TL_inputPeerSelf ? AstraLocalPremium.self(account) : DialogObject.getPeerDialogId(peer);
+    private static long dialog(int account, TLGen_InputPeer peer) {
+        return peer instanceof TLGen_InputPeer_inputPeerSelf ? AstraLocalPremium.self(account) : DialogObject.getPeerDialogId(peer);
     }
 
     private static void put(int account, long channel, int id, Content content) {
@@ -243,7 +244,7 @@ class AstraLocalContent {
         if (effect == 0) {
             return false;
         }
-        TLRPC.TL_availableEffect each = MessagesController.getInstance(account).getEffect(effect);
+        TLGen_AvailableEffect each = MessagesController.getInstance(account).getEffect(effect);
         return each != null && each.premium_required;
     }
 
@@ -267,8 +268,8 @@ class AstraLocalContent {
                 sendTodoAsText(account, request, ((TLRPC.TL_inputMediaTodo) request.media).todo, onComplete, onCompleteTimestamp);
                 return true;
             }
-        } else if (object instanceof TLRPC.TL_messages_sendMultiMedia) {
-            TLRPC.TL_messages_sendMultiMedia request = (TLRPC.TL_messages_sendMultiMedia) object;
+        } else if (object instanceof TLMethod_messages_sendMultiMedia) {
+            TLMethod_messages_sendMultiMedia request = (TLMethod_messages_sendMultiMedia) object;
             if (takesPremium(account, request.effect)) {
                 if (!request.multi_media.isEmpty()) {
                     effects.put(request.multi_media.get(0).random_id, request.effect);
@@ -276,23 +277,23 @@ class AstraLocalContent {
                 request.effect = 0;
                 request.flags &= ~262144;
             }
-        } else if (object instanceof TLRPC.TL_messages_editMessage) {
-            editTodoAsText(account, (TLRPC.TL_messages_editMessage) object);
-        } else if (object instanceof TLRPC.TL_messages_appendTodoList) {
-            TLRPC.TL_messages_appendTodoList append = (TLRPC.TL_messages_appendTodoList) object;
+        } else if (object instanceof TLMethod_messages_editMessage) {
+            editTodoAsText(account, (TLMethod_messages_editMessage) object);
+        } else if (object instanceof TLMethod_messages_appendTodoList) {
+            TLMethod_messages_appendTodoList append = (TLMethod_messages_appendTodoList) object;
             Content kept = Content.parse(AstraLocalStore.get(key(account, append.peer == null ? 0 : append.peer.channel_id, append.msg_id)));
             if (kept != null && kept.todo != null) {
                 kept.todo.todo.list.addAll(append.list);
                 TLRPC.TL_inputMediaTodo media = new TLRPC.TL_inputMediaTodo();
                 media.todo = kept.todo.todo;
-                TLRPC.TL_messages_editMessage edit = new TLRPC.TL_messages_editMessage();
+                TLMethod_messages_editMessage edit = new TLMethod_messages_editMessage();
                 edit.peer = append.peer;
                 edit.id = append.msg_id;
                 edit.media = media;
                 edit.flags |= 16384;
                 ConnectionsManager.getInstance(account).sendRequest(edit, (response, error) -> {
-                    if (response instanceof TLRPC.Updates && onComplete == null && onCompleteTimestamp == null) {
-                        MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
+                    if (response instanceof TLGen_Updates && onComplete == null && onCompleteTimestamp == null) {
+                        MessagesController.getInstance(account).processUpdates((TLGen_Updates) response, false);
                     }
                     AstraGhost.answer(onComplete, onCompleteTimestamp, response, error);
                 });
@@ -302,15 +303,15 @@ class AstraLocalContent {
         return false;
     }
 
-    private static String plainText(TLRPC.TodoList todo) {
+    private static String plainText(TLGen_TodoList todo) {
         StringBuilder text = new StringBuilder(todo.title == null ? "" : todo.title.text);
-        for (TLRPC.TodoItem item : todo.list) {
+        for (TLGen_TodoItem item : todo.list) {
             text.append("\n• ").append(item.title == null ? "" : item.title.text);
         }
         return text.toString();
     }
 
-    private static void sendTodoAsText(int account, TLRPC.TL_messages_sendMedia media, TLRPC.TodoList todo, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
+    private static void sendTodoAsText(int account, TLRPC.TL_messages_sendMedia media, TLGen_TodoList todo, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
         TLRPC.TL_messages_sendMessage request = new TLRPC.TL_messages_sendMessage();
         request.message = plainText(todo);
         request.no_webpage = true;
@@ -346,15 +347,15 @@ class AstraLocalContent {
         } else if (request instanceof TLRPC.TL_messages_sendMedia) {
             TLRPC.TL_messages_sendMedia sent = (TLRPC.TL_messages_sendMedia) request;
             keep(account, sent.random_id, sent.message, sent.entities, sent.schedule_date, response);
-        } else if (request instanceof TLRPC.TL_messages_sendMultiMedia) {
-            TLRPC.TL_messages_sendMultiMedia sent = (TLRPC.TL_messages_sendMultiMedia) request;
-            for (TLRPC.TL_inputSingleMedia each : sent.multi_media) {
+        } else if (request instanceof TLMethod_messages_sendMultiMedia) {
+            TLMethod_messages_sendMultiMedia sent = (TLMethod_messages_sendMultiMedia) request;
+            for (TLGen_InputSingleMedia each : sent.multi_media) {
                 keep(account, each.random_id, each.message, each.entities, sent.schedule_date, response);
             }
-        } else if (request instanceof TLRPC.TL_messages_editMessage) {
-            edited(account, (TLRPC.TL_messages_editMessage) request);
-        } else if (request instanceof TLRPC.TL_messages_deleteScheduledMessages && !scheduled(account).isEmpty()) {
-            TLRPC.TL_messages_deleteScheduledMessages deleted = (TLRPC.TL_messages_deleteScheduledMessages) request;
+        } else if (request instanceof TLMethod_messages_editMessage) {
+            edited(account, (TLMethod_messages_editMessage) request);
+        } else if (request instanceof TLMethod_messages_deleteScheduledMessages && !scheduled(account).isEmpty()) {
+            TLMethod_messages_deleteScheduledMessages deleted = (TLMethod_messages_deleteScheduledMessages) request;
             for (int id : deleted.id) {
                 putScheduled(account, dialog(account, deleted.peer), id, 0, null);
             }
@@ -377,8 +378,8 @@ class AstraLocalContent {
         Content content = new Content(text, todo == null ? entities : null);
         content.todo = todo;
         content.effect = effect == null ? 0 : effect;
-        if (response instanceof TLRPC.TL_updateShortSentMessage) {
-            TLRPC.TL_updateShortSentMessage sent = (TLRPC.TL_updateShortSentMessage) response;
+        if (response instanceof TLGen_Updates_updateShortSentMessage) {
+            TLGen_Updates_updateShortSentMessage sent = (TLGen_Updates_updateShortSentMessage) response;
             put(account, 0, sent.id, content);
             if (todo != null) {
                 sent.media = todo;
@@ -389,21 +390,21 @@ class AstraLocalContent {
             }
             return;
         }
-        if (!(response instanceof TLRPC.Updates)) {
+        if (!(response instanceof TLGen_Updates)) {
             return;
         }
-        ArrayList<TLRPC.Update> list = ((TLRPC.Updates) response).updates;
+        ArrayList<TLGen_Update> list = ((TLGen_Updates) response).updates;
         int id = 0;
-        for (TLRPC.Update each : list) {
-            if (each instanceof TL_update.TL_updateMessageID && ((TL_update.TL_updateMessageID) each).random_id == random) {
-                id = ((TL_update.TL_updateMessageID) each).id;
+        for (TLGen_Update each : list) {
+            if (each instanceof TLGen_Update_updateMessageID && ((TLGen_Update_updateMessageID) each).random_id == random) {
+                id = ((TLGen_Update_updateMessageID) each).id;
             }
         }
-        for (TLRPC.Update each : list) {
-            boolean isScheduled = each instanceof TL_update.TL_updateNewScheduledMessage;
-            TLRPC.Message message = each instanceof TL_update.TL_updateNewMessage ? ((TL_update.TL_updateNewMessage) each).message
-                : each instanceof TL_update.TL_updateNewChannelMessage ? ((TL_update.TL_updateNewChannelMessage) each).message
-                : isScheduled ? ((TL_update.TL_updateNewScheduledMessage) each).message : null;
+        for (TLGen_Update each : list) {
+            boolean isScheduled = each instanceof TLGen_Update_updateNewScheduledMessage;
+            TLRPC.Message message = each instanceof TLGen_Update_updateNewMessage ? ((TLGen_Update_updateNewMessage) each).message
+                : each instanceof TLGen_Update_updateNewChannelMessage ? ((TLGen_Update_updateNewChannelMessage) each).message
+                : isScheduled ? ((TLGen_Update_updateNewScheduledMessage) each).message : null;
             if (id == 0 || message == null || message.id != id || message.peer_id == null) {
                 continue;
             }
@@ -478,7 +479,7 @@ class AstraLocalContent {
     /** What a request sends as text, until its answer comes. */
     private static final Map<TLObject, Content> edits = Collections.synchronizedMap(new WeakHashMap<>());
 
-    private static Content kept(int account, TLRPC.TL_messages_editMessage request) {
+    private static Content kept(int account, TLMethod_messages_editMessage request) {
         if (request.schedule_date != 0) {
             Scheduled item = find(account, dialog(account, request.peer), request.id);
             return item == null ? null : item.content;
@@ -486,11 +487,11 @@ class AstraLocalContent {
         return Content.parse(AstraLocalStore.get(key(account, request.peer == null ? 0 : request.peer.channel_id, request.id)));
     }
 
-    private static boolean isOther(TLRPC.TL_messages_editMessage request) {
+    private static boolean isOther(TLMethod_messages_editMessage request) {
         return request instanceof TL_ephemeral.TL_editMessage || request.quick_reply_shortcut_id != 0;
     }
 
-    private static void editTodoAsText(int account, TLRPC.TL_messages_editMessage request) {
+    private static void editTodoAsText(int account, TLMethod_messages_editMessage request) {
         if (!(request.media instanceof TLRPC.TL_inputMediaTodo) || isOther(request)) {
             return;
         }
@@ -501,10 +502,10 @@ class AstraLocalContent {
         TLRPC.TL_messageMediaToDo todo = new TLRPC.TL_messageMediaToDo();
         todo.todo = ((TLRPC.TL_inputMediaTodo) request.media).todo;
         HashSet<Integer> ids = new HashSet<>();
-        for (TLRPC.TodoItem item : todo.todo.list) {
+        for (TLGen_TodoItem item : todo.todo.list) {
             ids.add(item.id);
         }
-        for (TLRPC.TodoCompletion each : current.todo.completions) {
+        for (TLGen_TodoCompletion each : current.todo.completions) {
             if (ids.contains(each.id)) {
                 todo.completions.add(each);
                 todo.flags |= 1;
@@ -520,7 +521,7 @@ class AstraLocalContent {
         request.flags = request.flags & ~(16384 | 8) | 2048;
     }
 
-    private static void edited(int account, TLRPC.TL_messages_editMessage request) {
+    private static void edited(int account, TLMethod_messages_editMessage request) {
         if (isOther(request)) {
             return;
         }
@@ -548,58 +549,60 @@ class AstraLocalContent {
 
     /** For the server nothing changed when only the custom emoji did: the edit is done here. */
     static TLObject refused(int account, TLObject object, TLRPC.TL_error error) {
-        if (!(object instanceof TLRPC.TL_messages_editMessage) || error.text == null || !error.text.contains("MESSAGE_NOT_MODIFIED")) {
+        if (!(object instanceof TLMethod_messages_editMessage) || error.text == null || !error.text.contains("MESSAGE_NOT_MODIFIED")) {
             return null;
         }
-        TLRPC.TL_messages_editMessage request = (TLRPC.TL_messages_editMessage) object;
+        TLMethod_messages_editMessage request = (TLMethod_messages_editMessage) object;
         if (isOther(request) || !edits.containsKey(request) && !hasEmoji(request.entities) && kept(account, request) == null) {
             return null;
         }
         edited(account, request);
         refresh(account, request);
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.date = ConnectionsManager.getInstance(account).getCurrentTime();
         return updates;
     }
 
     /** Shows the message as it is kept now: the server's copy goes the way of an edited one. */
-    private static void refresh(int account, TLRPC.TL_messages_editMessage edit) {
-        TLObject object;
+    private static void refresh(int account, TLMethod_messages_editMessage edit) {
+        TLMethod<?> object;
+        TLGen_InputMessage_inputMessageID input = new TLGen_InputMessage_inputMessageID();
+        input.id = edit.id;
         if (edit.schedule_date != 0) {
-            TLRPC.TL_messages_getScheduledMessages request = new TLRPC.TL_messages_getScheduledMessages();
+            TLMethod_messages_getScheduledMessages request = new TLMethod_messages_getScheduledMessages();
             request.peer = edit.peer;
             request.id.add(edit.id);
             object = request;
         } else if (edit.peer != null && edit.peer.channel_id != 0) {
-            TLRPC.TL_channels_getMessages request = new TLRPC.TL_channels_getMessages();
+            TLMethod_channels_getMessages request = new TLMethod_channels_getMessages();
             request.channel = MessagesController.getInstance(account).getInputChannel(edit.peer.channel_id);
-            request.id.add(edit.id);
+            request.id.add(input);
             object = request;
         } else {
-            TLRPC.TL_messages_getMessages request = new TLRPC.TL_messages_getMessages();
-            request.id.add(edit.id);
+            TLMethod_messages_getMessages request = new TLMethod_messages_getMessages();
+            request.id.add(input);
             object = request;
         }
         ConnectionsManager.getInstance(account).sendRequest(object, (response, error) -> {
-            if (!(response instanceof TLRPC.messages_Messages)) {
+            if (!(response instanceof TLGen_messages_Messages)) {
                 return;
             }
-            TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
-            ArrayList<TLRPC.Update> list = new ArrayList<>();
+            TLGen_messages_Messages result = (TLGen_messages_Messages) response;
+            ArrayList<TLGen_Update> list = new ArrayList<>();
             for (TLRPC.Message message : result.messages) {
                 if (message.id != edit.id || message instanceof TLRPC.TL_messageEmpty || message.peer_id == null) {
                     continue;
                 }
                 if (edit.schedule_date != 0) {
-                    TL_update.TL_updateNewScheduledMessage update = new TL_update.TL_updateNewScheduledMessage();
+                    TLGen_Update_updateNewScheduledMessage update = new TLGen_Update_updateNewScheduledMessage();
                     update.message = message;
                     list.add(update);
                 } else if (message.peer_id.channel_id != 0) {
-                    TL_update.TL_updateEditChannelMessage update = new TL_update.TL_updateEditChannelMessage();
+                    TLGen_Update_updateEditChannelMessage update = new TLGen_Update_updateEditChannelMessage();
                     update.message = message;
                     list.add(update);
                 } else {
-                    TL_update.TL_updateEditMessage update = new TL_update.TL_updateEditMessage();
+                    TLGen_Update_updateEditMessage update = new TLGen_Update_updateEditMessage();
                     update.message = message;
                     list.add(update);
                 }
@@ -611,7 +614,7 @@ class AstraLocalContent {
     }
 
     /** What was checked in a checklist the server has as a list; false: the checklist is the server's. */
-    static boolean toggle(int account, TLRPC.TL_messages_toggleTodoCompleted request) {
+    static boolean toggle(int account, TLMethod_messages_toggleTodoCompleted request) {
         long channel = request.peer == null ? 0 : request.peer.channel_id;
         Content kept = Content.parse(AstraLocalStore.get(key(account, channel, request.msg_id)));
         if (kept == null || kept.todo == null) {

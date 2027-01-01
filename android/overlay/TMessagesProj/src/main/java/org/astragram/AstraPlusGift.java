@@ -15,7 +15,7 @@ import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -29,7 +29,7 @@ import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 class AstraPlusGift {
     private final BaseFragment from;
     private final int account;
-    private final TLRPC.User user;
+    private final TLGen_User user;
     private final BottomSheet sheet;
     private final RadioColorCell[] options = new RadioColorCell[2];
     private final TextView footer;
@@ -41,7 +41,7 @@ class AstraPlusGift {
         AstraGiftShop.pickUser(from, user -> open(from, user));
     }
 
-    static void open(BaseFragment from, TLRPC.User user) {
+    static void open(BaseFragment from, TLGen_User user) {
         if (from.getParentActivity() == null) {
             return;
         }
@@ -56,7 +56,7 @@ class AstraPlusGift {
         new AstraPlusGift(from, user);
     }
 
-    private AstraPlusGift(BaseFragment from, TLRPC.User user) {
+    private AstraPlusGift(BaseFragment from, TLGen_User user) {
         this.from = from;
         this.user = user;
         account = from.getCurrentAccount();
@@ -187,7 +187,7 @@ class AstraPlusGift {
     }
 
     /** Asks the server until it knows of one more gift to this person: it learns of the payment from Telegram. */
-    private static void await(int account, TLRPC.User user, int given, int attempt) {
+    private static void await(int account, TLGen_User user, int given, int attempt) {
         // About three minutes; the bot tells of the gift in any case.
         if (attempt >= 60) {
             return;

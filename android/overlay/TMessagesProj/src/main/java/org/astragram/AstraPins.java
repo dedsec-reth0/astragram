@@ -13,6 +13,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 
@@ -56,14 +57,14 @@ public class AstraPins {
     private static ArrayList<Long> pinned(int account, int folder) {
         ArrayList<Long> result = new ArrayList<>();
         // Of all chats, hidden ones too: hiding a pinned chat does not unpin it.
-        ArrayList<TLRPC.Dialog> pinned = new ArrayList<>();
-        for (TLRPC.Dialog dialog : MessagesController.getInstance(account).getAllDialogs()) {
-            if (dialog.pinned && dialog.folder_id == folder && !(dialog instanceof TLRPC.TL_dialogFolder) && !DialogObject.isFolderDialogId(dialog.id)) {
+        ArrayList<TLGen_Dialog> pinned = new ArrayList<>();
+        for (TLGen_Dialog dialog : MessagesController.getInstance(account).getAllDialogs()) {
+            if (dialog.pinned && dialog.folder_id == folder && !(dialog instanceof TLGen_Dialog_dialogFolder) && !DialogObject.isFolderDialogId(dialog.id)) {
                 pinned.add(dialog);
             }
         }
         java.util.Collections.sort(pinned, (one, two) -> Integer.compare(two.pinnedNum, one.pinnedNum));
-        for (TLRPC.Dialog dialog : pinned) {
+        for (TLGen_Dialog dialog : pinned) {
             result.add(dialog.id);
         }
         return result;
@@ -138,11 +139,11 @@ public class AstraPins {
     }
 
     /** Whether the server's new list is to be completed with this pinned chat. */
-    public static boolean keepsExtra(int account, long dialog, ArrayList<TLRPC.Dialog> server) {
+    public static boolean keepsExtra(int account, long dialog, ArrayList<TLGen_Dialog> server) {
         if (!isExtra(account, dialog)) {
             return false;
         }
-        for (TLRPC.Dialog other : server) {
+        for (TLGen_Dialog other : server) {
             if (other.id == dialog) {
                 answered(account, dialog, true, null);
                 return false;
@@ -252,7 +253,7 @@ public class AstraPins {
             StringBuilder names = new StringBuilder();
             int already = 0, missing = 0, over = 0, closed = 0;
             for (long id : wanted) {
-                TLRPC.Dialog dialog = controller.dialogs_dict.get(id);
+                TLGen_Dialog dialog = controller.dialogs_dict.get(id);
                 if (now.contains(id)) {
                     already++;
                 } else if (dialog == null || dialog.folder_id != folder) {

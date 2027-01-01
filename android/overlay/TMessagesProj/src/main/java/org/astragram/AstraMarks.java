@@ -18,6 +18,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.time.FastDateFormat;
 import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.QuoteSpan;
 import org.telegram.ui.Components.TypefaceSpan;
@@ -190,7 +191,7 @@ public class AstraMarks {
             }
             return AstraConfig.hideReactionsPrivate;
         }
-        org.telegram.tgnet.TLRPC.Chat chat = org.telegram.messenger.MessagesController.getInstance(message.currentAccount).getChat(-dialogId);
+        TLGen_Chat chat = org.telegram.messenger.MessagesController.getInstance(message.currentAccount).getChat(-dialogId);
         return org.telegram.messenger.ChatObject.isChannelAndNotMegaGroup(chat) ? AstraConfig.hideReactionsChannels : AstraConfig.hideReactionsGroups;
     }
 }

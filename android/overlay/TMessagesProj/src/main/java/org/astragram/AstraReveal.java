@@ -20,6 +20,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.ChatActivity;
@@ -72,8 +73,8 @@ public class AstraReveal {
         return reaction instanceof TLRPC.TL_reactionEmoji ? ((TLRPC.TL_reactionEmoji) reaction).emoticon : reaction instanceof TLRPC.TL_reactionCustomEmoji ? "✨" : "⭐️";
     }
 
-    private static boolean has(ArrayList<TLRPC.MessagePeerReaction> list, long peer, TLRPC.Reaction reaction) {
-        for (TLRPC.MessagePeerReaction each : list) {
+    private static boolean has(ArrayList<TLGen_MessagePeerReaction> list, long peer, TLRPC.Reaction reaction) {
+        for (TLGen_MessagePeerReaction each : list) {
             if (DialogObject.getPeerDialogId(each.peer_id) == peer && ReactionsLayoutInBubble.equalsTLReaction(each.reaction, reaction)) {
                 return true;
             }
@@ -82,7 +83,7 @@ public class AstraReveal {
     }
 
     /** A list that leaves somebody out proves nothing (large groups name only the last few), so only a complete one counts. */
-    public static void onReactions(int account, long dialog, TLRPC.Message message, TLRPC.TL_messageReactions before, TLRPC.TL_messageReactions after) {
+    public static void onReactions(int account, long dialog, TLRPC.Message message, TLGen_MessageReactions before, TLGen_MessageReactions after) {
         if (!AstraConfig.chatReveal || message == null || message.id <= 0 || before == null || after == null || after.min || before.reactions_as_tags || AstraDeleted.isKept(account, dialog, message.id)) {
             return;
         }
@@ -94,13 +95,13 @@ public class AstraReveal {
             return;
         }
         long self = UserConfig.getInstance(account).getClientUserId();
-        for (TLRPC.MessagePeerReaction each : before.recent_reactions) {
+        for (TLGen_MessagePeerReaction each : before.recent_reactions) {
             long peer = DialogObject.getPeerDialogId(each.peer_id);
             if (peer == self || each.reaction instanceof TLRPC.TL_reactionPaid || has(after.recent_reactions, peer, each.reaction)) {
                 continue;
             }
             String now = "";
-            for (TLRPC.MessagePeerReaction other : after.recent_reactions) {
+            for (TLGen_MessagePeerReaction other : after.recent_reactions) {
                 if (DialogObject.getPeerDialogId(other.peer_id) == peer && !has(before.recent_reactions, peer, other.reaction)) {
                     now = text(other.reaction);
                     break;
@@ -113,7 +114,7 @@ public class AstraReveal {
     }
 
     /** Only people there is a chat with: the names of strangers in groups are not collected. */
-    public static void onUser(int account, TLRPC.User before, TLRPC.User after) {
+    public static void onUser(int account, TLGen_User before, TLGen_User after) {
         if (!AstraConfig.chatReveal || before == null || after == null || before == after || after.min || before.min || before.bot || before.deleted || before.id == UserConfig.getInstance(account).getClientUserId()
             || MessagesController.getInstance(account).dialogs_dict.get(before.id) == null) {
             return;
@@ -132,12 +133,12 @@ public class AstraReveal {
         }
     }
 
-    public static void onUsername(int account, TLRPC.User user, org.telegram.tgnet.tl.TL_update.TL_updateUserName update) {
+    public static void onUsername(int account, TLGen_User user, TLGen_Update_updateUserName update) {
         if (!AstraConfig.chatReveal || user.bot || user.deleted || user.id == UserConfig.getInstance(account).getClientUserId() || MessagesController.getInstance(account).dialogs_dict.get(user.id) == null) {
             return;
         }
         String username = "";
-        for (TLRPC.TL_username each : update.usernames) {
+        for (TLGen_Username each : update.usernames) {
             if (each.active) {
                 username = each.username;
                 break;
@@ -369,7 +370,7 @@ public class AstraReveal {
         message.date = time;
         MessageObject row = new MessageObject(account, message, false, false);
         row.type = 10;
-        row.contentType = 1;
+        row.contentType = org.telegram.ui.Cells.Messages.ChatItemType.ACTION;
         row.stableId = stableId;
         messages.add(index, row);
         rows.add(row);

@@ -6,6 +6,7 @@ import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 
 /** The AstraGram Plus subscription: the server decides who has it and gives out the looks. */
@@ -40,7 +41,7 @@ public class AstraPlus {
     }
 
     static boolean isBlamed(int account, long user) {
-        TLRPC.User person = MessagesController.getInstance(account).getUser(user);
+        TLGen_User person = MessagesController.getInstance(account).getUser(user);
         return person != null && (person.scam || person.fake);
     }
 

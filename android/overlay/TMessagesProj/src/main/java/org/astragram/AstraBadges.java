@@ -14,8 +14,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -91,7 +90,7 @@ public class AstraBadges {
         sync();
         AstraScreens.redrawChats();
         int account = from.getCurrentAccount();
-        TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+        TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
         String first = user == null || user.first_name == null ? "" : user.first_name;
         String last = user == null || user.last_name == null ? "" : user.last_name;
         String cleanFirst = first.replace(MARK, ""), cleanLast = last.replace(MARK, "");
@@ -99,8 +98,7 @@ public class AstraBadges {
             AstraUI.done(from, AstraStrings.astraBadgeNothing());
             return;
         }
-        TL_account.updateProfile request = new TL_account.updateProfile();
-        request.flags = 3;
+        TLMethod_account_updateProfile request = new TLMethod_account_updateProfile();
         request.first_name = cleanFirst;
         request.last_name = cleanLast;
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -109,12 +107,12 @@ public class AstraBadges {
                 return;
             }
             UserConfig config = UserConfig.getInstance(account);
-            TLRPC.User self = config.getCurrentUser();
+            TLGen_User self = config.getCurrentUser();
             if (self != null) {
                 self.first_name = cleanFirst;
                 self.last_name = cleanLast;
                 config.saveConfig(true);
-                TLRPC.User known = MessagesController.getInstance(account).getUser(self.id);
+                TLGen_User known = MessagesController.getInstance(account).getUser(self.id);
                 if (known != null) {
                     known.first_name = cleanFirst;
                     known.last_name = cleanLast;
@@ -204,7 +202,7 @@ public class AstraBadges {
             for (Iterator<Long> i = all.waiting.iterator(); i.hasNext() && people.size() < Math.min(BATCH, PER_HOUR - all.count); ) {
                 long id = i.next();
                 i.remove();
-                TLRPC.User user = MessagesController.getInstance(account).getUser(id);
+                TLGen_User user = MessagesController.getInstance(account).getUser(id);
                 if (user == null || !user.bot && !user.self) {
                     people.add(id);
                 }

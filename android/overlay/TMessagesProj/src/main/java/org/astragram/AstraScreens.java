@@ -8,6 +8,7 @@ import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
 
 import java.util.ArrayList;
+import org.telegram.tlgen.*;
 
 /** Connects the settings pages to the features that have screens of their own. */
 public class AstraScreens {
@@ -109,7 +110,7 @@ public class AstraScreens {
     }
 
     public static void giftPlus(BaseFragment from, long user) {
-        org.telegram.tgnet.TLRPC.User person = from.getMessagesController().getUser(user);
+        TLGen_User person = from.getMessagesController().getUser(user);
         if (person != null) {
             AstraPlusGift.open(from, person);
         }

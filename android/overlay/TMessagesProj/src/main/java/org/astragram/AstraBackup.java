@@ -5,6 +5,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import org.telegram.tlgen.*;
 
 /** The backup file, in the iPhone app's format: a file made on one opens on the other. */
 public class AstraBackup {
@@ -70,7 +71,7 @@ public class AstraBackup {
         if (org.telegram.messenger.DialogObject.isEncryptedDialog(dialogId)) {
             return; // a secret chat is only on this device
         }
-        org.telegram.tgnet.TLRPC.Chat chat = null;
+        TLGen_Chat chat = null;
         for (int account = 0; chat == null && account < org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT; account++) {
             if (org.telegram.messenger.UserConfig.getInstance(account).isClientActivated()) {
                 chat = org.telegram.messenger.MessagesController.getInstance(account).getChat(-dialogId);

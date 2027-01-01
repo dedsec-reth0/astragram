@@ -18,7 +18,8 @@ import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.RequestDelegateTimestamp;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_feed;
+import org.telegram.tgnet.TLEnumObject;
+import org.telegram.tlgen.*;
 import org.telegram.ui.NewsSettings;
 import org.telegram.ui.NewsTranslator;
 
@@ -74,32 +75,32 @@ public class AstraNews {
     }
 
     static boolean intercept(int account, TLObject request, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
-        boolean events = request instanceof TLRPC.TL_messages_reportFeedEvents;
-        if (!events && request.getClass().getEnclosingClass() != TL_feed.class || !isLocal(account)) {
+        boolean events = request instanceof TLMethod_messages_reportFeedEvents;
+        if (!events && !AstraGhost.name(request).startsWith("feed.") || !isLocal(account)) {
             return false;
         }
-        if (request instanceof TL_feed.TL_feed_getFeed) {
-            TL_feed.TL_feed_getFeed get = (TL_feed.TL_feed_getFeed) request;
+        if (request instanceof TLMethod_feed_getFeed) {
+            TLMethod_feed_getFeed get = (TLMethod_feed_getFeed) request;
             AndroidUtilities.runOnUIThread(() -> new Page(account, get, onComplete, onCompleteTimestamp).start());
             return true;
         }
-        if (request instanceof TL_feed.TL_feed_getForYou) {
-            String query = ((TL_feed.TL_feed_getForYou) request).query;
+        if (request instanceof TLMethod_feed_getForYou) {
+            String query = ((TLMethod_feed_getForYou) request).query;
             if (TextUtils.isEmpty(query)) {
-                return AstraGhost.answer(onComplete, onCompleteTimestamp, new TL_feed.ForYouFeed(), null);
+                return AstraGhost.answer(onComplete, onCompleteTimestamp, new TLGen_feed_ForYouFeed(), null);
             }
             AndroidUtilities.runOnUIThread(() -> search(account, query, onComplete, onCompleteTimestamp));
             return true;
         }
-        if (request instanceof TL_feed.TL_feed_readFeed) {
-            read(account, ((TL_feed.TL_feed_readFeed) request).max_position);
+        if (request instanceof TLMethod_feed_readFeed) {
+            read(account, ((TLMethod_feed_readFeed) request).max_position);
             return AstraGhost.answer(onComplete, onCompleteTimestamp, null, null);
         }
-        if (request instanceof TL_feed.TL_feed_getInterestCategories) {
-            return AstraGhost.answer(onComplete, onCompleteTimestamp, new TL_feed.TL_interestCategories(), null);
+        if (request instanceof TLMethod_feed_getInterestCategories) {
+            return AstraGhost.answer(onComplete, onCompleteTimestamp, new TLGen_feed_InterestCategories_interestCategories(), null);
         }
-        if (events || request instanceof TL_feed.TL_feed_likePost || request instanceof TL_feed.TL_feed_dislikePost) {
-            return AstraGhost.answer(onComplete, onCompleteTimestamp, new TLRPC.TL_boolTrue(), null);
+        if (events || request instanceof TLMethod_feed_likePost || request instanceof TLMethod_feed_dislikePost) {
+            return AstraGhost.answer(onComplete, onCompleteTimestamp, new TLEnumObject<>(TLGen_Bool.boolTrue), null);
         }
         TLRPC.TL_error error = new TLRPC.TL_error();
         error.code = -2000;
@@ -111,28 +112,28 @@ public class AstraNews {
         return MessagesController.getMainSettings(account);
     }
 
-    private static void read(int account, TL_feed.FeedPosition position) {
+    private static void read(int account, TLGen_FeedPosition position) {
         if (position != null && position.peer != null) {
             prefs(account).edit().putString("astra_news_read", position.date + "_" + MessageObject.getPeerId(position.peer) + "_" + position.id).apply();
         }
     }
 
-    private static TL_feed.FeedPosition readPosition(int account) {
+    private static TLGen_FeedPosition readPosition(int account) {
         String[] saved = prefs(account).getString("astra_news_read", "").split("_");
         return saved.length != 3 ? null : position(Utilities.parseInt(saved[0]), Utilities.parseLong(saved[1]), Utilities.parseInt(saved[2]));
     }
 
-    private static TL_feed.FeedPosition position(int date, long dialogId, int id) {
-        TL_feed.FeedPosition position = new TL_feed.FeedPosition();
+    private static TLGen_FeedPosition position(int date, long dialogId, int id) {
+        TLGen_FeedPosition position = new TLGen_FeedPosition();
         position.date = date;
-        position.peer = new TLRPC.TL_peerChannel();
+        position.peer = new TLGen_Peer_peerChannel();
         position.peer.channel_id = -dialogId;
         position.id = id;
         return position;
     }
 
-    private static TL_feed.FeedSettings settings(int account) {
-        TL_feed.FeedSettings settings = new TL_feed.FeedSettings();
+    private static TLGen_FeedSettings settings(int account) {
+        TLGen_FeedSettings settings = new TLGen_FeedSettings();
         settings.exclude_archive = !NewsSettings.includesArchive(account);
         settings.open_added = true;
         settings.filter_ids = new ArrayList<>(NewsSettings.getShownFolders(account));
@@ -148,14 +149,14 @@ public class AstraNews {
     }
 
     private static boolean follows(int account, long dialogId) {
-        TLRPC.Chat chat = dialogId >= 0 ? null : MessagesController.getInstance(account).getChat(-dialogId);
+        TLGen_Chat chat = dialogId >= 0 ? null : MessagesController.getInstance(account).getChat(-dialogId);
         return ChatObject.isChannelAndNotMegaGroup(chat) && !ChatObject.isNotInChat(chat) && !skips(account, dialogId);
     }
 
     /** One page of the feed, everything on the UI thread. */
     private static class Page {
         final int account;
-        final TL_feed.TL_feed_getFeed request;
+        final TLMethod_feed_getFeed request;
         final RequestDelegate onComplete;
         final RequestDelegateTimestamp onCompleteTimestamp;
         final HashMap<Long, Channel> channels;
@@ -163,7 +164,7 @@ public class AstraNews {
         final HashSet<Long> failed = new HashSet<>();
         int waiting, answered;
 
-        Page(int account, TL_feed.TL_feed_getFeed request, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
+        Page(int account, TLMethod_feed_getFeed request, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
             this.account = account;
             this.request = request;
             this.onComplete = onComplete;
@@ -181,7 +182,7 @@ public class AstraNews {
         void start() {
             MessagesController controller = MessagesController.getInstance(account);
             if (request.settings != null) { // only the sources are saved; the feed asks for its posts after that
-                TL_feed.TL_feedMessages answer = new TL_feed.TL_feedMessages();
+                TLGen_feed_FeedMessages_feedMessages answer = new TLGen_feed_FeedMessages_feedMessages();
                 answer.settings = settings(account);
                 AstraGhost.answer(onComplete, onCompleteTimestamp, answer, null);
                 return;
@@ -193,7 +194,7 @@ public class AstraNews {
         }
 
         /** (date, channel, id) of the next post of a channel, or of the place where its loaded posts end. */
-        private long[] head(TLRPC.Dialog dialog, Channel channel, int[] index) {
+        private long[] head(TLGen_Dialog dialog, Channel channel, int[] index) {
             if (channel != null) {
                 if (index[0] < channel.posts.size()) {
                     TLRPC.Message post = channel.posts.get(index[0]);
@@ -220,12 +221,12 @@ public class AstraNews {
 
         private void step() {
             MessagesController controller = MessagesController.getInstance(account);
-            TL_feed.FeedPosition from = request.offset_position;
+            TLGen_FeedPosition from = request.offset_position;
             long[] offset = from == null || from.peer == null ? null : new long[] {from.date, MessageObject.getPeerId(from.peer), from.id};
-            ArrayList<TLRPC.Dialog> dialogs = new ArrayList<>();
+            ArrayList<TLGen_Dialog> dialogs = new ArrayList<>();
             HashMap<Long, int[]> indexes = new HashMap<>();
             for (int i = 0; i < controller.dialogs_dict.size(); i++) {
-                TLRPC.Dialog dialog = controller.dialogs_dict.valueAt(i);
+                TLGen_Dialog dialog = controller.dialogs_dict.valueAt(i);
                 if (dialog == null || dialog.top_message <= 0 || !follows(account, dialog.id) || NewsSettings.isExcludedFromAdded(account, dialog.id)) {
                     continue;
                 }
@@ -243,9 +244,9 @@ public class AstraNews {
             }
             ArrayList<TLRPC.Message> posts = new ArrayList<>();
             while (posts.size() < limit) {
-                TLRPC.Dialog best = null;
+                TLGen_Dialog best = null;
                 long[] first = null;
-                for (TLRPC.Dialog dialog : dialogs) {
+                for (TLGen_Dialog dialog : dialogs) {
                     long[] head = failed.contains(dialog.id) ? null : head(dialog, channels.get(dialog.id), indexes.get(dialog.id));
                     if (head != null && (first == null || compare(head, first) > 0)) {
                         best = dialog;
@@ -268,7 +269,7 @@ public class AstraNews {
                 AstraGhost.answer(onComplete, onCompleteTimestamp, null, error);
                 return;
             }
-            TL_feed.TL_feedMessages answer = new TL_feed.TL_feedMessages();
+            TLGen_feed_FeedMessages_feedMessages answer = new TLGen_feed_FeedMessages_feedMessages();
             answer.messages = posts;
             answer.read_max_position = readPosition(account);
             if (!posts.isEmpty()) {
@@ -279,20 +280,20 @@ public class AstraNews {
         }
 
         /** Asks the channels whose turn comes first and which have nothing loaded there. */
-        private void load(ArrayList<TLRPC.Dialog> dialogs, HashMap<Long, int[]> indexes) {
-            HashMap<TLRPC.Dialog, long[]> heads = new HashMap<>();
-            for (TLRPC.Dialog dialog : dialogs) {
+        private void load(ArrayList<TLGen_Dialog> dialogs, HashMap<Long, int[]> indexes) {
+            HashMap<TLGen_Dialog, long[]> heads = new HashMap<>();
+            for (TLGen_Dialog dialog : dialogs) {
                 long[] head = failed.contains(dialog.id) ? null : head(dialog, channels.get(dialog.id), indexes.get(dialog.id));
                 if (head != null && head[3] == 0) {
                     heads.put(dialog, head);
                 }
             }
-            ArrayList<TLRPC.Dialog> next = new ArrayList<>(heads.keySet());
+            ArrayList<TLGen_Dialog> next = new ArrayList<>(heads.keySet());
             Collections.sort(next, (a, b) -> compare(heads.get(b), heads.get(a)));
             int count = Math.min(CHANNELS_AT_ONCE, next.size());
             waiting = count;
             for (int i = 0; i < count; i++) {
-                TLRPC.Dialog dialog = next.get(i);
+                TLGen_Dialog dialog = next.get(i);
                 Channel channel = channels.get(dialog.id);
                 if (channel == null) {
                     // Opened in the middle, its list does not start from the last post: the next refresh begins it anew.
@@ -347,8 +348,8 @@ public class AstraNews {
             long self = UserConfig.getInstance(account).getClientUserId();
             storage.getStorageQueue().postRunnable(() -> {
                 ArrayList<TLRPC.Message> messages = new ArrayList<>();
-                ArrayList<TLRPC.User> users = new ArrayList<>();
-                ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+                ArrayList<TLGen_User> users = new ArrayList<>();
+                ArrayList<TLGen_Chat> chats = new ArrayList<>();
                 SQLiteCursor cursor = null;
                 boolean whole = false;
                 try {
@@ -405,7 +406,7 @@ public class AstraNews {
         }
 
         private void ask(Channel channel) {
-            TLRPC.TL_messages_getHistory history = new TLRPC.TL_messages_getHistory();
+            TLMethod_messages_getHistory history = new TLMethod_messages_getHistory();
             history.peer = MessagesController.getInstance(account).getInputPeer(channel.id);
             history.offset_id = channel.oldestId;
             if (channel.oldestId == 0 && request.offset_position != null) {
@@ -413,18 +414,18 @@ public class AstraNews {
             }
             history.limit = PORTION;
             ConnectionsManager.getInstance(account).sendRequest(history, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                if (!(response instanceof TLRPC.messages_Messages)) {
+                if (!(response instanceof TLGen_messages_Messages)) {
                     failed(channel);
                     return;
                 }
-                TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
+                TLGen_messages_Messages result = (TLGen_messages_Messages) response;
                 keepPeers(account, result);
                 done(channel, new ArrayList<>(result.messages), result.messages.isEmpty());
             }), ConnectionsManager.RequestFlagFailOnServerErrors);
         }
     }
 
-    private static void keepPeers(int account, TLRPC.messages_Messages result) {
+    private static void keepPeers(int account, TLGen_messages_Messages result) {
         MessagesController.getInstance(account).putUsers(result.users, false);
         MessagesController.getInstance(account).putChats(result.chats, false);
         MessagesStorage.getInstance(account).putUsersAndChats(result.users, result.chats, true, true);
@@ -432,7 +433,7 @@ public class AstraNews {
 
     /** The search field over the feed looks through the same channels. */
     private static void search(int account, String query, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
-        TL_feed.ForYouFeed found = new TL_feed.ForYouFeed();
+        TLGen_feed_ForYouFeed found = new TLGen_feed_ForYouFeed();
         if (AstraStudio.isStudio(account)) {
             ArrayList<TLRPC.Message> posts = new ArrayList<>();
             HashMap<Long, Channel> channels = loaded.get(account);
@@ -449,16 +450,16 @@ public class AstraNews {
             AstraGhost.answer(onComplete, onCompleteTimestamp, found, null);
             return;
         }
-        TLRPC.TL_messages_searchGlobal request = new TLRPC.TL_messages_searchGlobal();
+        TLMethod_messages_searchGlobal request = new TLMethod_messages_searchGlobal();
         request.broadcasts_only = true;
         request.q = query;
-        request.filter = new TLRPC.TL_inputMessagesFilterEmpty();
-        request.offset_peer = new TLRPC.TL_inputPeerEmpty();
+        request.filter = new TLGen_MessagesFilter_inputMessagesFilterEmpty();
+        request.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
         request.limit = 50;
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof TLRPC.messages_Messages) {
-                keepPeers(account, (TLRPC.messages_Messages) response);
-                add(account, found, ((TLRPC.messages_Messages) response).messages);
+            if (response instanceof TLGen_messages_Messages) {
+                keepPeers(account, (TLGen_messages_Messages) response);
+                add(account, found, ((TLGen_messages_Messages) response).messages);
                 AstraGhost.answer(onComplete, onCompleteTimestamp, found, null);
             } else {
                 AstraGhost.answer(onComplete, onCompleteTimestamp, null, error);
@@ -466,14 +467,14 @@ public class AstraNews {
         }));
     }
 
-    private static void add(int account, TL_feed.ForYouFeed found, ArrayList<TLRPC.Message> posts) {
+    private static void add(int account, TLGen_feed_ForYouFeed found, ArrayList<TLRPC.Message> posts) {
         for (TLRPC.Message post : posts) {
             if (isPost(post) && follows(account, MessageObject.getDialogId(post))) {
-                TL_feed.TL_feedItemMessage item = new TL_feed.TL_feedItemMessage();
+                TLGen_FeedItem_feedItemMessage item = new TLGen_FeedItem_feedItemMessage();
                 item.message = post;
                 found.items.add(item);
             }
         }
-        Collections.sort(found.items, (a, b) -> Integer.compare(((TL_feed.TL_feedItemMessage) b).message.date, ((TL_feed.TL_feedItemMessage) a).message.date));
+        Collections.sort(found.items, (a, b) -> Integer.compare(((TLGen_FeedItem_feedItemMessage) b).message.date, ((TLGen_FeedItem_feedItemMessage) a).message.date));
     }
 }

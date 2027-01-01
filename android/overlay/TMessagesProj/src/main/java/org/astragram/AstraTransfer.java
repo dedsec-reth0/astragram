@@ -22,6 +22,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.LaunchActivity;
@@ -402,14 +403,14 @@ public class AstraTransfer {
     /** The newest transfer file in Saved Messages with an ID above {@code after}. */
     private static void find(int account, int after, Found callback) {
         long self = AstraOwn.user(account);
-        TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
+        TLMethod_messages_search req = new TLMethod_messages_search();
         req.peer = MessagesController.getInstance(account).getInputPeer(self);
         req.q = NAME;
-        req.filter = new TLRPC.TL_inputMessagesFilterDocument();
+        req.filter = new TLGen_MessagesFilter_inputMessagesFilterDocument();
         req.limit = 10;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof TLRPC.messages_Messages && AstraOwn.user(account) == self) {
-                for (TLRPC.Message message : ((TLRPC.messages_Messages) response).messages) {
+            if (response instanceof TLGen_messages_Messages && AstraOwn.user(account) == self) {
+                for (TLRPC.Message message : ((TLGen_messages_Messages) response).messages) {
                     TLRPC.Document document = message.media == null ? null : message.media.document;
                     if (message.id > after && DialogObject.getPeerDialogId(message.peer_id) == self && message.fwd_from == null && (message.from_id == null || DialogObject.getPeerDialogId(message.from_id) == self)
                         && document != null && document.size > 0 && document.size <= MAX_SIZE && NAME.equals(FileLoader.getDocumentFileName(document))) {
@@ -418,7 +419,7 @@ public class AstraTransfer {
                     }
                 }
             }
-            callback.run(null, response instanceof TLRPC.messages_Messages ? 0 : -1);
+            callback.run(null, response instanceof TLGen_messages_Messages ? 0 : -1);
         }), ConnectionsManager.RequestFlagFailOnServerErrors);
     }
 

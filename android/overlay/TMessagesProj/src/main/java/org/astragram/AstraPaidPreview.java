@@ -25,6 +25,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 
@@ -45,18 +46,18 @@ public class AstraPaidPreview {
     };
 
     /** The preview itself, null when the media has none or the chat hides it for another reason. */
-    public static Bitmap bitmap(TLRPC.MessageExtendedMedia media, MessageObject message) {
+    public static Bitmap bitmap(TLGen_MessageExtendedMedia media, MessageObject message) {
         return bitmap(media, message, CHAT_SIDE);
     }
 
-    private static Bitmap bitmap(TLRPC.MessageExtendedMedia media, MessageObject message, int side) {
-        if (!(media instanceof TLRPC.TL_messageExtendedMediaPreview) || message == null || message.isRepostPreview || AstraRemoteConfig.isOff("paidPreview")) {
+    private static Bitmap bitmap(TLGen_MessageExtendedMedia media, MessageObject message, int side) {
+        if (!(media instanceof TLGen_MessageExtendedMedia_messageExtendedMediaPreview) || message == null || message.isRepostPreview || AstraRemoteConfig.isOff("paidPreview")) {
             return null;
         }
         if (message.messageOwner.noforwards || AstraCopy.isProtected(message.currentAccount, message.getDialogId()) || message.messageOwner.media.spoiler || message.isSensitive() || message.isSecretMedia()) {
             return null;
         }
-        TLRPC.PhotoSize size = ((TLRPC.TL_messageExtendedMediaPreview) media).thumb;
+        TLRPC.PhotoSize size = ((TLGen_MessageExtendedMedia_messageExtendedMediaPreview) media).thumb;
         if (!(size instanceof TLRPC.TL_photoStrippedSize) || size.bytes == null || size.bytes.length < 3) {
             return null;
         }
@@ -81,7 +82,7 @@ public class AstraPaidPreview {
         return result;
     }
 
-    private static String title(TLRPC.TL_messageExtendedMediaPreview media) {
+    private static String title(TLGen_MessageExtendedMedia_messageExtendedMediaPreview media) {
         boolean video = (media.flags & 4) != 0;
         if (!video) {
             return AstraStrings.t("Превью фото", "Photo preview");
@@ -90,11 +91,11 @@ public class AstraPaidPreview {
     }
 
     /** Opens the previews of the message, `selected` first. */
-    public static void open(Context context, MessageObject message, TLRPC.MessageExtendedMedia selected) {
-        ArrayList<TLRPC.TL_messageExtendedMediaPreview> items = new ArrayList<>();
-        for (TLRPC.MessageExtendedMedia media : ((TLRPC.TL_messageMediaPaidMedia) message.messageOwner.media).extended_media) {
+    public static void open(Context context, MessageObject message, TLGen_MessageExtendedMedia selected) {
+        ArrayList<TLGen_MessageExtendedMedia_messageExtendedMediaPreview> items = new ArrayList<>();
+        for (TLGen_MessageExtendedMedia media : ((TLRPC.TL_messageMediaPaidMedia) message.messageOwner.media).extended_media) {
             if (bitmap(media, message) != null) {
-                items.add((TLRPC.TL_messageExtendedMediaPreview) media);
+                items.add((TLGen_MessageExtendedMedia_messageExtendedMediaPreview) media);
             }
         }
         int index = items.indexOf(selected);
@@ -105,12 +106,12 @@ public class AstraPaidPreview {
 
     private static class Viewer extends Dialog {
         private final MessageObject message;
-        private final ArrayList<TLRPC.TL_messageExtendedMediaPreview> items;
+        private final ArrayList<TLGen_MessageExtendedMedia_messageExtendedMediaPreview> items;
         private int index;
         private final Picture picture;
         private final TextView caption;
 
-        Viewer(Context context, MessageObject message, ArrayList<TLRPC.TL_messageExtendedMediaPreview> items, int index) {
+        Viewer(Context context, MessageObject message, ArrayList<TLGen_MessageExtendedMedia_messageExtendedMediaPreview> items, int index) {
             super(context, android.R.style.Theme_Black_NoTitleBar);
             this.message = message;
             this.items = items;
@@ -210,7 +211,7 @@ public class AstraPaidPreview {
                 });
             }
 
-            void set(Bitmap image, TLRPC.TL_messageExtendedMediaPreview media) {
+            void set(Bitmap image, TLGen_MessageExtendedMedia_messageExtendedMediaPreview media) {
                 this.image = image;
                 ratio = media.w > 0 && media.h > 0 ? (float) media.w / media.h : (float) image.getWidth() / image.getHeight();
                 zoom = 1;

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Locale;
+import org.telegram.tlgen.*;
 
 /** Which messages notify, and what a notification may tell. */
 public class AstraNotifications {
@@ -78,7 +79,7 @@ public class AstraNotifications {
     /** A mention or a pin: with the setting on, it notifies in a muted chat too, without a sound. */
     public static boolean isQuiet(MessageObject message) {
         return AstraConfig.quietMentionsAndPins && message != null && message.messageOwner != null && !message.isOutOwner()
-            && (message.messageOwner.mentioned || message.messageOwner.action instanceof org.telegram.tgnet.TLRPC.TL_messageActionPinMessage);
+            && (message.messageOwner.mentioned || message.messageOwner.action instanceof TLGen_MessageAction_messageActionPinMessage);
     }
 
     /** Whether a notification may name neither the chat nor the text. */
