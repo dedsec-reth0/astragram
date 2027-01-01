@@ -7,6 +7,7 @@ import TelegramCore
 import TelegramPresentationData
 import TelegramUIPreferences
 import AccountContext
+import AstraGramUI
 import TelegramNotices
 import ContactsPeerItem
 import ContextUI
@@ -333,6 +334,8 @@ public struct ChatListNodeState: Equatable {
     public var archiveStoryState: StoryState?
     /// AstraGram: `AstraMarks.revision`, so the rows redraw when the AstraGram badge or a streak count changes.
     public var astraRevision: Int = 0
+    /// AstraGram: `AstraSecurityCodeChat.isHiddenNow`, so the login-code chats' rows redraw when a call starts or ends.
+    public var astraCodesHidden: Bool = false
     /// AstraGram: archived unread chats that are hidden, left out of the Archive row's unread count.
     public var astraHiddenArchivedUnreadCount: Int = 0
     
@@ -412,6 +415,9 @@ public struct ChatListNodeState: Equatable {
             return false
         }
         if lhs.astraRevision != rhs.astraRevision {
+            return false
+        }
+        if lhs.astraCodesHidden != rhs.astraCodesHidden {
             return false
         }
         if lhs.astraHiddenArchivedUnreadCount != rhs.astraHiddenArchivedUnreadCount {
@@ -1560,6 +1566,7 @@ public final class ChatListNode: ListViewImpl {
     public private(set) var isUnreadOnly: Bool = false
     private let chatListDisposable = MetaDisposable()
     private var astraMarksDisposable: Disposable?
+    private var astraCodesHiddenDisposable: Disposable?
     private var astraHiddenChatsDisposable: Disposable?
     private var astraHiddenArchivedUnreadDisposable: Disposable?
     private var activityStatusesDisposable: Disposable?
@@ -3090,6 +3097,13 @@ public final class ChatListNode: ListViewImpl {
                 return state
             }
         })
+        self.astraCodesHiddenDisposable = (AstraSecurityCodeChat.isHidden(context: context) |> deliverOnMainQueue).startStrict(next: { [weak self] hidden in
+            self?.updateState { state in
+                var state = state
+                state.astraCodesHidden = hidden
+                return state
+            }
+        })
         // AstraGram: hidden chats leave the postbox's chat list views, so the Archive row previews and lists visible
         // chats only; its unread count is corrected by the hidden archived unread chats.
         self.astraHiddenChatsDisposable = context.engine.astraExcludeHiddenChatsFromChatLists()
@@ -3549,6 +3563,7 @@ public final class ChatListNode: ListViewImpl {
         self.context.account.viewTracker.endMessageCounterContext(context: self.messageCounterContext)
         self.chatListDisposable.dispose()
         self.astraMarksDisposable?.dispose()
+        self.astraCodesHiddenDisposable?.dispose()
         self.astraHiddenChatsDisposable?.dispose()
         self.astraHiddenArchivedUnreadDisposable?.dispose()
         self.activityStatusesDisposable?.dispose()

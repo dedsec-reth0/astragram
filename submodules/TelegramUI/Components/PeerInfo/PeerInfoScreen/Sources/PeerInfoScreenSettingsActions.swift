@@ -163,6 +163,11 @@ extension PeerInfoScreenNode {
         case .premium:
             let controller = self.context.sharedContext.makePremiumIntroController(context: self.context, source: .settings, forceDark: false, dismissed: nil)
             self.controller?.push(controller)
+        case .giftMarket:
+            guard let controller = self.controller, !controller.presentAccountFrozenInfoIfNeeded() else {
+                return
+            }
+            controller.push(self.context.sharedContext.makeGiftStoreController(context: self.context, peerId: self.context.account.peerId, gift: nil))
         case .premiumGift:
             guard let controller = self.controller, !controller.presentAccountFrozenInfoIfNeeded() else {
                 return

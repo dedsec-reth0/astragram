@@ -344,6 +344,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     /// AstraGram: what the chat hides, while it is shown (ChatControllerAstraReveal.swift).
     var astraReveal: AstraChatReveal?
     var astraRevealDisposable: Disposable?
+    private var astraSecurityCodeDisposable: Disposable?
     var astraRevealFeedback: HapticFeedback?
     let astraUnsentTracker = AstraUnsentTracker()
     var astraUnsentMessagesDisposable: Disposable?
@@ -7177,6 +7178,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.astraSecurityCodeDisposable?.dispose()
         self.astraRevealDisposable?.dispose()
         self.astraUnsentMessagesDisposable?.dispose()
         self.isOnScreenPromise.set(false)
@@ -7799,6 +7801,17 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 isPreview = true
             }
             AstraChatLock.protect(view: self.view, peerId: lockedPeerId.toInt64(), isPreview: isPreview, close: { [weak self] in
+                guard let self else {
+                    return
+                }
+                if let navigationController = self.navigationController as? NavigationController, navigationController.viewControllers.last === self {
+                    let _ = navigationController.popViewController(animated: true)
+                } else {
+                    self.dismiss()
+                }
+            })
+            // The chats with login codes are hidden during calls and screen recording.
+            self.astraSecurityCodeDisposable = AstraSecurityCodeChat.protect(view: self.view, context: self.context, peerId: lockedPeerId, isPreview: isPreview, close: { [weak self] in
                 guard let self else {
                     return
                 }

@@ -819,6 +819,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     private var clippingNode: ChatMessageBubbleClippingNode
     /// Without bubbles, a card's outline (polls, checklists, giveaways, calls); nil for every other message.
     private var bubblelessCardOutlineNode: ASImageNode?
+    /// AstraGram: the red line beside a deleted message that has no bubble to outline.
+    private var astraDeletedLineNode: ASDisplayNode?
     /// Without bubbles, the torn edges of the strip the chat tears around content this build cannot show (see
     /// `updateBubblelessTear`); nil for every other message.
     private var bubblelessTearLayer: SimpleShapeLayer?
@@ -4597,6 +4599,24 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             strongSelf.backgroundWallpaperNode.alpha = astraFillAlpha
         }
         strongSelf.backgroundNode.astraOutlineColor = astraIsDeleted ? UIColor(rgb: 0xFF3B30) : nil
+        // Without bubbles an incoming message has no shape to outline: a red line stands beside it instead.
+        if astraIsDeleted, !item.presentationData.chatBubbleCorners.bubbleMode, case .none = backgroundType {
+            let lineFrame = CGRect(x: backgroundFrame.minX - 5.0, y: backgroundFrame.minY + 4.0, width: 2.0, height: max(2.0, backgroundFrame.height - 8.0))
+            if let lineNode = strongSelf.astraDeletedLineNode {
+                animation.animator.updateFrame(layer: lineNode.layer, frame: lineFrame, completion: nil)
+            } else {
+                let lineNode = ASDisplayNode()
+                lineNode.backgroundColor = UIColor(rgb: 0xFF3B30)
+                lineNode.cornerRadius = 1.0
+                lineNode.isUserInteractionEnabled = false
+                lineNode.frame = lineFrame
+                strongSelf.astraDeletedLineNode = lineNode
+                strongSelf.mainContextSourceNode.contentNode.insertSubnode(lineNode, aboveSubnode: strongSelf.backgroundNode)
+            }
+        } else if let lineNode = strongSelf.astraDeletedLineNode {
+            strongSelf.astraDeletedLineNode = nil
+            lineNode.removeFromSupernode()
+        }
         
         // Without bubbles a card is its bubble's outline alone, starting below its author header; the clipping node and
         // every content frame still use the full `backgroundFrame`. Two pixels further out than a bubble's, the stroke
