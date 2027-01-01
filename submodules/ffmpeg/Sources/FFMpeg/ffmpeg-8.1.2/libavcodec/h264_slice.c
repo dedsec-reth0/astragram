@@ -398,6 +398,7 @@ int ff_h264_update_thread_context(AVCodecContext *dst,
     h->width_from_caller    = h1->width_from_caller;
     h->height_from_caller   = h1->height_from_caller;
     h->first_field          = h1->first_field;
+    h->missing_fields       = h1->missing_fields;
     h->picture_structure    = h1->picture_structure;
     h->mb_aff_frame         = h1->mb_aff_frame;
     h->droppable            = h1->droppable;
@@ -1600,6 +1601,8 @@ static int h264_field_start(H264Context *h, const H264SliceContext *sl,
                 /* This frame was already output, we cannot draw into it
                  * anymore.
                  */
+                ff_thread_report_progress(&h->cur_pic_ptr->tf, INT_MAX,
+                                          h->picture_structure==PICT_BOTTOM_FIELD);
                 h->first_field = 1;
                 h->cur_pic_ptr = NULL;
             } else {
@@ -2619,6 +2622,14 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
                              sl->mb_y, ER_MB_ERROR);
                 return AVERROR_INVALIDDATA;
             }
+            if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
+                av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
+                       sl->mb_x + sl->mb_y * h->mb_width);
+                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
+                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
+                                 sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
+                return AVERROR_INVALIDDATA;
+            }
 
             ret = ff_h264_decode_mb_cabac(h, sl);
 
@@ -2688,6 +2699,14 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
                        sl->next_slice_idx);
                 er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y, sl->mb_x,
                              sl->mb_y, ER_MB_ERROR);
+                return AVERROR_INVALIDDATA;
+            }
+            if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
+                av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
+                       sl->mb_x + sl->mb_y * h->mb_width);
+                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
+                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
+                                 sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
                 return AVERROR_INVALIDDATA;
             }
 
@@ -2795,7 +2814,7 @@ int ff_h264_execute_decode_slices(H264Context *h)
         h->postpone_filter = 0;
 
         ret = decode_slice(avctx, &h->slice_ctx[0]);
-        h->mb_y = h->slice_ctx[0].mb_y;
+        h->mb_y = FFMAX(h->mb_y, h->slice_ctx[0].mb_y);
         if (ret < 0)
             goto finish;
     } else {

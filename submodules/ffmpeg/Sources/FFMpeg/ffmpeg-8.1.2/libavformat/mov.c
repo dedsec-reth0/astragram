@@ -208,7 +208,8 @@ static HEIFItem *get_heif_item(MOVContext *c, unsigned id)
 
 /**
  * Get the current stream in the parsing process. This can either be the
- * latest stream added to the context, or the stream referenced by an item.
+ * stream of the trak being parsed, or the stream referenced by an item.
+ * Returns NULL when neither a trak nor an item is being parsed.
  */
 static AVStream *get_curr_st(MOVContext *c)
 {
@@ -218,8 +219,13 @@ static AVStream *get_curr_st(MOVContext *c)
     if (c->fc->nb_streams < 1)
         return NULL;
 
-    if (c->cur_item_id == -1)
+    if (c->cur_item_id == -1) {
+        if (c->trak_index < 0) {
+            av_log(c->fc, AV_LOG_WARNING, "Sample description atom outside TRAK\n");
+            return NULL;
+        }
         return c->fc->streams[c->fc->nb_streams-1];
+    }
 
     item = get_heif_item(c, c->cur_item_id);
     if (item)
@@ -847,6 +853,8 @@ static int mov_read_hdlr(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
 static int mov_read_esds(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
+    if (!get_curr_st(c))
+        return 0;
     return ff_mov_read_esds(c->fc, pb);
 }
 
@@ -1258,9 +1266,9 @@ static int mov_read_wfex(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     AVStream *st;
     int ret;
 
-    if (c->fc->nb_streams < 1)
+    st = get_curr_st(c);
+    if (!st)
         return 0;
-    st = c->fc->streams[c->fc->nb_streams-1];
 
     if ((ret = ff_get_wav_header(c->fc, pb, st->codecpar, atom.size, 0)) < 0)
         av_log(c->fc, AV_LOG_WARNING, "get_wav_header failed\n");
@@ -1772,6 +1780,7 @@ static int search_frag_timestamp(AVFormatContext *s, MOVFragmentIndex *frag_inde
 static int update_frag_index(MOVContext *c, int64_t offset)
 {
     int index, i;
+    int64_t size;
     MOVFragmentIndexItem * item;
     MOVFragmentStreamInfo * frag_stream_info;
 
@@ -1780,6 +1789,12 @@ static int update_frag_index(MOVContext *c, int64_t offset)
     if (index < c->frag_index.nb_items &&
         c->frag_index.item[index].moof_offset == offset)
         return index;
+
+    // an item has an entry for every stream, a fragment is far larger
+    size = avio_size(c->fc->pb);
+    if (size > 0 &&
+        (c->frag_index.nb_items + 1LL) * c->fc->nb_streams > size / 4)
+        return -1;
 
     // offset is not yet in frag index.
     // Insert new item at index (sorted by moof offset)
@@ -1801,7 +1816,7 @@ static int update_frag_index(MOVContext *c, int64_t offset)
         MOVStreamContext *sc = c->fc->streams[i]->priv_data;
         if (sc->id < 0) {
             av_free(frag_stream_info);
-            return AVERROR_INVALIDDATA;
+            return -1;
         }
 
         frag_stream_info[i].id = sc->id;
@@ -1986,13 +2001,12 @@ static int mov_read_mvhd(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     return 0;
 }
 
-static void set_last_stream_little_endian(AVFormatContext *fc)
+static void set_curr_stream_little_endian(MOVContext *c)
 {
-    AVStream *st;
+    AVStream *st = get_curr_st(c);
 
-    if (fc->nb_streams < 1)
+    if (!st)
         return;
-    st = fc->streams[fc->nb_streams-1];
 
     switch (st->codecpar->codec_id) {
     case AV_CODEC_ID_PCM_S16BE:
@@ -2020,7 +2034,7 @@ static int mov_read_enda(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     int little_endian = avio_rb16(pb) & 0xFF;
     av_log(c->fc, AV_LOG_TRACE, "enda %d\n", little_endian);
     if (little_endian == 1)
-        set_last_stream_little_endian(c->fc);
+        set_curr_stream_little_endian(c);
     return 0;
 }
 
@@ -2051,10 +2065,9 @@ static int mov_read_pcmc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     format_flags = avio_r8(pb);
     pcm_sample_size = avio_r8(pb);
 
-    if (fc->nb_streams < 1)
-        return AVERROR_INVALIDDATA;
-
-    st = fc->streams[fc->nb_streams - 1];
+    st = get_curr_st(c);
+    if (!st)
+        return 0;
     sc = st->priv_data;
 
     if (sc->format == MOV_MP4_FPCM_TAG) {
@@ -2095,7 +2108,7 @@ static int mov_read_pcmc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     }
 
     if (format_flags & 1) // indicates little-endian format. If not present, big-endian format is used
-        set_last_stream_little_endian(c->fc);
+        set_curr_stream_little_endian(c);
     st->codecpar->bits_per_coded_sample = av_get_bits_per_sample(st->codecpar->codec_id);
 
     return 0;
@@ -2131,6 +2144,11 @@ static int mov_read_colr(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         AVPacketSideData *sd;
         uint8_t *icc_profile;
         if (st) {
+            // an item property is parsed again for every association
+            if (av_packet_side_data_get(st->codecpar->coded_side_data,
+                                        st->codecpar->nb_coded_side_data,
+                                        AV_PKT_DATA_ICC_PROFILE))
+                return 0;
             sd = av_packet_side_data_new(&st->codecpar->coded_side_data,
                                          &st->codecpar->nb_coded_side_data,
                                          AV_PKT_DATA_ICC_PROFILE,
@@ -3208,9 +3226,15 @@ static int mov_read_stsd(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     MOVStreamContext *sc;
     int ret, entries;
 
-    if (c->fc->nb_streams < 1)
+    /* ff_mov_read_stsd_entries() fills the last stream, not the item's one. */
+    if (c->cur_item_id != -1) {
+        av_log(c->fc, AV_LOG_WARNING, "Ignoring stsd in an item property\n");
         return 0;
-    st = c->fc->streams[c->fc->nb_streams - 1];
+    }
+
+    st = get_curr_st(c);
+    if (!st)
+        return 0;
     sc = st->priv_data;
 
     if (sc->extradata) {
@@ -3230,7 +3254,6 @@ static int mov_read_stsd(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     }
 
     /* Prepare space for hosting multiple extradata. */
-    sc->stsd_count = 0;
     sc->extradata = av_calloc(entries, sizeof(*sc->extradata));
     if (!sc->extradata)
         return AVERROR(ENOMEM);
@@ -3266,9 +3289,6 @@ fail:
     sc->stsd_count = 0;
     av_freep(&sc->extradata);
     av_freep(&sc->extradata_size);
-    /* stsd_count indexes the arrays freed above; leaving it stale would let a
-     * subsequent stsd atom keep counting into a smaller reallocated array. */
-    sc->stsd_count = 0;
     return ret;
 }
 
@@ -3469,6 +3489,15 @@ static int mov_read_stss(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     return 0;
 }
 
+// all tracks lie in one input, so they share its size as the bound on them
+static int64_t mov_unlisted_left(const MOVContext *c, int64_t input_size)
+{
+    // other files, which enable_drefs allows, may hold more than this one
+    if (c->enable_drefs || input_size <= 0)
+        return INT64_MAX;
+    return FFMAX(input_size - c->unlisted, 0);
+}
+
 static int mov_read_stsz(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
     AVStream *st;
@@ -3515,6 +3544,12 @@ static int mov_read_stsz(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return AVERROR_INVALIDDATA;
     }
 
+    // a compact table lists a sample in as little as half a byte
+    if (field_size < 32) {
+        entries = FFMIN(entries, mov_unlisted_left(c, avio_size(c->fc->pb)));
+        c->unlisted += entries;
+        sc->sample_count = entries;
+    }
     if (!entries)
         return 0;
     if (entries >= (INT_MAX - 4 - 8 * AV_INPUT_BUFFER_PADDING_SIZE) / field_size)
@@ -3854,7 +3889,8 @@ static int mov_read_sgpd(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         if (grouping_type == MKTAG('s','y','n','c')) {
             const uint8_t nal_unit_type = avio_r8(pb) & 0x3f;
             sc->sgpd_sync[i] = nal_unit_type;
-            description_length -= 1;
+            // version 0 gives no length, the entry is this one byte
+            description_length -= !!description_length;
         }
         avio_skip(pb, description_length);
     }
@@ -4299,6 +4335,10 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
         return;
     }
 
+    // the entries that edits repeat are not listed by any table either
+    int64_t max_entries = nb_old + FFMIN(nb_old * 15LL + (1 << 16),
+                                         mov_unlisted_left(mov, avio_size(mov->fc->pb)));
+
     // allocate the index ranges array
     msc->index_ranges = av_malloc_array(msc->elst_count + 1,
                                         sizeof(msc->index_ranges[0]));
@@ -4398,6 +4438,11 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
         edit_list_start_encountered = 0;
         found_keyframe_after_edit = 0;
         for (; current < e_old_end; current++, index++) {
+            if (sti->nb_index_entries >= max_entries) {
+                av_log(mov->fc, AV_LOG_ERROR, "Edit list expands the sample index beyond %"PRId64" entries\n",
+                       max_entries);
+                goto truncated;
+            }
             // check  if frame outside edit list mark it for discard
             frame_duration = (current + 1 <  e_old_end) ?
                              ((current + 1)->timestamp - current->timestamp) : edit_list_duration;
@@ -4474,10 +4519,11 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
                     }
                 }
             } else {
+                int64_t pts = av_sat_add64(edit_list_dts_counter, curr_ctts + msc->dts_shift);
                 if (msc->min_corrected_pts < 0) {
-                    msc->min_corrected_pts = edit_list_dts_counter + curr_ctts + msc->dts_shift;
+                    msc->min_corrected_pts = pts;
                 } else {
-                    msc->min_corrected_pts = FFMIN(msc->min_corrected_pts, edit_list_dts_counter + curr_ctts + msc->dts_shift);
+                    msc->min_corrected_pts = FFMIN(msc->min_corrected_pts, pts);
                 }
                 if (edit_list_start_encountered == 0) {
                     edit_list_start_encountered = 1;
@@ -4507,11 +4553,11 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
 
             // Only start incrementing DTS in frame_duration amounts, when we encounter a frame in edit list.
             if (edit_list_start_encountered > 0) {
-                edit_list_dts_counter = edit_list_dts_counter + frame_duration;
+                edit_list_dts_counter = av_sat_add64(edit_list_dts_counter, frame_duration);
             }
 
             // Break when found first key frame after edit entry completion
-            if ((curr_cts + frame_duration >= (edit_list_duration + edit_list_media_time)) &&
+            if ((av_sat_add64(curr_cts, frame_duration) >= (edit_list_duration + edit_list_media_time)) &&
                 ((flags & AVINDEX_KEYFRAME) || ((st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)))) {
                 if (msc->ctts_count) {
                     // If we have CTTS and this is the first keyframe after edit elist,
@@ -4537,6 +4583,8 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
             }
         }
     }
+truncated:
+    mov->unlisted += FFMAX(sti->nb_index_entries - nb_old, 0);
     // If there are empty edits, then msc->min_corrected_pts might be positive
     // intentionally. So we subtract the sum duration of empty edits here.
     msc->min_corrected_pts -= empty_edits_sum_duration;
@@ -4554,7 +4602,8 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
     st->start_time = empty_edits_sum_duration;
 
     // Update av stream length, if it ends up shorter than the track's media duration
-    st->duration = FFMIN(st->duration, edit_list_dts_entry_end - start_dts);
+    int64_t edits_duration = av_sat_sub64(edit_list_dts_entry_end, start_dts);
+    st->duration = FFMIN(st->duration, edits_duration);
     msc->start_pad = sti->skip_samples;
 
     // Free the old index and the old CTTS structures
@@ -4582,26 +4631,28 @@ static int build_open_gop_key_points(AVStream *st)
 {
     int k;
     int sample_id = 0;
+    int64_t count = 0;
     uint32_t cra_index;
     MOVStreamContext *sc = st->priv_data;
 
-    if (st->codecpar->codec_id != AV_CODEC_ID_HEVC || !sc->sync_group_count)
+    if (st->codecpar->codec_id != AV_CODEC_ID_HEVC || !sc->sync_group_count ||
+        st->codecpar->codec_type != AVMEDIA_TYPE_VIDEO)
         return 0;
 
     /* Build an unrolled index of the samples */
     sc->sample_offsets_count = 0;
-    for (uint32_t i = 0; i < sc->ctts_count; i++) {
-        if (sc->ctts_data[i].count > INT_MAX - sc->sample_offsets_count)
-            return AVERROR(ENOMEM);
-        sc->sample_offsets_count += sc->ctts_data[i].count;
-    }
+    for (uint32_t i = 0; i < sc->ctts_count && count < sc->sample_count; i++)
+        count += sc->ctts_data[i].count;
+    // the tables may count more samples than the track has
+    count = FFMIN(count, sc->sample_count);
     av_freep(&sc->sample_offsets);
-    sc->sample_offsets = av_calloc(sc->sample_offsets_count, sizeof(*sc->sample_offsets));
+    sc->sample_offsets = av_calloc(count, sizeof(*sc->sample_offsets));
     if (!sc->sample_offsets)
         return AVERROR(ENOMEM);
+    sc->sample_offsets_count = count;
     k = 0;
     for (uint32_t i = 0; i < sc->ctts_count; i++)
-        for (int j = 0; j < sc->ctts_data[i].count; j++)
+        for (unsigned j = 0; j < sc->ctts_data[i].count && k < count; j++)
              sc->sample_offsets[k++] = sc->ctts_data[i].offset;
 
     /* The following HEVC NAL type reveal the use of open GOP sync points
@@ -4612,21 +4663,21 @@ static int build_open_gop_key_points(AVStream *st)
 
     /* Build a list of open-GOP key samples */
     sc->open_key_samples_count = 0;
-    for (uint32_t i = 0; i < sc->sync_group_count; i++)
-        if (sc->sync_group[i].index == cra_index) {
-            if (sc->sync_group[i].count > INT_MAX - sc->open_key_samples_count)
-                return AVERROR(ENOMEM);
-            sc->open_key_samples_count += sc->sync_group[i].count;
-        }
+    count = 0;
+    for (uint32_t i = 0; i < sc->sync_group_count && count < sc->sample_count; i++)
+        if (sc->sync_group[i].index == cra_index)
+            count += sc->sync_group[i].count;
+    count = FFMIN(count, sc->sample_count);
     av_freep(&sc->open_key_samples);
-    sc->open_key_samples = av_calloc(sc->open_key_samples_count, sizeof(*sc->open_key_samples));
+    sc->open_key_samples = av_calloc(count, sizeof(*sc->open_key_samples));
     if (!sc->open_key_samples)
         return AVERROR(ENOMEM);
+    sc->open_key_samples_count = count;
     k = 0;
     for (uint32_t i = 0; i < sc->sync_group_count; i++) {
         const MOVSbgp *sg = &sc->sync_group[i];
         if (sg->index == cra_index)
-            for (uint32_t j = 0; j < sg->count; j++)
+            for (uint32_t j = 0; j < sg->count && k < count; j++)
                 sc->open_key_samples[k++] = sample_id;
         if (sg->count > INT_MAX - sample_id)
             return AVERROR_PATCHWELCOME;
@@ -4723,8 +4774,24 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
     unsigned int stps_index = 0;
     unsigned int i, j;
     uint64_t stream_size = 0;
+    // other files, which enable_drefs allows, may hold more than this one
+    const int64_t input_size = mov->enable_drefs ? 0 : avio_size(mov->fc->pb);
+    // audio with one tick a sample is indexed by chunks, see the branch below
+    const int by_chunks = st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO &&
+                          sc->stts_count == 1 && sc->stts_data &&
+                          sc->stts_data[0].duration == 1;
+    int ret;
 
-    int ret = build_open_gop_key_points(st);
+    // samples of one size have no table, so only the input bounds them
+    if (input_size > 0 && sc->stsz_sample_size && sc->sample_count > input_size)
+        sc->sample_count = input_size;
+    if (sc->stsz_sample_size && (!by_chunks || sc->ctts_data)) {
+        sc->sample_count = FFMIN(sc->sample_count,
+                                 mov_unlisted_left(mov, input_size));
+        mov->unlisted += sc->sample_count;
+    }
+
+    ret = build_open_gop_key_points(st);
     if (ret < 0)
         return;
 
@@ -4932,6 +4999,8 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
         }
 
         av_log(mov->fc, AV_LOG_TRACE, "chunk count %u\n", total);
+        total = FFMIN(total, mov_unlisted_left(mov, input_size));
+        mov->unlisted += total;
         if (total >= UINT_MAX / sizeof(*sti->index_entries) - sti->nb_index_entries)
             return;
         if (av_reallocp_array(&sti->index_entries,
@@ -5147,6 +5216,7 @@ static int mov_update_iamf_streams(MOVContext *c, const AVStream *st)
 
         for (int j = 0; j < stg->nb_streams; j++) {
             const FFStream *sti = cffstream(st);
+            const size_t index_size = sti->nb_index_entries * sizeof(*sti->index_entries);
             AVStream *out = stg->streams[j];
             FFStream *out_sti = ffstream(stg->streams[j]);
 
@@ -5162,14 +5232,15 @@ static int mov_update_iamf_streams(MOVContext *c, const AVStream *st)
             out->discard             = st->discard;
 
             av_assert0(!out_sti->index_entries);
-            out_sti->index_entries = av_malloc(sti->index_entries_allocated_size);
-            if (!out_sti->index_entries)
-                return AVERROR(ENOMEM);
+            if (index_size) {
+                out_sti->index_entries = av_memdup(sti->index_entries, index_size);
+                if (!out_sti->index_entries)
+                    return AVERROR(ENOMEM);
+            }
 
-            out_sti->index_entries_allocated_size = sti->index_entries_allocated_size;
+            out_sti->index_entries_allocated_size = index_size;
             out_sti->nb_index_entries = sti->nb_index_entries;
             out_sti->skip_samples = sti->skip_samples;
-            memcpy(out_sti->index_entries, sti->index_entries, sti->index_entries_allocated_size);
         }
     }
 
@@ -5502,7 +5573,6 @@ static int heif_add_stream(MOVContext *c, HEIFItem *item)
     st->priv_data = sc;
     st->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
     st->codecpar->codec_id = mov_codec_id(st, item->type);
-    sc->id = st->id;
     sc->ffindex = st->index;
     st->avg_frame_rate.num = st->avg_frame_rate.den = 1;
     st->time_base.num = st->time_base.den = 1;
@@ -5823,7 +5893,6 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     int64_t prev_dts = AV_NOPTS_VALUE;
     int next_frag_index = -1, index_entry_pos;
     size_t requested_size;
-    size_t old_allocated_size;
     AVIndexEntry *new_entries;
     MOVFragmentStreamInfo * frag_stream_info;
 
@@ -5845,6 +5914,9 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return 0;
     }
     sc = st->priv_data;
+    // its sample tables are not final and no sample of it is ever read
+    if (!sc->pb)
+        return 0;
     if (sc->pseudo_stream_id+1 != frag->stsd_id && sc->pseudo_stream_id != -1)
         return 0;
 
@@ -5874,6 +5946,36 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return AVERROR_INVALIDDATA;
     if (flags & MOV_TRUN_DATA_OFFSET)        data_offset        = avio_rb32(pb);
     if (flags & MOV_TRUN_FIRST_SAMPLE_FLAGS) first_sample_flags = avio_rb32(pb);
+
+    int entry_size =  !!(flags & MOV_TRUN_SAMPLE_DURATION) * 4
+                    + !!(flags & MOV_TRUN_SAMPLE_SIZE)     * 4
+                    + !!(flags & MOV_TRUN_SAMPLE_FLAGS)    * 4
+                    + !!(flags & MOV_TRUN_SAMPLE_CTS)      * 4;
+    int64_t sample_data_size = avio_size(sc->pb);
+    int64_t max_entries = INT64_MAX;
+
+    if (sample_data_size > 0)
+        max_entries = sample_data_size - sti->nb_index_entries;
+    if (entry_size) {
+        int64_t size = sc->pb == pb ? sample_data_size : avio_size(pb);
+        int64_t pos  = avio_tell(pb);
+        int64_t left = atom.size - 8 - !!(flags & MOV_TRUN_DATA_OFFSET)        * 4
+                                     - !!(flags & MOV_TRUN_FIRST_SAMPLE_FLAGS) * 4;
+
+        if (pos >= 0 && size >= pos)
+            left = FFMIN(left, size - pos);
+        max_entries = FFMIN(max_entries, left / entry_size);
+    }
+    if (!entry_size)
+        max_entries = FFMIN(max_entries,
+                            mov_unlisted_left(c, sample_data_size));
+    if (entries > max_entries) {
+        av_log(c->fc, AV_LOG_ERROR, "trun sample count %u exceeds the %"PRId64" "
+               "samples the input can hold\n", entries, max_entries);
+        return AVERROR_INVALIDDATA;
+    }
+    if (!entry_size)
+        c->unlisted += entries;
 
     frag_stream_info = get_current_frag_stream_info(&c->frag_index);
     if (frag_stream_info) {
@@ -5944,7 +6046,6 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     sti->index_entries= new_entries;
 
     requested_size = (sti->nb_index_entries + entries) * sizeof(*sc->tts_data);
-    old_allocated_size = sc->tts_allocated_size;
     tts_data = av_fast_realloc(sc->tts_data, &sc->tts_allocated_size,
                                 requested_size);
     if (!tts_data)
@@ -5954,8 +6055,9 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     // In case there were samples without time to sample entries, ensure they get
     // zero valued entries. This ensures clips which mix boxes with and
     // without time to sample entries don't pickup uninitialized data.
-    memset((uint8_t*)(sc->tts_data) + old_allocated_size, 0,
-           sc->tts_allocated_size - old_allocated_size);
+    if (sc->tts_count < sti->nb_index_entries)
+        memset(sc->tts_data + sc->tts_count, 0,
+               sizeof(*sc->tts_data) * (sti->nb_index_entries - sc->tts_count));
 
     if (index_entry_pos < sti->nb_index_entries) {
         // Make hole in index_entries and tts_data for new samples
@@ -5965,7 +6067,7 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                 (sti->nb_index_entries - index_entry_pos));
         memmove(sc->tts_data + index_entry_pos + entries,
                 sc->tts_data + index_entry_pos,
-                sizeof(*sc->tts_data) * (sc->tts_count - index_entry_pos));
+                sizeof(*sc->tts_data) * (sti->nb_index_entries - index_entry_pos));
         if (index_entry_pos < sc->current_sample) {
             sc->current_sample += entries;
         }
@@ -7442,9 +7544,9 @@ static int mov_read_frma(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     enum AVCodecID id;
     AVStream *st;
 
-    if (c->fc->nb_streams < 1)
+    st = get_curr_st(c);
+    if (!st)
         return 0;
-    st = c->fc->streams[c->fc->nb_streams - 1];
     sc = st->priv_data;
 
     switch (sc->format)
@@ -7545,6 +7647,10 @@ static int mov_read_sample_encryption_info(MOVContext *c, AVIOContext *pb, MOVSt
     }
 
     if (sc->cenc.per_sample_iv_size || use_subsamples) {
+        // a copy takes the memory of several index entries
+        if (mov_unlisted_left(c, avio_size(c->fc->pb)) < 3)
+            return AVERROR_INVALIDDATA;
+        c->unlisted += 3;
         *sample = av_encryption_info_clone(sc->cenc.default_encrypted_sample);
         if (!*sample)
             return AVERROR(ENOMEM);
@@ -7594,6 +7700,7 @@ static int mov_read_senc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     MOVStreamContext *sc;
     int use_subsamples, ret;
     unsigned int sample_count, i, alloc_size = 0;
+    int64_t size;
 
     ret = get_current_encryption_info(c, &encryption_index, &sc);
     if (ret != 1)
@@ -7611,6 +7718,15 @@ static int mov_read_senc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     sample_count = avio_rb32(pb);
     if (sample_count >= INT_MAX / sizeof(*encrypted_samples))
         return AVERROR(ENOMEM);
+    // with a constant IV an entry takes no bytes of the atom
+    size = avio_size(c->fc->pb);
+    if (size > 0 && sample_count > size)
+        return AVERROR_INVALIDDATA;
+    if (!sc->cenc.per_sample_iv_size && !use_subsamples) {
+        if (sample_count > mov_unlisted_left(c, size))
+            return AVERROR_INVALIDDATA;
+        c->unlisted += sample_count;
+    }
 
     for (i = 0; i < sample_count; i++) {
         unsigned int min_samples = FFMIN(FFMAX(i + 1, 1024 * 1024), sample_count);
@@ -7660,6 +7776,9 @@ static int mov_parse_auxiliary_info(MOVContext *c, MOVStreamContext *sc, AVIOCon
     }
     if (sample_count >= INT_MAX / sizeof(*encrypted_samples))
         return AVERROR(ENOMEM);
+    if (sample_count > mov_unlisted_left(c, avio_size(c->fc->pb)))
+        return AVERROR_INVALIDDATA;
+    c->unlisted += sample_count;
 
     prev_pos = avio_tell(pb);
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL) ||
@@ -8684,6 +8803,9 @@ static int mov_read_lhvc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     if (!st->codecpar->extradata_size)
         // TODO: handle lhvC when present before hvcC
         return 0;
+    // appended once, an item property is parsed for every association
+    if (c->cur_item_id != -1 && (st->disposition & AV_DISPOSITION_MULTILAYER))
+        return 0;
 
     if (atom.size < 6 || st->codecpar->extradata_size < 23 ||
         atom.size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) {
@@ -9503,6 +9625,9 @@ static int mov_read_iprp(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                 ret = AVERROR_INVALIDDATA;
                 goto fail;
             }
+            // -1 means that no item is being read
+            if (item_id == -1)
+                continue;
             ref = &atoms[--index];
 
             av_log(c->fc, AV_LOG_TRACE, "ipma: property_index %d, item_id %d, item_type %s\n",
@@ -9659,6 +9784,16 @@ static const MOVParseTableEntry mov_default_parse_table[] = {
 { 0, NULL }
 };
 
+static int mov_is_item_property(int (*parse)(MOVContext*, AVIOContext*, MOVAtom))
+{
+    return parse == mov_read_glbl || parse == mov_read_lhvc ||
+           parse == mov_read_colr || parse == mov_read_pasp ||
+           parse == mov_read_clap || parse == mov_read_ispe ||
+           parse == mov_read_irot || parse == mov_read_imir ||
+           parse == mov_read_mdcv || parse == mov_read_clli ||
+           parse == mov_read_amve || parse == mov_read_dvcc_dvvc;
+}
+
 static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
     int64_t total_size = 0;
@@ -9742,6 +9877,10 @@ static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
             parse = mov_read_keys;
         }
 
+        // any other box changes a track, once for every association
+        if (c->cur_item_id != -1 && !mov_is_item_property(parse))
+            parse = NULL;
+
         if (!parse) { /* skip leaf atoms data */
             avio_skip(pb, a.size);
         } else {
@@ -9752,7 +9891,8 @@ static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                 c->atom_depth --;
                 return err;
             }
-            if (c->found_moov && c->found_mdat && a.size <= INT64_MAX - start_pos &&
+            if (atom.type == MKTAG('r','o','o','t') &&
+                c->found_moov && c->found_mdat && a.size <= INT64_MAX - start_pos &&
                 ((!(pb->seekable & AVIO_SEEKABLE_NORMAL) || c->fc->flags & AVFMT_FLAG_IGNIDX || c->frag_index.complete) ||
                  start_pos + a.size == avio_size(pb))) {
                 if (!(pb->seekable & AVIO_SEEKABLE_NORMAL) || c->fc->flags & AVFMT_FLAG_IGNIDX || c->frag_index.complete)
@@ -9764,9 +9904,19 @@ static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
             if (left > 0) /* skip garbage at atom end */
                 avio_skip(pb, left);
             else if (left < 0) {
+                int64_t size = avio_size(c->fc->pb);
+
                 av_log(c->fc, AV_LOG_WARNING,
                        "overread end of atom '%s' by %"PRId64" bytes\n",
                        av_fourcc2str(a.type), -left);
+                // a chain of atoms that read on to the end takes quadratic time
+                if (size > 0) {
+                    c->overread = av_sat_add64(c->overread, FFMIN(-left, size));
+                    if (c->overread > size) {
+                        c->atom_depth --;
+                        return AVERROR_INVALIDDATA;
+                    }
+                }
                 avio_seek(pb, left, SEEK_CUR);
             }
         }
@@ -9882,6 +10032,7 @@ static void mov_read_chapters(AVFormatContext *s)
     int64_t cur_pos;
     int i, j;
     int chapter_track;
+    int text_tracks = 0;
 
     for (j = 0; j < mov->nb_chapter_tracks; j++) {
         AVStream *st = NULL;
@@ -9916,7 +10067,8 @@ static void mov_read_chapters(AVFormatContext *s)
                 if (ff_add_attached_pic(s, st, sc->pb, NULL, sample->size) < 0)
                     goto finish;
             }
-        } else {
+        // chapters come from one text track, later ones repeat its ids
+        } else if (!text_tracks++) {
             st->codecpar->codec_type = AVMEDIA_TYPE_DATA;
             st->codecpar->codec_id = AV_CODEC_ID_BIN_DATA;
             st->discard = AVDISCARD_ALL;
@@ -9936,6 +10088,11 @@ static void mov_read_chapters(AVFormatContext *s)
                     av_log(s, AV_LOG_ERROR, "Chapter %d not found in file\n", i);
                     goto finish;
                 }
+
+                // a chapter takes the memory of several index entries
+                if (mov_unlisted_left(mov, avio_size(s->pb)) < 4)
+                    goto finish;
+                mov->unlisted += 4;
 
                 // the first two bytes are the length of the title
                 len = avio_rb16(sc->pb);
@@ -10028,7 +10185,7 @@ static int mov_read_timecode_track(AVFormatContext *s, AVStream *st)
     if (!sti->nb_index_entries)
         return -1;
 
-    if (!tc_rate.num || !tc_rate.den || !tmcd_nb_frames)
+    if (tc_rate.num <= 0 || tc_rate.den <= 0 || !tmcd_nb_frames)
         return -1;
 
     avio_seek(sc->pb, sti->index_entries->pos, SEEK_SET);
@@ -10693,12 +10850,15 @@ static int mov_parse_tiles(AVFormatContext *s)
         if (err < 0)
             return err;
 
-        for (int j = 0; j < grid->item->nb_iref_list; j++) {
+        for (int j = 0, exif = 0; j < grid->item->nb_iref_list; j++) {
             HEIFItem *ref = get_heif_item(mov, grid->item->iref_list[j].item_id);
 
             av_assert0(ref);
             switch(ref->type) {
             case MKTAG('E','x','i','f'):
+                // the same item may be referenced any number of times
+                if (exif++)
+                    break;
                 err = mov_parse_exif_item(s, &tile_grid->coded_side_data,
                                              &tile_grid->nb_coded_side_data, ref);
                 if (err < 0 && (s->error_recognition & AV_EF_EXPLODE))
@@ -10778,12 +10938,15 @@ static int mov_parse_heif_items(AVFormatContext *s)
         if (item->item_id == mov->primary_item_id)
             st->disposition |= AV_DISPOSITION_DEFAULT;
 
-        for (int j = 0; j < item->nb_iref_list; j++) {
+        for (int j = 0, exif = 0; j < item->nb_iref_list; j++) {
             HEIFItem *ref = get_heif_item(mov, item->iref_list[j].item_id);
 
             av_assert0(ref);
             switch(ref->type) {
             case MKTAG('E','x','i','f'):
+                // the same item may be referenced any number of times
+                if (exif++)
+                    break;
                 err = mov_parse_exif_item(s, &st->codecpar->coded_side_data,
                                              &st->codecpar->nb_coded_side_data, ref);
                 if (err < 0 && (s->error_recognition & AV_EF_EXPLODE))
@@ -11659,6 +11822,30 @@ static int mov_seek_stream(AVFormatContext *s, AVStream *st, int64_t timestamp, 
 
         next_ts = timestamp - FFMAX(sc->min_sample_duration, 1);
         requested_sample = av_index_search_timestamp(st, next_ts, flags);
+        if (requested_sample == sample) {
+            // further steps back find this sample until one finds another
+            const uint64_t step = FFMAX(sc->min_sample_duration, 1);
+            const uint64_t max  = ((uint64_t)timestamp - (uint64_t)INT64_MIN) / step;
+            uint64_t same = 1, other = FFMIN(2, max);
+
+            while (other > same &&
+                   av_index_search_timestamp(st, timestamp - other * step, flags) == sample) {
+                same  = other;
+                other = other > max / 2 ? max : other * 2;
+            }
+            if (other <= same)
+                break;
+            while (other - same > 1) {
+                const uint64_t middle = same + (other - same) / 2;
+
+                if (av_index_search_timestamp(st, timestamp - middle * step, flags) == sample)
+                    same = middle;
+                else
+                    other = middle;
+            }
+            next_ts = timestamp - other * step;
+            requested_sample = av_index_search_timestamp(st, next_ts, flags);
+        }
         if (requested_sample < 0)
             return AVERROR_INVALIDDATA;
 

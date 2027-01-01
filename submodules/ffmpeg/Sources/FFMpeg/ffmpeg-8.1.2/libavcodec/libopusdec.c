@@ -38,6 +38,7 @@
 struct libopus_context {
     AVClass *class;
     OpusMSDecoder *dec;
+    int channels;
     int pre_skip;
 #ifndef OPUS_SET_GAIN
     union { int i; double d; } gain;
@@ -105,6 +106,7 @@ static av_cold int libopus_decode_init(AVCodecContext *avc)
         mapping = mapping_arr;
     }
 
+    opus->channels = channels;
     opus->dec = opus_multistream_decoder_create(avc->sample_rate, channels,
                                                 nb_streams, nb_coupled,
                                                 mapping, &ret);
@@ -162,6 +164,9 @@ static int libopus_decode(AVCodecContext *avc, AVFrame *frame,
 {
     struct libopus_context *opus = avc->priv_data;
     int ret, nb_samples;
+
+    if (avc->ch_layout.nb_channels != opus->channels)
+        return AVERROR_INVALIDDATA;
 
     frame->nb_samples = MAX_FRAME_SIZE;
     if ((ret = ff_get_buffer(avc, frame, 0)) < 0)
