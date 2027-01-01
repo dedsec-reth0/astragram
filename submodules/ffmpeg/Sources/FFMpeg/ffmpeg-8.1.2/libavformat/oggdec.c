@@ -962,7 +962,10 @@ static int ogg_read_seek(AVFormatContext *s, int stream_index,
     struct ogg_stream *os = ogg->streams + stream_index;
     int ret;
 
-    av_assert0(stream_index < ogg->nstreams);
+    // An attached picture is a stream of the format context only.
+    if (stream_index >= ogg->nstreams)
+        return AVERROR(EINVAL);
+
     // Ensure everything is reset even when seeking via
     // the generated index.
     ogg_reset(s);
