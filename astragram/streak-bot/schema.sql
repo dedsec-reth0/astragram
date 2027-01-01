@@ -339,7 +339,8 @@ CREATE TABLE IF NOT EXISTS plus (
 );
 
 -- The photo or clip behind a Plus profile: one per account. Telegram keeps the file (`file_id`); `id` is what `plus.look`
--- names it by, empty once it was taken off. `uploads` counts the ones sent on `day`.
+-- names it by, empty once it was taken off. `uploads` counts the ones sent on `day`. `chat_id`, `message_id`: the admin's post
+-- with the button that takes it off (0: posted before these were kept).
 CREATE TABLE IF NOT EXISTS plus_media (
   tg_id INTEGER PRIMARY KEY,
   id TEXT UNIQUE,
@@ -347,7 +348,9 @@ CREATE TABLE IF NOT EXISTS plus_media (
   file_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL DEFAULT 0,
   day INTEGER NOT NULL DEFAULT 0,
-  uploads INTEGER NOT NULL DEFAULT 0
+  uploads INTEGER NOT NULL DEFAULT 0,
+  chat_id INTEGER NOT NULL DEFAULT 0,
+  message_id INTEGER NOT NULL DEFAULT 0
 );
 
 -- What was paid for Plus with Telegram Stars, one row per charge. kind: month | year | forever | gift_month | gift_year

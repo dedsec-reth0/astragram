@@ -79,6 +79,8 @@ jobs:
           # that is already there makes ALTER fail, which is fine.
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE visual_gifts ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0" || true
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_payments ADD COLUMN from_id INTEGER NOT NULL DEFAULT 0" || true
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_media ADD COLUMN chat_id INTEGER NOT NULL DEFAULT 0" || true
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_media ADD COLUMN message_id INTEGER NOT NULL DEFAULT 0" || true
 
       - name: Deploy worker
         if: steps.secrets.outputs.ready == 'true'

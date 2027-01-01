@@ -1941,6 +1941,19 @@ async function plusSaveLook(env, tgId, look, t) {
   await env.DB.prepare('UPDATE plus SET look = ?, updated_at = ? WHERE tg_id = ?').bind(JSON.stringify(look), t, tgId).run();
 }
 
+const plusPostCaption = (name, id) => `🖼 Фон профиля Plus: ${cleanName(name)} (id ${id})`;
+
+// The admin's post of a background that is no longer on the profile: says what became of it and loses its button.
+// Call it while plus_media still has the post. Never throws: the profile matters more than the note about it.
+async function plusClosePost(env, tgId, label) {
+  try {
+    const post = await env.DB.prepare('SELECT chat_id, message_id, (SELECT name FROM owners WHERE tg_id = ?1 LIMIT 1) AS name FROM plus_media WHERE tg_id = ?1 AND id IS NOT NULL AND message_id != 0').bind(tgId).first();
+    if (post) await tg(env, 'editMessageCaption', { chat_id: post.chat_id, message_id: post.message_id, caption: `${plusPostCaption(post.name, tgId)}\n${label}` });
+  } catch (error) {
+    console.error('background post not closed', error && error.message);
+  }
+}
+
 async function plusDropMedia(env, tgId, id, t) {
   const gone = await env.DB.prepare("UPDATE plus_media SET id = NULL, file_id = '' WHERE tg_id = ?1 AND id = COALESCE(?2, id) RETURNING tg_id").bind(tgId, id || null).first();
   const { media, ...rest } = storedLook(await plusRow(env, tgId));
@@ -1975,7 +1988,7 @@ async function handlePlusUpload(request, env) {
     form.append('chat_id', String(to.chat_id));
     if (to.message_thread_id) form.append('message_thread_id', String(to.message_thread_id));
     form.append('disable_notification', 'true');
-    form.append('caption', `🖼 Фон профиля Plus: ${cleanName(owner.name)} (id ${id})`);
+    form.append('caption', plusPostCaption(owner.name, id));
     form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🗑 Снять фон', callback_data: `pm:${id}:${mediaId.slice(0, 16)}` }]] }));
     form.append(kind === 'photo' ? 'photo' : 'animation', new Blob([data], { type: kind === 'photo' ? 'image/jpeg' : 'video/mp4' }), kind === 'photo' ? 'background.jpg' : 'background.mp4');
     return fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${kind === 'photo' ? 'sendPhoto' : 'sendAnimation'}`, { method: 'POST', body: form })
@@ -1988,7 +2001,9 @@ async function handlePlusUpload(request, env) {
   const file = kind === 'photo' ? (message.photo || []).slice(-1)[0] : message.animation || message.video || message.document;
   if (!file || !file.file_id) return json({ error: 'telegram' }, 502);
 
-  await env.DB.prepare('UPDATE plus_media SET id = ?, file_id = ?, kind = ?, created_at = ? WHERE tg_id = ?').bind(mediaId, file.file_id, kind, t, id).run();
+  await plusClosePost(env, id, '♻️ Заменён новым');
+  await env.DB.prepare('UPDATE plus_media SET id = ?, file_id = ?, kind = ?, created_at = ?, chat_id = ?, message_id = ? WHERE tg_id = ?')
+    .bind(mediaId, file.file_id, kind, t, message.chat.id, message.message_id, id).run();
   // Read again: the look may have changed while the file was on its way. The media stands instead of the colours.
   const { background, tint, ...look } = storedLook(await plusRow(env, id));
   await plusSaveLook(env, id, { ...look, media: { id: mediaId, kind, color, ...plusCrop({ zoom, x, y }) } }, t);
@@ -2009,13 +2024,17 @@ async function handlePlusFile(id, env) {
   } });
 }
 
-// The admin's button under a background: takes it off the profile.
+// The admin's button under a background: takes it off the profile. Under one that is not there any more it changes
+// nothing but the post (posts sent before plus_media kept their message_id still have the button).
 async function handlePlusMediaCallback(env, callback) {
   const [, id, prefix] = callback.data.split(':');
   const row = await env.DB.prepare('SELECT id FROM plus_media WHERE tg_id = ? AND id LIKE ?').bind(Number(id), `${prefix}%`).first();
   if (row) await plusDropMedia(env, Number(id), row.id, now());
   await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: row ? 'Фон снят' : 'Этого фона уже нет в профиле' });
-  if (callback.message) await tg(env, 'editMessageReplyMarkup', { chat_id: callback.message.chat.id, message_id: callback.message.message_id });
+  if (!callback.message) return;
+  const other = !row && await env.DB.prepare('SELECT 1 FROM plus_media WHERE tg_id = ? AND id IS NOT NULL').bind(Number(id)).first();
+  const caption = `${callback.message.caption || plusPostCaption('', id)}\n${other ? '♻️ Заменён новым' : '🗑 Снят'}`;
+  await tg(env, 'editMessageCaption', { chat_id: callback.message.chat.id, message_id: callback.message.message_id, caption });
 }
 
 async function plusState(env, tgId, t) {
@@ -2091,7 +2110,10 @@ async function handlePlus(request, env) {
       const look = plusLook(body.look);
       if (!look) return json({ error: 'bad look' }, 400);
       // The media comes only from an upload. A look without word of it (an older app's too) leaves it as it is.
-      if (body.media === false) await plusDropMedia(env, id, null, t);
+      if (body.media === false) {
+        await plusClosePost(env, id, '✖️ Убран владельцем');
+        await plusDropMedia(env, id, null, t);
+      }
       let { media, layout } = storedLook(await plusRow(env, id));
       // An app that knows of the layout always sends it, `{}` for the usual one; an older one leaves it as it is.
       if (body.look.layout === undefined && layout) look.layout = layout;
@@ -2137,6 +2159,7 @@ const SENT_GIFT_META_DELETE = `DELETE FROM visual_gift_meta WHERE EXISTS (SELECT
 async function handleUnlink(request, env) {
   const owner = await ownerFromRequest(request, env);
   if (!owner) return json({ ok: true });
+  await plusClosePost(env, owner.tg_id, '✖️ Убран владельцем');
   await env.DB.batch([
     env.DB.prepare('DELETE FROM owners WHERE tg_id = ?').bind(owner.tg_id),
     env.DB.prepare('DELETE FROM pairs WHERE owner_id = ?').bind(owner.tg_id),
@@ -2186,6 +2209,7 @@ async function handleDelete(request, env) {
 async function deleteEverything(env, tgId) {
   // Nobody should go on paying after deleting their data; Telegram's own list of subscriptions can stop it too.
   await plusStopRenewal(env, tgId, now()).catch(() => false);
+  await plusClosePost(env, tgId, '✖️ Убран владельцем');
   // Created on first use by the streak sync, so it may not exist yet; a missing table would fail the whole batch.
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notified (owner_id INTEGER NOT NULL, friend_id INTEGER NOT NULL, PRIMARY KEY (owner_id, friend_id))').run();
   await env.DB.batch([
