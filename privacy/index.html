@@ -68,7 +68,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <div data-lang="ru">
 <h1>Конфиденциальность</h1>
 <p class="sub">Что AstraGram хранит у вас на телефоне, что получает сервер AstraGram, кто это видит и как это удалить. Без мелкого шрифта.</p>
-<div class="rev">Редакция от 31 декабря 2026 года</div>
+<div class="rev">Редакция от 1 января 2027 года</div>
 
 <div class="summary glass">
  <ul>
@@ -93,16 +93,16 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="ru-device">
  <h2>Что остаётся только на устройстве</h2>
  <ul>
-  <li>Удалённые собеседником сообщения, история правок, убранные реакции и прошлые имена собеседников — в зашифрованной базе на телефоне;</li>
+  <li>Удалённые собеседником сообщения, история правок, убранные реакции и прошлые имена собеседников. На iPhone они зашифрованы ключом базы Telegram. На Android они лежат в закрытой памяти приложения: другие приложения их не откроют, но они не зашифрованы;</li>
   <li>исчезающие и одноразовые медиа, которые вы сохранили;</li>
-  <li>закладки, шаблоны, фильтры, оповещения по словам;</li>
-  <li>режим призрака, чаты под Face ID и код-пароли;</li>
-  <li>распознавание текста на фото (выполняется на устройстве);</li>
+  <li>шаблоны, старые закладки (iPhone), фильтры, оповещения по словам;</li>
+  <li>режим призрака, чаты под Face ID или замком и код-пароли;</li>
+  <li>распознавание текста на фото (выполняется на устройстве; на Android при первом распознавании скачиваются словари);</li>
   <li>плагины и их данные, настройки и темы клавиатуры, все настройки AstraGram.</li>
  </ul>
  <p>Это не отправляется ни на сервер AstraGram, ни куда-либо ещё, если вы сами не нажмёте «Перенести на другое устройство».</p>
- <p><strong>Перенос на другое своё устройство.</strong> Настройки, плагины, старые закладки и значения своего профиля (номер, балансы, операции) уходят файлом в ваше «Избранное» в Telegram. Сервер AstraGram этот файл не получает, удалить его можно там же. Ключа ИИ, кодов-паролей и скрытых чатов в нём нет.</p>
- <p>Сохранённые сообщения можно очистить в «AstraGram → История и удалённые».</p>
+ <p><strong>Перенос на другое своё устройство.</strong> Настройки, плагины, старые закладки (iPhone) и значения своего профиля (номер, балансы, операции) уходят файлом в ваше «Избранное» в Telegram. Сервер AstraGram этот файл не получает, удалить его можно там же. Ключа ИИ, кодов-паролей и скрытых чатов в нём нет.</p>
+ <p>Сохранённые сообщения можно очистить в «AstraGram → Удалённые и правки».</p>
 </section>
 
 <section class="glass" id="ru-server">
@@ -114,7 +114,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>до 5 ключей доступа (по одному на устройство) — хранятся в виде хэша.</li>
  </ul>
  <p>На этом подключении работают огоньки и подарки. Язык сервер помнит, чтобы бот писал вам на нём, а признак Premium приходит в данных входа, но не сохраняется.</p>
- <p>Подключение выключается в «AstraGram → Конфиденциальность и данные» или кнопкой «Не подключать» на экране бота. Выключено — приложение ничего не отправляет на сервер и само не подключается снова.</p>
+ <p>Подключение выключается в «AstraGram → Конфиденциальность и данные» или кнопкой «Не подключать» на экране бота. Пока оно выключено, приложение не отправляет на сервер ничего о вас и само не подключается снова. При открытии оно только спрашивает у сервера, работает ли AstraGram: в этом запросе нет ничего о вас.</p>
 </section>
 
 <section class="glass" id="ru-bot">
@@ -137,7 +137,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>ваше оформление «Local Premium»: эмодзи-статус, цвета имени и профиля, эмодзи фона;</li>
   <li>рейтинг, кошелёк AstraGram, галочка и её значок, свободные юзернеймы, уровень бустов, место в аукционе и метка участника, если вы добавили их в профиль сами. Другие видят их с пометкой ✎. Свои баланс звёзд, Gram, номер, занятые юзернеймы, выигрыши, подаренный Premium и доход остаются на устройстве, если вы сами не перенесёте их файлом на другое своё;</li>
   <li>для подаренного подарка — кому, какой, подпись и дату. Получатель видит отправителя, если подарок не анонимный;</li>
-  <li>для перевода игровых Gram — от кого он, кому, сколько и когда: по этому приложение получателя узнаёт, что перевод настоящий. Цены, прогресс рейтинга, канал в профиле и список операций остаются на устройстве.</li>
+  <li>для перевода игровых Gram — от кого он, кому, сколько и когда: по этому приложение получателя узнаёт, что перевод настоящий. Ещё номер последнего перевода вам, который приложение уже зачислило, чтобы не зачислить его снова. Цены, прогресс рейтинга, канал в профиле и список операций остаются на устройстве, если вы сами не перенесёте их файлом на другое своё;</li>
+  <li>если вы забрали подарок назад: номер этого подарка и ваш ID, 30 дней.</li>
  </ul>
  <p>Эти данные может получить пользователь AstraGram, который знает ваш Telegram ID, поэтому по ним видно, что вы пользуетесь AstraGram. Проверки ограничены (6 000 в час на аккаунт — столько нужно только самому приложению), чтобы никто не мог перебрать всех подряд. Выключите подключение — и подарки, оформление и поставленные себе рейтинг, кошелёк, галочка, юзернеймы и награды удалятся с сервера.</p>
  <p>Каждый аккаунт спрашивает сервер только от своего имени, поэтому сервер не знает, какие аккаунты стоят на одном устройстве.</p>
@@ -157,7 +158,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="ru-feedback">
  <h2>Отзывы, поддержка и донаты</h2>
  <ul>
-  <li><strong>Отзыв из приложения:</strong> текст, версия приложения, версия iOS, модель устройства и IP-адрес (только для защиты от спама, стирается через 7 дней). ID, имя и username — только если вы сами включите «Указать аккаунт».</li>
+  <li><strong>Отзыв из приложения:</strong> текст, версия приложения, версия системы, модель устройства и IP-адрес (только для защиты от спама, стирается через 7 дней). ID, имя и username — только если вы сами включите «Указать аккаунт».</li>
   <li><strong>Сообщения боту:</strong> всё, что вы пишете боту или в поддержку, может прочитать разработчик. Сначала отвечает ИИ-помощник, ответы разработчика приходят вам. Копия сообщения остаётся в чате разработчика с ботом в Telegram.</li>
   <li><strong>Сообщения от бота:</strong> тексты и номера того, что прислал вам бот, сервер хранит 48 часов, чтобы удалить ошибочные.</li>
   <li><strong>Нарушение <a href="https://t.me/infoastragram_bot">правил бота</a> (/rules):</strong> если вам на время запретили писать в поддержку или закрыли доступ к боту, сервер хранит ваш Telegram ID, вид ограничения, его начало, срок и причину. Видит это только разработчик.</li>
@@ -183,7 +184,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Другие сервисы</h2>
  <ul>
   <li><strong>Telegram</strong> — вся переписка, звонки и перевод сообщений (встроенный переводчик Telegram).</li>
-  <li><strong>GitHub</strong> — проверка обновлений (раз в 12 часов, выключается в настройках) и магазины плагинов и тем клавиатуры. Какой плагин вы ставите, GitHub не узнаёт. Картинка темы может загружаться с сайта автора темы — этот сайт увидит ваш IP.</li>
+  <li><strong>GitHub</strong> — проверка обновлений (раз в 12 часов, выключается в настройках) и магазины плагинов и тем клавиатуры. На Android оттуда же при первом распознавании текста на фото скачиваются словари, сами фото никуда не уходят. Какой плагин вы ставите, GitHub не узнаёт. Картинка темы может загружаться с сайта автора темы — этот сайт увидит ваш IP.</li>
   <li><strong>ИИ-функции</strong> — по умолчанию Pollinations.ai, либо ваш собственный сервис. Текст или голосовое отправляются только когда вы сами вызываете функцию и согласились на этот сервис.</li>
   <li>Никаких SDK аналитики, рекламы и сбора сбоев в приложении нет.</li>
  </ul>
@@ -197,6 +198,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Значок</td><td>45 дней</td></tr>
   <tr><td>Подарки AstraGram и поставленные себе рейтинг, кошелёк, галочка, юзернеймы и награды</td><td>90 дней</td></tr>
   <tr><td>Переводы игровых Gram</td><td>1 год</td></tr>
+  <tr><td>Номер последнего зачисленного перевода Gram</td><td>пока хранятся сами переводы, до 1 года</td></tr>
+  <tr><td>Подарки, которые вы забрали назад</td><td>30 дней</td></tr>
   <tr><td>Сообщения боту и поддержке на сервере</td><td>30 дней</td></tr>
   <tr><td>Сообщения, которые прислал вам бот</td><td>48 часов</td></tr>
   <tr><td>Ограничение за нарушение правил</td><td>до конца срока или до снятия</td></tr>
@@ -214,7 +217,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Как управлять и удалить</h2>
  <ul>
   <li><strong>«AstraGram → Конфиденциальность и данные → Подключение к серверу»</strong> — выключить. Сервер удалит огоньки, значок, подарки, оформление, рейтинг, кошелёк, галочку, юзернеймы и награды, а приложение больше ничего не отправит. То же делает «Огоньки → Отключить бота».</li>
-  <li><strong>«Удалить мои данные с сервера»</strong> там же — сразу удаляет данные об аккаунте: имя и username, огоньки, подарки, оформление, рейтинг, визуальные кошелёк, галочку, юзернеймы и награды, значок, отзывы и переписку поддержки. Подключение при этом выключается, чтобы аккаунт не подключился снова. Остаются только действующее ограничение за нарушение правил, записи о платежах AstraGram Plus, копия ваших сообщений и фонов Plus в чате разработчика с ботом и огоньки, которые с вами ведут другие. Ещё год хранятся хеши ключей ваших устройств, без ID, чтобы они не подключились снова сами.</li>
+  <li><strong>«Удалить мои данные с сервера»</strong> там же — сразу удаляет данные об аккаунте: имя и username, огоньки, подарки, переводы Gram и номер последнего зачисленного, записи о подарках, которые вы забрали назад, оформление, рейтинг, кошелёк, галочку, юзернеймы и награды, значок, отзывы и переписку поддержки. Подключение при этом выключается, чтобы аккаунт не подключился снова. Остаются только действующее ограничение за нарушение правил, записи о платежах AstraGram Plus, копия ваших сообщений и фонов Plus в чате разработчика с ботом и огоньки, которые с вами ведут другие. Ещё год хранятся хеши ключей ваших устройств, без ID, чтобы они не подключились снова сами.</li>
   <li>Значок и проверку обновлений можно выключить отдельно.</li>
   <li><strong>/stop</strong> в боте — никаких напоминаний и новостей.</li>
   <li>Данные на устройстве удаляются вместе с приложением.</li>
@@ -223,7 +226,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 
 <section class="glass">
  <h2>Безопасность</h2>
- <p>Соединение с сервером — только HTTPS. Ключи доступа хранятся в виде хэша. Сохранённые на телефоне сообщения шифруются тем же ключом, что и база Telegram.</p>
+ <p>Соединение с сервером — только HTTPS. Ключи доступа хранятся в виде хэша. Сообщения, сохранённые на iPhone, шифруются тем же ключом, что и база Telegram. На Android они лежат в закрытой памяти приложения без шифрования.</p>
 </section>
 
 <section class="glass">
@@ -241,7 +244,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <div data-lang="en">
 <h1>Privacy</h1>
 <p class="sub">What AstraGram keeps on your phone, what the AstraGram server gets, who sees it and how to delete it. No fine print.</p>
-<div class="rev">Version of 31 December 2026</div>
+<div class="rev">Version of 1 January 2027</div>
 
 <div class="summary glass">
  <ul>
@@ -266,16 +269,16 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="en-device">
  <h2>What stays only on your device</h2>
  <ul>
-  <li>Messages the other person deleted, edit history, reactions taken back and former names of the people you chat with — in an encrypted database on the phone;</li>
+  <li>Messages the other person deleted, edit history, reactions taken back and former names of the people you chat with. On iPhone they are encrypted with the key of Telegram's database. On Android they are in the app's private storage: other apps cannot open them, but they are not encrypted;</li>
   <li>self-destructing and view-once media you saved;</li>
-  <li>bookmarks, templates, filters, keyword alerts;</li>
-  <li>ghost mode, Face ID chats and passcodes;</li>
-  <li>text recognition on photos (done on the device);</li>
+  <li>templates, old bookmarks (iPhone), filters, keyword alerts;</li>
+  <li>ghost mode, chats under Face ID or a lock and passcodes;</li>
+  <li>text recognition on photos (done on the device; on Android the language files are downloaded the first time);</li>
   <li>plugins and their data, keyboard settings and themes, all AstraGram settings.</li>
  </ul>
  <p>None of it is sent to the AstraGram server or anywhere else unless you tap Transfer to Another Device yourself.</p>
- <p><strong>Transfer to another device of yours.</strong> The settings, plugins, old bookmarks and the values of your own profile (number, balances, operations) go as a file to your Saved Messages in Telegram. The AstraGram server does not get this file, and you can delete it there. The AI key, passcodes and hidden chats are not in it.</p>
- <p>Saved messages can be cleared in AstraGram → History & Deleted.</p>
+ <p><strong>Transfer to another device of yours.</strong> The settings, plugins, old bookmarks (iPhone) and the values of your own profile (number, balances, operations) go as a file to your Saved Messages in Telegram. The AstraGram server does not get this file, and you can delete it there. The AI key, passcodes and hidden chats are not in it.</p>
+ <p>Saved messages can be cleared in AstraGram → Deleted and Edited.</p>
 </section>
 
 <section class="glass" id="en-server">
@@ -287,7 +290,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>up to 5 access keys (one per device), stored as hashes.</li>
  </ul>
  <p>Streaks and gifts run on this connection. The server remembers your language so the bot can write in it; Premium status arrives with the login data but is not stored.</p>
- <p>Turn the connection off in AstraGram → Privacy & Data or with Don't Connect on the bot screen. While it's off, the app sends the server nothing and doesn't reconnect by itself.</p>
+ <p>Turn the connection off in AstraGram → Privacy & Data or with Don't Connect on the bot screen. While it's off, the app sends the server nothing about you and doesn't reconnect by itself. When opened, it only asks the server whether AstraGram is running: that request says nothing about you.</p>
 </section>
 
 <section class="glass" id="en-bot">
@@ -310,7 +313,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <li>your Local Premium look: emoji status, name and profile colours, background emoji;</li>
   <li>a rating, an AstraGram wallet, a check mark and its badge, free usernames, a boost level, an auction place and a member tag, if you added them to your profile yourself. Others see them marked ✎. Made-up Stars and Gram balances, a made-up number, taken usernames, prizes, gifted Premium and income stay on your device, unless you move them to another device of yours in a file;</li>
   <li>for a gift you send — who it's for, which gift, the caption and date. The recipient sees the sender unless the gift is anonymous;</li>
-  <li>for a transfer of play Gram — who sent it, to whom, how much and when, so the recipient's app knows the transfer is real. Prices, rating progress, the channel in your profile and the list of operations stay on your device.</li>
+  <li>for a transfer of play Gram — who sent it, to whom, how much and when, so the recipient's app knows the transfer is real. Also the number of the last transfer to you that the app has counted, so that it is not counted again. Prices, rating progress, the channel in your profile and the list of operations stay on your device, unless you move them to another device of yours in a file;</li>
+  <li>if you take a gift back: that gift's number and your ID, for 30 days.</li>
  </ul>
  <p>An AstraGram user who knows your Telegram ID can get this data, so it shows that you use AstraGram. Lookups are limited (6,000 an hour per account — only what the app itself needs) so nobody can sweep through everyone. Turn the connection off and your gifts, look and the rating, wallet, check mark, usernames and awards you set are deleted from the server.</p>
  <p>Each account asks the server only in its own name, so the server doesn't learn which accounts share a device.</p>
@@ -330,7 +334,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="en-feedback">
  <h2>Feedback, support and donations</h2>
  <ul>
-  <li><strong>Feedback from the app:</strong> the text, app version, iOS version, device model and IP address (only against spam, wiped after 7 days). ID, name and username only if you turn on “Include my account”.</li>
+  <li><strong>Feedback from the app:</strong> the text, app version, system version, device model and IP address (only against spam, wiped after 7 days). ID, name and username only if you turn on “Include my account”.</li>
   <li><strong>Messages to the bot:</strong> the developer can read anything you write to the bot or to support. An AI helper answers first, and the developer's replies come back to you. A copy of the message stays in the developer's Telegram chat with the bot.</li>
   <li><strong>Messages from the bot:</strong> the server keeps the texts and numbers of what the bot sent you for 48 hours, to delete ones sent by mistake.</li>
   <li><strong>Breaking the <a href="https://t.me/infoastragram_bot">bot's rules</a> (/rules):</strong> if you are kept from writing to support for a while or lose access to the bot, the server keeps your Telegram ID, the kind of restriction, its start, end and reason. Only the developer sees this.</li>
@@ -356,7 +360,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <h2>Other services</h2>
  <ul>
   <li><strong>Telegram</strong> — all messaging, calls and message translation (Telegram's built-in translator).</li>
-  <li><strong>GitHub</strong> — update checks (every 12 hours, can be turned off) and the plugin and keyboard theme stores. GitHub does not learn which plugin you install. A theme's picture may load from its author's site, which then sees your IP.</li>
+  <li><strong>GitHub</strong> — update checks (every 12 hours, can be turned off) and the plugin and keyboard theme stores. On Android the language files for reading text on photos also come from there, the first time you use it; the photos themselves go nowhere. GitHub does not learn which plugin you install. A theme's picture may load from its author's site, which then sees your IP.</li>
   <li><strong>AI features</strong> — Pollinations.ai by default, or your own service. Text or voice is sent only when you use the feature and agreed to that service.</li>
   <li>The app has no analytics, advertising or crash-reporting SDKs.</li>
  </ul>
@@ -370,6 +374,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
   <tr><td>Badge</td><td>45 days</td></tr>
   <tr><td>AstraGram gifts and a rating, wallet, check mark, usernames and awards you set for yourself</td><td>90 days</td></tr>
   <tr><td>Play Gram transfers</td><td>1 year</td></tr>
+  <tr><td>The number of the last counted Gram transfer</td><td>as long as the transfers are kept, up to 1 year</td></tr>
+  <tr><td>Gifts you took back</td><td>30 days</td></tr>
   <tr><td>Messages to the bot and support, on the server</td><td>30 days</td></tr>
   <tr><td>Messages the bot sent you</td><td>48 hours</td></tr>
   <tr><td>A restriction for breaking the rules</td><td>until it ends or is lifted</td></tr>
@@ -386,8 +392,8 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="en-control">
  <h2>Your choices and deletion</h2>
  <ul>
-  <li><strong>AstraGram → Privacy & Data → Server Connection</strong> — turn it off. The server deletes your streaks, badge, gifts, look, rating, visual wallet, check mark, usernames and awards, and the app sends it nothing more. Streaks → Disconnect bot does the same.</li>
-  <li><strong>Delete My Data from the Server</strong>, on the same screen, deletes the account's data at once: name and username, streaks, gifts, look, rating, visual wallet, check mark, usernames and awards, badge, feedback and support chats. The connection turns off so the account doesn't connect again. Only a restriction in force for breaking the rules, the records of AstraGram Plus payments, the copy of your messages and Plus backgrounds in the developer's chat with the bot and the streaks other people keep with you remain. The hashes of your devices' keys, without your ID, are kept for a year so they don't connect again by themselves.</li>
+  <li><strong>AstraGram → Privacy & Data → Server Connection</strong> — turn it off. The server deletes your streaks, badge, gifts, look, rating, wallet, check mark, usernames and awards, and the app sends it nothing more. Streaks → Disconnect bot does the same.</li>
+  <li><strong>Delete My Data from the Server</strong>, on the same screen, deletes the account's data at once: name and username, streaks, gifts, Gram transfers and the number of the last counted one, the records of gifts you took back, look, rating, wallet, check mark, usernames and awards, badge, feedback and support chats. The connection turns off so the account doesn't connect again. Only a restriction in force for breaking the rules, the records of AstraGram Plus payments, the copy of your messages and Plus backgrounds in the developer's chat with the bot and the streaks other people keep with you remain. The hashes of your devices' keys, without your ID, are kept for a year so they don't connect again by themselves.</li>
   <li>The badge and update checks can be turned off separately.</li>
   <li><strong>/stop</strong> in the bot — no reminders and no news.</li>
   <li>Data on the device is removed with the app.</li>
@@ -396,7 +402,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 
 <section class="glass">
  <h2>Security</h2>
- <p>The server is reached over HTTPS only. Access keys are stored as hashes. Messages saved on the phone are encrypted with the same key as Telegram's database.</p>
+ <p>The server is reached over HTTPS only. Access keys are stored as hashes. Messages saved on iPhone are encrypted with the same key as Telegram's database. On Android they are in the app's private storage, without encryption.</p>
 </section>
 
 <section class="glass">
