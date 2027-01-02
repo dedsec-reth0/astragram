@@ -563,6 +563,10 @@ public enum AstraStreakBot {
         var request = URLRequest(url: url, timeoutInterval: 30.0)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // The version, for the admin's list of people.
+        if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
+            request.setValue("ios \(build)", forHTTPHeaderField: "x-astra-app")
+        }
         if !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
