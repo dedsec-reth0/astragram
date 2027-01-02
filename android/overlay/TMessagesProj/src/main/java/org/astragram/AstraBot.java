@@ -17,7 +17,6 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -123,7 +122,12 @@ public class AstraBot {
     }
 
     static void call(String path, String token, JSONObject body, boolean withErrors, Callback callback) {
-        Map<String, String> headers = TextUtils.isEmpty(token) ? Collections.emptyMap() : Collections.singletonMap("Authorization", "Bearer " + token);
+        Map<String, String> headers = new HashMap<>();
+        // The version, for the admin's list of people.
+        headers.put("x-astra-app", "android " + AstraVersion.NAME);
+        if (!TextUtils.isEmpty(token)) {
+            headers.put("Authorization", "Bearer " + token);
+        }
         AstraHttp.request("POST", server() + path, headers, body == null ? "{}" : body.toString(), 30000, (code, text) -> {
             if (code == 410 && !TextUtils.isEmpty(token)) {
                 dataWasDeleted(token);
