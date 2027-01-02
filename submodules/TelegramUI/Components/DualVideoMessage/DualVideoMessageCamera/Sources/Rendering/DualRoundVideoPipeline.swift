@@ -507,6 +507,9 @@ public final class DualRoundVideoPipeline {
         let text = String(format: "recorded %.2f s, %d frames (%.1f fps), %d not taken by the encoder", duration, frames, Double(frames - 1) / duration, writer.droppedFrames)
         let line = "\(text); \(self.stats.summary()); \(self.source.loadDescription); thermal state \(ProcessInfo.processInfo.thermalState.rawValue), low power \(ProcessInfo.processInfo.isLowPowerModeEnabled); \(DeviceModel.currentModelCode()) iOS \(version.majorVersion).\(version.minorVersion)"
         Logger.shared.log("DualVideoMessageCamera", line)
+        // AstraGram: the last one is kept for its settings, where it can be copied without the rest of the log
+        // (`AstraRoundVideoReport`). Only the timings, the device's model and the system's version are in it.
+        UserDefaults.standard.set(line, forKey: "astraRoundVideoReport")
         #if DEBUG
         DebugLog.print(line)
         #endif

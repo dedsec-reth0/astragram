@@ -557,7 +557,7 @@ private enum AstraGramSettingsEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openPlugins()
                 })
-            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .askChats, .streaks, .giftShop, .money, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .soundpad, .installation:
+            case .hiddenMenus, .ai, .templates, .keywordAlerts, .bookmarks, .lockedChats, .securityCheck, .telegramPrivacy, .plus, .askChats, .streaks, .giftShop, .money, .feedback, .donate, .shareApp, .newsChannel, .ghostExceptions, .onlineAlerts, .activityStats, .pinHistory, .hiddenChats, .secondPasscode, .bulkSave, .soundpad, .installation, .roundVideoReport:
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: section, style: .blocks, longTapAction: astraLongTap, action: {
                     arguments.openTool(kind)
                 })
@@ -603,6 +603,7 @@ private enum AstraGramSettingsButtonKind: Equatable {
     case bulkSave
     case soundpad
     case installation
+    case roundVideoReport
     case transferSend
     case transferTake
     case backupExport
@@ -898,6 +899,9 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 82, section: .about, title: strings.checkForUpdates, value: settings.checkForUpdates, enabled: true, keyPath: \.checkForUpdates))
     entries.append(.button(id: 85, section: .about, title: strings.checkUpdatesNow, label: "", kind: .checkUpdates))
     entries.append(.button(id: 204, section: .about, title: strings.installation, label: "", kind: .installation))
+    if AstraRoundVideoReport.text != nil {
+        entries.append(.button(id: 221, section: .about, title: strings.roundVideoReport, label: "", kind: .roundVideoReport))
+    }
     if let signatureStatus = AstraSignatureExpiry.statusText {
         entries.append(.footer(id: 86, section: .about, text: signatureStatus))
     }
@@ -1210,6 +1214,16 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
                 pushControllerImpl?(astraStringListController(context: context, title: strings.keywordAlerts, placeholder: strings.keywordPlaceholder, footer: strings.keywordAlertsFooter, keyPath: \.keywordAlerts))
             case .bookmarks:
                 pushControllerImpl?(astraBookmarksController(context: context))
+            case .roundVideoReport:
+                guard let report = AstraRoundVideoReport.text else {
+                    return
+                }
+                presentControllerImpl?(textAlertController(context: context, title: strings.roundVideoReport, text: report, actions: [
+                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .defaultAction, title: presentationData.strings.Conversation_ContextMenuCopy, action: {
+                        UIPasteboard.general.string = report
+                    })
+                ]))
             case .installation:
                 let guide = UINavigationController(rootViewController: AstraInstallationController(russian: strings.isRussian))
                 guide.modalPresentationStyle = .formSheet

@@ -196,7 +196,7 @@ final class DualCameraMasks {
         }
         let covered: CIImage
         if blurred {
-            covered = image.clampedToExtent().applyingGaussianBlur(sigma: Double(max(extent.width / 10.0, 8.0))).cropped(to: extent)
+            covered = image.clampedToExtent().applyingGaussianBlur(sigma: steadyBlurSigma(extent.width / 10.0)).cropped(to: extent)
         } else {
             covered = image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
                 kCIInputCenterKey: CIVector(x: extent.minX, y: extent.minY),
@@ -218,7 +218,7 @@ final class DualCameraMasks {
         let center = CGPoint(x: box.midX, y: box.midY + box.height * 0.1)
         let pixels: CIImage
         if blurred {
-            pixels = image.clampedToExtent().applyingGaussianBlur(sigma: Double(max(box.width / 7.0, 8.0))).cropped(to: extent)
+            pixels = image.clampedToExtent().applyingGaussianBlur(sigma: steadyBlurSigma(box.width / 7.0)).cropped(to: extent)
         } else {
             pixels = image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
                 kCIInputCenterKey: CIVector(x: extent.minX, y: extent.minY),
@@ -614,4 +614,10 @@ private final class FaceTracker {
         }
         return (latest.face, self.amount * self.amount * (3.0 - 2.0 * self.amount))
     }
+}
+
+/// A blur's size in steps of 8 pixels: a size that follows the face exactly is a new one in nearly every frame, and Core
+/// Image prepares its passes again for each size.
+private func steadyBlurSigma(_ sigma: CGFloat) -> Double {
+    return Double(max((sigma / 8.0).rounded() * 8.0, 8.0))
 }

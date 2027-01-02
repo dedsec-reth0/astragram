@@ -490,6 +490,7 @@ public struct AstraStrings {
     public var securityCheck: String { t("Проверка безопасности", "Security Check") }
     public var lockedChats: String { t("Чаты под \(AstraStrings.biometry)", "Chats Locked with \(AstraStrings.biometry)") }
     public var bulkSave: String { t("Сохранить медиа и файлы", "Save Media and Files") }
+    public var roundVideoReport: String { t("Отчёт о записи кружочка", "Round Video Recording Report") }
     public var installation: String { t("Установка и подпись", "Installation and Signing") }
     public var hiddenChats: String { t("Скрытые чаты", "Hidden Chats") }
     public var hiddenChatsReason: String { t("Открыть скрытые чаты", "Open hidden chats") }
