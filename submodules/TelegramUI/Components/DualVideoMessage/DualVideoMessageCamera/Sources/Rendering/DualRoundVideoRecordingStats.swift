@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Metal
 import QuartzCore
 import DualRoundVideoModel
 
@@ -229,7 +230,9 @@ final class DualRoundVideoRecordingStats {
     func health() -> (delivered: Int, drawn: Int, gpuErrors: Int) {
         self.lock.lock()
         defer { self.lock.unlock() }
-        return (self.part.delivered.values.max() ?? 0, self.part.timings[.preview]?.count ?? 0, self.part.previewErrors.values.reduce(0, +))
+        // (Not those of an app that was left during the take: no app may draw in the background.)
+        let gpuErrors = self.part.previewErrors.reduce(0, { $1.key == Int(MTLCommandBufferError.Code.notPermitted.rawValue) ? $0 : $0 + $1.value })
+        return (self.part.delivered.values.max() ?? 0, self.part.timings[.preview]?.count ?? 0, gpuErrors)
     }
 
     /// The part so far, and how long the opening took.

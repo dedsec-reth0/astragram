@@ -83,8 +83,35 @@ final class DualCameraMasks {
     private static let fadeDuration = 0.3
 
     /// Compiles what the masks need, off the calling queue (a mask chosen before starts as soon as it is ready).
-    func prepare() {
+    static func prepare() {
         BeautyRetouch.prepare()
+    }
+
+    /// AstraGram: a picture with each of the masks as they are drawn, without a face and on one (`DualRoundVideoWarmUp`).
+    static func samples(on image: CIImage) -> [CIImage] {
+        let oval = { (x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> [CGPoint] in
+            return (0 ..< 8).map { CGPoint(x: x + width * cos(CGFloat($0) * .pi / 4.0), y: y + height * sin(CGFloat($0) * .pi / 4.0)) }
+        }
+        let face = FaceTracker.Face(eyes: [CGPoint(x: 0.4, y: 0.6), CGPoint(x: 0.6, y: 0.6)], bounds: CGRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4), features: [
+            .outerLips: oval(0.5, 0.4, 0.06, 0.02),
+            .contour: (0 ..< 9).map { CGPoint(x: 0.5 - 0.2 * cos(CGFloat($0) * .pi / 8.0), y: 0.55 - 0.25 * sin(CGFloat($0) * .pi / 8.0)) }
+        ])
+        var result: [CIImage] = []
+        for blurred in [false, true] {
+            let covered = Self.hidden(image, face: nil, cover: 1.0, blurred: blurred)
+            result.append(covered)
+            result.append(Self.hidden(image, face: face, cover: 0.0, blurred: blurred))
+            // Coming off as the face is found, and fading into the picture as another mask is chosen.
+            result.append(Self.hidden(image, face: face, cover: 0.5, blurred: blurred))
+            result.append(covered.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: image, kCIInputTimeKey: 0.5]).cropped(to: image.extent))
+        }
+        result.append(Self.meme(image, face: face, amount: 1.0))
+        // (Its own kernels are compiled apart: without them it is the picture itself.)
+        let beauty = BeautyRetouch().apply(to: image, face: face, amount: 1.0)
+        if beauty !== image {
+            result.append(beauty)
+        }
+        return result
     }
 
     /// Any queue.

@@ -14,6 +14,8 @@ import QuartzCore
 @available(iOS 17.0, *)
 enum DualRoundVideoWarmUp {
     private static let once: Void = {
+        // (Its kernels take a moment: they are there by the time the masks are drawn.)
+        DualCameraMasks.prepare()
         DispatchQueue.global(qos: .userInitiated).async {
             #if DEBUG
             DebugLog.print("drawing warms up")
@@ -92,7 +94,16 @@ enum DualRoundVideoWarmUp {
         for layout in Self.movingLayouts() {
             draw(live, layout)
             autoreleasepool {
-                if DualRoundVideoPipeline.thumbnail(images: live, layout: layout, context: compositor.context) == nil {
+                if DualRoundVideoPipeline.thumbnail(images: live, layout: layout, context: DualRoundVideoPipeline.stripContext) == nil {
+                    isComplete = false
+                }
+            }
+        }
+        // AstraGram: the masks, on screen, in the file and in the strip (the first one chosen held the file for 1.1 s).
+        for picture in DualCameraMasks.samples(on: front) {
+            draw([.front: picture, .back: back], single)
+            autoreleasepool {
+                if !Self.drawFile(compositor, images: [.front: picture], layout: single) {
                     isComplete = false
                 }
             }
@@ -182,7 +193,7 @@ enum DualRoundVideoWarmUp {
             return false
         }
         compositor.renderSides(images: images, layout: layout, geometry: geometry, into: buffer)
-        return DualRoundVideoPipeline.thumbnail(images: images, layout: layout, context: compositor.context) != nil
+        return DualRoundVideoPipeline.thumbnail(images: images, layout: layout, context: DualRoundVideoPipeline.stripContext) != nil
     }
 
     /// About a phone's preview, in pixels (a turn's blur is drawn by its size).

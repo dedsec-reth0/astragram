@@ -18,8 +18,12 @@ final class ReactionStamps {
         guard let picture = Self.picture(of: reaction.kind) else {
             return
         }
+        self.add(picture, time: reaction.time)
+    }
+
+    func add(_ picture: CIImage, time: Double) {
         self.lock.lock()
-        self.items.append((reaction.time, picture))
+        self.items.append((time, picture))
         self.lock.unlock()
     }
 
