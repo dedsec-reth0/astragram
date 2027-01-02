@@ -192,3 +192,22 @@ func _internal_updateAudioTranscriptionTrialState(transaction: Transaction, _ f:
     let current = transaction.getPreferencesEntry(key: PreferencesKeys.audioTranscriptionTrialState)?.get(AudioTranscription.TrialState.self) ?? .defaultValue
     transaction.setPreferencesEntry(key: PreferencesKeys.audioTranscriptionTrialState, value: PreferencesEntry(f(current)))
 }
+
+/// Sets or removes one entry of a message's local derived data (a device transcription's mark, failure and word times).
+func _internal_storeLocallyDerivedData(postbox: Postbox, messageId: MessageId, key: String, value: CodableEntry?) -> Signal<Never, NoError> {
+    return postbox.transaction { transaction -> Void in
+        transaction.updateMessage(messageId, update: { currentMessage in
+            let previousAttribute = currentMessage.derivedDataAttribute
+            var data = previousAttribute?.data ?? [:]
+            data[key] = value
+            var attributes = currentMessage.attributes.filter { !($0 is DerivedDataMessageAttribute) }
+            // An update that leaves the attribute out gets the stored one back (`mergeMessageAttributes`), so once the
+            // last entry is cleared an empty one is stored in its place.
+            if !data.isEmpty || previousAttribute != nil {
+                attributes.append(DerivedDataMessageAttribute(data: data))
+            }
+            return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+        })
+    }
+    |> ignoreValues
+}
