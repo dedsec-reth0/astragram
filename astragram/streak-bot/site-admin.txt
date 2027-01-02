@@ -63,25 +63,36 @@ function overviewParts(d) {
   return [h('div', { class: 'card' }, h('h3', null, num(u.all) + ' ' + many(u.all, 'человек', 'человека', 'человек') + ' знает бот'), h('div', { class: 'split' }, parts.map(function (p) { return h('i', { style: 'flex:' + p[1] + ';background:' + p[2] }); })),
     parts.map(function (p) { return h('div', { class: 'key' }, h('i', { style: 'background:' + p[2] }), p[0], h('b', null, num(p[1]))); })),
   h('h2', null, 'Приложение'), nums([[u.active1, 'активны за сутки'], [u.active7, 'активны за неделю'], [u.new7, 'новых за неделю'], [u.badges, 'со значком'], [a.streaks, 'огоньков'], [a.gifts7, 'подарков за неделю']].concat(r.ready ? [[r.downloadsWeek, 'скачиваний выпусков этой недели'], [r.downloads, 'скачиваний всего']] : [])),
+  versionsOf(d.list),
   b && [h('h2', null, 'Последняя рассылка'), h('div', { class: 'card' }, h('p', null, 'Доставлено ' + num(b.delivered) + ' из ' + num(b.total) + (b.failed ? ', не доставлено ' + num(b.failed) : '')), h('p', { class: 'state' + (b.done ? '' : ' wait') }, (b.done ? 'Завершена, ' : 'Идёт, в очереди ' + num(d.queued) + ', начата ') + ago(b.at, d.at)))],
   h('h2', null, 'Выпуски'), h('div', { class: 'list' }, r.list.length ? r.list.map(function (x) { return h('div', { class: 'row' }, h('span', { class: 't' }, h('b', null, x.name), h('span', null, ago(x.published, d.at))), h('span', { class: 'end' }, num(x.downloads) + ' ' + many(x.downloads, 'скачивание', 'скачивания', 'скачиваний'))); }) : h('div', { class: 'news muted' }, r.ready ? 'Выпусков пока нет' : 'Читаю список с GitHub, он появится через несколько секунд'))];
 }
+// How many people are on each version (of the device seen last), the commonest first; a row opens those people.
+function versionsOf(list) {
+  var count = {}, old = {};
+  list.forEach(function (x) { if (x.app) { var v = x.version || NO_VERSION; count[v] = (count[v] || 0) + 1; old[v] = x.old; } });
+  var names = Object.keys(count).sort(function (a, b) { return count[b] - count[a]; });
+  return names.length > 0 && [h('h2', null, 'Версии у людей'), h('div', { class: 'list' }, names.map(function (v) {
+    return h('button', { class: 'row', onclick: function () { peopleFilter = 'app'; peopleQuery = v; go('people'); } }, h('span', { class: 't' }, h('b', null, v), h('span', null, v === NO_VERSION ? 'Появится, когда приложение выйдет на связь' : v === 'Android' ? 'Номер появится после обновления приложения' : old[v] ? 'Есть новее' : '')), h('span', { class: 'end' }, num(count[v]) + ' ' + many(count[v], 'человек', 'человека', 'человек')));
+  }))];
+}
+var NO_VERSION = 'Версия неизвестна';
 var FILTERS = [['all', 'Все', function () { return true; }], ['app', 'С AstraGram', function (x) { return x.app || x.badge; }], ['bot', 'Только бот', function (x) { return x.bot && !x.app && !x.badge && !x.stopped; }], ['stop', 'Остановили', function (x) { return x.stopped; }]];
 PART.people = async function (put, fail) {
   if (!people) { var r = await overview(); if (!r.ok) return fail(r); }
   var list = h('div', { class: 'list' }), limit = 60, more = h('button', { class: 'btn quiet wide', style: 'margin-top:10px', onclick: function () { limit += 200; fill(); } }, 'Показать ещё');
   var fill = function () {
     var q = peopleQuery.trim().toLowerCase().replace(/^@/, ''), f = FILTERS.find(function (x) { return x[0] === peopleFilter; })[2];
-    var found = people.list.filter(function (x) { return f(x) && (!q || (x.name + ' ' + x.username + ' ' + x.id).toLowerCase().indexOf(q) >= 0); });
+    var found = people.list.filter(function (x) { return f(x) && (!q || (x.name + ' ' + x.username + ' ' + x.id).toLowerCase().indexOf(q) >= 0 || (x.app && (' ' + (x.version || NO_VERSION).toLowerCase()).endsWith(' ' + q))); });
     list.replaceChildren();
     add(list, found.length ? found.slice(0, limit).map(function (x) {
       return h('button', { class: 'row', onclick: function () { openPerson(x.id); } }, avatar(x.name || x.username, x.stopped ? 'off' : x.app || x.badge ? '' : 'bot'),
-        h('span', { class: 't' }, h('b', null, x.name || (x.username ? '@' + x.username : 'Имя неизвестно')), h('span', null, [x.username ? '@' + x.username : 'ID ' + x.id, x.me ? 'это вы' : x.stopped ? 'остановил(а) бота' : x.app ? '' : x.badge ? 'со значком' : 'только бот'].filter(Boolean).join(', '))),
+        h('span', { class: 't' }, h('b', null, x.name || (x.username ? '@' + x.username : 'Имя неизвестно')), h('span', null, [x.username ? '@' + x.username : 'ID ' + x.id, x.me ? 'это вы' : x.stopped ? 'остановил(а) бота' : x.app ? x.version : x.badge ? 'со значком' : 'только бот'].filter(Boolean).join(', '))),
         h('span', { class: 'end' }, x.lastSeen ? 'приложение ' + ago(x.lastSeen, people.at) : x.botStarted ? 'в боте с ' + date(x.botStarted) : ''));
     }) : empty('Никого не нашлось', 'Измените поиск или фильтр.'));
     more.hidden = found.length <= limit;
   };
-  if (!put(h('input', { type: 'search', 'aria-label': 'Поиск', placeholder: 'Имя, @username или ID', value: peopleQuery, oninput: function (e) { peopleQuery = e.target.value; limit = 60; fill(); } }),
+  if (!put(h('input', { type: 'search', 'aria-label': 'Поиск', placeholder: 'Имя, @username, ID или версия', value: peopleQuery, oninput: function (e) { peopleQuery = e.target.value; limit = 60; fill(); } }),
     seg(FILTERS.map(function (f) { return [f[0], f[1] + ' ' + num(people.list.filter(f[2]).length)]; }), peopleFilter, function (v) { peopleFilter = v; draw(); }), list, more)) return;
   fill();
   // Names the server does not know yet come from Telegram in batches of twenty.
@@ -111,6 +122,7 @@ async function person(put, id) {
       h('div', { class: 'btns' }, h('button', { class: 'btn slim', onclick: async function (e) { var r = await act(e.currentTarget, 'lift', { id: id, kind: x.kind }); if (r.ok) { toast('Ограничение снято'); draw(); } } }, 'Снять'))),
     h('div', { class: 'card' }, h('dl', { class: 'facts', style: 'margin:0' }, p.username && fact('Username', h('a', { href: 'https://t.me/' + p.username, onclick: function (e) { e.preventDefault(); openTelegram('https://t.me/' + p.username); } }, '@' + p.username)), fact('Telegram ID', id),
       fact('AstraGram', p.joined ? 'с ' + date(p.joined) + ', устройств: ' + p.devices : 'не подключён'), !!p.joined && fact('Приложение на связи', p.seen ? ago(p.seen, p.at) : 'ни разу'),
+      p.apps.length > 0 && fact(p.apps.length > 1 ? 'Версии' : 'Версия', p.apps.map(function (a) { return h('div', null, [a.name || NO_VERSION.toLowerCase(), a.old && 'есть новее', p.apps.length > 1 && (a.seen ? ago(a.seen, p.at) : 'не на связи')].filter(Boolean).join(', ')); })),
       fact('Бот', !p.bot ? 'не запускал(а)' : p.bot.stopped ? 'остановлен' : 'с ' + date(p.bot.started)), fact('Ведёт огоньков', p.streaks), fact('Обращений за 30 дней', p.asked), fact('Отзывов', p.feedback), fact('Plus', q.forever ? 'навсегда' : q.active ? 'до ' + date(q.until) : 'нет'))),
     !p.me && h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: function () { openDialog(id, p.name); } }, 'Написать и посмотреть переписку'),
       (!x || x.kind !== 'mute') && h('button', { class: 'btn quiet', onclick: function () { limitPerson(id, 'mute'); } }, 'Ограничить'), (!x || x.kind !== 'ban') && h('button', { class: 'btn warn', onclick: function () { limitPerson(id, 'ban'); } }, 'Заблокировать')),

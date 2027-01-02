@@ -105,8 +105,9 @@ jobs:
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE plus_payments ADD COLUMN stop_wanted INTEGER NOT NULL DEFAULT 0" || true
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE broadcast_queue ADD COLUMN tries INTEGER NOT NULL DEFAULT 0" || true
           $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE gram_transfers ADD COLUMN client_key TEXT NOT NULL DEFAULT ''" || true
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "ALTER TABLE owners ADD COLUMN app TEXT NOT NULL DEFAULT ''" || true
           # An ALTER can also fail for another reason; the worker must not go out without its columns.
-          $WRANGLER d1 execute astragram-streaks --remote --yes --command "SELECT (SELECT COUNT(stop_wanted) FROM plus_payments) + (SELECT COUNT(tries) FROM broadcast_queue) + (SELECT COUNT(client_key) FROM gram_transfers) AS ok"
+          $WRANGLER d1 execute astragram-streaks --remote --yes --command "SELECT (SELECT COUNT(stop_wanted) FROM plus_payments) + (SELECT COUNT(tries) FROM broadcast_queue) + (SELECT COUNT(client_key) FROM gram_transfers) + (SELECT COUNT(app) FROM owners) AS ok"
 
       - name: Deploy worker
         if: steps.secrets.outputs.ready == 'true'
