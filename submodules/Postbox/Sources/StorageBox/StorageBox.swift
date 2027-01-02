@@ -371,7 +371,10 @@ public final class StorageBox {
                 if let size = size {
                     info.size = size
                 }
-                self.valueBox.set(self.hashIdToInfoTable, key: mainKey, value: info.serialize())
+                // The background reindex adds everything that is already stored again.
+                if info.contentType != previousContentType || info.size != previousSize {
+                    self.valueBox.set(self.hashIdToInfoTable, key: mainKey, value: info.serialize())
+                }
             } else {
                 self.valueBox.set(self.hashIdToInfoTable, key: mainKey, value: ItemInfo(id: id, contentType: contentType, size: size ?? 0).serialize())
             }
@@ -402,12 +405,10 @@ public final class StorageBox {
                         }
                     }
                 } else {
-                    let referencingPeers = self.peerIdsReferencing(hashId: hashId)
-                    
                     if deltaSize != 0 {
                         self.internalAddSize(contentType: contentType, delta: deltaSize)
                         
-                        for peerId in referencingPeers {
+                        for peerId in self.peerIdsReferencing(hashId: hashId) {
                             self.internalAddSize(peerId: peerId, contentType: contentType, delta: deltaSize)
                         }
                     }
@@ -416,7 +417,10 @@ public final class StorageBox {
                     // whole current size, whether or not the size changed in this call:
                     // `internalRemove` debits every referencing peer by the item's size, so
                     // every referencing peer must have been credited exactly once.
-                    if updatedSize != 0 && !referencingPeers.contains(reference.peerId) {
+                    //
+                    // Only this one peer is looked up. Listing every reference of the item here
+                    // made the reindex of a file used in N messages read N * N rows.
+                    if updatedSize != 0 && !self.isReferenced(hashId: hashId, by: reference.peerId) {
                         self.internalAddSize(peerId: reference.peerId, contentType: contentType, delta: updatedSize)
                     }
                 }
@@ -492,6 +496,20 @@ public final class StorageBox {
             return peerIds
         }
         
+        private func isReferenced(hashId: HashId, by peerId: Int64) -> Bool {
+            let key = ValueBoxKey(length: 16 + 8)
+            key.setData(0, value: hashId.data)
+            key.setInt64(16, value: peerId)
+            
+            var result = false
+            self.valueBox.range(self.idToReferenceTable, start: key, end: key.successor, keys: { _ in
+                result = true
+                return false
+            }, limit: 1)
+            
+            return result
+        }
+        
         func update(id: Data, size: Int64) {
             self.beginInternalTransaction {
                 self.valueBox.begin()
@@ -514,10 +532,10 @@ public final class StorageBox {
                     
                     if sizeDelta != 0 {
                         self.internalAddSize(contentType: info.contentType, delta: sizeDelta)
-                    }
-                    
-                    for peerId in self.peerIdsReferencing(hashId: hashId) {
-                        self.internalAddSize(peerId: peerId, contentType: info.contentType, delta: sizeDelta)
+                        
+                        for peerId in self.peerIdsReferencing(hashId: hashId) {
+                            self.internalAddSize(peerId: peerId, contentType: info.contentType, delta: sizeDelta)
+                        }
                     }
                 } else {
                     self.internalAdd(reference: StorageBox.Reference(peerId: 0, messageNamespace: 0, messageId: 0), to: id, contentType: 0, size: size)
