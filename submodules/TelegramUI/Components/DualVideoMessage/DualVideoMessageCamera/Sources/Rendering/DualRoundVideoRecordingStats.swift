@@ -62,6 +62,10 @@ final class DualRoundVideoRecordingStats {
         var dropped: [DualCameraPosition: [String: Int]] = [:]
         /// Refreshes the preview had something new for and was still drawing the picture before.
         var previewSkips = 0
+        /// The preview's pictures the GPU gave up on, by the error's code, and refreshes that got no drawable: either
+        /// leaves the circle empty while the file goes on.
+        var previewErrors: [Int: Int] = [:]
+        var missingDrawables = 0
         /// The longest time between two refreshes on the main thread.
         var worstRefresh: Double = 0.0
 
@@ -86,6 +90,12 @@ final class DualRoundVideoRecordingStats {
                 parts.append(text)
             }
             parts.append(String(format: "preview %.1f fps, %d late, longest refresh %.0f ms", Double(self.timings[.preview]?.count ?? 0) / elapsed, self.previewSkips, self.worstRefresh * 1000.0))
+            if self.missingDrawables > 0 {
+                parts.append("\(self.missingDrawables) without a drawable")
+            }
+            if !self.previewErrors.isEmpty {
+                parts.append("GPU errors " + self.previewErrors.sorted(by: { $0.key < $1.key }).map { "\($0.value) of \($0.key)" }.joined(separator: " "))
+            }
             let timings = Stage.allCases.compactMap { stage in
                 self.timings[stage].map { "\(stage.rawValue) \($0.text)" }
             }
@@ -186,6 +196,14 @@ final class DualRoundVideoRecordingStats {
         self.update { $0.previewSkips += 1 }
     }
 
+    func previewFailed(code: Int) {
+        self.update { $0.previewErrors[code, default: 0] += 1 }
+    }
+
+    func previewWithoutDrawable() {
+        self.update { $0.missingDrawables += 1 }
+    }
+
     /// A refresh on the main thread.
     func refreshed(at time: CFTimeInterval) {
         self.lock.lock()
@@ -205,6 +223,14 @@ final class DualRoundVideoRecordingStats {
     }
 
     // MARK: Telling
+
+    /// AstraGram: the part so far, for `DualRoundVideoHealth`: the frames of the camera that gave most, the pictures
+    /// drawn, and those the GPU gave up on.
+    func health() -> (delivered: Int, drawn: Int, gpuErrors: Int) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return (self.part.delivered.values.max() ?? 0, self.part.timings[.preview]?.count ?? 0, self.part.previewErrors.values.reduce(0, +))
+    }
 
     /// The part so far, and how long the opening took.
     func summary(at now: CFTimeInterval = CACurrentMediaTime()) -> String {

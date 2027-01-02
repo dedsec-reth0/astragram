@@ -72,6 +72,12 @@ enum DualRoundVideoWarmUp {
                 isComplete = false
             }
         }
+        // AstraGram: the same with a reaction in it.
+        let stamps = ReactionStamps()
+        stamps.add(DualRoundVideoReaction(kind: .like, time: 0.0, position: .zero))
+        if !Self.drawFile(compositor, images: [.front: stamps.apply(to: front, at: 1.0)], layout: single) {
+            isComplete = false
+        }
         // And the file's frame as it is usually drawn: in one pass from the camera's buffer.
         if !Self.drawFileDirectly(device: device, queue: queue, layout: single) {
             isComplete = false

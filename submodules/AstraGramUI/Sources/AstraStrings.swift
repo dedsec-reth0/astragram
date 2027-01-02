@@ -442,6 +442,7 @@ public struct AstraStrings {
     public var hideOwnPhone: String { t("Скрыть свой номер в настройках", "Hide My Number in Settings") }
     public var showDataCenter: String { t("Показывать DC в профиле", "Show DC in Profiles") }
     public var squareAvatars: String { t("Квадратные аватарки (с перезапуска)", "Square Avatars (After Restart)") }
+    public var newRoundVideoRecorder: String { t("Кружочки с формами и масками", "Round Videos with Shapes and Masks") }
     public var confirmVoiceSend: String { t("Подтверждать голосовые и кружки", "Confirm Voice and Round Videos") }
     public var voiceEffect: String { t("Изменение голоса", "Voice Changer") }
     /// In the order of AstraVoice's effects.

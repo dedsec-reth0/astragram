@@ -251,6 +251,9 @@ final class DualRoundVideoPreviewView: UIView, DualRoundVideoPreviewSink {
                 if let stats {
                     commandBuffer.addCompletedHandler { buffer in
                         stats.add(.previewGPU, buffer.gpuEndTime - buffer.gpuStartTime)
+                        if let error = buffer.error {
+                            stats.previewFailed(code: (error as NSError).code)
+                        }
                     }
                 }
                 if let presented {
@@ -268,6 +271,7 @@ final class DualRoundVideoPreviewView: UIView, DualRoundVideoPreviewSink {
             }
             self?.finishRender()
             if !rendered {
+                stats?.previewWithoutDrawable()
                 DispatchQueue.main.async {
                     self?.scheduledLayout = nil
                     // (Told with the next one that does get drawn.)

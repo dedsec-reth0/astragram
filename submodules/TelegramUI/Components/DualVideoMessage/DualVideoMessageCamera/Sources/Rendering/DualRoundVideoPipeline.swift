@@ -150,6 +150,8 @@ public final class DualRoundVideoPipeline {
     private var shapePicks: [DualRoundVideoShapeTimeline.Pick] = []
     /// Reactions so far (host time, main queue), likewise.
     private var reactions: [DualRoundVideoReaction] = []
+    /// AstraGram: the same, drawn into the file.
+    private let reactionStamps = ReactionStamps()
     /// When the circle turned over (host time, main queue), likewise.
     private var flips: [ClosedRange<Double>] = []
     /// Small pictures of the part being recorded, as the file gets them (capture queue): the preview's strip of frames
@@ -196,6 +198,7 @@ public final class DualRoundVideoPipeline {
             }
             let reaction = DualRoundVideoReaction(kind: detection.kind, time: detection.time, position: self.signPosition(detection, in: self.animator))
             self.reactions.append(reaction)
+            self.reactionStamps.add(reaction)
             self.onReaction?(reaction)
         }
     }
@@ -259,6 +262,7 @@ public final class DualRoundVideoPipeline {
     public func addReaction(_ kind: DualRoundVideoReaction.Kind, position: CGPoint) -> DualRoundVideoReaction {
         let reaction = DualRoundVideoReaction(kind: kind, time: CACurrentMediaTime(), position: position)
         self.reactions.append(reaction)
+        self.reactionStamps.add(reaction)
         return reaction
     }
 
@@ -502,6 +506,10 @@ public final class DualRoundVideoPipeline {
         guard duration > 0.0 else {
             return
         }
+        let health = self.stats.health()
+        if DualRoundVideoHealth.isBad(duration: duration, delivered: health.delivered, drawn: health.drawn, gpuErrors: health.gpuErrors) {
+            DualRoundVideoHealth.fail()
+        }
         let frames = writer.frameTimes.count
         let version = ProcessInfo.processInfo.operatingSystemVersion
         let text = String(format: "recorded %.2f s, %d frames (%.1f fps), %d not taken by the encoder", duration, frames, Double(frames - 1) / duration, writer.droppedFrames)
@@ -525,6 +533,7 @@ public final class DualRoundVideoPipeline {
             let version = ProcessInfo.processInfo.operatingSystemVersion
             let line = String(format: "no live picture %.1f s after opening", seconds) + "; \(preview); \(stats.summary()); \(source.loadDescription); thermal state \(ProcessInfo.processInfo.thermalState.rawValue), low power \(ProcessInfo.processInfo.isLowPowerModeEnabled); \(DeviceModel.currentModelCode()) iOS \(version.majorVersion).\(version.minorVersion)"
             Logger.shared.log("DualVideoMessageCamera", line)
+            UserDefaults.standard.set(line, forKey: "astraRoundVideoReport")
             #if DEBUG
             DebugLog.print(line)
             #endif
@@ -721,13 +730,18 @@ public final class DualRoundVideoPipeline {
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &outputBuffer)
             if let outputBuffer {
                 let fileLayout = layout
+                // AstraGram: a reaction goes into the picture itself, since the message has no place for it.
+                var fileImages = latestImages
+                if let main = fileImages[fileLayout.leftCamera] {
+                    fileImages[fileLayout.leftCamera] = self.reactionStamps.apply(to: main, at: time.seconds)
+                }
                 self.stats.measure(.sides) {
                     // In one pass from the cameras' buffers where that draws the same frame (each side its camera's
                     // own picture, not shrunk too far), else through Core Image.
-                    if let fileRenderer = self.fileRenderer, fileRenderer.renderer.renderSides(frames: latestFrames, images: latestImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer, queue: fileRenderer.queue) {
+                    if let fileRenderer = self.fileRenderer, fileRenderer.renderer.renderSides(frames: latestFrames, images: fileImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer, queue: fileRenderer.queue) {
                         return
                     }
-                    self.compositor.renderSides(images: latestImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer)
+                    self.compositor.renderSides(images: fileImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer)
                 }
                 self.stats.measure(.append) {
                     writer.appendVideo(outputBuffer, time: time, left: fileLayout.leftCamera)

@@ -3782,8 +3782,9 @@ public final class DualVideoMessageCameraController: UIViewController {
                 return (profile, self?.phase == .preview)
             }
         }
-        // The reactions burst out again as the preview plays past them.
-        self.reactionReplay = ReactionReplay(reactions: result.reactions, time: { [weak self, weak playerView] in
+        // AstraGram: the reactions are in the picture itself (`ReactionStamps`), as everybody will see them: none bursts
+        // out over it a second time.
+        self.reactionReplay = ReactionReplay(reactions: [], time: { [weak self, weak playerView] in
             guard let playerView else {
                 return nil
             }

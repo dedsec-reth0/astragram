@@ -1,5 +1,6 @@
 import Foundation
 import AccountContext
+import TelegramCore
 import TelegramUIPreferences
 
 /// Whether the video message button records a dual round video: Debug Settings ▸ "Video Messages v2 (Dual)" on, no
@@ -17,7 +18,9 @@ public enum DualVideoMessageAvailability {
             isIOS17OrLater = true
         }
         return self.isRecordingEnabled(
-            isSwitchOn: context.sharedContext.immediateExperimentalUISettings.dualVideoMessages,
+            // AstraGram: the settings' switch, and not after a take that the phone could not show (`DualRoundVideoHealth`):
+            // Telegram's recorder before this one records then, until the app is opened anew.
+            isSwitchOn: context.sharedContext.immediateExperimentalUISettings.dualVideoMessages && AstraGramSettings.current.newRoundVideoRecorder && !DualRoundVideoHealth.hasFailed,
             killswitchValue: context.getAppConfigValue(self.killswitchKey),
             isIOS17OrLater: isIOS17OrLater
         )

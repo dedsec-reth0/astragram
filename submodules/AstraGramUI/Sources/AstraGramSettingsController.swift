@@ -851,6 +851,9 @@ private func astraGramAllSettingsEntries(strings: AstraStrings, settings: AstraG
     entries.append(.flag(id: 176, section: .chats, title: strings.squareAvatars, value: settings.squareAvatars, enabled: true, keyPath: \.squareAvatars))
     entries.append(.flag(id: 175, section: .chats, title: strings.showDataCenter, value: settings.showDataCenter, enabled: true, keyPath: \.showDataCenter))
     entries.append(.flag(id: 178, section: .chats, title: strings.confirmVoiceSend, value: settings.confirmVoiceSend, enabled: true, keyPath: \.confirmVoiceSend))
+    if #available(iOS 17.0, *) {
+        entries.append(.flag(id: 222, section: .chats, title: strings.newRoundVideoRecorder, value: settings.newRoundVideoRecorder, enabled: true, keyPath: \.newRoundVideoRecorder))
+    }
     let voiceEffect = strings.voiceEffectNames.indices.contains(settings.voiceEffect) ? settings.voiceEffect : 0
     entries.append(.button(id: 209, section: .chats, title: strings.voiceEffect, label: strings.voiceEffectNames[voiceEffect], kind: .voiceEffect))
     entries.append(.flag(id: 210, section: .chats, title: strings.voiceEffectInCalls, value: settings.voiceEffectInCalls, enabled: voiceEffect != 0, keyPath: \.voiceEffectInCalls))
