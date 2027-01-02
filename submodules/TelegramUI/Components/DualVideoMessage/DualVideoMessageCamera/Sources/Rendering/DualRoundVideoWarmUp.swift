@@ -100,11 +100,19 @@ enum DualRoundVideoWarmUp {
             }
         }
         // AstraGram: the masks, on screen, in the file and in the strip (the first one chosen held the file for 1.1 s).
-        for picture in DualCameraMasks.samples(on: front) {
-            draw([.front: picture, .back: back], single)
-            autoreleasepool {
-                if !Self.drawFile(compositor, images: [.front: picture], layout: single) {
-                    isComplete = false
+        // On pictures of the cameras' own sizes: the masks' blurs follow the picture's, and a small one's are made of other
+        // programs (the first blur chosen still held the file for 0.57 s).
+        for size in Self.cameraSizes {
+            guard let picture = Self.cameraPicture(width: size.width, height: size.height) else {
+                isComplete = false
+                continue
+            }
+            for picture in DualCameraMasks.samples(on: picture) {
+                draw([.front: picture, .back: back], single)
+                autoreleasepool {
+                    if !Self.drawFile(compositor, images: [.front: picture], layout: single) {
+                        isComplete = false
+                    }
                 }
             }
         }
@@ -195,6 +203,16 @@ enum DualRoundVideoWarmUp {
         compositor.renderSides(images: images, layout: layout, geometry: geometry, into: buffer)
         return DualRoundVideoPipeline.thumbnail(images: images, layout: layout, context: DualRoundVideoPipeline.stripContext) != nil
     }
+
+    /// The front camera's pictures, upright: with the back camera running too (4:3) and alone (`AVDualCameraSource`).
+    private static let cameraSizes: [(width: Int, height: Int)] = {
+        #if targetEnvironment(simulator)
+        // (`SyntheticDualCameraSource`.)
+        return [(540, 960)]
+        #else
+        return [(960, 1280), (720, 1280)]
+        #endif
+    }()
 
     /// About a phone's preview, in pixels (a turn's blur is drawn by its size).
     private static let drawableSide = 1200

@@ -96,11 +96,17 @@ final class DualCameraMasks {
             .outerLips: oval(0.5, 0.4, 0.06, 0.02),
             .contour: (0 ..< 9).map { CGPoint(x: 0.5 - 0.2 * cos(CGFloat($0) * .pi / 8.0), y: 0.55 - 0.25 * sin(CGFloat($0) * .pi / 8.0)) }
         ])
+        // (Nearer and further: a blur is made of other programs the bigger it is.)
+        let faces = [0.25, 0.6].map { side in
+            return FaceTracker.Face(eyes: face.eyes, bounds: CGRect(x: 0.5 - side / 2.0, y: 0.5 - side / 2.0, width: side, height: side), features: face.features)
+        }
         var result: [CIImage] = []
         for blurred in [false, true] {
             let covered = Self.hidden(image, face: nil, cover: 1.0, blurred: blurred)
             result.append(covered)
-            result.append(Self.hidden(image, face: face, cover: 0.0, blurred: blurred))
+            for face in [face] + faces {
+                result.append(Self.hidden(image, face: face, cover: 0.0, blurred: blurred))
+            }
             // Coming off as the face is found, and fading into the picture as another mask is chosen.
             result.append(Self.hidden(image, face: face, cover: 0.5, blurred: blurred))
             result.append(covered.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: image, kCIInputTimeKey: 0.5]).cropped(to: image.extent))
