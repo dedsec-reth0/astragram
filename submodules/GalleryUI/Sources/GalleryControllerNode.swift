@@ -643,6 +643,11 @@ open class GalleryControllerNode: ASDisplayNode, ASScrollViewDelegate, ASGesture
     open func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         targetContentOffset.pointee = scrollView.contentOffset
         
+        // A swipe that ends while the gallery already closes must not zoom the chat out again: nothing would zoom it back.
+        guard !self.isDismissed else {
+            return
+        }
+        
         let distanceFromEquilibrium = scrollView.contentOffset.y - scrollView.contentSize.height / 3.0
         let minimalDismissDistance = scrollView.contentSize.height / 12.0
         if abs(velocity.y) > 1.0 || abs(distanceFromEquilibrium) > minimalDismissDistance {

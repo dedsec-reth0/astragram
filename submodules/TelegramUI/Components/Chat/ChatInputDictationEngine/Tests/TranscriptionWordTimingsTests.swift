@@ -27,6 +27,17 @@ final class TranscriptionWordTimingsTests: XCTestCase {
         XCTAssertNil(self.timings.ranges(in: "x y z"))
     }
 
+    func testATapOnAWordFindsItsStart() {
+        let ranges = self.timings.ranges(in: "a, b c") ?? []
+        XCTAssertEqual(self.timings.start(atLocation: 0, ranges: ranges), 0.0)
+        XCTAssertEqual(self.timings.start(atLocation: 3, ranges: ranges), 0.5)
+        // The right half of a word's last letter, the text's end included.
+        XCTAssertEqual(self.timings.start(atLocation: 4, ranges: ranges), 0.5)
+        XCTAssertEqual(self.timings.start(atLocation: 6, ranges: ranges), 1.0)
+        XCTAssertNil(self.timings.start(atLocation: 9, ranges: ranges))
+        XCTAssertNil(self.timings.start(atLocation: 0, ranges: []))
+    }
+
     func testRangesCountUTF16() {
         let timings = TranscriptionWordTimings(words: [TinyASRWord(text: "Привет,", start: 0.0, end: 0.4), TinyASRWord(text: "😀мир", start: 0.5, end: 0.9)])
         XCTAssertEqual(timings.ranges(in: "Привет, 😀мир"), [NSRange(location: 0, length: 7), NSRange(location: 8, length: 5)])
