@@ -32,6 +32,8 @@
 #include <AstraVoice/AstraSoundpad.h>
 #include <AstraVoice/AstraVoiceDSP.h>
 #include "BroadcastAudioCoreBridge.h"
+#include "CaptionAudioTap.h"
+#include "AudioFrame.h"
 #include "BroadcastPlayoutObserver.h"
 #include "BroadcastAudioChildModule.h"
 
@@ -479,6 +481,7 @@ public:
         bool keyPressed,
         uint32_t& newMicLevel
     ) override {
+        writeCaptionMicrophone(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         audioSamples = astraOutgoingAudio(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {
             transport->RecordedDataIsAvailable(
@@ -510,6 +513,7 @@ public:
         uint32_t& newMicLevel,
         std::optional<int64_t> estimatedCaptureTimeNS
     ) override {
+        writeCaptionMicrophone(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         audioSamples = astraOutgoingAudio(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);
         _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {
             transport->RecordedDataIsAvailable(
@@ -675,6 +679,22 @@ public:
         WrappedInstance()->Terminate();
     }
     
+public:
+    // Live captions in a group call: the raw microphone goes to this tap under its key 0 (the user's own speech). Set
+    // by the group call that uses this device; the last one set wins, nullptr detaches. Any thread but the audio one.
+    void setCaptionAudioTap(std::shared_ptr<tgcalls_captions::CaptionAudioTap> tap) {
+        std::lock_guard<std::mutex> lock(_captionTapMutex);
+        _captionTap = std::move(tap);
+    }
+
+    // The group call that set `tap` is going away: detached only if no later call set its own.
+    void clearCaptionAudioTap(const tgcalls_captions::CaptionAudioTap *tap) {
+        std::lock_guard<std::mutex> lock(_captionTapMutex);
+        if (_captionTap.get() == tap) {
+            _captionTap = nullptr;
+        }
+    }
+
 private:
     // AstraGram's voice changer and soundpad: every call on this device gets the changed voice with the sound over it. The
     // microphone comes here after the system's voice processing, so echo cancellation still sees the real one and noise
@@ -711,10 +731,25 @@ private:
         }
     };
 
+    // The capture thread: only tries the lock (a setter holding it costs this frame), writes, never allocates.
+    void writeCaptionMicrophone(const void *audioSamples, size_t nSamples, size_t nBytesPerSample, size_t nChannels, uint32_t samplesPerSec) {
+        std::unique_lock<std::mutex> lock(_captionTapMutex, std::try_to_lock);
+        if (!lock.owns_lock() || !_captionTap || !audioSamples || nChannels == 0) {
+            return;
+        }
+        // `nBytesPerSample` is a frame's size (`AudioDeviceBuffer` passes channels × 2): 16-bit samples only.
+        if (nBytesPerSample != nChannels * 2) {
+            return;
+        }
+        _captionTap->write(tgcalls_captions::CaptionAudioTap::kMicrophoneKey, (const int16_t *)audioSamples, nSamples, nChannels, samplesPerSec);
+    }
+
     bool _isStarted = false;
     tgcalls_ios::SharedAudioDeviceMixer _mixer;
     std::unique_ptr<AstraVoiceChanger, AstraVoiceChangerDeleter> _astraVoiceChanger;
     std::vector<int16_t> _astraVoiceSamples;
+    std::mutex _captionTapMutex;
+    std::shared_ptr<tgcalls_captions::CaptionAudioTap> _captionTap;
 };
 
 class WrappedChildAudioDeviceModule : public tgcalls::DefaultWrappedAudioDeviceModule {
@@ -1273,6 +1308,8 @@ static std::atomic<bool> sharedCallAudioDeviceLegacyBehavior{false};
 
         _mirrorHorizontally = mirrorHorizontally;
         _mirrorVertically = mirrorVertically;
+
+        _rtpTimestamp = frame.rtp_timestamp();
     }
     return self;
 }
@@ -2396,6 +2433,12 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
     }
 }
 
+- (void)setVideoSendMaxResolution:(int32_t)lines {
+    if (_tgVoip) {
+        _tgVoip->setVideoSendMaxResolution((int)lines);
+    }
+}
+
 - (NSString * _Nullable)videoStatsLine {
     if (!_tgVoip) {
         return nil;
@@ -2574,6 +2617,9 @@ private:
     BroadcastAudioCoreRef _broadcastAudioCore;
 
     SharedCallAudioDevice * _audioDevice;
+    // Live captions: every speaker's decoded audio (both engines' onAudioFrame) and the microphone (the shared device),
+    // drained by the app (takeCaptionAudio). Off until the app enables it; none for a screen share context.
+    std::shared_ptr<tgcalls_captions::CaptionAudioTap> _captionAudioTap;
 
     void (^_onMutedSpeechActivityDetected)(bool);
 
@@ -2609,11 +2655,39 @@ isConference:(bool)isConference
 isActiveByDefault:(bool)isActiveByDefault
 encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt
 useReferenceImpl:(bool)useReferenceImpl
-allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
+allowAv1ScreencastSending:(bool)allowAv1ScreencastSending
+av1ScreencastLayers:(OngoingGroupCallAv1ScreencastLayers)av1ScreencastLayers
+videoJitterTiming:(OngoingGroupCallVideoJitterTiming)videoJitterTiming {
     self = [super init];
     if (self != nil) {
         installConsoleCallLogSinkIfRequested();
         _queue = queue;
+
+        tgcalls::GroupAv1ScreencastLayers mappedAv1ScreencastLayers = tgcalls::GroupAv1ScreencastLayers::Every;
+        switch (av1ScreencastLayers) {
+            case OngoingGroupCallAv1ScreencastLayersSingle:
+                mappedAv1ScreencastLayers = tgcalls::GroupAv1ScreencastLayers::Single;
+                break;
+            case OngoingGroupCallAv1ScreencastLayersTop:
+                mappedAv1ScreencastLayers = tgcalls::GroupAv1ScreencastLayers::Top;
+                break;
+            case OngoingGroupCallAv1ScreencastLayersEvery:
+                mappedAv1ScreencastLayers = tgcalls::GroupAv1ScreencastLayers::Every;
+                break;
+        }
+
+        tgcalls::GroupVideoJitterTiming mappedVideoJitterTiming = tgcalls::GroupVideoJitterTiming::WebRtc;
+        switch (videoJitterTiming) {
+            case OngoingGroupCallVideoJitterTimingWebRtc:
+                mappedVideoJitterTiming = tgcalls::GroupVideoJitterTiming::WebRtc;
+                break;
+            case OngoingGroupCallVideoJitterTimingMeasure:
+                mappedVideoJitterTiming = tgcalls::GroupVideoJitterTiming::Measure;
+                break;
+            case OngoingGroupCallVideoJitterTimingSteady:
+                mappedVideoJitterTiming = tgcalls::GroupVideoJitterTiming::Steady;
+                break;
+        }
 
         _sinks = [[NSMutableDictionary alloc] init];
         
@@ -2769,6 +2843,8 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
             .videoContentType = _videoContentType,
             .iosInAppScreencast = iosInAppScreencast,
             .allowAv1ScreencastSending = allowAv1ScreencastSending,
+            .av1ScreencastLayers = mappedAv1ScreencastLayers,
+            .videoJitterTiming = mappedVideoJitterTiming,
             .videoCodecPreferences = videoCodecPreferences,
             .initialEnableNoiseSuppression = enableNoiseSuppression,
             .requestMediaChannelDescriptions = [requestMediaChannelDescriptions](std::vector<uint32_t> const &ssrcs, std::function<void(std::vector<tgcalls::MediaChannelDescription> &&)> completion) -> std::shared_ptr<tgcalls::RequestMediaChannelDescriptionTask> {
@@ -2865,6 +2941,22 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
             // injected samples were buffered and never sent (bugs.telegram.org/c/22966).
             descriptor.createAudioDeviceModule = nullptr;
             descriptor.createWrappedAudioDeviceModule = nullptr;
+        } else {
+            auto captionAudioTap = std::make_shared<tgcalls_captions::CaptionAudioTap>();
+            _captionAudioTap = captionAudioTap;
+            descriptor.onAudioFrame = [captionAudioTap](uint32_t ssrc, const tgcalls::AudioFrame &frame) {
+                if (frame.bytes_per_sample != 2) {
+                    return;
+                }
+                captionAudioTap->write(ssrc, frame.audio_samples, frame.num_samples, frame.num_channels, frame.samples_per_sec);
+            };
+            if (audioDeviceModule) {
+                audioDeviceModule->perform([captionAudioTap](tgcalls::SharedAudioDeviceModule *module) {
+                    #ifdef WEBRTC_IOS
+                    ((WrappedAudioDeviceModuleIOS *)module->audioDeviceModule().get())->setCaptionAudioTap(captionAudioTap);
+                    #endif
+                });
+            }
         }
         if (useReferenceImpl) {
             _instance.reset(new tgcalls::GroupInstanceReferenceImpl(std::move(descriptor)));
@@ -2876,6 +2968,14 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
 }
 
 - (void)dealloc {
+    if (_captionAudioTap && _audioDevice) {
+        const tgcalls_captions::CaptionAudioTap *captionAudioTap = _captionAudioTap.get();
+        [_audioDevice getAudioDeviceModule]->perform([captionAudioTap](tgcalls::SharedAudioDeviceModule *module) {
+            #ifdef WEBRTC_IOS
+            ((WrappedAudioDeviceModuleIOS *)module->audioDeviceModule().get())->clearCaptionAudioTap(captionAudioTap);
+            #endif
+        });
+    }
     if (_currentAudioDeviceModuleThread) {
         auto currentAudioDeviceModule = _currentAudioDeviceModule;
         _currentAudioDeviceModule = nullptr;
@@ -2988,6 +3088,32 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
     if (_instance) {
         _instance->setIsMuted(isMuted);
     }
+    if (_captionAudioTap) {
+        _captionAudioTap->setMicrophoneMuted(isMuted);
+    }
+}
+
+- (void)setCaptionAudioEnabled:(bool)enabled {
+    if (_captionAudioTap) {
+        _captionAudioTap->setEnabled(enabled);
+    }
+}
+
+- (NSDictionary<NSNumber *, NSData *> * _Nonnull)takeCaptionAudio {
+    NSMutableDictionary<NSNumber *, NSData *> *result = [[NSMutableDictionary alloc] init];
+    if (_captionAudioTap) {
+        _captionAudioTap->drain([result](uint32_t key, const float *samples, size_t count) {
+            result[@(key)] = [NSData dataWithBytes:samples length:count * sizeof(float)];
+        });
+    }
+    return result;
+}
+
+- (NSString * _Nullable)captionAudioStatistics {
+    if (!_captionAudioTap) {
+        return nil;
+    }
+    return [NSString stringWithUTF8String:_captionAudioTap->statistics().c_str()];
 }
 
 - (void)setIsNoiseSuppressionEnabled:(bool)isNoiseSuppressionEnabled {
@@ -2997,12 +3123,15 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
 }
 
 - (void)requestVideo:(OngoingCallThreadLocalContextVideoCapturer * _Nullable)videoCapturer completion:(void (^ _Nonnull)(NSString * _Nonnull, uint32_t))completion {
+    // The camera runs for as long as a capturer is held: the one that the call was made with has to go too.
+    _videoCapturer = videoCapturer;
     if (_instance) {
         _instance->setVideoCapture([videoCapturer getInterface]);
     }
 }
 
 - (void)disableVideo:(void (^ _Nonnull)(NSString * _Nonnull, uint32_t))completion {
+    _videoCapturer = nil;
     if (_instance) {
         _instance->setVideoCapture(nullptr);
     }
@@ -3064,6 +3193,7 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
                     break;
                 }
             }
+            description.minPlayoutDelayMs = channel.minPlayoutDelayMs;
             mappedChannels.push_back(std::move(description));
         }
         _instance->setRequestedVideoChannels(std::move(mappedChannels));

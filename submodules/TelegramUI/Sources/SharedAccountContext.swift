@@ -265,6 +265,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     private var groupCallDisposable: Disposable?
     
     private var callController: CallController?
+    /// The current call's Picture in Picture window (`TelegramCallsUI/CLAUDE.md`, "Picture in Picture"): it lives as
+    /// long as the call, not its screen.
+    private var callPictureInPictureCoordinator: CallPictureInPictureCoordinator?
     
     private var currentCall: PresentationCurrentCall?
     
@@ -1389,6 +1392,25 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         
         self.currentCall = call
         
+        // The window stays through a 1:1 call's upgrade to a conference; any other change of call ends it.
+        if let callPictureInPictureCoordinator = self.callPictureInPictureCoordinator {
+            let pictureInPictureCall: CallPictureInPictureCoordinator.Call?
+            switch call {
+            case let .call(call):
+                pictureInPictureCall = .privateCall(call)
+            case let .group(groupCall):
+                pictureInPictureCall = .videoChat(groupCall)
+            case .none:
+                pictureInPictureCall = nil
+            }
+            if let pictureInPictureCall, callPictureInPictureCoordinator.isContinuation(to: pictureInPictureCall) {
+                callPictureInPictureCoordinator.updateCall(pictureInPictureCall)
+            } else {
+                self.callPictureInPictureCoordinator = nil
+                callPictureInPictureCoordinator.invalidate()
+            }
+        }
+        
         if case let .call(call) = call {
             self.updateCallUnlockVideoNotification(call: call)
         } else {
@@ -1443,7 +1465,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             let callController = CallController(sharedContext: self, account: call.context.account, call: call, easyDebugAccess: !GlobalExperimentalSettings.isAppStoreBuild)
             self.callController = callController
             let thisCallIsOnScreenPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
-            callController.restoreUIForPictureInPicture = { [weak self, weak callController] completion in
+            let callPictureInPictureCoordinator = CallPictureInPictureCoordinator(sharedContext: self, call: .privateCall(call))
+            self.callPictureInPictureCoordinator = callPictureInPictureCoordinator
+            callController.pictureInPictureCoordinator = callPictureInPictureCoordinator
+            callPictureInPictureCoordinator.restoreScreen = { [weak self, weak callController] completion in
                 guard let self, let callController else {
                     completion(false)
                     return
@@ -1564,6 +1589,12 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         }
         
         if case let .group(groupCall) = call, !groupCallIsStream {
+            // A group call joined as one gets its window here; a 1:1 call that became this one keeps its own (above).
+            if self.callPictureInPictureCoordinator == nil {
+                self.callPictureInPictureCoordinator = CallPictureInPictureCoordinator(sharedContext: self, call: .videoChat(groupCall))
+            }
+            let groupCallPictureInPictureCoordinator = self.callPictureInPictureCoordinator
+            
             let _ = (makeVoiceChatControllerInitialData(sharedContext: self, accountContext: groupCall.accountContext, call: groupCall)
             |> deliverOnMainQueue).start(next: { [weak self, weak transitioningToConferenceCallController] initialData in
                 guard let self else {
@@ -1575,7 +1606,18 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 
                 let thisCallIsOnScreenPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
                 
-                let groupCallController = makeVoiceChatController(sharedContext: self, accountContext: groupCall.accountContext, call: groupCall, initialData: initialData, sourceCallController: transitioningToConferenceCallController)
+                // A 1:1 call whose screen is not up (closed in the app) became a conference while its window is open:
+                // the group screen is not pushed over the window, whose return button opens it.
+                var isTransitioningScreenInStack = false
+                if let transitioningToConferenceCallController {
+                    isTransitioningScreenInStack = navigationController.viewControllers.contains(where: { $0 === transitioningToConferenceCallController })
+                }
+                let holdsGroupScreenBack = !isTransitioningScreenInStack && groupCallPictureInPictureCoordinator?.allowsGroupScreenPushOnUpgrade == false
+                if holdsGroupScreenBack {
+                    Logger.shared.log("CallPiP", "the call became a conference while the window is open: the group screen is not pushed")
+                }
+                
+                let groupCallController = makeVoiceChatController(sharedContext: self, accountContext: groupCall.accountContext, call: groupCall, initialData: initialData, sourceCallController: holdsGroupScreenBack ? nil : transitioningToConferenceCallController)
                 groupCallController.onViewDidAppear = {
                     thisCallIsOnScreenPromise.set(true)
                 }
@@ -1586,18 +1628,39 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 groupCallController.parentNavigationController = navigationController
                 self.groupCallController = groupCallController
                 
-                self.mainWindow?.hostView.containerView.endEditing(true)
+                if let groupCallPictureInPictureCoordinator, self.callPictureInPictureCoordinator === groupCallPictureInPictureCoordinator {
+                    groupCallController.pictureInPictureCoordinator = groupCallPictureInPictureCoordinator
+                    groupCallPictureInPictureCoordinator.restoreScreen = { [weak self, weak groupCallController] completion in
+                        guard let self, let groupCallController else {
+                            completion(false)
+                            return
+                        }
+                        if groupCallController.view.superview == nil {
+                            (self.mainWindow?.viewController as? NavigationController)?.pushViewController(groupCallController)
+                        }
+                        completion(true)
+                    }
+                }
                 
-                thisCallIsOnScreenPromise.set(true)
+                if !holdsGroupScreenBack {
+                    self.mainWindow?.hostView.containerView.endEditing(true)
+                }
+                
+                // Held back, the group screen is not on screen, so the status bar shows the call.
+                thisCallIsOnScreenPromise.set(!holdsGroupScreenBack)
                 self.hasGroupCallOnScreenPromise.set(thisCallIsOnScreenPromise.get())
                 beginDisplayingCallStatusBar.set(.single(Void()))
                 
                 if let transitioningToConferenceCallController {
                     transitioningToConferenceCallController.onViewDidAppear = nil
                     transitioningToConferenceCallController.onViewDidDisappear = nil
+                    // The window belongs to the group screen now: the 1:1 screen leaving must not report to it.
+                    transitioningToConferenceCallController.pictureInPictureCoordinator = nil
                 }
                 
-                if let transitioningToConferenceCallController {
+                if holdsGroupScreenBack {
+                    // Pushed by the window's return button (`restoreScreen`).
+                } else if let transitioningToConferenceCallController {
                     var viewControllers = navigationController.viewControllers
                     if let index = viewControllers.firstIndex(where: { $0 === transitioningToConferenceCallController }) {
                         viewControllers.insert(groupCallController, at: index)
@@ -1920,7 +1983,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             self.mainWindow?.hostView.containerView.endEditing(true)
             let callController = CallController(sharedContext: self, account: call.context.account, call: call, easyDebugAccess: !GlobalExperimentalSettings.isAppStoreBuild)
             self.callController = callController
-            callController.restoreUIForPictureInPicture = { [weak self, weak callController] completion in
+            let callPictureInPictureCoordinator = CallPictureInPictureCoordinator(sharedContext: self, call: .privateCall(call))
+            self.callPictureInPictureCoordinator = callPictureInPictureCoordinator
+            callController.pictureInPictureCoordinator = callPictureInPictureCoordinator
+            callPictureInPictureCoordinator.restoreScreen = { [weak self, weak callController] completion in
                 guard let self, let callController else {
                     completion(false)
                     return
@@ -2192,7 +2258,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 }
             }
         } else if let groupCallController = self.groupCallController {
-            if groupCallController.isNodeLoaded && groupCallController.view.superview == nil {
+            // Not loaded: held back when the call became a conference under an open window, never pushed yet.
+            if !groupCallController.isNodeLoaded || groupCallController.view.superview == nil {
                 mainWindow.hostView.containerView.endEditing(true)
                 (mainWindow.viewController as? NavigationController)?.pushViewController(groupCallController)
             }

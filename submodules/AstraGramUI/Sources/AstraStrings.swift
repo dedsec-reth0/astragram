@@ -453,6 +453,11 @@ public struct AstraStrings {
     public var voiceEffectInRecordings: String { t("Менять в голосовых и кружках", "Change Voice in Recordings") }
     public var soundpad: String { t("Саундпад", "Soundpad") }
     public var soundpadInCalls: String { t("Саундпад в звонках", "Soundpad in Calls") }
+    /// Telegram's own texts of the live captions in calls, in Russian: its language pack does not have them yet.
+    public var liveCaptions: (title: String, on: String, off: String, settings: String, downloading: String, unavailable: String)? {
+        return self.isRussian ? ("Живые субтитры", "Включены", "Выключены", "Настройки распознавания", "Скачивается модель речи…", "Субтитры сейчас недоступны") : nil
+    }
+    public var sharperCallVideo: String { t("Чёткое видео в звонках", "Sharper Video in Calls") }
     public var soundpadHint: String { t("Нажмите, и звук услышат все в звонке. Свой звук можно удержать, чтобы изменить.", "Tap, and everyone in the call hears it. Hold a sound of your own to change it.") }
     public var soundpadHintOwn: String { t("Нажмите, и звук услышат все в звонке. Свой звук: удерживайте голосовое в чате → AstraGram → «В саундпад».", "Tap, and everyone in the call hears it. For a sound of your own, hold a voice message in a chat → AstraGram → Add to Soundpad.") }
     public var soundpadPreviewHint: String { t("Здесь звук слышите только вы, в звонке его услышат все. Свой звук можно удержать, чтобы изменить.", "Here only you hear the sound, in a call everyone does. Hold a sound of your own to change it.") }

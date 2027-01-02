@@ -17901,3 +17901,11 @@ Error: %8$@";
 "Chat.SecurityAlert.Warning" = "If someone asks you to open this chat during a call, they may be trying to steal your security code and take over your account.";
 "Chat.SecurityAlert.NeverShare" = "Never share your security code.";
 "Chat.SecurityAlert.GoBack" = "Go Back";
+
+"VoiceChat.LiveCaptions" = "Live Captions";
+"VoiceChat.LiveCaptionsOn" = "On";
+"VoiceChat.LiveCaptionsOff" = "Off";
+"VoiceChat.LiveCaptionsSettings" = "Speech Settings";
+"VoiceChat.LiveCaptionsDownloading" = "Downloading speech model…";
+"VoiceChat.LiveCaptionsDownloadingPercent" = "Downloading speech model… %@";
+"VoiceChat.LiveCaptionsUnavailable" = "Live captions are unavailable";

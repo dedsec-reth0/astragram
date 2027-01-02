@@ -70,15 +70,32 @@ public struct ExperimentalUISettings: Codable, Equatable {
     public var callVideoDebugControls: Bool
     /// A group call's in-app screen share goes out as the camera video of the main connection, on the reference engine.
     public var groupCallScreenShareAsCamera: Bool
-    /// A group call's in-app screen share may send its top simulcast layer in AV1 when the SFU lists AV1 (the custom
-    /// engine; GroupInstanceDescriptor::allowAv1ScreencastSending).
+    /// A group call's in-app screen share may send its top simulcast layer in AV1, beside a 240p layer in H264, when the
+    /// SFU lists AV1 (both engines; GroupInstanceDescriptor::allowAv1ScreencastSending, TelegramCallsUI
+    /// `GroupCallEngineSelection`).
     public var groupCallAv1ScreenSharing: Bool
+    /// Debug Settings ▸ "Group calls: smooth screen share (300 ms)": a screen share this user watches waits at least
+    /// 300 ms between arriving and being shown (WebRTC's minimum playout delay), for smoother motion at the cost of
+    /// latency; cameras keep WebRTC's own delay (TelegramCallsUI `GroupCallScreenSharePlayout`).
+    public var groupCallSmoothScreenShare: Bool
+    /// Debug Settings ▸ "Group calls: steady video timing": with the smooth screen share, incoming video is scheduled by
+    /// tgcalls' steady model (every video of the call, cameras included; the reference engine only); without it the
+    /// engine logs WebRTC's timing measured (TelegramCallsUI `GroupCallScreenSharePlayout`).
+    public var groupCallSteadyVideoTiming: Bool
     /// Debug Settings ▸ "Group calls: DRED loss": the Opus DRED loss figure group calls send with, replacing the
     /// server's `group_call_dred_loss` (0: no DRED); nil: the server's (TelegramCallsUI `GroupCallDredSettings`).
     public var groupCallDredLossOverride: Int32?
     /// Debug Settings ▸ "Calls: DRED": Opus DRED in 1:1 calls on (true) or off (false) whatever the server's
     /// `audio_dred` says; nil: the server's (TelegramCallsUI `CallDredSettings`).
     public var callDredOverride: Bool?
+    /// Debug Settings ▸ "Calls: video sharpening": 0 off, 1 fixed, 2 adaptive, in place of the server's
+    /// `ios_call_video_sharpening`; nil: the server's (TelegramCallsUI `callVideoFilterSettings`).
+    public var callVideoSharpeningOverride: Int32?
+    /// Debug Settings ▸ "Calls: sharpening strength": a multiplier on adaptive sharpening's amount (default 1).
+    public var callVideoSharpeningStrength: Float
+    /// Debug Settings ▸ "Calls: video upscaler": Apple's low-latency upscaler on or off for the main call video, in place
+    /// of the server's `ios_call_video_super_resolution`; nil: the server's.
+    public var callVideoSuperResolutionOverride: Bool?
     public var allowWebViewInspection: Bool
     public var disableReloginTokens: Bool
     public var dynamicStreaming: Bool
@@ -195,8 +212,13 @@ public struct ExperimentalUISettings: Codable, Equatable {
             callVideoDebugControls: false,
             groupCallScreenShareAsCamera: false,
             groupCallAv1ScreenSharing: false,
+            groupCallSmoothScreenShare: false,
+            groupCallSteadyVideoTiming: false,
             groupCallDredLossOverride: nil,
             callDredOverride: nil,
+            callVideoSharpeningOverride: nil,
+            callVideoSharpeningStrength: 1.0,
+            callVideoSuperResolutionOverride: nil,
             allowWebViewInspection: false,
             disableReloginTokens: false,
             dynamicStreaming: false,
@@ -274,8 +296,13 @@ public struct ExperimentalUISettings: Codable, Equatable {
         callVideoDebugControls: Bool,
         groupCallScreenShareAsCamera: Bool,
         groupCallAv1ScreenSharing: Bool,
+        groupCallSmoothScreenShare: Bool,
+        groupCallSteadyVideoTiming: Bool,
         groupCallDredLossOverride: Int32?,
         callDredOverride: Bool?,
+        callVideoSharpeningOverride: Int32?,
+        callVideoSharpeningStrength: Float,
+        callVideoSuperResolutionOverride: Bool?,
         allowWebViewInspection: Bool,
         disableReloginTokens: Bool,
         dynamicStreaming: Bool,
@@ -353,8 +380,13 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.callVideoDebugControls = callVideoDebugControls
         self.groupCallScreenShareAsCamera = groupCallScreenShareAsCamera
         self.groupCallAv1ScreenSharing = groupCallAv1ScreenSharing
+        self.groupCallSmoothScreenShare = groupCallSmoothScreenShare
+        self.groupCallSteadyVideoTiming = groupCallSteadyVideoTiming
         self.groupCallDredLossOverride = groupCallDredLossOverride
         self.callDredOverride = callDredOverride
+        self.callVideoSharpeningOverride = callVideoSharpeningOverride
+        self.callVideoSharpeningStrength = callVideoSharpeningStrength
+        self.callVideoSuperResolutionOverride = callVideoSuperResolutionOverride
         self.allowWebViewInspection = allowWebViewInspection
         self.disableReloginTokens = disableReloginTokens
         self.dynamicStreaming = dynamicStreaming
@@ -436,8 +468,14 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.callVideoDebugControls = try container.decodeIfPresent(Bool.self, forKey: "callVideoDebugControls") ?? false
         self.groupCallScreenShareAsCamera = try container.decodeIfPresent(Bool.self, forKey: "groupCallScreenShareAsCamera") ?? false
         self.groupCallAv1ScreenSharing = try container.decodeIfPresent(Bool.self, forKey: "groupCallAv1ScreenSharing") ?? false
+        self.groupCallSmoothScreenShare = try container.decodeIfPresent(Bool.self, forKey: "groupCallSmoothScreenShare") ?? false
+        self.groupCallSteadyVideoTiming = try container.decodeIfPresent(Bool.self, forKey: "groupCallSteadyVideoTiming") ?? false
         self.groupCallDredLossOverride = try container.decodeIfPresent(Int32.self, forKey: "groupCallDredLossOverride")
         self.callDredOverride = try container.decodeIfPresent(Bool.self, forKey: "callDredOverride")
+        self.callVideoSharpeningOverride = try container.decodeIfPresent(Int32.self, forKey: "callVideoSharpeningOverride")
+        // A Double: Postbox's adapted coder has no Float and traps on one.
+        self.callVideoSharpeningStrength = (try container.decodeIfPresent(Double.self, forKey: "callVideoSharpeningStrength")).map { Float($0) } ?? 1.0
+        self.callVideoSuperResolutionOverride = try container.decodeIfPresent(Bool.self, forKey: "callVideoSuperResolutionOverride")
         self.allowWebViewInspection = try container.decodeIfPresent(Bool.self, forKey: "allowWebViewInspection") ?? false
         self.disableReloginTokens = try container.decodeIfPresent(Bool.self, forKey: "disableReloginTokens") ?? false
         self.dynamicStreaming = try container.decodeIfPresent(Bool.self, forKey: "dynamicStreaming_v2") ?? false
@@ -522,8 +560,13 @@ public struct ExperimentalUISettings: Codable, Equatable {
         try container.encode(self.callVideoDebugControls, forKey: "callVideoDebugControls")
         try container.encode(self.groupCallScreenShareAsCamera, forKey: "groupCallScreenShareAsCamera")
         try container.encode(self.groupCallAv1ScreenSharing, forKey: "groupCallAv1ScreenSharing")
+        try container.encode(self.groupCallSmoothScreenShare, forKey: "groupCallSmoothScreenShare")
+        try container.encode(self.groupCallSteadyVideoTiming, forKey: "groupCallSteadyVideoTiming")
         try container.encodeIfPresent(self.groupCallDredLossOverride, forKey: "groupCallDredLossOverride")
         try container.encodeIfPresent(self.callDredOverride, forKey: "callDredOverride")
+        try container.encodeIfPresent(self.callVideoSharpeningOverride, forKey: "callVideoSharpeningOverride")
+        try container.encode(Double(self.callVideoSharpeningStrength), forKey: "callVideoSharpeningStrength")
+        try container.encodeIfPresent(self.callVideoSuperResolutionOverride, forKey: "callVideoSuperResolutionOverride")
         try container.encode(self.allowWebViewInspection, forKey: "allowWebViewInspection")
         try container.encode(self.disableReloginTokens, forKey: "disableReloginTokens")
         try container.encode(self.dynamicStreaming, forKey: "dynamicStreaming")

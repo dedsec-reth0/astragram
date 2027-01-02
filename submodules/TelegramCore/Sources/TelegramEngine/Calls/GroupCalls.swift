@@ -3644,7 +3644,7 @@ private func deserializeGroupCallMessage(data: Data) -> (randomId: Int64, text: 
         if let int32 = value as? Int32 {
             return int32
         } else if let int = value as? Int {
-            return Int32(int)
+            return Int32(exactly: int)
         } else if let string = value as? String, let int = Int32(string) {
             return int
         }

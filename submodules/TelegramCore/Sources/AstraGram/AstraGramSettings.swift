@@ -227,6 +227,10 @@ public struct AstraGramSettingsValues: Codable, Equatable {
     public var voiceEffectInRecordings: Bool = true
     /// Calls have a button with sounds that everyone in the call hears.
     public var soundpadInCalls: Bool = true
+
+    /// The other side's video in calls is enlarged by the iPhone's own upscaler (iOS 26; off by itself when the phone is
+    /// hot, in Low Power Mode and with the app's energy saving).
+    public var sharperCallVideo: Bool = true
     /// Deleted messages kept in the chat are drawn half transparent.
     public var dimDeletedMessages: Bool = false
     /// Holding a chat's title shows what the chat hides (AstraHiddenEvents.swift): ordinary messages fade, deleted and
@@ -649,6 +653,7 @@ public struct AstraGramSettingsValues: Codable, Equatable {
         self.voiceEffectInCalls = try container.decodeIfPresent(Bool.self, forKey: .voiceEffectInCalls) ?? d.voiceEffectInCalls
         self.voiceEffectInRecordings = try container.decodeIfPresent(Bool.self, forKey: .voiceEffectInRecordings) ?? d.voiceEffectInRecordings
         self.soundpadInCalls = try container.decodeIfPresent(Bool.self, forKey: .soundpadInCalls) ?? d.soundpadInCalls
+        self.sharperCallVideo = try container.decodeIfPresent(Bool.self, forKey: .sharperCallVideo) ?? d.sharperCallVideo
         self.dimDeletedMessages = try container.decodeIfPresent(Bool.self, forKey: .dimDeletedMessages) ?? d.dimDeletedMessages
         self.chatReveal = try container.decodeIfPresent(Bool.self, forKey: .chatReveal) ?? d.chatReveal
         self.revealSpoilers = try container.decodeIfPresent(Bool.self, forKey: .revealSpoilers) ?? d.revealSpoilers
