@@ -410,6 +410,18 @@ public class AstraGhost {
             && (message.messageOwner.media == null || message.messageOwner.media.ttl_seconds == 0);
     }
 
+    /** A voice or round message Telegram's server must not transcribe: its sender would see it as played. */
+    public static boolean hidesTranscription(MessageObject message) {
+        return hidesContentRead(message) && !message.isOut() && (message.isVoice() || message.isRoundVideo());
+    }
+
+    /** Said where this device cannot transcribe such a message itself. */
+    public static void explainTranscription() {
+        AndroidUtilities.runOnUIThread(() -> android.widget.Toast.makeText(org.telegram.messenger.ApplicationLoader.applicationContext,
+            AstraStrings.t("В режиме призрака голосовые расшифровывает только телефон, а это сообщение он не может", "In ghost mode only the phone transcribes voice messages, and it can't transcribe this one"),
+            android.widget.Toast.LENGTH_LONG).show());
+    }
+
     /** What to do once the request has been answered without an error, or null. */
     public static Runnable afterRequest(int account, TLObject object) {
         if (!AstraConfig.hideOnlineStatus && !AstraConfig.hideReadReceipts) {
