@@ -354,7 +354,32 @@ async function ownerFromRequest(request, env) {
   const match = auth.match(/^Bearer ([0-9a-f]{48})$/);
   if (!match) return null;
   const hash = await sha256Hex(match[1]);
-  return env.DB.prepare('SELECT * FROM owners WHERE token_hash = ?').bind(hash).first();
+  const owner = await env.DB.prepare('SELECT * FROM owners WHERE token_hash = ?').bind(hash).first();
+  if (owner) await noteApp(env, request, hash, owner.app);
+  return owner;
+}
+
+// Which AstraGram sent the request: 'ios <build>', 'android <version>', 'android' (apps that do not tell their version)
+// or ''. Newer apps say it in x-astra-app; an iPhone that does not still names its build in the system's own
+// User-Agent, "<name>/<build> CFNetwork/…". AstraGram's builds start at 1037xx, so a container app's own number is not taken.
+function appOf(request) {
+  const said = (request.headers.get('x-astra-app') || '').match(/^(?:ios 1\d{5}|android \d{1,3}(?:\.\d{1,4}){1,3})$/);
+  if (said) return said[0];
+  const agent = request.headers.get('user-agent') || '';
+  const ios = agent.match(/\/(10[3-9]\d{3}) CFNetwork\//);
+  if (ios) return `ios ${ios[1]}`;
+  return agent === 'AstraGram-Android' ? 'android' : '';
+}
+
+// Written only when it changes. The admin's list alone needs it: a failure here fails no request.
+async function noteApp(env, request, hash, known) {
+  const app = appOf(request);
+  if (!app || app === known) return;
+  try {
+    await env.DB.prepare('UPDATE owners SET app = ? WHERE token_hash = ?').bind(app, hash).run();
+  } catch (error) {
+    console.error('app version not kept', error && error.message);
+  }
 }
 
 // The answer to a token no account has. 401: the link expired, and the app may link again by itself. 410: the person
@@ -2510,7 +2535,9 @@ async function handleLogin(request, env) {
   const t = now();
   const user = await verifiedWebAppUser(env, body && body.initData, t);
   if (!user) return json({ ok: false, error: 'signature' }, 403);
-  if (!(await linkOwner(env, await sha256Hex(match[1]), user.id, user.first_name, t))) return json({ ok: false, error: 'token' }, 409);
+  const hash = await sha256Hex(match[1]);
+  if (!(await linkOwner(env, hash, user.id, user.first_name, t))) return json({ ok: false, error: 'token' }, 409);
+  await noteApp(env, request, hash, '');
   await rememberProfile(env, user);
   return json({ ok: true, id: user.id });
 }
@@ -4241,13 +4268,16 @@ const ROBOT_RELEASE = /^v13\.2-1038(4[7-9]|5[0-4])$/;
 
 async function refreshReleases(env, t) {
   const weekAgo = (t - 7 * 86400) * 1000;
-  const value = { at: t, total: 0, week: 0, downloads: 0, downloadsWeek: 0, latest: null, list: [] };
+  // builds: the published iPhone builds; android: the version in the Android release's name.
+  const value = { at: t, total: 0, week: 0, downloads: 0, downloadsWeek: 0, latest: null, list: [], builds: [], android: '' };
   const all = [];
   for (let page = 1; page <= 3; page++) {
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers: { 'user-agent': 'astragram-streak-bot', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) }).catch(() => null);
     // Half a list would show too few downloads: the last full one stays.
     if (!res || !res.ok) return;
     const releases = await res.json();
+    const android = releases.find((release) => !release.draft && release.tag_name === 'android');
+    if (android) value.android = ((android.name || '').match(/\d+(?:\.\d+)+/) || [''])[0];
     all.push(...releases.filter((release) => !release.draft && /^v\d/.test(release.tag_name || '')));
     if (releases.length < 100) break;
   }
@@ -4258,6 +4288,8 @@ async function refreshReleases(env, t) {
     const published = Date.parse(release.published_at || '') || 0;
     const extra = ROBOT_RELEASE.test(release.tag_name) ? floor : 0;
     const downloads = counts(release).reduce((sum, n) => sum + n - extra, 0);
+    const build = Number((release.tag_name.match(/-(\d{6})$/) || [])[1]);
+    if (build) value.builds.push(build);
     value.total += 1;
     value.downloads += downloads;
     if (published >= weekAgo) {
@@ -4268,6 +4300,25 @@ async function refreshReleases(env, t) {
     if (!value.latest) value.latest = clip(release.name, 80);
   }
   await kvSet(env, 'admin_releases', JSON.stringify(value));
+}
+
+// A device's AstraGram (owners.app) for the admin: `name`, and `old` when a newer one is out (false while the releases are
+// not read yet). iPhone versions are counted from build 103783. Narek's personal build is the published one's number + 1.
+const IOS_BUILD_ZERO = 103783;
+
+function appLabel(app, releases) {
+  const [system, value] = (app || '').split(' ');
+  if (system === 'android') {
+    const parts = (version) => version.split('.').map(Number);
+    const newest = parts(releases.android || '0'), mine = parts(value || '0');
+    const at = newest.findIndex((n, i) => n !== (mine[i] || 0));
+    return { name: value ? `Android ${value}` : 'Android', old: !!value && at >= 0 && newest[at] > (mine[at] || 0) };
+  }
+  if (system !== 'ios') return { name: '', old: false };
+  const builds = releases.builds || [], build = Number(value);
+  const personal = !builds.includes(build) && builds.includes(build - 1);
+  const number = build - IOS_BUILD_ZERO - (personal ? 1 : 0);
+  return { name: number > 0 ? `iOS 1.0.${number}${personal ? ' (личная)' : ''}` : `iOS, сборка ${build}`, old: build < Math.max(0, ...builds) };
 }
 
 // Everyone the bot knows, one row each: AstraGram accounts (linked devices or a badge) and people who pressed Start in
@@ -4286,6 +4337,7 @@ async function adminPeople(env) {
       (SELECT MAX(last_sync) FROM owners o WHERE o.tg_id = i.tg_id) AS last_seen,
       (SELECT MIN(created_at) FROM owners o WHERE o.tg_id = i.tg_id) AS joined,
       (SELECT name FROM owners o WHERE o.tg_id = i.tg_id ORDER BY created_at DESC LIMIT 1) AS owner_name,
+      (SELECT app FROM owners o WHERE o.tg_id = i.tg_id ORDER BY last_sync DESC, created_at DESC LIMIT 1) AS version,
       EXISTS (SELECT 1 FROM owners o WHERE o.tg_id = i.tg_id) AS app,
       EXISTS (SELECT 1 FROM badges b WHERE b.tg_id = i.tg_id) AS badge,
       f.started_at AS bot_started, f.stopped AS bot_stopped
@@ -4293,8 +4345,11 @@ async function adminPeople(env) {
     ORDER BY COALESCE((SELECT MAX(last_sync) FROM owners o WHERE o.tg_id = i.tg_id), f.started_at, 0) DESC LIMIT 3000`).all()).results || [];
 }
 
-function adminRowOut(r) {
+function adminRowOut(r, releases) {
+  const version = appLabel(r.version, releases);
   return {
+    version: version.name,
+    old: version.old,
     id: r.id,
     name: [r.first_name || r.owner_name || '', r.last_name || ''].join(' ').trim(),
     username: r.username || '',
@@ -4351,7 +4406,7 @@ async function adminOverview(env, ctx, t) {
     env.DB.prepare('SELECT total, delivered, failed, done, created_at FROM broadcasts ORDER BY id DESC LIMIT 1').first().catch(() => null),
     releaseStats(env, ctx, t),
   ]);
-  const people = rows.map(adminRowOut);
+  const people = rows.map((r) => adminRowOut(r, releases));
   return {
     at: t,
     releases,
@@ -4809,11 +4864,14 @@ async function siteAdminAction(env, ctx, action, body, t) {
       const friend = await env.DB.prepare('SELECT started_at, stopped FROM friends WHERE tg_id = ?').bind(id).first();
       const owner = await env.DB.prepare('SELECT MIN(created_at) AS joined, MAX(last_sync) AS seen, COUNT(*) AS devices FROM owners WHERE tg_id = ?').bind(id).first();
       const count = async (sql) => (await env.DB.prepare(sql).bind(id).first()).c;
+      const releases = await releaseStats(env, ctx, t);
+      const apps = (await env.DB.prepare('SELECT app, last_sync, created_at FROM owners WHERE tg_id = ? ORDER BY last_sync DESC, created_at DESC').bind(id).all()).results || [];
       return {
         ok: true, id, at: t, me: isAdmin(id),
         name: profile ? [profile.first_name, profile.last_name].filter(Boolean).join(' ') : '',
         username: (profile && profile.username) || '',
         joined: (owner && owner.joined) || 0, seen: (owner && owner.seen) || 0, devices: (owner && owner.devices) || 0,
+        apps: apps.map((a) => ({ ...appLabel(a.app, releases), seen: a.last_sync })),
         bot: friend ? { started: friend.started_at, stopped: friend.stopped === 1 } : null,
         asked: await count('SELECT COUNT(*) AS c FROM support WHERE user_id = ?'),
         streaks: await count('SELECT COUNT(*) AS c FROM pairs WHERE owner_id = ?'),
