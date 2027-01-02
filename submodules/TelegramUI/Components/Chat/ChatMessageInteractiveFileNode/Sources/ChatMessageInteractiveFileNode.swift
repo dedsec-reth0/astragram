@@ -215,9 +215,12 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 self.updateStatus(animated: true)
                 self.updateWordHighlight()
+                self.applyPendingWordSeek()
             }
         }
     }
+    /// AstraGram: where a message started by a tap on a word goes once it plays.
+    private var pendingWordSeek: (timestamp: Double, requested: CFAbsoluteTime)?
 
     /// When each word of a transcription is said and where it is in the text. Worked out as the message first plays, not
     /// in every layout: a long server transcription takes milliseconds.
@@ -560,10 +563,47 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 self.requestUpdateLayout(true)
             } else if let streamingCacheStatusFrame = self.streamingCacheStatusFrame, streamingCacheStatusFrame.contains(recognizer.location(in: self.view)) {
                 self.cacheProgressPressed()
-            } else {
+            } else if !self.playFromWord(at: recognizer.location(in: self.textNode.view)) {
                 self.progressPressed()
             }
         }
+    }
+    
+    /// AstraGram: a tap on a word of the open transcription plays the message from that word. False when there is no such
+    /// word or the message can't play yet: the tap is then the usual one.
+    private func playFromWord(at point: CGPoint) -> Bool {
+        guard let context = self.context, let message = self.message, let type = peerMessageMediaPlayerType(EngineMessage(message)) else {
+            return false
+        }
+        guard !self.astraMediaIsLost(), case .expanded = self.audioTranscriptionState, let highlight = self.wordHighlight, let words = highlight.words.value else {
+            return false
+        }
+        guard let layout = self.textNode.cachedLayout, let (index, _) = layout.attributesAtPoint(point, orNearest: false), let start = words.timings.start(atLocation: index, ranges: words.ranges) else {
+            return false
+        }
+        switch self.resourceStatus?.mediaStatus {
+        case .playbackStatus:
+            context.sharedContext.mediaManager.playlistControl(.seek(start), type: type)
+            context.sharedContext.mediaManager.playlistControl(.playback(.play), type: type)
+        case .fetchStatus(.Local):
+            self.pendingWordSeek = (start, CFAbsoluteTimeGetCurrent())
+            self.activateLocalContent()
+        default:
+            return false
+        }
+        return true
+    }
+    
+    private func applyPendingWordSeek() {
+        guard let pending = self.pendingWordSeek, let status = self.playerStatus, case .playing = status.status, status.duration > 0.0 else {
+            return
+        }
+        self.pendingWordSeek = nil
+        // A message that took this long to start was started by something else.
+        guard CFAbsoluteTimeGetCurrent() - pending.requested < 5.0, let context = self.context, let message = self.message, let type = peerMessageMediaPlayerType(EngineMessage(message)) else {
+            return
+        }
+        context.sharedContext.mediaManager.playlistControl(.seek(pending.timestamp), type: type)
     }
     
     /// The transcription button: opens a transcription, and folds a finished one a step at a time

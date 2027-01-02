@@ -142,6 +142,15 @@ public struct TranscriptionWordTimings: Codable, Equatable {
         return (result, result.reduce(0, +))
     }
 
+    /// When the word at `location` of the text starts to be said (seconds), for a tap on it. A tap on the right half of a
+    /// word's last letter finds the next character, so that counts as the word too. Nil between words.
+    public func start(atLocation location: Int, ranges: [NSRange]) -> Double? {
+        guard let index = ranges.firstIndex(where: { $0.contains(location) }) ?? ranges.firstIndex(where: { $0.upperBound == location }), index < self.startMilliseconds.count else {
+            return nil
+        }
+        return Double(self.startMilliseconds[index]) / 1000.0
+    }
+
     /// Words `0 ..< spoken` have been said; `current` is the one being said. Before the first word: (nil, 0). Between
     /// two words the earlier one stays current. Past the last word's end (and a short tail): (nil, count).
     public func position(at seconds: Double) -> (current: Int?, spoken: Int) {
