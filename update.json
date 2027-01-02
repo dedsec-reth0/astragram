@@ -1,0 +1,7 @@
+{
+  "build": 8,
+  "version": "1.0.145",
+  "url": "https://github.com/dedsec-reth0/astragram/releases/download/android/AstraGram-1.0.145.apk",
+  "notes_ru": "• Голосовые и кружочки в режиме призрака расшифровывает сам телефон, отправитель не видит «прослушано»\n• Если телефон расшифровать не может, приложение так и скажет",
+  "notes_en": "• In ghost mode the phone itself transcribes voice and round messages, so the sender does not see them as played\n• If the phone can't transcribe one, the app says so"
+}
