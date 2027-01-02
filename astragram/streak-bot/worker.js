@@ -4254,7 +4254,8 @@ const GITHUB_REPO = 'dedsec-reth0/astragram';
 async function releaseStats(env, ctx, t) {
   let value = null;
   try { value = JSON.parse((await kvGet(env, 'admin_releases')) || 'null'); } catch {}
-  if (!value || t - value.at >= 600) {
+  // A list kept by a server that did not know the builds yet is old too.
+  if (!value || !value.builds || t - value.at >= 600) {
     const work = refreshReleases(env, t).catch((error) => console.error('release stats failed', error && error.message));
     if (ctx && ctx.waitUntil) ctx.waitUntil(work);
   }
@@ -4302,8 +4303,8 @@ async function refreshReleases(env, t) {
   await kvSet(env, 'admin_releases', JSON.stringify(value));
 }
 
-// A device's AstraGram (owners.app) for the admin: `name`, and `old` when a newer one is out (false while the releases are
-// not read yet). iPhone versions are counted from build 103783. Narek's personal build is the published one's number + 1.
+// A device's AstraGram (owners.app) for the admin: `name`, and when a newer one is out `old` and its number, `newest`; `fresh`: it is
+// the newest. Neither while the releases are not read yet. iPhone versions are counted from build 103783. Narek's personal build is the published one's number + 1.
 const IOS_BUILD_ZERO = 103783;
 
 function appLabel(app, releases) {
@@ -4312,13 +4313,15 @@ function appLabel(app, releases) {
     const parts = (version) => version.split('.').map(Number);
     const newest = parts(releases.android || '0'), mine = parts(value || '0');
     const at = newest.findIndex((n, i) => n !== (mine[i] || 0));
-    return { name: value ? `Android ${value}` : 'Android', old: !!value && at >= 0 && newest[at] > (mine[at] || 0) };
+    const old = !!value && at >= 0 && newest[at] > (mine[at] || 0);
+    return { name: value ? `Android ${value}` : 'Android', old, newest: old ? releases.android : '', fresh: !old && !!value && !!releases.android };
   }
-  if (system !== 'ios') return { name: '', old: false };
+  if (system !== 'ios') return { name: '', old: false, newest: '', fresh: false };
   const builds = releases.builds || [], build = Number(value);
   const personal = !builds.includes(build) && builds.includes(build - 1);
   const number = build - IOS_BUILD_ZERO - (personal ? 1 : 0);
-  return { name: number > 0 ? `iOS 1.0.${number}${personal ? ' (личная)' : ''}` : `iOS, сборка ${build}`, old: build < Math.max(0, ...builds) };
+  const latest = Math.max(0, ...builds), old = build < latest;
+  return { name: number > 0 ? `iOS 1.0.${number}${personal ? ' (личная)' : ''}` : `iOS, сборка ${build}`, old, newest: old ? `1.0.${latest - IOS_BUILD_ZERO}` : '', fresh: !old && latest > 0 };
 }
 
 // Everyone the bot knows, one row each: AstraGram accounts (linked devices or a badge) and people who pressed Start in

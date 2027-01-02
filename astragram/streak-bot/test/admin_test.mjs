@@ -95,6 +95,13 @@ check('the newest Android', await seen(18, { 'x-astra-app': 'android 1.0.141' })
 check('made-up text is not kept', await seen(19, { 'x-astra-app': 'ios <b>1</b>' }), ['', false]);
 check('a silent request forgets nothing', await seen(11, {}), ['iOS 1.0.143', false]);
 const card = await (await worker.fetch(new Request('https://bot.test/api/admin', { method: 'POST', body: JSON.stringify({ action: 'user', id: 12, pass }) }), env, { waitUntil() {} })).json();
+await seen(12, agent(103879));
+const behind = await (await worker.fetch(new Request('https://bot.test/api/admin', { method: 'POST', body: JSON.stringify({ action: 'user', id: 12, pass }) }), env, { waitUntil() {} })).json();
+check('the card says what is out', behind.apps.map((a) => [a.name, a.old, a.newest]), [['iOS 1.0.96', true, '1.0.143']]);
+db.prepare("UPDATE kv SET value = json_remove(value, '$.builds') WHERE key = 'admin_releases'").run();
+const before = asked;
+await overview();
+check('a list without builds is read again', asked, before + 1);
 check('the person\'s card', card.apps.map((a) => [a.name, a.old, a.seen > 0]), [['iOS 1.0.143', false, true]]);
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);
