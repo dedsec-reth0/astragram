@@ -150,17 +150,21 @@ public final class DualRoundVideoPipeline {
     private var shapePicks: [DualRoundVideoShapeTimeline.Pick] = []
     /// Reactions so far (host time, main queue), likewise.
     private var reactions: [DualRoundVideoReaction] = []
+    /// AstraGram: the same, drawn into the file.
+    private let reactionStamps = ReactionStamps()
     /// When the circle turned over (host time, main queue), likewise.
     private var flips: [ClosedRange<Double>] = []
-    /// Small pictures of the part being recorded, as the file gets them (capture queue): the preview's strip of frames
-    /// has them the moment the recording stops, not once the file is written and read back. A few a second at first,
-    /// fewer as it goes on (never more than `thumbnailLimit`), each the biggest square inside the outline it has then.
-    private var thumbnails: [(time: Double, image: CGImage)] = []
-    private var thumbnailInterval = DualRoundVideoPipeline.thumbnailStartInterval
-    private static let thumbnailStartInterval = 0.25
-    private static let thumbnailLimit = 24
+    /// Small pictures of the part being recorded, as the file gets them: the preview's strip of frames has them the
+    /// moment the recording stops, not once the file is written and read back. Each is the biggest square inside the
+    /// outline it has then.
+    private let strip = RecordingStrip()
     /// The canvas they are drawn at (the strip's frames are 36 pt tall: the square inside a circle comes out ~120 px).
     private static let thumbnailCanvas: CGFloat = 216.0
+    /// Their own: in the one the preview and the file draw with, a program compiled for them held both.
+    static let stripContext: CIContext = {
+        let options: [CIContextOption: Any] = [.workingColorSpace: DualRoundVideoPipeline.workingColorSpace, .cacheIntermediates: false]
+        return MTLCreateSystemDefaultDevice().map { CIContext(mtlDevice: $0, options: options) } ?? CIContext(options: options)
+    }()
     /// Reaction signs (hands, faces) in the visible cameras while recording.
     private let gestures = ReactionGestureDetector()
     private let masks = DualCameraMasks()
@@ -196,8 +200,24 @@ public final class DualRoundVideoPipeline {
             }
             let reaction = DualRoundVideoReaction(kind: detection.kind, time: detection.time, position: self.signPosition(detection, in: self.animator))
             self.reactions.append(reaction)
+            self.reactionStamps.add(reaction)
             self.onReaction?(reaction)
         }
+        #if DEBUG
+        // `-DVMDebugTakeSign 3`: as if a 👍 were held up every 3 s of a recording.
+        let interval = UserDefaults.standard.double(forKey: "DVMDebugTakeSign")
+        if interval > 0.0 {
+            Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                if self.demoSignHandler == nil {
+                    self.gestures.onSign?(ReactionGestureDetector.Detection(kind: .like, camera: self.state.mainCamera, point: CGPoint(x: 0.5, y: 0.5), imageSize: CGSize(width: 540.0, height: 960.0), time: CACurrentMediaTime()))
+                }
+            }
+        }
+        #endif
     }
 
     /// A demo of the signs (the paywall's effects): main queue.
@@ -251,7 +271,7 @@ public final class DualRoundVideoPipeline {
 
     /// Compiles what the masks need ahead of their use (any queue).
     func prepareMasks() {
-        self.masks.prepare()
+        DualCameraMasks.prepare()
     }
 
     /// Records a reaction at this moment (e.g. not shown with a gesture); returns it with its host time.
@@ -259,6 +279,7 @@ public final class DualRoundVideoPipeline {
     public func addReaction(_ kind: DualRoundVideoReaction.Kind, position: CGPoint) -> DualRoundVideoReaction {
         let reaction = DualRoundVideoReaction(kind: kind, time: CACurrentMediaTime(), position: position)
         self.reactions.append(reaction)
+        self.reactionStamps.add(reaction)
         return reaction
     }
 
@@ -355,7 +376,7 @@ public final class DualRoundVideoPipeline {
             }
             self.isResumedPart = false
             self.partInputsStart = nil
-            self.resetThumbnails()
+            self.strip.finish()
             self.writer = self.makeWriter(url: url)
         }
     }
@@ -404,7 +425,7 @@ public final class DualRoundVideoPipeline {
             self.startUps = [:]
             self.lastFrameTimes = [:]
             self.lastDeliveries = [:]
-            self.resetThumbnails()
+            self.strip.finish()
             self.writer = self.makeWriter(url: url)
         }
     }
@@ -445,15 +466,9 @@ public final class DualRoundVideoPipeline {
             } else {
                 inputs = []
             }
-            let pictures = self.thumbnails
             // (Handed over: a stop straight after a pause has nothing of its own.)
             self.partInputsStart = nil
-            self.resetThumbnails()
-            if let thumbnails {
-                DispatchQueue.main.async {
-                    thumbnails(pictures)
-                }
-            }
+            self.strip.finish(thumbnails)
             guard let writer = self.writer else {
                 DispatchQueue.main.async { completion(nil) }
                 return
@@ -502,11 +517,16 @@ public final class DualRoundVideoPipeline {
         guard duration > 0.0 else {
             return
         }
+        let health = self.stats.health()
+        DualRoundVideoHealth.note(duration: duration, delivered: health.delivered, drawn: health.drawn, gpuErrors: health.gpuErrors)
         let frames = writer.frameTimes.count
         let version = ProcessInfo.processInfo.operatingSystemVersion
         let text = String(format: "recorded %.2f s, %d frames (%.1f fps), %d not taken by the encoder", duration, frames, Double(frames - 1) / duration, writer.droppedFrames)
         let line = "\(text); \(self.stats.summary()); \(self.source.loadDescription); thermal state \(ProcessInfo.processInfo.thermalState.rawValue), low power \(ProcessInfo.processInfo.isLowPowerModeEnabled); \(DeviceModel.currentModelCode()) iOS \(version.majorVersion).\(version.minorVersion)"
         Logger.shared.log("DualVideoMessageCamera", line)
+        // AstraGram: the last one is kept for its settings, where it can be copied without the rest of the log
+        // (`AstraRoundVideoReport`). Only the timings, the device's model and the system's version are in it.
+        UserDefaults.standard.set(line, forKey: "astraRoundVideoReport")
         #if DEBUG
         DebugLog.print(line)
         #endif
@@ -522,6 +542,7 @@ public final class DualRoundVideoPipeline {
             let version = ProcessInfo.processInfo.operatingSystemVersion
             let line = String(format: "no live picture %.1f s after opening", seconds) + "; \(preview); \(stats.summary()); \(source.loadDescription); thermal state \(ProcessInfo.processInfo.thermalState.rawValue), low power \(ProcessInfo.processInfo.isLowPowerModeEnabled); \(DeviceModel.currentModelCode()) iOS \(version.majorVersion).\(version.minorVersion)"
             Logger.shared.log("DualVideoMessageCamera", line)
+            UserDefaults.standard.set(line, forKey: "astraRoundVideoReport")
             #if DEBUG
             DebugLog.print(line)
             #endif
@@ -718,13 +739,18 @@ public final class DualRoundVideoPipeline {
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &outputBuffer)
             if let outputBuffer {
                 let fileLayout = layout
+                // AstraGram: a reaction goes into the picture itself, since the message has no place for it.
+                var fileImages = latestImages
+                if let main = fileImages[fileLayout.leftCamera] {
+                    fileImages[fileLayout.leftCamera] = self.reactionStamps.apply(to: main, at: time.seconds)
+                }
                 self.stats.measure(.sides) {
                     // In one pass from the cameras' buffers where that draws the same frame (each side its camera's
                     // own picture, not shrunk too far), else through Core Image.
-                    if let fileRenderer = self.fileRenderer, fileRenderer.renderer.renderSides(frames: latestFrames, images: latestImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer, queue: fileRenderer.queue) {
+                    if let fileRenderer = self.fileRenderer, fileRenderer.renderer.renderSides(frames: latestFrames, images: fileImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer, queue: fileRenderer.queue) {
                         return
                     }
-                    self.compositor.renderSides(images: latestImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer)
+                    self.compositor.renderSides(images: fileImages, layout: fileLayout, geometry: Self.frameGeometry, into: outputBuffer)
                 }
                 self.stats.measure(.append) {
                     writer.appendVideo(outputBuffer, time: time, left: fileLayout.leftCamera)
@@ -736,7 +762,12 @@ public final class DualRoundVideoPipeline {
                     self.inputRecorder.beginSegment(at: start, fileOffset: 0.0)
                 }
                 if let start = writer.startSeconds {
-                    self.takeThumbnail(images: latestImages, layout: layout, at: time.seconds - start)
+                    let stats = self.stats
+                    self.strip.take(at: time.seconds - start) {
+                        return stats.measure(.thumbnail) {
+                            return Self.thumbnail(images: latestImages, layout: layout, context: Self.stripContext)
+                        }
+                    }
                 }
             }
         }
@@ -747,11 +778,6 @@ public final class DualRoundVideoPipeline {
         }
     }
 
-    private func resetThumbnails() {
-        self.thumbnails = []
-        self.thumbnailInterval = Self.thumbnailStartInterval
-    }
-
     /// The biggest square inside the outline.
     static func thumbnail(images: [DualCameraPosition: CIImage], layout: DualRoundVideoLayout, context: CIContext) -> CGImage? {
         let side = Self.thumbnailCanvas
@@ -759,25 +785,6 @@ public final class DualRoundVideoPipeline {
         let inner = (2.0 * radius * layout.shape.inscribedSquare * 0.97).rounded()
         let crop = CGRect(x: ((side - inner) / 2.0).rounded(), y: ((side - inner) / 2.0).rounded(), width: inner, height: inner)
         return context.createCGImage(DualRoundVideoCompositor.compose(images: images, layout: layout, side: side), from: crop)
-    }
-
-    /// A small picture of the frame just written, `time` seconds into the part, if one is due (capture queue). Past the
-    /// limit every other one goes, and they are taken half as often: a long message never holds more than a few.
-    private func takeThumbnail(images: [DualCameraPosition: CIImage], layout: DualRoundVideoLayout, at time: Double) {
-        if let last = self.thumbnails.last, time - last.time < self.thumbnailInterval {
-            return
-        }
-        let image = self.stats.measure(.thumbnail) {
-            return Self.thumbnail(images: images, layout: layout, context: self.compositor.context)
-        }
-        guard let image else {
-            return
-        }
-        self.thumbnails.append((time, image))
-        if self.thumbnails.count > Self.thumbnailLimit {
-            self.thumbnails = stride(from: 0, to: self.thumbnails.count, by: 2).map { self.thumbnails[$0] }
-            self.thumbnailInterval *= 2.0
-        }
     }
 
     fileprivate func handleAudio(_ sampleBuffer: CMSampleBuffer) {

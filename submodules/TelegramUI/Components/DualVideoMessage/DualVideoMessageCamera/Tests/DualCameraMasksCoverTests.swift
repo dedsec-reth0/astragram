@@ -50,6 +50,16 @@ final class DualCameraMasksCoverTests: XCTestCase {
         }
     }
 
+    func testSamplesAreEveryMaskOnTheWholePicture() {
+        let image = CIImage(color: .gray).cropped(to: CGRect(x: 0.0, y: 0.0, width: 144.0, height: 192.0))
+        let samples = DualCameraMasks.samples(on: image)
+        XCTAssertGreaterThanOrEqual(samples.count, 9)
+        for sample in samples {
+            XCTAssertEqual(sample.extent, image.extent)
+            XCTAssertFalse(sample === image)
+        }
+    }
+
     func testSwitchingToAHidingMaskIsNotAMix() throws {
         let (buffer, image) = try self.stripes()
         let masks = DualCameraMasks()

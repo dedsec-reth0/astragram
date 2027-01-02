@@ -67,5 +67,41 @@ github(new Response(JSON.stringify([...releases, { tag_name: 'v13.2-103854', nam
 await Promise.all(later);
 const human = (await overview()).releases;
 check('a script\'s downloads are left out', [human.downloads, human.total, human.list.map((x) => x.downloads)], [7 + 19 + 100, 4, [7, 19, 0, 100]]);
+// Which AstraGram people have: from the apps' requests, by the published releases.
+const { createHash } = await import('node:crypto');
+age(); later = [];
+await overview();
+github(new Response(JSON.stringify([{ tag_name: 'v13.5-103926', name: 'AstraGram 1.0.143', published_at: old, assets: [] }, { tag_name: 'v13.5-103924', name: 'AstraGram 1.0.141', published_at: old, assets: [] },
+  { tag_name: 'android', name: 'AstraGram для Android 1.0.141', published_at: old, assets: [] }])));
+await Promise.all(later);
+const seen = async (id, headers) => {
+  const token = id.toString(16).padStart(48, '0'), hash = createHash('sha256').update(token).digest('hex');
+  db.prepare('INSERT OR IGNORE INTO owners (token_hash, tg_id, name, created_at) VALUES (?, ?, ?, ?)').run(hash, id, 'x', t);
+  await worker.fetch(new Request('https://bot.test/api/hello', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${token}`, ...headers } }), env, {});
+  const row = (await overview()).list.find((x) => x.id === id);
+  return [row.version, row.old];
+};
+const agent = (build) => ({ 'user-agent': `AstraGram/${build} CFNetwork/3860.100.1 Darwin/25.0.0` });
+check('the newest iPhone app', await seen(11, agent(103926)), ['iOS 1.0.143', false]);
+check('an older one', await seen(12, agent(103924)), ['iOS 1.0.141', true]);
+check('updated since', await seen(12, agent(103926)), ['iOS 1.0.143', false]);
+check('the personal build', await seen(13, agent(103927)), ['iOS 1.0.143 (личная)', false]);
+check('a build newer than the list', await seen(14, { 'x-astra-app': 'ios 103928' }), ['iOS 1.0.145', false]);
+check('before 1.0', await seen(15, agent(103766)), ['iOS, сборка 103766', true]);
+check('a container\'s own number is not taken', await seen(16, agent(3)), ['', false]);
+check('Android that does not say', await seen(17, { 'user-agent': 'AstraGram-Android' }), ['Android', false]);
+check('Android that does', await seen(17, { 'user-agent': 'AstraGram-Android', 'x-astra-app': 'android 1.0.139' }), ['Android 1.0.139', true]);
+check('the newest Android', await seen(18, { 'x-astra-app': 'android 1.0.141' }), ['Android 1.0.141', false]);
+check('made-up text is not kept', await seen(19, { 'x-astra-app': 'ios <b>1</b>' }), ['', false]);
+check('a silent request forgets nothing', await seen(11, {}), ['iOS 1.0.143', false]);
+const card = await (await worker.fetch(new Request('https://bot.test/api/admin', { method: 'POST', body: JSON.stringify({ action: 'user', id: 12, pass }) }), env, { waitUntil() {} })).json();
+await seen(12, agent(103879));
+const behind = await (await worker.fetch(new Request('https://bot.test/api/admin', { method: 'POST', body: JSON.stringify({ action: 'user', id: 12, pass }) }), env, { waitUntil() {} })).json();
+check('the card says what is out', behind.apps.map((a) => [a.name, a.old, a.newest]), [['iOS 1.0.96', true, '1.0.143']]);
+db.prepare("UPDATE kv SET value = json_remove(value, '$.builds') WHERE key = 'admin_releases'").run();
+const before = asked;
+await overview();
+check('a list without builds is read again', asked, before + 1);
+check('the person\'s card', card.apps.map((a) => [a.name, a.old, a.seen > 0]), [['iOS 1.0.143', false, true]]);
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

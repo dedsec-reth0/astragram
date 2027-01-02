@@ -83,8 +83,41 @@ final class DualCameraMasks {
     private static let fadeDuration = 0.3
 
     /// Compiles what the masks need, off the calling queue (a mask chosen before starts as soon as it is ready).
-    func prepare() {
+    static func prepare() {
         BeautyRetouch.prepare()
+    }
+
+    /// AstraGram: a picture with each of the masks as they are drawn, without a face and on one (`DualRoundVideoWarmUp`).
+    static func samples(on image: CIImage) -> [CIImage] {
+        let oval = { (x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> [CGPoint] in
+            return (0 ..< 8).map { CGPoint(x: x + width * cos(CGFloat($0) * .pi / 4.0), y: y + height * sin(CGFloat($0) * .pi / 4.0)) }
+        }
+        let face = FaceTracker.Face(eyes: [CGPoint(x: 0.4, y: 0.6), CGPoint(x: 0.6, y: 0.6)], bounds: CGRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4), features: [
+            .outerLips: oval(0.5, 0.4, 0.06, 0.02),
+            .contour: (0 ..< 9).map { CGPoint(x: 0.5 - 0.2 * cos(CGFloat($0) * .pi / 8.0), y: 0.55 - 0.25 * sin(CGFloat($0) * .pi / 8.0)) }
+        ])
+        // (Nearer and further: a blur is made of other programs the bigger it is.)
+        let faces = [0.25, 0.6].map { side in
+            return FaceTracker.Face(eyes: face.eyes, bounds: CGRect(x: 0.5 - side / 2.0, y: 0.5 - side / 2.0, width: side, height: side), features: face.features)
+        }
+        var result: [CIImage] = []
+        for blurred in [false, true] {
+            let covered = Self.hidden(image, face: nil, cover: 1.0, blurred: blurred)
+            result.append(covered)
+            for face in [face] + faces {
+                result.append(Self.hidden(image, face: face, cover: 0.0, blurred: blurred))
+            }
+            // Coming off as the face is found, and fading into the picture as another mask is chosen.
+            result.append(Self.hidden(image, face: face, cover: 0.5, blurred: blurred))
+            result.append(covered.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: image, kCIInputTimeKey: 0.5]).cropped(to: image.extent))
+        }
+        result.append(Self.meme(image, face: face, amount: 1.0))
+        // (Its own kernels are compiled apart: without them it is the picture itself.)
+        let beauty = BeautyRetouch().apply(to: image, face: face, amount: 1.0)
+        if beauty !== image {
+            result.append(beauty)
+        }
+        return result
     }
 
     /// Any queue.
@@ -196,7 +229,7 @@ final class DualCameraMasks {
         }
         let covered: CIImage
         if blurred {
-            covered = image.clampedToExtent().applyingGaussianBlur(sigma: Double(max(extent.width / 10.0, 8.0))).cropped(to: extent)
+            covered = image.clampedToExtent().applyingGaussianBlur(sigma: steadyBlurSigma(extent.width / 10.0)).cropped(to: extent)
         } else {
             covered = image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
                 kCIInputCenterKey: CIVector(x: extent.minX, y: extent.minY),
@@ -218,7 +251,7 @@ final class DualCameraMasks {
         let center = CGPoint(x: box.midX, y: box.midY + box.height * 0.1)
         let pixels: CIImage
         if blurred {
-            pixels = image.clampedToExtent().applyingGaussianBlur(sigma: Double(max(box.width / 7.0, 8.0))).cropped(to: extent)
+            pixels = image.clampedToExtent().applyingGaussianBlur(sigma: steadyBlurSigma(box.width / 7.0)).cropped(to: extent)
         } else {
             pixels = image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
                 kCIInputCenterKey: CIVector(x: extent.minX, y: extent.minY),
@@ -614,4 +647,10 @@ private final class FaceTracker {
         }
         return (latest.face, self.amount * self.amount * (3.0 - 2.0 * self.amount))
     }
+}
+
+/// A blur's size in steps of 8 pixels: a size that follows the face exactly is a new one in nearly every frame, and Core
+/// Image prepares its passes again for each size.
+private func steadyBlurSigma(_ sigma: CGFloat) -> Double {
+    return Double(max((sigma / 8.0).rounded() * 8.0, 8.0))
 }

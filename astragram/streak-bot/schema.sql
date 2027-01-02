@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS owners (
   name TEXT NOT NULL,                   -- their first name, shown to the other person
   created_at INTEGER NOT NULL,
   last_sync INTEGER NOT NULL DEFAULT 0,
-  tz INTEGER NOT NULL DEFAULT 0         -- seconds from UTC, for the evening reminder
+  tz INTEGER NOT NULL DEFAULT 0,        -- seconds from UTC, for the evening reminder
+  app TEXT NOT NULL DEFAULT ''          -- the device's AstraGram, for the admin: 'ios 103926', 'android 1.0.141' (appOf)
 );
 CREATE INDEX IF NOT EXISTS owners_tg ON owners(tg_id);
 
