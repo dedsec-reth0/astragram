@@ -4524,6 +4524,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     /// recorder's blur they were decoded and drawn for nothing (on an iPhone XS three dual messages cost Telegram half a
     /// core and the compositor as much), and the blur and the recorder's glass sampled them again each frame.
     func updateRoundVideoAutoplaySuspended(_ isSuspended: Bool) {
+        // AstraGram: the snow and the other effects stand still too.
+        self.astraEffectsView?.isSuspended = isSuspended
         self.historyNode.forEachItemNode { itemNode in
             if let itemNode = itemNode as? ChatMessageItemView {
                 itemNode.updateRoundVideoAutoplaySuspended(isSuspended)

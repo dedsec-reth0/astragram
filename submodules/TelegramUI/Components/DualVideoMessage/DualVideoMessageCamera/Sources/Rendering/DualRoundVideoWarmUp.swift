@@ -14,6 +14,8 @@ import QuartzCore
 @available(iOS 17.0, *)
 enum DualRoundVideoWarmUp {
     private static let once: Void = {
+        // (Its kernels take a moment: they are there by the time the masks are drawn.)
+        DualCameraMasks.prepare()
         DispatchQueue.global(qos: .userInitiated).async {
             #if DEBUG
             DebugLog.print("drawing warms up")
@@ -72,6 +74,12 @@ enum DualRoundVideoWarmUp {
                 isComplete = false
             }
         }
+        // AstraGram: the same with a reaction in it.
+        let stamps = ReactionStamps()
+        stamps.add(DualRoundVideoReaction(kind: .like, time: 0.0, position: .zero))
+        if !Self.drawFile(compositor, images: [.front: stamps.apply(to: front, at: 1.0)], layout: single) {
+            isComplete = false
+        }
         // And the file's frame as it is usually drawn: in one pass from the camera's buffer.
         if !Self.drawFileDirectly(device: device, queue: queue, layout: single) {
             isComplete = false
@@ -86,8 +94,25 @@ enum DualRoundVideoWarmUp {
         for layout in Self.movingLayouts() {
             draw(live, layout)
             autoreleasepool {
-                if DualRoundVideoPipeline.thumbnail(images: live, layout: layout, context: compositor.context) == nil {
+                if DualRoundVideoPipeline.thumbnail(images: live, layout: layout, context: DualRoundVideoPipeline.stripContext) == nil {
                     isComplete = false
+                }
+            }
+        }
+        // AstraGram: the masks, on screen, in the file and in the strip (the first one chosen held the file for 1.1 s).
+        // On pictures of the cameras' own sizes: the masks' blurs follow the picture's, and a small one's are made of other
+        // programs (the first blur chosen still held the file for 0.57 s).
+        for size in Self.cameraSizes {
+            guard let picture = Self.cameraPicture(width: size.width, height: size.height) else {
+                isComplete = false
+                continue
+            }
+            for picture in DualCameraMasks.samples(on: picture) {
+                draw([.front: picture, .back: back], single)
+                autoreleasepool {
+                    if !Self.drawFile(compositor, images: [.front: picture], layout: single) {
+                        isComplete = false
+                    }
                 }
             }
         }
@@ -176,8 +201,18 @@ enum DualRoundVideoWarmUp {
             return false
         }
         compositor.renderSides(images: images, layout: layout, geometry: geometry, into: buffer)
-        return DualRoundVideoPipeline.thumbnail(images: images, layout: layout, context: compositor.context) != nil
+        return DualRoundVideoPipeline.thumbnail(images: images, layout: layout, context: DualRoundVideoPipeline.stripContext) != nil
     }
+
+    /// The front camera's pictures, upright: with the back camera running too (4:3) and alone (`AVDualCameraSource`).
+    private static let cameraSizes: [(width: Int, height: Int)] = {
+        #if targetEnvironment(simulator)
+        // (`SyntheticDualCameraSource`.)
+        return [(540, 960)]
+        #else
+        return [(960, 1280), (720, 1280)]
+        #endif
+    }()
 
     /// About a phone's preview, in pixels (a turn's blur is drawn by its size).
     private static let drawableSide = 1200

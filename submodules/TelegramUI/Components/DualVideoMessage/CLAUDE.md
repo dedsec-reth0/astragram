@@ -289,6 +289,7 @@ All are DEBUG-only and read from `UserDefaults`, so they are passed as `-Key val
 - `-DVMDebugPremium 0|1`: an account without Premium, or with it; `-DVMDebugPremiumBlocked 1`: it cannot be bought.
   `-DVMDebugPremiumArrives <s>`: Premium comes that long after "subscribe" is tapped. `-DVMDebugSign <s>`: a 👍 is "seen"
   every `<s>` seconds while the paywall's effects page looks for signs (the simulator's cameras show none).
+- `-DVMDebugTakeSign <s>` (AstraGram): a 👍 every `<s>` seconds of a recording, as the gesture detector would see it.
 - No scripted sessions: the prototype's (`runDebugScript`, `-DVMDebugDemo`, `-DVMDebugTrim`, …) had no caller here and
   sent messages, so they were removed. Check the screen through real touches and recorded frames.
 - Environment `TG_DUAL_ROUND_VIDEO_NO_WARP=1`: playback without the rim warp; a flip is a rigid turn.

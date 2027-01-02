@@ -370,6 +370,16 @@ public final class AstraChatEffectsView: UIView {
     private var lastTap: (time: CFTimeInterval, point: CGPoint)?
     private var isAppActive = true
 
+    /// A round video is being recorded over the chat: the particles stand still under its blur, which the compositor
+    /// would otherwise draw again for each of their steps, taking the camera's time and the main thread's.
+    public var isSuspended = false {
+        didSet {
+            if self.isSuspended != oldValue {
+                self.updateRunning()
+            }
+        }
+    }
+
     /// The distance from the bottom of this view to the top of the chat's input panel, where snow comes to rest.
     public var groundInset: CGFloat = 0.0 {
         didSet {
@@ -437,7 +447,7 @@ public final class AstraChatEffectsView: UIView {
     }
 
     private func updateRunning() {
-        if self.window != nil && self.effect != .off && self.isAppActive {
+        if self.window != nil && self.effect != .off && self.isAppActive && !self.isSuspended {
             self.simulation.start()
         } else {
             self.simulation.stop()

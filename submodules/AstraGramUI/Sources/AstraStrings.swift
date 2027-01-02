@@ -442,6 +442,7 @@ public struct AstraStrings {
     public var hideOwnPhone: String { t("Скрыть свой номер в настройках", "Hide My Number in Settings") }
     public var showDataCenter: String { t("Показывать DC в профиле", "Show DC in Profiles") }
     public var squareAvatars: String { t("Квадратные аватарки (с перезапуска)", "Square Avatars (After Restart)") }
+    public var newRoundVideoRecorder: String { t("Кружочки с формами и масками", "Round Videos with Shapes and Masks") }
     public var confirmVoiceSend: String { t("Подтверждать голосовые и кружки", "Confirm Voice and Round Videos") }
     public var voiceEffect: String { t("Изменение голоса", "Voice Changer") }
     /// In the order of AstraVoice's effects.
@@ -490,6 +491,7 @@ public struct AstraStrings {
     public var securityCheck: String { t("Проверка безопасности", "Security Check") }
     public var lockedChats: String { t("Чаты под \(AstraStrings.biometry)", "Chats Locked with \(AstraStrings.biometry)") }
     public var bulkSave: String { t("Сохранить медиа и файлы", "Save Media and Files") }
+    public var roundVideoReport: String { t("Отчёт о записи кружочка", "Round Video Recording Report") }
     public var installation: String { t("Установка и подпись", "Installation and Signing") }
     public var hiddenChats: String { t("Скрытые чаты", "Hidden Chats") }
     public var hiddenChatsReason: String { t("Открыть скрытые чаты", "Open hidden chats") }
