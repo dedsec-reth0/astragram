@@ -68,7 +68,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <div data-lang="ru">
 <h1>Конфиденциальность</h1>
 <p class="sub">Что AstraGram хранит у вас на телефоне, что получает сервер AstraGram, кто это видит и как это удалить. Без мелкого шрифта.</p>
-<div class="rev">Редакция от 1 января 2027 года</div>
+<div class="rev">Редакция от 2 января 2027 года</div>
 
 <div class="summary glass">
  <ul>
@@ -111,6 +111,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <ul>
   <li>Telegram ID, имя, фамилию и username;</li>
   <li>дату подключения и время последней активности — приложение сообщает о себе при открытии, не чаще раза в час;</li>
+  <li>версию AstraGram на каждом подключённом устройстве (номер сборки и iOS это или Android);</li>
   <li>до 5 ключей доступа (по одному на устройство) — хранятся в виде хэша.</li>
  </ul>
  <p>На этом подключении работают огоньки и подарки. Язык сервер помнит, чтобы бот писал вам на нём, а признак Premium приходит в данных входа, но не сохраняется.</p>
@@ -170,7 +171,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="ru-who">
  <h2>Кто видит данные</h2>
  <ul>
-  <li><strong>Разработчик AstraGram</strong> — в панели администратора: список пользователей (ID, имя, фамилия, username, дата подключения, последняя активность, значок), общая статистика, сообщения поддержки, отзывы, уведомления о донатах. Если имени нет, панель может запросить его у Telegram.</li>
+  <li><strong>Разработчик AstraGram</strong> — в панели администратора: список пользователей (ID, имя, фамилия, username, дата подключения, последняя активность, версия AstraGram, значок), общая статистика, сообщения поддержки, отзывы, уведомления о донатах. Если имени нет, панель может запросить его у Telegram.</li>
   <li><strong>Другие пользователи AstraGram</strong> — подарки, оформление и поставленные себе рейтинг, кошелёк, галочка, юзернеймы и награды (см. выше), собеседники по огонькам — имя и огонёк.</li>
   <li><strong>Cloudflare</strong> — хостинг сервера и базы данных, ИИ-помощник поддержки в боте.</li>
   <li><strong>Groq</strong> — запасной ИИ-помощник поддержки: когда помощник Cloudflare недоступен, получает только текст вашего вопроса боту (и последних реплик этого разговора), без имени и ID.</li>
@@ -244,7 +245,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <div data-lang="en">
 <h1>Privacy</h1>
 <p class="sub">What AstraGram keeps on your phone, what the AstraGram server gets, who sees it and how to delete it. No fine print.</p>
-<div class="rev">Version of 1 January 2027</div>
+<div class="rev">Version of 2 January 2027</div>
 
 <div class="summary glass">
  <ul>
@@ -287,6 +288,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
  <ul>
   <li>your Telegram ID, first and last name and username;</li>
   <li>when you connected and when you were last active — the app checks in when opened, at most once an hour;</li>
+  <li>the AstraGram version on each connected device (the build number, and whether it is iOS or Android);</li>
   <li>up to 5 access keys (one per device), stored as hashes.</li>
  </ul>
  <p>Streaks and gifts run on this connection. The server remembers your language so the bot can write in it; Premium status arrives with the login data but is not stored.</p>
@@ -346,7 +348,7 @@ html[lang=ru] [data-lang=ru],html[lang=en] [data-lang=en]{display:block}
 <section class="glass" id="en-who">
  <h2>Who sees the data</h2>
  <ul>
-  <li><strong>The AstraGram developer</strong>, in the admin panel: the user list (ID, first and last name, username, when connected, last active, badge), overall statistics, support messages, feedback and donation notices. If a name is missing, the panel may ask Telegram for it.</li>
+  <li><strong>The AstraGram developer</strong>, in the admin panel: the user list (ID, first and last name, username, when connected, last active, AstraGram version, badge), overall statistics, support messages, feedback and donation notices. If a name is missing, the panel may ask Telegram for it.</li>
   <li><strong>Other AstraGram users</strong> — gifts, look and a rating, wallet, check mark, usernames and awards you set for yourself (see above); streak partners — your name and streak.</li>
   <li><strong>Cloudflare</strong> — hosts the server and database, and runs the support bot's AI helper.</li>
   <li><strong>Groq</strong> — the spare support AI: when Cloudflare's helper is unavailable, it gets only the text of your question to the bot (and the last replies of that conversation), without your name or ID.</li>
