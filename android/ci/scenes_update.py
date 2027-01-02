@@ -95,7 +95,7 @@ def codes_hidden():
 def market():
     """The row of the settings and the market's own screen; there is no server, so it stays without gifts."""
     d.opened('settings0', 5)
-    n = d.scroll_to('^(Маркет подарков|Gift Market|Маркет|Market)')
+    n = d.scroll_to('^(Маркет подарков|Рынок подарков|Gift Market|Маркет|Market)')
     d.shot('market_row')
     assert n, 'no row in the settings: %s' % d.texts()[:40]
     d.tap(n['x'], n['y'])

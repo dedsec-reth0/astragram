@@ -10716,7 +10716,7 @@ index 0600faeb..a5f10aa1 100644
              } else {
                  TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/TranscribeButton.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/TranscribeButton.java
-index f41a1244..e50698b9 100644
+index f41a1244..9c799768 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/TranscribeButton.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/TranscribeButton.java
 @@ -113,7 +113,7 @@ public class TranscribeButton {
@@ -10750,7 +10750,17 @@ index f41a1244..e50698b9 100644
      private static void collapseToPreview(MessageObject messageObject) {
          final int account = messageObject.currentAccount;
          messageObject.messageOwner.voiceTranscriptionExpanded = false;
-@@ -765,7 +780,7 @@ public class TranscribeButton {
+@@ -747,6 +762,9 @@ public class TranscribeButton {
+                 } else {
+                     transcribeLocally(messageObject, delegate);
+                 }
++            } else if (org.astragram.AstraGhost.hidesTranscription(messageObject)) {
++                localFailed(messageObject); // AstraGram ghost mode: this device can't, and the server would tell the sender
++                if (delegate != null) org.astragram.AstraGhost.explainTranscription();
+             } else if (isSecret(messageObject)) {
+                 localFailed(messageObject); // nothing to ask the server about: it has no such message
+             } else {
+@@ -765,7 +783,7 @@ public class TranscribeButton {
                  transcribeOperationsByDialogPosition.put(cloudKey, messageObject);
                  cloudAbandoned.remove(cloudKey);
                  int flags = 0;
@@ -10759,7 +10769,7 @@ index f41a1244..e50698b9 100644
                      flags |= ConnectionsManager.RequestFlagDoNotWaitFloodWait;
                  }
                  ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> {
-@@ -801,6 +816,15 @@ public class TranscribeButton {
+@@ -801,6 +819,15 @@ public class TranscribeButton {
                          transcribeOperationsById.put(id, messageObject);
                          messageObject.messageOwner.voiceTranscriptionId = id;
                      } else {
@@ -10775,7 +10785,7 @@ index f41a1244..e50698b9 100644
                          if (err != null && err.text != null) {
                              if (err.text.startsWith("FLOOD_WAIT_")) {
                                  MessagesController.getInstance(account).updateTranscribeAudioTrialCurrentNumber(0);
-@@ -854,6 +878,32 @@ public class TranscribeButton {
+@@ -854,6 +881,32 @@ public class TranscribeButton {
          }
      }
  
@@ -10808,7 +10818,17 @@ index f41a1244..e50698b9 100644
      public static boolean finishTranscription(MessageObject messageObject, long transcription_id, String text) {
          try {
              MessageObject messageObjectByTranscriptionId = null;
-@@ -932,7 +982,7 @@ public class TranscribeButton {
+@@ -907,7 +960,8 @@ public class TranscribeButton {
+     public static boolean useLocal(MessageObject messageObject) {
+         if (messageObject == null || !messageObject.isVoice() && !messageObject.isRoundVideo()) return false;
+         // a secret chat's messages aren't on the server: on the device whatever the setting says, or not at all
+-        final boolean local = isSecret(messageObject)
++        // AstraGram ghost mode: the sender sees a message the server transcribed as played
++        final boolean local = isSecret(messageObject) || org.astragram.AstraGhost.hidesTranscription(messageObject)
+             || org.telegram.ui.Dictation.DictationAsr.isLocalTranscription(messageObject.currentAccount);
+         return local && org.telegram.ui.Dictation.DictationAsr.isLocalTranscriptionAvailable(messageObject.currentAccount)
+             && org.telegram.ui.Dictation.DictationAsr.fitsLocalTranscription(messageObject.getDuration());
+@@ -932,7 +986,7 @@ public class TranscribeButton {
              && messageObject.messageOwner.voiceTranscriptionOpen && messageObject.messageOwner.voiceTranscriptionFinal
              && messageObject.messageOwner.voiceTranscription != null
              && messageObject.messageOwner.voiceTranscriptionLocal && !useLocal(messageObject)
@@ -10817,7 +10837,7 @@ index f41a1244..e50698b9 100644
              && !isTranscribing(messageObject);
      }
  
-@@ -1089,7 +1139,7 @@ public class TranscribeButton {
+@@ -1089,7 +1143,7 @@ public class TranscribeButton {
                      }
                      owner.voiceTranscription = text;
                      owner.voiceTranscriptionWords = words.length > 0 ? words : null;
@@ -10826,7 +10846,7 @@ index f41a1244..e50698b9 100644
                      owner.voiceTranscriptionFinal = true;
                      owner.voiceTranscriptionOpen = true;
                      owner.voiceTranscriptionId = 0;
-@@ -1199,6 +1249,7 @@ public class TranscribeButton {
+@@ -1199,6 +1253,7 @@ public class TranscribeButton {
          final Runnable cancel = localCancels.remove(key);
          localDownloadEnd(key);
          if (running == null) return;
@@ -10834,7 +10854,7 @@ index f41a1244..e50698b9 100644
          if (cancel != null) cancel.run();
          if (transcribeOperationsByDialogPosition != null) {
              transcribeOperationsByDialogPosition.remove(key);
-@@ -1221,7 +1272,9 @@ public class TranscribeButton {
+@@ -1221,7 +1276,9 @@ public class TranscribeButton {
      /** [DICTATION] The on-device model can't be had now (not here, auto-download off): the tap ends and the speech
       *  settings open — the language pack is downloaded there, or transcription on the device turned off. */
      private static void localNeedsModel(MessageObject messageObject, String language) {
@@ -10844,7 +10864,7 @@ index f41a1244..e50698b9 100644
          if (BuildVars.LOGS_ENABLED) {
              FileLog.d("local transcription of msg_id=" + messageObject.getId() + ": no model and no auto-download, opening speech settings (lang=" + language + ")");
          }
-@@ -1246,6 +1299,7 @@ public class TranscribeButton {
+@@ -1246,6 +1303,7 @@ public class TranscribeButton {
          if (BuildVars.LOGS_ENABLED) {
              FileLog.d("local transcription of msg_id=" + messageObject.getId() + ": unknown language, no words");
          }
@@ -10852,7 +10872,7 @@ index f41a1244..e50698b9 100644
          final TLRPC.Message owner = messageObject.messageOwner;
          owner.voiceTranscription = "";
          owner.voiceTranscriptionWords = null;
-@@ -1267,6 +1321,7 @@ public class TranscribeButton {
+@@ -1267,6 +1325,7 @@ public class TranscribeButton {
          if (BuildVars.LOGS_ENABLED) {
              FileLog.d("local transcription of msg_id=" + messageObject.getId() + " failed");
          }
@@ -10860,7 +10880,7 @@ index f41a1244..e50698b9 100644
          NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, messageObject);
      }
  
-@@ -1317,7 +1372,7 @@ public class TranscribeButton {
+@@ -1317,7 +1376,7 @@ public class TranscribeButton {
          }
          ConnectionsManager cc = ConnectionsManager.getInstance(messageObject.currentAccount);
          MessagesController mc = MessagesController.getInstance(messageObject.currentAccount);
