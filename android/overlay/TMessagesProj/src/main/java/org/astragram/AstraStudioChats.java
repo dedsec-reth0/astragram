@@ -92,6 +92,24 @@ class AstraStudioChats {
                     receive(account, AstraStudio.message(Integer.parseInt(parts[2]), person, person, parts[3], now()));
                     return true;
                 }
+                case "voice": // voice:PERSON:MESSAGE:SECONDS, a voice message nobody has listened to
+                    voice(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+                    return true;
+                case "premium": // premium:true, as if the account had Telegram Premium, until the app starts again
+                    UserConfig.getInstance(account).getCurrentUser().premium = parts[1].equals("true");
+                    return true;
+                case "transcribe": // transcribe:MESSAGE, a tap on the button beside a voice message on the screen
+                    for (View view : AndroidUtilities.allGlobalViews()) {
+                        ChatMessageCell cell = view instanceof ChatMessageCell && view.isShown() ? (ChatMessageCell) view : null;
+                        if (cell != null && cell.getMessageObject() != null && cell.getMessageObject().getId() == Integer.parseInt(parts[1])) {
+                            Log.i("AstraGram", "tapped transcribe " + parts[1] + " " + (cell.transcribeButton != null));
+                            if (cell.transcribeButton != null) {
+                                cell.transcribeButton.onTap();
+                            }
+                            break;
+                        }
+                    }
+                    return true;
                 case "many": // many:PERSON:COUNT unread messages with numbers from 4000
                     many(account, Long.parseLong(parts[1]), Integer.parseInt(parts[2]));
                     return true;
@@ -281,6 +299,29 @@ class AstraStudioChats {
     }
 
     /** A message with a button that carries data and a service message. */
+    private static void voice(int account, long person, int id, int seconds) {
+        TLRPC.TL_documentAttributeAudio sound = new TLRPC.TL_documentAttributeAudio();
+        sound.voice = true;
+        sound.duration = seconds;
+        sound.waveform = new byte[63];
+        java.util.Arrays.fill(sound.waveform, (byte) 0x5A);
+        sound.flags = 4;
+        TLRPC.TL_document file = new TLRPC.TL_document();
+        file.id = id;
+        file.file_reference = new byte[0];
+        file.mime_type = "audio/ogg";
+        file.size = 1000;
+        file.date = now();
+        file.attributes.add(sound);
+        TLRPC.TL_messageMediaDocument media = new TLRPC.TL_messageMediaDocument();
+        media.flags = 1;
+        media.document = file;
+        TLRPC.TL_message message = AstraStudio.message(id, person, person, "", now());
+        message.media = media;
+        message.media_unread = true;
+        receive(account, message);
+    }
+
     private static void kinds(int account, long person, int id) {
         TLRPC.TL_message message = AstraStudio.message(id, person, person, "Выберите билет", now());
         TL_keyboard.TL_inlineButtonTypeCallback callback = new TL_keyboard.TL_inlineButtonTypeCallback();
