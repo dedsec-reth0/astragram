@@ -1540,6 +1540,37 @@ public final class ChatMessageFeedTextSelection {
     }
 }
 
+/// The screen a feed row's bubble shows the chat's long-press menus over: a link's (Open, the other way of opening it,
+/// Copy Link, Add to Reading List), a mention's, a hashtag's and a phone number's (`openChatMessageFeedLongTap`): the
+/// menu, its toasts and alerts, and what it opens and pushes.
+public final class ChatMessageFeedLinkMenu {
+    /// The screen the menu is presented over and what it opens is pushed from.
+    public let controller: () -> ViewController?
+    /// The window area the rows show in: the lifted link and the menu keep inside it.
+    public let contentAreaInScreenSpace: () -> CGRect?
+    /// Presents the reverse open's confirmation (`.window(.root)`) or a Copy toast (`.current`).
+    public let present: (ViewController, PresentationContextType) -> Void
+    /// Open in Browser / Open in App was confirmed and the link resolved: it opens now.
+    public let willOpenResolved: (ResolvedUrl) -> Void
+    /// What Open in Browser / Open in App opens when the link is no web page.
+    public let openResolved: (_ result: ResolvedUrl, _ forceExternal: Bool) -> Void
+    /// The menu was presented (true) or dismissed: the screen's reads stop while it is open, as a chat's do.
+    public let isOpenUpdated: (Bool) -> Void
+    /// Holds Open in Browser / Open in App in progress (its confirmation, the link's resolution): the screen's, so a
+    /// row laid out again meanwhile does not cancel it.
+    public let navigationActionDisposable: MetaDisposable
+
+    public init(controller: @escaping () -> ViewController?, contentAreaInScreenSpace: @escaping () -> CGRect?, present: @escaping (ViewController, PresentationContextType) -> Void, willOpenResolved: @escaping (ResolvedUrl) -> Void, openResolved: @escaping (_ result: ResolvedUrl, _ forceExternal: Bool) -> Void, isOpenUpdated: @escaping (Bool) -> Void, navigationActionDisposable: MetaDisposable) {
+        self.controller = controller
+        self.contentAreaInScreenSpace = contentAreaInScreenSpace
+        self.present = present
+        self.willOpenResolved = willOpenResolved
+        self.openResolved = openResolved
+        self.isOpenUpdated = isOpenUpdated
+        self.navigationActionDisposable = navigationActionDisposable
+    }
+}
+
 /// What a feed row's message bubble does on a tap in its content.
 public final class ChatMessageFeedItemActions {
     public let openUrl: (String) -> Void
@@ -1557,8 +1588,14 @@ public final class ChatMessageFeedItemActions {
     public let textSelection: ChatMessageFeedTextSelection?
     /// A search's query, highlighted in the bubble's text as a chat's in-message search highlights it.
     public let searchTextHighlight: String?
+    /// The language the post's translation is on its way into (`ChatMessageItemAssociatedData.translateToLanguage`): a
+    /// text with no translation stored into it shimmers, and a stored one shows, as in a translated chat.
+    public let translateToLanguage: String?
+    /// Set where a long press on a link, a mention, a hashtag or a phone number opens the chat's menu for it; nil, the
+    /// post's card, opens none.
+    public let linkMenu: ChatMessageFeedLinkMenu?
 
-    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil) {
+    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil, translateToLanguage: String? = nil, linkMenu: ChatMessageFeedLinkMenu? = nil) {
         self.openUrl = openUrl
         self.openMessage = openMessage
         self.openPeer = openPeer
@@ -1567,6 +1604,8 @@ public final class ChatMessageFeedItemActions {
         self.requestUpdate = requestUpdate
         self.textSelection = textSelection
         self.searchTextHighlight = searchTextHighlight
+        self.translateToLanguage = translateToLanguage
+        self.linkMenu = linkMenu
     }
 }
 

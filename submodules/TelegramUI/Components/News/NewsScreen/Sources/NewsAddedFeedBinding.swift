@@ -3,6 +3,7 @@ import ComponentFlow
 import SwiftSignalKit
 import AccountContext
 import TelegramCore
+import TelegramUIPreferences
 import CoreListComponentHost
 import NewsFeedSupport
 import NewsFeedComponents
@@ -38,6 +39,11 @@ final class NewsAddedFeedBinding {
     var shownAds: [NewsAdIdentity: NewsFeedAd] {
         return self.ads.placedAds
     }
+    /// AstraGram: the posts' translation into the app's language, by the settings.
+    let translation: NewsFeedTranslation
+    private var sourcesDisposable: Disposable?
+    private var stateVersion = 0
+    private var lastTranslationScan: (stateVersion: Int, translationVersion: Int, window: Range<Int>)?
     private(set) var state: AddedFeedContext.State?
     private(set) var messages: [EngineMessage.Id: EngineMessage] = [:]
     /// The loaded messages are the window's own (`newsWindowIsResolved`): a window first arrives with the previous one's.
@@ -78,6 +84,17 @@ final class NewsAddedFeedBinding {
         // AstraGram: the page is built on the device from the subscribed channels, not by the server.
         self.feed = context.engine.feed.addedFeedContext(filterId: 0, source: .localChannels, requestsHeld: true)
         self.ads = NewsFeedAdsModel(engine: context.engine, feed: .added)
+        self.translation = NewsFeedTranslation(context: context)
+        let feed = self.feed
+        let sourcesKey = newsFeedSourcesKey(context: context)
+        self.sourcesDisposable = (newsFeedSettingsSignal(context: context)
+        |> map { settings -> NewsFeedSourcesSettings in
+            return settings.feed.sources[sourcesKey] ?? .default
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { sources in
+            feed.setSources(EngineLocalFeedSources(excludeArchive: sources.excludeArchive, folderIds: sources.folderIds))
+        })
         let engine = context.engine
         let state = self.feed.state
         let ids = state
@@ -90,6 +107,7 @@ final class NewsAddedFeedBinding {
                 return
             }
             self.state = state
+            self.stateVersion += 1
             self.messages = loaded.messages
             self.isWindowResolved = newsWindowIsResolved(entries: state.entries, loadedIds: loaded.ids)
             if var pull = self.pullRefresh {
@@ -126,12 +144,32 @@ final class NewsAddedFeedBinding {
 
     deinit {
         self.stateDisposable?.dispose()
+        self.sourcesDisposable?.dispose()
     }
 
     /// News is shown for the first time: the feed's held requests go out.
     func releaseRequests() {
         self.feed.releaseRequests()
+        self.translation.start()
         // AstraGram: the feed's ads stay held for good: the news from subscriptions has none, and none are asked for.
+    }
+
+    /// The rows on screen moved or changed: the posts near them are handed to the translation (`NewsFeedTranslation.scan`),
+    /// unless neither the window, the feed nor what the translation decides by changed since the last time.
+    func scanTranslations(visibleIdentities: Set<AnyHashable>) {
+        guard let state = self.state else {
+            return
+        }
+        // Every frame of a scroll comes here: only the window's messages are resolved, once it is known to have moved.
+        let entries = state.entries
+        let visible = entries.indices.filter { visibleIdentities.contains(newsPostIdentity(entries[$0])) }
+        let window = newsTranslationWindow(postCount: entries.count, visible: visible)
+        let translationVersion = self.translation.scanVersion
+        if let last = self.lastTranslationScan, last.stateVersion == self.stateVersion, last.translationVersion == translationVersion, last.window == window {
+            return
+        }
+        self.lastTranslationScan = (self.stateVersion, translationVersion, window)
+        self.translation.scan(messages: entries[window].flatMap { entry in entry.messageIds.compactMap { self.messages[$0] } })
     }
 
     /// A sponsored post reported (or hidden by the report's answer): it leaves the feed for the screen's lifetime.
@@ -238,7 +276,6 @@ final class NewsAddedFeedBinding {
 
     private func makeRows(environment: NewsFeedItemEnvironment) -> Rows {
         let presentationData = environment.presentationData
-        let theme = presentationData.theme
         // Nothing at all, not even the skeleton, until the stored window is read: stored posts appear without an
         // animation (the skeleton's fade and the rows' cascade are for a load from the network).
         guard let state = self.state, state.didLoadSnapshot else {
@@ -263,11 +300,11 @@ final class NewsAddedFeedBinding {
                 return Rows(items: [], positions: [:], firstUnreadItemIndex: nil, isLoading: true)
             }
             if state.hasError {
-                return Rows(items: [newsStatusItem(theme: theme, text: presentationData.strings.News_Error_Text, actionTitle: presentationData.strings.News_Error_Retry, action: { [weak self] in
+                return Rows(items: [newsStatusItem(presentationData: presentationData, text: presentationData.strings.News_Error_Text, actionTitle: presentationData.strings.News_Error_Retry, action: { [weak self] in
                     self?.feed.reload()
                 })], positions: [:], firstUnreadItemIndex: nil)
             }
-            return Rows(items: [newsStatusItem(theme: theme, text: presentationData.strings.News_Empty_Added, actionTitle: nil, action: nil)], positions: [:], firstUnreadItemIndex: nil)
+            return Rows(items: [newsStatusItem(presentationData: presentationData, text: presentationData.strings.News_Empty_Added, actionTitle: nil, action: nil)], positions: [:], firstUnreadItemIndex: nil)
         }
 
         let firstUnreadEntryIndex = newsAddedFirstUnreadIndex(entries: entries, readMarkPosition: self.readMarkPosition)

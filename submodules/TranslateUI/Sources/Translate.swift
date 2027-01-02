@@ -142,6 +142,23 @@ public var popularTranslationLanguages = [
 @available(iOS 12.0, *)
 private let languageRecognizer = NLLanguageRecognizer()
 
+/// UTF-16 ranges of a message's entities whose text says nothing of its language: links, mentions, hashtags,
+/// commands, code, numbers, custom emoji and dates (shown in the reader's own language), for
+/// `translationLanguageSample(text:removing:)`.
+public func translationLanguageIgnoredRanges(_ entities: [MessageTextEntity]?) -> [Range<Int>] {
+    guard let entities else {
+        return []
+    }
+    return entities.compactMap { entity -> Range<Int>? in
+        switch entity.type {
+        case .Url, .Email, .Mention, .TextMention, .Hashtag, .BotCommand, .Code, .Pre, .PhoneNumber, .BankCard, .TonAddress, .CustomEmoji, .FormattedDate:
+            return entity.range
+        default:
+            return nil
+        }
+    }
+}
+
 public func effectiveIgnoredTranslationLanguages(context: AccountContext, ignoredLanguages: [String]?) -> Set<String> {
     var baseLang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
     let rawSuffix = "-raw"

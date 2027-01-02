@@ -1,6 +1,22 @@
 /// AstraGram: Russian texts of the newest Telegram features (the gift market, the wallet, captions). A language pack
 /// that has its own translation of a key keeps it (`astraLocalizedStrings`).
 let astraRussianFeatureStrings: [String: String] = [
+    "News.Translation.TranslateTo.Title": "Переводить на",
+    "News.Post.ShowTranslation": "Показать перевод",
+    "News.Post.Translated": "Переведено: %1$@ → %2$@",
+    "News.Settings.Title": "Настройки новостей",
+    "News.Settings.Sources.Header": "ПОКАЗЫВАТЬ В НОВОСТЯХ",
+    "News.Settings.Added.Archived": "Каналы из архива",
+    "News.Settings.Sources.Footer": "Если ни одна папка не включена, видны публикации всех ваших каналов.",
+    "News.Settings.ChannelCount_0": "%@ каналов",
+    "News.Settings.ChannelCount_1": "%@ канал",
+    "News.Settings.ChannelCount_2": "%@ канала",
+    "News.Settings.ChannelCount_3_10": "%@ канала",
+    "News.Settings.ChannelCount_many": "%@ каналов",
+    "News.Settings.ChannelCount_any": "%@ каналов",
+    "News.Settings.Translation.Header": "ПЕРЕВОД",
+    "News.Settings.Translation.TranslatePosts": "Переводить публикации",
+    "News.Settings.Translation.Footer": "Язык и исключения общие с переводом сообщений в чатах.",
     "Gift.Craft.PurchaseInProgress": "Идёт покупка…",
     "Gift.Craft.ConfirmingPurchase.Title": "Подтверждаем покупку…",
     "Gift.Craft.ConfirmingPurchase.Text": "Создать подарок можно будет после этого.",

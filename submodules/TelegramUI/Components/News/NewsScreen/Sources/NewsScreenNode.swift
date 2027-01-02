@@ -45,6 +45,14 @@ struct NewsPostMenu {
     let openedFromPreview: () -> Void
     /// The card's read (`.card` only): reading in the card counts toward the post's read.
     let cardRead: NewsPostCardRead?
+    /// The post's translation, when it has one to show (`NewsFeedTranslation.state`).
+    let translation: Translation?
+
+    struct Translation {
+        /// The post shows its translation: the item is Show Original; else Show Translation.
+        let isTranslated: Bool
+        let toggle: () -> Void
+    }
 }
 
 /// A post's card read by its row's list (`NewsReadMetrics.setPreview`): the card's geometry while the menu is open
@@ -68,6 +76,19 @@ private final class NewsPageOverlayView: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let result = super.hitTest(point, with: event)
         return result === self ? nil : result
+    }
+}
+
+/// The feed event a link opened from a post reports, by what it resolved to: `open_iv` for a page with Instant View
+/// (telegra.ph), otherwise `open_link` that leaves Telegram (`external`, a web page) or opens inside it (`in_app`).
+private func newsFeedLinkAction(_ resolved: ResolvedUrl) -> EngineFeedAction {
+    switch resolved {
+    case .externalUrl, .urlAuth:
+        return .openLink(.external)
+    case .instantView:
+        return .openInstantView
+    default:
+        return .openLink(.inApp)
     }
 }
 
@@ -95,6 +116,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private let forYou: NewsForYouFeedBinding
     private let added: NewsAddedFeedBinding
     private var addedRows = NewsAddedFeedBinding.Rows(items: [], positions: [:], firstUnreadItemIndex: nil)
+    /// Each list's skeleton on screen before its page's stored posts are first read.
+    private var forYouSkeletonFloor = NewsListSkeletonFloor()
+    private var addedSkeletonFloor = NewsListSkeletonFloor()
+    /// `newPostsCountText`'s pack format for the strings it was read from.
+    private var newPostsCountFormat: (strings: PresentationStrings, format: String?)?
     /// The pull-to-refresh drop (spec): its model, ticked while anything moves.
     private let refreshController = NewsRefreshController()
     private var forYouHasPosts = false
@@ -115,14 +141,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var selectedSegment = 1
     /// The tab a tap selected while its shutter runs: the tabs show it at once, the pages swap under the shutter.
     private var tappedSegment: Int?
+    /// A link menu's Open in Browser / Open in App in progress (`ChatMessageFeedLinkMenu`).
+    private let linkMenuDisposable = MetaDisposable()
     private let tabSwitchGeneration = NewsGeneration()
     private var validLayout: (layout: ContainerViewLayout, navigationBarHeight: CGFloat)?
     private var listInsets = UIEdgeInsets()
     /// For you's "Post hidden" flow, for the screen's lifetime (spec §2). Added has none: its rows do not swipe.
-    private let forYouFeedback = NewsPostFeedbackController(tab: .forYou)
+    private let forYouFeedback = NewsPostFeedbackController()
     /// Likes and dislikes, sent one at a time in the order they were cast.
     private var voteQueue = NewsPostVoteQueue()
-    private var skeletonRowLayoutCache: (width: CGFloat, theme: PresentationTheme, strings: PresentationStrings, layout: NewsSkeletonModelRow)?
+    private var skeletonRowLayoutCache: (width: CGFloat, theme: PresentationTheme, strings: PresentationStrings, typography: NewsFeedTypography, layout: NewsSkeletonModelRow)?
     private var foregroundDisposable: Disposable?
     var isScreenVisible = false
     /// The feeds' held requests went out (`didAppear`, the first time News is shown).
@@ -130,6 +158,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var isInForeground = true
     /// Another screen is over News (the media viewer, the in-app browser): its reads end until it is back.
     private var isCovered = false
+    /// A link's long-press menu is open over a post: reads stop meanwhile, as a chat's do (`canReadHistory`).
+    private var isLinkMenuOpen = false
     /// Actions for `messages.reportFeedEvents`; the lists' reads are their own (`NewsFeedListView.readMetrics`).
     private let feedEvents: NewsFeedEvents
     /// The page News opens on has shown what it starts with: its stored posts, or the skeleton when nothing is stored
@@ -162,6 +192,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var accountPeer: EnginePeer?
     private var settingsDisposable: Disposable?
     private var accountPeerDisposable: Disposable?
+    /// The expanded rows' gallery plays its videos by these, as a chat would (`NewsGalleryVideoPlayer`).
+    private var mediaAutoplay: NewsMediaAutoplaySettings?
+    private var mediaAutoplayDisposable: Disposable?
 
     private var searchDisplayController: SearchDisplayController?
     private var searchContentNode: NewsSearchContentNode?
@@ -240,6 +273,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         self.headerView.selectSegment = { [weak self] index in
             self?.selectSegment(index)
+        }
+        self.headerView.openSettings = { [weak self] in
+            self?.controller?.presentSettings()
         }
 
         self.forYouList.reduceMotion = self.presentationData.reduceMotion
@@ -343,6 +379,13 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self.updateAddedList(transition: .immediate)
             self.searchContentNode?.feedUpdated()
         }
+        self.added.translation.updated = { [weak self] in
+            // What is on screen stays put while rows switch between their texts.
+            self?.updateAddedList(transition: .immediate)
+        }
+        self.added.translation.needsScan = { [weak self] in
+            self?.scanAddedTranslations()
+        }
         // Rows going in or out ride `NewsSpring.rows` and play their own appears, so the list adds no fade of its own.
         self.forYouFeedback.updated = { [weak self] rowsChanged in
             self?.updateForYouList(transition: rowsChanged ? NewsFeedListView.feedbackRowsTransition : .immediate, animatesInsertions: !rowsChanged)
@@ -356,13 +399,6 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.forYouFeedback.vote = { [weak self] vote, messageId in
             self?.castVote(vote, messageId: messageId)
         }
-        self.forYouFeedback.channelHidden = { [weak self] messageId in
-            guard let self else {
-                return
-            }
-            self.feedEvents.report(self.feedAction(.hideChannel, messageId: messageId, analytics: self.analytics(of: self.forYouList)))
-        }
-
         self.foregroundDisposable = (context.sharedContext.applicationBindings.applicationInForeground
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] inForeground in
@@ -410,12 +446,39 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 self.updateLists(transition: .immediate)
             }
         })
+        // A chat's network type: no network counts as Wi-Fi (`ChatHistoryListNode`).
+        let networkType = context.account.networkType
+        |> map { type -> MediaAutoDownloadNetworkType in
+            switch type {
+            case .none, .wifi:
+                return .wifi
+            case .cellular:
+                return .cellular
+            }
+        }
+        |> distinctUntilChanged
+        self.mediaAutoplayDisposable = (combineLatest(context.sharedContext.automaticMediaDownloadSettings, networkType)
+        |> map { settings, networkType -> NewsMediaAutoplaySettings in
+            return NewsMediaAutoplaySettings(downloadSettings: settings, networkType: networkType)
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self, self.mediaAutoplay != value else {
+                return
+            }
+            self.mediaAutoplay = value
+            if self.displayMode == .expanded {
+                self.updateLists(transition: .immediate)
+            }
+        })
     }
 
     deinit {
         self.foregroundDisposable?.dispose()
         self.settingsDisposable?.dispose()
         self.accountPeerDisposable?.dispose()
+        self.linkMenuDisposable.dispose()
+        self.mediaAutoplayDisposable?.dispose()
     }
 
     // MARK: Display mode (the header's switch, the "…" menu's Compact / Expanded, the pinch)
@@ -525,18 +588,19 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self.updateLists(transition: .immediate)
             return
         }
-        // The post grows by its hidden lines: the rows under it stay loaded and slide down instead of leaving in the
-        // pass's first frame (a pass that only reconfigures rows carries nothing out of CoreList's window).
+        // The post grows by its hidden lines, on screen only: the rows under it stay loaded and slide down instead of
+        // leaving in the pass's first frame (a pass that only reconfigures rows carries nothing out of CoreList's
+        // window), as far as the screen's bottom (`NewsFeedListView.prepareTextExpansion`).
         let list = self.activeList
-        if expands, let growth = list.postRow(identity: identity)?.textExpansionGrowth {
-            list.prepareHeightChange(travel: growth, preloadsRows: false, duration: transition.duration)
+        if expands {
+            list.prepareTextExpansion(identity: identity, duration: transition.duration)
         }
         // Only the list on screen animates.
         self.updateForYouList(transition: list === self.forYouList ? transition : .immediate)
         self.updateAddedList(transition: list === self.addedList ? transition : .immediate)
     }
 
-    private func expandedContent(message: EngineMessage, identity: AnyHashable, analytics: NewsListAnalytics) -> NewsFeedPostExpandedContent {
+    private func expandedContent(message: EngineMessage, identity: AnyHashable, analytics: NewsListAnalytics, list: NewsFeedListView) -> NewsFeedPostExpandedContent {
         let postId = message.id
         // A sponsored post is no feed post: its Show more, links and media report no feed events (its id is no post's).
         let reportsEvents = message.adAttribute == nil
@@ -611,7 +675,38 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             },
             openMessage: { [weak self] messageId in
                 self?.openPost(messageId: messageId)
-            }
+            },
+            // A sponsored post's picture opens its link: it does not play.
+            mediaAutoplay: reportsEvents ? self.mediaAutoplay : nil,
+            // A long press on a link, a mention, a hashtag or a phone number: the chat's menu for it, a link's Open as
+            // `openUrl` above, a mention's as `openPeer`, the lifted entity and the menu kept inside the list's viewport.
+            linkMenu: ChatMessageFeedLinkMenu(controller: { [weak self] in
+                return self?.controller
+            }, contentAreaInScreenSpace: { [weak list] in
+                guard let list, list.window != nil else {
+                    return nil
+                }
+                return list.convert(list.viewport, to: nil)
+            }, present: { [weak self] c, _ in
+                // Over the window, the Copy toast too: the screen has no presentation context of its own, so the chat's
+                // `.current` would show nothing (News's toasts are the window's, `NewsScreen.presentToast`). As
+                // `openUrl`'s, the confirmation covers News and the toast does not.
+                c.acceptsFocusWhenInOverlay = !(c is UndoOverlayController)
+                self?.controller?.present(c, in: .window(.root))
+            }, willOpenResolved: { [weak self] resolved in
+                guard let self, reportsEvents else {
+                    return
+                }
+                self.beginTimed(self.feedAction(newsFeedLinkAction(resolved), messageId: postId, analytics: analytics))
+            }, openResolved: { [weak self] resolved, forceExternal in
+                self?.openResolved(resolved, forceExternal: forceExternal)
+            }, isOpenUpdated: { [weak self] isOpen in
+                guard let self, self.isLinkMenuOpen != isOpen else {
+                    return
+                }
+                self.isLinkMenuOpen = isOpen
+                self.updateReadMetricsState()
+            }, navigationActionDisposable: self.linkMenuDisposable)
         )
     }
 
@@ -630,32 +725,34 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// otherwise `open_link` that leaves Telegram (`external`) or opens inside it (`in_app`). What it presents over News covers it (reads.md §3, a sheet: an invite, a sticker pack, an
     /// alert), a toast does not.
     private func openUrl(_ url: String, resolved reportResolved: ((EngineFeedAction) -> Void)? = nil) {
+        guard self.controller != nil else {
+            return
+        }
+        let context = self.context
+        let _ = (context.sharedContext.resolveUrl(context: context, peerId: nil, url: url, skipUrlAuth: true)
+        |> deliverOnMainQueue).start(next: { [weak self] resolved in
+            guard let self, self.controller != nil else {
+                return
+            }
+            reportResolved?(newsFeedLinkAction(resolved))
+            self.openResolved(resolved, forceExternal: false)
+        })
+    }
+
+    /// A link resolved: opened over News (`openUrl`, a link menu's Open in Browser / Open in App).
+    private func openResolved(_ resolved: ResolvedUrl, forceExternal: Bool) {
         guard let controller = self.controller else {
             return
         }
         let context = self.context
         let navigationController = controller.navigationController as? NavigationController
-        let _ = (context.sharedContext.resolveUrl(context: context, peerId: nil, url: url, skipUrlAuth: true)
-        |> deliverOnMainQueue).start(next: { [weak self, weak controller] resolved in
-            guard let self, let controller else {
-                return
-            }
-            switch resolved {
-            case .externalUrl, .urlAuth:
-                reportResolved?(.openLink(.external))
-            case .instantView:
-                reportResolved?(.openInstantView)
-            default:
-                reportResolved?(.openLink(.inApp))
-            }
-            context.sharedContext.openResolvedUrl(resolved, context: context, urlContext: .generic, navigationController: navigationController, forceExternal: false, forceUpdate: false, openPeer: { [weak self] peer, _ in
-                self?.openPeer(peer)
-            }, sendFile: nil, sendSticker: nil, sendEmoji: nil, requestMessageActionUrlAuth: nil, joinVoiceChat: nil, present: { [weak controller] c, a in
-                c.acceptsFocusWhenInOverlay = !(c is UndoOverlayController)
-                controller?.present(c, in: .window(.root), with: a)
-            }, dismissInput: {
-            }, contentContext: nil, progress: nil, completion: nil)
-        })
+        context.sharedContext.openResolvedUrl(resolved, context: context, urlContext: .generic, navigationController: navigationController, forceExternal: forceExternal, forceUpdate: false, openPeer: { [weak self] peer, _ in
+            self?.openPeer(peer)
+        }, sendFile: nil, sendSticker: nil, sendEmoji: nil, requestMessageActionUrlAuth: nil, joinVoiceChat: nil, present: { [weak controller] c, a in
+            c.acceptsFocusWhenInOverlay = !(c is UndoOverlayController)
+            controller?.present(c, in: .window(.root), with: a)
+        }, dismissInput: {
+        }, contentContext: nil, progress: nil, completion: nil)
     }
 
     private func openPeer(_ peer: EnginePeer) {
@@ -671,7 +768,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         guard let controller = self.controller, let navigationController = controller.navigationController as? NavigationController else {
             return false
         }
-        return self.context.sharedContext.openChatMessage(OpenChatMessageParams(context: self.context, chatLocation: .peer(id: message.id.peerId), chatFilterTag: nil, chatLocationContextHolder: nil, message: message._asMessage(), standalone: false, reverseMessageGalleryOrder: false, navigationController: navigationController, dismissInput: {
+        // A video playing in place opens as the chat's does: the viewer takes its player over (`fromPlayingVideo`).
+        return self.context.sharedContext.openChatMessage(OpenChatMessageParams(context: self.context, chatLocation: .peer(id: message.id.peerId), chatFilterTag: nil, chatLocationContextHolder: nil, message: message._asMessage(), standalone: false, reverseMessageGalleryOrder: false, mode: transition?.playsInPlace == true ? .automaticPlayback : .default, navigationController: navigationController, dismissInput: {
         }, present: { [weak controller] c, a, _ in
             controller?.present(c, in: .window(.root), with: a)
         }, transitionNode: { _, _, _ in
@@ -871,6 +969,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.forYouList.accentColor = presentationData.theme.list.itemAccentColor
         self.addedList.accentColor = presentationData.theme.list.itemAccentColor
         self.backgroundColor = presentationData.theme.list.plainBackgroundColor
+        // An open search's results too (its theme, its text size).
+        self.searchDisplayController?.updatePresentationData(presentationData)
         if let (layout, navigationBarHeight) = self.validLayout {
             self.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: .immediate)
         }
@@ -887,6 +987,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.added.releaseRequests()
         // Events a previous run left in the reporter's outbox go out now, not with the next action.
         self.context.engine.feed.resumeEventReporting()
+    }
+
+    /// News entered the window: the tab bar shows it or brings it in beside the selected tab (a swipe). A page whose
+    /// stored posts are not read yet shows its skeleton from this frame on, not nothing (`NewsListSkeletonFloor`); read
+    /// before, they show as they are.
+    override func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        if !self.addedSkeletonFloor.hasDecidedFirstContent {
+            self.updateAddedList(transition: .immediate)
+        }
     }
 
     func didAppear() {
@@ -1035,6 +1145,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 })
             }
         }
+        // The page moved without a scroll: what of each list is on screen changed (its videos play only there).
+        self.forYouList.updateMediaVisibility()
+        self.addedList.updateMediaVisibility()
     }
 
     // MARK: Navigation
@@ -1080,7 +1193,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// Reads count while News is on screen, uncovered, with the app in the foreground, in the list it shows: the
     /// search's while it is open, otherwise the selected page's. The other lists' posts have left the viewport.
     private func updateReadMetricsState() {
-        let isActive = self.isScreenVisible && self.isInForeground && !self.isCovered
+        let isActive = self.isScreenVisible && self.isInForeground && !self.isCovered && !self.isLinkMenuOpen
         defer {
             self.reportAdViews()
         }
@@ -1129,11 +1242,12 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private func skeletonRowLayout() -> NewsSkeletonModelRow {
         let width = max(1.0, (self.validLayout?.layout.size.width ?? 0.0) - self.listInsets.left - self.listInsets.right)
         let presentationData = self.presentationData
-        if let cache = self.skeletonRowLayoutCache, cache.width == width, cache.theme === presentationData.theme, cache.strings === presentationData.strings {
+        let typography = NewsFeedTypography(lists: presentationData)
+        if let cache = self.skeletonRowLayoutCache, cache.width == width, cache.theme === presentationData.theme, cache.strings === presentationData.strings, cache.typography == typography {
             return cache.layout
         }
-        let layout = newsFeedSkeletonRowLayout(context: self.context, theme: presentationData.theme, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, width: width)
-        self.skeletonRowLayoutCache = (width, presentationData.theme, presentationData.strings, layout)
+        let layout = newsFeedSkeletonRowLayout(context: self.context, theme: presentationData.theme, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, typography: typography, width: width)
+        self.skeletonRowLayoutCache = (width, presentationData.theme, presentationData.strings, typography, layout)
         return layout
     }
 
@@ -1157,7 +1271,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
         }
         if let feedbackController {
-            feedback = NewsFeedItemFeedback(state: feedbackController.state, tab: feedbackController.tab, postAppearTimes: feedbackController.postAppearTimes, panelAppearTimes: feedbackController.panelAppearTimes, undo: { [weak feedbackController] post, channel in
+            feedback = NewsFeedItemFeedback(state: feedbackController.state, postAppearTimes: feedbackController.postAppearTimes, panelAppearTimes: feedbackController.panelAppearTimes, undo: { [weak feedbackController] post, channel in
                 feedbackController?.undo(post: post, channel: channel)
             }, choose: { [weak feedbackController] post, channel, choice in
                 feedbackController?.choose(post: post, channel: channel, choice: choice)
@@ -1165,13 +1279,14 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         // A long press: For you's votes (the swipe's actions) and Share, over the post's preview: its chat at the post
         // for a compact row, the post on a card for an expanded one.
-        let postContextMenu: (NewsFeedPostComponent.View, ContextGesture, EnginePeer, [EngineMessage], AnyHashable) -> Void = { [weak self, weak feedbackController, weak list] row, gesture, peer, messages, post in
+        // The card shows the post as its row does (translated or not); everything else takes its messages as stored.
+        let postContextMenu: (NewsFeedPostComponent.View, ContextGesture, EnginePeer, [EngineMessage], NewsShownPost, AnyHashable) -> Void = { [weak self, weak feedbackController, weak list] row, gesture, peer, messages, shown, post in
             guard let self, let first = messages.first else {
                 return
             }
             let preview: NewsPostMenu.Preview
             var cardRead: NewsPostCardRead?
-            if self.displayMode == .expanded, let card = self.previewCard(peer: peer, messages: messages) {
+            if self.displayMode == .expanded, let card = self.previewCard(peer: peer, messages: shown.messages, translationBadge: shown.translationBadge) {
                 preview = .card(card)
                 // The card is the post's read while the menu is open, in the list the row is in.
                 cardRead = NewsPostCardRead(update: { [weak list] geometry in
@@ -1183,6 +1298,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 })
             } else {
                 preview = .chat(peer: peer, messageId: first.id)
+            }
+            var translation: NewsPostMenu.Translation?
+            if segment == 1, let state = self.added.translation.state(post: post, messages: messages) {
+                var isTranslated = false
+                if case .translated = state {
+                    isTranslated = true
+                }
+                translation = NewsPostMenu.Translation(isTranslated: isTranslated, toggle: { [weak self] in
+                    self?.added.translation.toggleOriginal(post: post)
+                })
             }
             self.openPostMenu?(row, gesture, NewsPostMenu(preview: preview, hasFeedbackActions: segment == 0, interesting: { [weak self] in
                 self?.castVote(.like, messageId: first.id)
@@ -1203,7 +1328,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     return
                 }
                 self.feedEvents.report(self.feedAction(.openPost, messageId: first.id, analytics: analytics))
-            }, cardRead: cardRead))
+            }, cardRead: cardRead, translation: translation))
+        }
+        // The feed's posts as its translation shows them; search results as stored.
+        var translatePost: ((AnyHashable, [EngineMessage]) -> NewsShownPost?)?
+        if segment == 1 {
+            let translation = self.added.translation
+            let strings = self.presentationData.strings
+            translatePost = { [weak translation] post, messages in
+                return translation?.shown(post: post, messages: messages, strings: strings)
+            }
         }
         // The feeds' sponsored posts: a tap opens the ad's link, a long press or its badge its menu.
         var adActions: NewsFeedAdActions?
@@ -1211,7 +1345,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             adActions = NewsFeedAdActions(open: { [weak self] ad in
                 self?.openAd(ad)
             }, menu: { [weak self] source, ad in
-                guard let self, let peer = ad.message.author, let card = self.previewCard(peer: peer, messages: [ad.message]), let opaqueId = ad.attribute?.opaqueId else {
+                guard let self, let peer = ad.message.author, let card = self.previewCard(peer: peer, messages: [ad.message], translationBadge: nil), let opaqueId = ad.attribute?.opaqueId else {
                     return
                 }
                 self.openAdMenu?(source, NewsAdMenu(ad: ad, card: card, remove: { [weak self] in
@@ -1226,16 +1360,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 }))
             })
         }
-        return NewsFeedItemEnvironment(context: self.context, presentationData: self.presentationData, skeletonRowLayout: self.skeletonRowLayout(), rowLoading: list.rowLoading, openPost: { [weak self] peer, messageId in
+        return NewsFeedItemEnvironment(context: self.context, presentationData: self.presentationData, skeletonRowLayout: self.skeletonRowLayout(), rowLoading: list.rowLoading, openPost: { [weak self] peer, messageId, _ in
             self?.openPostFromList(peer: peer, messageId: messageId, analytics: analytics)
         }, postSwipe: postSwipe, feedback: feedback, postContextMenu: postContextMenu, displayMode: self.displayMode, expandedContent: { [weak self] message, identity in
-            return self?.expandedContent(message: message, identity: identity, analytics: analytics)
-        }, spoilerReveals: self.spoilerReveals, adActions: adActions)
+            return self?.expandedContent(message: message, identity: identity, analytics: analytics, list: list)
+        }, spoilerReveals: self.spoilerReveals, adActions: adActions, translatePost: translatePost)
     }
 
     /// A post as a long press's card shows it (`NewsPostPreviewController`): the expanded layout, whole, drawn at once.
     /// Nothing in it acts but its text's selection (`NewsPostPreviewNode`), so its other actions are empty.
-    private func previewCard(peer: EnginePeer, messages: [EngineMessage]) -> NewsFeedPostComponent? {
+    private func previewCard(peer: EnginePeer, messages: [EngineMessage], translationBadge: NewsPostTranslationBadge?) -> NewsFeedPostComponent? {
         guard let first = messages.first else {
             return nil
         }
@@ -1276,6 +1410,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             expanded: content,
             spoilerReveals: self.spoilerReveals,
             isPreview: true,
+            translationBadge: translationBadge,
+            typography: NewsFeedTypography(lists: presentationData),
             action: {
             }
         )
@@ -1553,6 +1689,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self.trackAddedReading()
             self.updatePill(transition: .immediate)
             self.reportAdViews()
+            self.scanAddedTranslations()
         }
         list.onProgrammaticScroll = { [weak self] in
             guard let self else {
@@ -1592,7 +1729,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         let environment = self.itemEnvironment(list: self.forYouList)
         let forYouRows = self.forYou.items(environment: environment)
-        self.forYouList.setShowsSkeleton(forYouRows.isLoading, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout)
+        self.forYouList.setShowsSkeleton(self.forYouSkeletonFloor.showsSkeleton(rowsAreLoading: forYouRows.isLoading, hasDecidedFirstContent: self.forYou.hasDecidedFirstContent, isOnScreen: self.isInHierarchy), theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout)
         self.forYouHasPosts = forYouRows.hasPosts
         self.forYouList.update(size: layout.size, insets: self.listInsets, items: forYouRows.items, scrollTo: nil, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: transition)
         self.recheckForYouEdgeIfGrown(count: forYouRows.items.count)
@@ -1617,6 +1754,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.readyValue.set(true)
     }
 
+    /// The feed is what is shown: the screen visible and uncovered, no search over it.
+    private var isAddedFeedShown: Bool {
+        return self.isScreenVisible && !self.isCovered && self.selectedSegment == 1 && self.tappedSegment == nil && !self.isSearchActive
+    }
+
+    /// The posts near the screen go to the feed's translation.
+    private func scanAddedTranslations() {
+        self.added.scanTranslations(visibleIdentities: self.addedList.visibleItemIdentities)
+    }
+
     private func updateAddedList(transition: CoreListTransition, anchorMode: CoreListAnchorMode = .preserveVisibleContent, animatesInsertions: Bool = true) {
         guard let (layout, _) = self.validLayout else {
             return
@@ -1628,10 +1775,18 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.addedRows = self.added.rows(environment: environment)
         self.addedHasPosts = !self.addedRows.isLoading && self.addedRows.hasPostRows
         var listTransition = transition
+        // Posts on screen switching between their original and their translation, and nothing else changing: the pass
+        // runs on Show more's spring, the switched rows crossfading their text as a chat's message takes its translation.
+        let switchedPosts = self.added.translation.takeSwitchedPosts()
+        if transition.isImmediate, self.added.jump == nil, !self.pendingAddedReposition, !switchedPosts.isEmpty, newsForYouTranslationSwitchAnimates(switchedPosts: switchedPosts, visibleRows: self.addedList.visibleItemIdentities, rowsBefore: self.addedList.items.map(\.identity), rowsAfter: self.addedRows.items.map(\.identity), isFeedShown: self.isAddedFeedShown, isMoving: self.addedList.isMoving) {
+            listTransition = NewsScreenNode.displayModeTransition
+            // The rows may grow or shrink: room for those pushed past the screen to slide, and those pulled in laid out.
+            self.addedList.prepareHeightChange(screens: 1.0, preloadsRows: true, duration: listTransition.duration)
+        }
         var scrollTo: CoreListScrollTarget?
         // The newest posts fade and rise in as after a reload; the posts the feed had come back without.
         let jump = self.added.jump
-        self.addedList.setShowsSkeleton(self.addedRows.isLoading, revealCascades: jump != .localTop, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout)
+        self.addedList.setShowsSkeleton(self.addedSkeletonFloor.showsSkeleton(rowsAreLoading: self.addedRows.isLoading, hasDecidedFirstContent: self.added.hasDecidedFirstContent, isOnScreen: self.isInHierarchy), revealCascades: jump != .localTop, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout)
         if jump == .localTop {
             // At their top, under the skeleton fading out.
             scrollTo = CoreListScrollTarget(index: 0, pointOffset: 0.0)
@@ -1677,6 +1832,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.trackAddedReading()
         // As For you's: an ad a pass places on screen is seen now, before a live post could move it.
         self.reportAdViews()
+        // A pass that brings posts fires no scroll callback: they are handed to the translation now.
+        self.scanAddedTranslations()
         self.updateReady()
     }
 
@@ -1805,14 +1962,37 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                         unreadAbove += 1
                     }
                     if unreadAbove > 0 {
-                        title = "↑ " + self.presentationData.strings.News_NewPostsCount(Int32(clamping: unreadAbove))
+                        title = "↑ " + self.newPostsCountText(unreadAbove)
                     }
                 }
             }
         }
         self.placePill(self.pill, in: self.addedOverlayView, title: title, action: { [weak self] in
             self?.goToTopOfAdded()
-        }, transition: transition)
+        }, appearsWith: self.addedList, transition: transition)
+    }
+
+    /// "N new": the language pack's plain translation where it has no plural forms for the key
+    /// (`newsPackPlainCountFormat`), which the generated plural accessor would show in English. Resolved once per strings
+    /// object: the pill updates on every visible-rows change, and the packs bridge to Swift dictionaries by copying.
+    private func newPostsCountText(_ count: Int) -> String {
+        let strings = self.presentationData.strings
+        let format: String?
+        if let cached = self.newPostsCountFormat, cached.strings === strings {
+            format = cached.format
+        } else {
+            var packs: [[String: String]] = [strings.primaryComponent.dict]
+            if let secondary = strings.secondaryComponent {
+                packs.append(secondary.dict)
+            }
+            format = newsPackPlainCountFormat(key: "News.NewPostsCount", packs: packs)
+            self.newPostsCountFormat = (strings, format)
+        }
+        let value = Int32(clamping: count)
+        if let format {
+            return newsFormatCount(format, count: presentationStringsFormattedNumber(value, self.presentationData.dateTimeFormat.groupingSeparator))
+        }
+        return strings.News_NewPostsCount(value)
     }
 
     /// The New posts pill's posts on screen and below it are seen (`NewsForYouNewPosts`), as `trackAddedReading`
@@ -1842,8 +2022,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }, transition: transition)
     }
 
-    /// A page's pill, centred 8 pt under the header's edge, or hidden without a title.
-    private func placePill(_ pill: ComponentView<Empty>, in overlayView: UIView, title: String?, action: @escaping () -> Void, transition: ComponentTransition) {
+    /// A page's pill, centred 8 pt under the header's edge, or hidden without a title. One that appears while
+    /// `appearsWith`'s rows cascade in (a fresh feed kept: the skeleton goes, the rows come back) fades in with the first
+    /// row (`newsPillAppearDelay`), not ahead of the rows.
+    private func placePill(_ pill: ComponentView<Empty>, in overlayView: UIView, title: String?, action: @escaping () -> Void, appearsWith list: NewsFeedListView? = nil, transition: ComponentTransition) {
         guard let (layout, _) = self.validLayout else {
             return
         }
@@ -1862,6 +2044,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         )
         if let view = pill.view {
             let isNew = view.superview == nil
+            let appears = isNew || view.alpha == 0.0
             let changesSize = view.bounds.size != size
             if isNew {
                 // Moved like the header's tabs, with an additive position.
@@ -1871,6 +2054,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
             view.isUserInteractionEnabled = true
             transition.setAlpha(view: view, alpha: 1.0)
+            // In its window: the delay converts to the layer's clock.
+            if appears, view.window != nil, let delay = newsPillAppearDelay(cascadeElapsed: list?.cascadeElapsed) {
+                view.layer.add(NewsSpring.appear.makeAnimation(keyPath: "opacity", from: 0.0 as NSNumber, to: 1.0 as NSNumber, delay: delay, on: view.layer), forKey: "opacity")
+            }
             // Additive, so an immediate update (a new count) leaves a header animation in flight running.
             // On the island's axis: the band's centre (`newsBandCenter`).
             let centerX = newsBandCenter(width: layout.size.width, leftInset: layout.safeInsets.left, rightInset: layout.safeInsets.right)
@@ -2096,7 +2283,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             layout: layout,
             isSearchActive: self.isSearchActive,
             selectedSegment: self.tappedSegment ?? self.selectedSegment,
-            sideColumn: sideColumn
+            sideColumn: sideColumn,
+            showsSettings: true
         ), transition: transition)
     }
 
@@ -2235,6 +2423,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.endHeaderRecording()
         self.isSearchActive = true
         self.updateFloatingDisplayTop()
+        // The results cover the feed: its videos stop.
+        self.forYouList.isCovered = true
+        self.addedList.isCovered = true
 
         let contentNode = NewsSearchContentNode(added: self.added, presentationData: self.presentationData, itemEnvironment: { [weak self] list in
             return self?.itemEnvironment(list: list)
@@ -2266,6 +2457,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     func deactivateSearch(placeholderNode: SearchBarPlaceholderNode?, animated: Bool) {
         self.isSearchActive = false
         self.updateFloatingDisplayTop()
+        self.forYouList.isCovered = false
+        self.addedList.isCovered = false
         self.searchContentNode?.endReadMetrics()
         if let searchDisplayController = self.searchDisplayController {
             searchDisplayController.deactivate(placeholder: placeholderNode, animated: animated)

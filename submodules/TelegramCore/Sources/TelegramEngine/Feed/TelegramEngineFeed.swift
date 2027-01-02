@@ -104,6 +104,12 @@ public extension TelegramEngine {
             return AddedFeedContext(account: self.account, filterId: filterId, source: source, requestsHeld: requestsHeld)
         }
 
+        /// The broadcast channels the local feed's sources would take, counted from the chats stored on this device: the
+        /// archive's and each folder's (`EngineFeedChannelCounts`), counted again when the folders change.
+        public func channelCounts() -> Signal<EngineFeedChannelCounts, NoError> {
+            return _internal_feedChannelCounts(account: self.account)
+        }
+
         /// `requestsHeld`: no request leaves until the context's `releaseRequests()` (News loaded before it is shown).
         public func forYouFeedContext(requestsHeld: Bool) -> ForYouFeedContext {
             return ForYouFeedContext(account: self.account, requestsHeld: requestsHeld)

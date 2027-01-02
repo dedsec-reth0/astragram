@@ -87,6 +87,13 @@ protocol AddedFeedContextSource: AnyObject {
     func markRead(upTo position: EngineFeedPosition)
     func markAllRead()
     func releaseRequests()
+    /// AstraGram: the channels the device-built feed takes; the server's feed has its own.
+    func setSources(_ sources: EngineLocalFeedSources)
+}
+
+extension AddedFeedContextSource {
+    func setSources(_ sources: EngineLocalFeedSources) {
+    }
 }
 
 /// A source as `QueueLocalObject` holds it (a class, which an existential is not).
@@ -507,7 +514,7 @@ public final class AddedFeedContext {
             case .server:
                 return AddedFeedSourceBox(source: AddedFeedContextImpl(queue: queue, services: AddedFeedServices(account: account), filterId: filterId, requestsHeld: requestsHeld))
             case .localChannels:
-                return AddedFeedSourceBox(source: LocalChannelsFeedContextImpl(queue: queue, account: account, requestsHeld: requestsHeld))
+                return AddedFeedSourceBox(source: LocalChannelsFeedContextImpl(queue: queue, postbox: account.postbox, accountPeerId: account.peerId, hiddenFolderIds: account.viewTracker.hiddenChatListFilterIds, requestsHeld: requestsHeld))
             }
         })
     }
@@ -555,6 +562,13 @@ public final class AddedFeedContext {
     public func markAllRead() {
         self.impl.with { impl in
             impl.source.markAllRead()
+        }
+    }
+
+    /// AstraGram: the channels the device-built feed takes. Its rows follow at once.
+    public func setSources(_ sources: EngineLocalFeedSources) {
+        self.impl.with { impl in
+            impl.source.setSources(sources)
         }
     }
 

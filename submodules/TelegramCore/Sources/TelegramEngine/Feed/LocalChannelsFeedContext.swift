@@ -73,7 +73,10 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     private let queue: Queue
     /// The chat lists' flattening and the posts' merge run here, off `queue` (the main queue).
     private let workQueue = Queue()
-    private let account: Account
+    /// The storage alone, never the network: reading the feed has nothing to send read marks or views with.
+    private let postbox: Postbox
+    private let accountPeerId: PeerId
+    private let hiddenFolderIds: Signal<Set<Int32>, NoError>
 
     private var state: AddedFeedContext.State
     private let statePromise = Promise<AddedFeedContext.State>()
@@ -106,17 +109,20 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
     /// `releaseRequests()`.
     private var isHeld: Bool
     private var isSubscribed = false
+    private let sources = ValuePromise<EngineLocalFeedSources>(.all, ignoreRepeated: true)
 
-    init(queue: Queue, account: Account, requestsHeld: Bool) {
+    init(queue: Queue, postbox: Postbox, accountPeerId: PeerId, hiddenFolderIds: Signal<Set<Int32>, NoError>, requestsHeld: Bool) {
         self.queue = queue
-        self.account = account
+        self.postbox = postbox
+        self.accountPeerId = accountPeerId
+        self.hiddenFolderIds = hiddenFolderIds
         self.isHeld = requestsHeld
         self.state = AddedFeedContext.State(entries: [], hasNewer: false, hasOlder: true, readMaxPosition: nil, newestKnownPosition: nil, isLoadingInitial: true, isLoadingNewer: false, isLoadingOlder: false, hasError: false, windowGeneration: 0, windowAnchor: .readMark, windowReadMarkPosition: nil, didLoadSnapshot: false)
         self.pushState()
 
         // The read mark first: the first window opens at it.
         let readStateKey = PostboxViewKey.cachedItem(feedReadStateEntryId(filterId: localChannelsFeedFilterId))
-        self.readStateDisposable.set((account.postbox.combinedView(keys: [readStateKey])
+        self.readStateDisposable.set((postbox.combinedView(keys: [readStateKey])
         |> deliverOn(queue)).start(next: { [weak self] views in
             guard let self else {
                 return
@@ -156,6 +162,10 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
         self.subscribeChannelsIfPossible()
     }
 
+    func setSources(_ sources: EngineLocalFeedSources) {
+        self.sources.set(sources)
+    }
+
     private func subscribeChannelsIfPossible() {
         guard !self.isHeld, self.hasReadState, !self.isSubscribed else {
             return
@@ -166,7 +176,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
 
     /// The subscribed broadcast channels, most recently active first, from the main and archived chat lists.
     private func subscribeChannels() {
-        let account = self.account
+        let postbox = self.postbox
         let summaryComponents = ChatListEntrySummaryComponents()
         // Filter before limiting the view. Private chats and groups should never push a subscription
         // out of the index. The histories themselves are opened in small batches as the reader scrolls.
@@ -176,7 +186,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
             }
             return channel.participationStatus == .member
         })
-        let list = account.postbox.tailChatListView(groupId: .root, filterPredicate: filter, count: 1000, summaryComponents: summaryComponents, extractCachedData: nil, accountPeerId: account.peerId)
+        let list = postbox.tailChatListView(groupId: .root, filterPredicate: filter, count: 1000, summaryComponents: summaryComponents, extractCachedData: nil, accountPeerId: self.accountPeerId)
         |> map { view, _ -> [EngineFeedPosition] in
             var positions: [EngineFeedPosition] = []
             for entry in view.entries {
@@ -189,12 +199,22 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
             return positions.sorted(by: >)
         }
         |> distinctUntilChanged
-        let excluded = combineLatest(AstraGramSettings.signal, AstraHiddenChats.changes)
-        |> map { settings, hidden -> Set<Int64> in
-            return Set(settings.lockedChats).union(hidden)
+        let filters = _internal_updatedChatListFilters(postbox: postbox, hiddenIds: self.hiddenFolderIds)
+        // The archive and the folders are read anew with every change of the list: a channel archived or moved between
+        // folders joins or leaves the feed at once.
+        let allowed = combineLatest(list, filters, self.sources.get())
+        |> mapToSignal { positions, filters, sources -> Signal<[EngineFeedPosition], NoError> in
+            guard sources != .all else {
+                return .single(positions)
+            }
+            return postbox.transaction { transaction -> [EngineFeedPosition] in
+                guard let allowed = localFeedAllowedChannels(sources: sources, channels: feedStoredChannels(transaction: transaction), filters: filters) else {
+                    return positions
+                }
+                return positions.filter { allowed.contains($0.peerId) }
+            }
         }
-        |> distinctUntilChanged
-        let channels = combineLatest(list, excluded)
+        let channels = combineLatest(allowed, localFeedExcludedChats())
         |> deliverOn(self.workQueue)
         |> map { positions, excluded -> [EngineFeedPosition] in
             var seen = Set<PeerId>()
@@ -303,7 +323,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
 
     /// A channel's latest `count` posts, newest last, and whether they reach its first post.
     private func channelPosts(peerId: PeerId, count: Int) -> Signal<([FeedPageMessage], Bool), NoError> {
-        return self.account.postbox.aroundMessageHistoryViewForLocation(.peer(peerId: peerId, threadId: nil), anchor: .upperBound, ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), count: count, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [Namespaces.Message.Cloud], tag: nil, appendMessagesFromTheSameGroup: false, namespaces: .not(Namespaces.Message.allNonRegular), orderStatistics: [])
+        return self.postbox.aroundMessageHistoryViewForLocation(.peer(peerId: peerId, threadId: nil), anchor: .upperBound, ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), count: count, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [Namespaces.Message.Cloud], tag: nil, appendMessagesFromTheSameGroup: false, namespaces: .not(Namespaces.Message.allNonRegular), orderStatistics: [])
         |> map { view, _, _ -> ([FeedPageMessage], Bool) in
             var result: [FeedPageMessage] = []
             for entry in view.entries {
@@ -493,7 +513,7 @@ final class LocalChannelsFeedContextImpl: AddedFeedContextSource {
             return
         }
         self.pendingReadPosition = nil
-        self.readWriteDisposable.set(self.account.postbox.transaction({ transaction -> Void in
+        self.readWriteDisposable.set(self.postbox.transaction({ transaction -> Void in
             applyFeedReadState(transaction: transaction, filterId: localChannelsFeedFilterId, maxPosition: position)
         }).start())
     }

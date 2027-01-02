@@ -84,6 +84,9 @@ public final class ChatMessageItemAssociatedData: Equatable {
     /// the host showing its own menu on a long press, and its tap recogniser fails on plain text instead of
     /// waiting for a double tap, so the host's tap fires.
     public let hostHandlesGestures: Bool
+    /// The shimmer over a text whose translation is on its way is grey (`ShimmeringLinkNode.grayscaleColor`), not the
+    /// bubble's tint (the News tab's expanded post).
+    public let grayscaleTranslatingShimmer: Bool
     public let isParticipant: Bool
     public let invitedOn: Int32?
     
@@ -133,6 +136,7 @@ public final class ChatMessageItemAssociatedData: Equatable {
         hidesShareButton: Bool = false,
         textLineSpacing: CGFloat? = nil,
         hostHandlesGestures: Bool = false,
+        grayscaleTranslatingShimmer: Bool = false,
         astraReveal: Bool = false
     ) {
         self.astraReveal = astraReveal
@@ -179,6 +183,7 @@ public final class ChatMessageItemAssociatedData: Equatable {
         self.hidesShareButton = hidesShareButton
         self.textLineSpacing = textLineSpacing
         self.hostHandlesGestures = hostHandlesGestures
+        self.grayscaleTranslatingShimmer = grayscaleTranslatingShimmer
         self.isParticipant = isParticipant
         self.invitedOn = invitedOn
     }
@@ -299,6 +304,9 @@ public final class ChatMessageItemAssociatedData: Equatable {
             return false
         }
         if lhs.textLineSpacing != rhs.textLineSpacing {
+            return false
+        }
+        if lhs.grayscaleTranslatingShimmer != rhs.grayscaleTranslatingShimmer {
             return false
         }
         if lhs.hostHandlesGestures != rhs.hostHandlesGestures {

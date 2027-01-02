@@ -437,17 +437,17 @@ final class NewsForYouFeedBinding {
         case .placeholders:
             return ([], true, false)
         case .error:
-            result.append(newsStatusItem(theme: theme, text: presentationData.strings.News_Error_Text, actionTitle: presentationData.strings.News_Error_Retry, action: { [weak self] in
+            result.append(newsStatusItem(presentationData: presentationData, text: presentationData.strings.News_Error_Text, actionTitle: presentationData.strings.News_Error_Retry, action: { [weak self] in
                 self?.feed.loadMore()
             }))
         case .empty:
-            result.append(newsStatusItem(theme: theme, text: presentationData.strings.News_Empty_ForYou, actionTitle: presentationData.strings.News_Refresh, action: { [weak self] in
+            result.append(newsStatusItem(presentationData: presentationData, text: presentationData.strings.News_Empty_ForYou, actionTitle: presentationData.strings.News_Refresh, action: { [weak self] in
                 self?.feed.refresh()
             }))
         case .loadingMore:
             result.append(contentsOf: newsPlaceholderItems(count: 1, theme: theme, rowLayout: environment.skeletonRowLayout, identityPrefix: "foryou-more"))
         case .loadMoreFailed:
-            result.append(newsStatusItem(theme: theme, text: presentationData.strings.News_Error_Text, actionTitle: presentationData.strings.News_Error_Retry, action: { [weak self] in
+            result.append(newsStatusItem(presentationData: presentationData, text: presentationData.strings.News_Error_Text, actionTitle: presentationData.strings.News_Error_Retry, action: { [weak self] in
                 self?.feed.loadMore()
             }))
         case .none:

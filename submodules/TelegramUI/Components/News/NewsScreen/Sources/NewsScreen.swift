@@ -14,6 +14,7 @@ import UndoUI
 import Pasteboard
 import AdsInfoScreen
 import AdsReportScreen
+import NewsFeedSupport
 import NewsFeedComponents
 
 /// The News tab: For you and Added feeds under the chat list's header and search.
@@ -81,7 +82,7 @@ public final class NewsScreen: ViewController {
             guard let self else {
                 return
             }
-            if presentationData.theme !== self.presentationData.theme || presentationData.strings !== self.presentationData.strings {
+            if presentationData.theme !== self.presentationData.theme || presentationData.strings !== self.presentationData.strings || presentationData.listsFontSize != self.presentationData.listsFontSize || presentationData.chatFontSize != self.presentationData.chatFontSize {
                 self.presentationData = presentationData
                 self.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
                 self.title = presentationData.strings.News_Title
@@ -230,6 +231,17 @@ public final class NewsScreen: ViewController {
                 menu.share()
             })
         })))
+        if let translation = menu.translation {
+            items.append(.action(ContextMenuActionItem(text: translation.isTranslated ? strings.Conversation_Translation_ShowOriginal : strings.News_Post_ShowTranslation, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.contextMenu.primaryColor)
+            }, action: { _, f in
+                f(.default)
+                // The row switches its text once the menu has closed over it.
+                Queue.mainQueue().after(0.25, {
+                    translation.toggle()
+                })
+            })))
+        }
 
         let navigationController = self.navigationController as? NavigationController
         let source: ContextContentSource
@@ -250,7 +262,9 @@ public final class NewsScreen: ViewController {
             source = .controller(NewsPostPreviewContentSource(controller: chatController, sourceView: row, navigationController: navigationController, passthroughTouches: true))
         case let .card(component):
             previewChatController = nil
-            let cardController = NewsPostPreviewController(component: component, maxHeight: self.previewCardMaxHeight(menuHeight: menu.hasFeedbackActions ? 144.0 : 50.0))
+            // The menu's measured height: the votes' row and Share, or Share alone; an action more for the translation.
+            let menuHeight: CGFloat = (menu.hasFeedbackActions ? 144.0 : 50.0) + (menu.translation != nil ? 44.0 : 0.0)
+            let cardController = NewsPostPreviewController(component: component, maxHeight: self.previewCardMaxHeight(menuHeight: menuHeight))
             if let cardRead = menu.cardRead {
                 cardController.onScroll = { geometry in
                     cardRead.update(geometry)
@@ -424,6 +438,15 @@ public final class NewsScreen: ViewController {
         let top = window.safeAreaInsets.top + 8.0
         let bottom = 10.0 + (layout.deviceMetrics.onScreenNavigationHeight(inLandscape: isLandscape, systemOnScreenNavigationHeight: nil) ?? 0.0)
         return max(200.0, window.bounds.height - top - 10.0 - menuHeight - bottom)
+    }
+
+    /// News Settings (the header's gear), a modal sheet over News; its language pickers are pushed over it.
+    func presentSettings() {
+        let context = self.context
+        let navigationController = self.navigationController as? NavigationController
+        navigationController?.pushViewController(NewsSettingsScreen(context: context, openLanguagePicker: { [weak navigationController] mode in
+            navigationController?.pushViewController(newsTranslationLanguagePicker(context: context, mode: mode))
+        }))
     }
 
     private func presentToast(_ content: UndoOverlayContent) {

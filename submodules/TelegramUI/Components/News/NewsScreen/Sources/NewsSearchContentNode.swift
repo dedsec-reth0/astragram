@@ -13,6 +13,7 @@ import CoreListComponentHost
 import LottieComponent
 import MultilineTextComponent
 import NewsFeedSupport
+import NewsFeedComponents
 
 /// AstraGram: searches only the loaded subscription feed, with its current membership and privacy filters.
 final class NewsSearchContentNode: SearchDisplayControllerContentNode {
@@ -96,8 +97,8 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
     /// Show more on one of the results: the rows are laid out again on `transition`, the window first widened by the
     /// post's growth so the rows under it slide down (`NewsFeedListView.prepareHeightChange`).
     func textExpansionChanged(identity: AnyHashable, expands: Bool, transition: CoreListTransition) {
-        if expands, let growth = self.listView.postRow(identity: identity)?.textExpansionGrowth {
-            self.listView.prepareHeightChange(travel: growth, preloadsRows: false, duration: transition.duration)
+        if expands {
+            self.listView.prepareTextExpansion(identity: identity, duration: transition.duration)
         }
         self.updateResults(scrollToTop: false, transition: transition)
     }
@@ -161,7 +162,7 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         let titleSize = self.emptyResultsTitle.update(
             transition: .immediate,
             component: AnyComponent(MultilineTextComponent(
-                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResults, font: Font.semibold(17.0), textColor: theme.list.freeTextColor)),
+                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResults, font: Font.semibold(NewsFeedTypography(lists: self.presentationData).fontSize(17.0)), textColor: theme.list.freeTextColor)),
                 horizontalAlignment: .center,
                 maximumNumberOfLines: 0
             )),
@@ -171,7 +172,7 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         let textSize = self.emptyResultsText.update(
             transition: .immediate,
             component: AnyComponent(MultilineTextComponent(
-                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResultsQueryDescription(query).string, font: Font.regular(15.0), textColor: theme.list.freeTextColor)),
+                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResultsQueryDescription(query).string, font: Font.regular(NewsFeedTypography(lists: self.presentationData).fontSize(15.0)), textColor: theme.list.freeTextColor)),
                 horizontalAlignment: .center,
                 maximumNumberOfLines: 0,
                 lineSpacing: 0.2

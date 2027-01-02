@@ -3005,7 +3005,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             callPeer: { _, _ in },
             openConferenceCall: { _ in                
             },
-            longTap: { _, _ in
+            longTap: { action, params in
+                if let feedActions {
+                    openChatMessageFeedLongTap(context: context, actions: feedActions, action: action, params: params)
+                }
             },
             todoItemLongTap: { _, _ in
             },
@@ -3265,6 +3268,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 isPremium: false,
                 accountPeer: accountPeer,
                 forceInlineReactions: true,
+                // A feed post whose translation is on its way: its text shimmers until the translation is stored, as a
+                // translated chat's messages do.
+                translateToLanguage: feedActions?.translateToLanguage,
                 isStandalone: isStandalone,
                 showTextAsPlaceholder: rank != nil,
                 hidesBubbleBackground: feedActions != nil,
@@ -3272,7 +3278,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 hidesShareButton: feedActions != nil,
                 // 17 pt on 22 pt lines: the line (20.29 at 17 pt) and 8.45 % of it.
                 textLineSpacing: feedActions != nil ? 0.0845 : nil,
-                hostHandlesGestures: feedActions != nil
+                hostHandlesGestures: feedActions != nil,
+                grayscaleTranslatingShimmer: feedActions != nil
             ),
             controllerInteraction: controllerInteraction,
             content: content,
