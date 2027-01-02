@@ -110,27 +110,33 @@ def ghost_voice():
     short, long = new_id(), new_id()
 
     def tap(number):
-        before = len(s.log())
-        do('transcribe:%d' % number, seconds=2)
-        toast = 'Toast' in d.shell('dumpsys window windows')
+        """Whether the server was asked, and whether a toast was shown."""
+        tapped, asked = 'tapped transcribe %d true' % number, 'asked transcribeAudio %d' % number
+
+        def count(line):
+            return sum(each.strip() == line for each in s.log())
+        before, asked_before, toast = count(tapped), count(asked), False
+        do('transcribe:%d' % number, seconds=1)
+        end = time.time() + 12
+        while time.time() < end:  # the emulator may be slow; a toast is gone after a few seconds
+            toast = toast or 'Toast' in d.shell('dumpsys window windows')
+            time.sleep(0.5)
         d.shot('ghost_voice_%d' % number)
-        time.sleep(3)
-        lines = [line.strip() for line in s.log()[before:]]
-        assert 'tapped transcribe %d true' % number in lines, 'no button at the message: %s' % lines[-20:]
-        return 'asked transcribeAudio %d' % number in lines, toast
+        assert count(tapped) > before, 'no button at the message: %s' % s.log()[-20:]
+        return count(asked) > asked_before, toast
 
     do('json:hideMessageContentsRead=true', 'premium:true', 'voice:%d:%d:5' % (LEV, short), 'voice:%d:%d:6000' % (LEV, long))
-    chat(LEV, 6)
+    chat(LEV, 10)
     assert not tap(short)[0], 'the server was asked about the short one'
     d.fresh()
     do('premium:true')
-    chat(LEV, 6)
+    chat(LEV, 10)
     asked, toast = tap(long)
     assert not asked, 'the server was asked about the long one'
     assert toast, 'it does not say why there is no text'
     d.fresh()
     do('json:hideMessageContentsRead=false', 'premium:true')
-    chat(LEV, 6)
+    chat(LEV, 10)
     assert tap(long)[0], 'no request with the ghost off: the check sees nothing'
 
 
