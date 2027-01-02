@@ -99,13 +99,8 @@ class AstraStudioChats {
                     UserConfig.getInstance(account).getCurrentUser().premium = parts[1].equals("true");
                     return true;
                 case "transcribe": // transcribe:MESSAGE, a tap on the button beside a voice message on the screen
-                    for (View view : AndroidUtilities.allGlobalViews()) {
-                        ChatMessageCell cell = view instanceof ChatMessageCell && view.isShown() ? (ChatMessageCell) view : null;
-                        if (cell != null && cell.getMessageObject() != null && cell.getMessageObject().getId() == Integer.parseInt(parts[1])) {
-                            Log.i("AstraGram", "tapped transcribe " + parts[1] + " " + (cell.transcribeButton != null));
-                            if (cell.transcribeButton != null) {
-                                cell.transcribeButton.onTap();
-                            }
+                    for (View window : AndroidUtilities.allGlobalViews()) {
+                        if (window.isShown() && transcribe(window, Integer.parseInt(parts[1]))) {
                             break;
                         }
                     }
@@ -299,6 +294,32 @@ class AstraStudioChats {
     }
 
     /** A message with a button that carries data and a service message. */
+    private static boolean transcribe(View view, int id) {
+        if (view.getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        if (view instanceof ChatMessageCell) {
+            ChatMessageCell cell = (ChatMessageCell) view;
+            if (cell.getMessageObject() == null || cell.getMessageObject().getId() != id) {
+                return false;
+            }
+            Log.i("AstraGram", "tapped transcribe " + id + " " + (cell.transcribeButton != null));
+            if (cell.transcribeButton != null) {
+                cell.transcribeButton.onTap();
+            }
+            return true;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (transcribe(group.getChildAt(i), id)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static void voice(int account, long person, int id, int seconds) {
         TLRPC.TL_documentAttributeAudio sound = new TLRPC.TL_documentAttributeAudio();
         sound.voice = true;
