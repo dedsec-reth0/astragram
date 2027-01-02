@@ -5,7 +5,6 @@ import UIKit
 
 /// AstraGram: the reactions drawn into the recorded picture. Telegram plays a reaction only on the recording screen and
 /// the message has no place for it, so nobody saw it afterwards; in the picture everybody does, in any Telegram app.
-@available(iOS 17.0, *)
 final class ReactionStamps {
     /// How long one is seen, in seconds.
     static let duration = 2.2
@@ -43,12 +42,7 @@ final class ReactionStamps {
             let scale = size / CGFloat(Self.side)
             let center = CGPoint(x: extent.midX, y: extent.midY + square * look.height)
             let stamp = item.picture
-                .applyingFilter("CIColorMatrix", parameters: [
-                    "inputRVector": CIVector(x: look.alpha, y: 0.0, z: 0.0, w: 0.0),
-                    "inputGVector": CIVector(x: 0.0, y: look.alpha, z: 0.0, w: 0.0),
-                    "inputBVector": CIVector(x: 0.0, y: 0.0, z: look.alpha, w: 0.0),
-                    "inputAVector": CIVector(x: 0.0, y: 0.0, z: 0.0, w: look.alpha)
-                ])
+                .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0.0, y: 0.0, z: 0.0, w: look.alpha)])
                 .transformed(by: CGAffineTransform(translationX: center.x - size / 2.0, y: center.y - size / 2.0).scaledBy(x: scale, y: scale))
             result = stamp.composited(over: result)
         }
@@ -72,14 +66,16 @@ final class ReactionStamps {
     /// The emoji as a picture, upright in Core Image's coordinates.
     static func picture(of kind: DualRoundVideoReaction.Kind) -> CIImage? {
         let side = CGFloat(self.side)
-        return CameraLastFrames.plain(width: self.side, height: self.side, draw: { context in
-            context.translateBy(x: 0.0, y: side)
-            context.scaleBy(x: 1.0, y: -1.0)
-            UIGraphicsPushContext(context)
-            let text = NSAttributedString(string: kind.emoji, attributes: [.font: UIFont.systemFont(ofSize: side * 0.8)])
-            let size = text.size()
-            text.draw(at: CGPoint(x: (side - size.width) / 2.0, y: (side - size.height) / 2.0))
-            UIGraphicsPopContext()
-        })
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(data: nil, width: self.side, height: self.side, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        context.translateBy(x: 0.0, y: side)
+        context.scaleBy(x: 1.0, y: -1.0)
+        UIGraphicsPushContext(context)
+        let text = NSAttributedString(string: kind.emoji, attributes: [.font: UIFont.systemFont(ofSize: side * 0.8)])
+        let size = text.size()
+        text.draw(at: CGPoint(x: (side - size.width) / 2.0, y: (side - size.height) / 2.0))
+        UIGraphicsPopContext()
+        return context.makeImage().map { CIImage(cgImage: $0) }
     }
 }
