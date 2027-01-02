@@ -497,7 +497,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         let telegramOnDevice = LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId)
         // With real Premium Telegram's server comes before the system's recognizer, and the device writes what it can't.
         let deviceIsSpare = !telegramOnDevice && LocalMessageTranscription.deviceIsSpare(context: context, message: EngineMessage(message))
-        let astraOnDevice = !telegramOnDevice && !LocalMessageTranscription.isPremiumOnServer(context: context) && message.id.peerId.namespace != Namespaces.Peer.SecretChat && AstraGramSettings.current.onDeviceTranscription
+        let astraOnDevice = !telegramOnDevice && (LocalMessageTranscription.hidesListening || !LocalMessageTranscription.isPremiumOnServer(context: context)) && message.id.peerId.namespace != Namespaces.Peer.SecretChat && AstraGramSettings.current.onDeviceTranscription
         if !context.isPremium && !AstraGramSettings.current.onDeviceTranscription, case .inProgress = self.audioTranscriptionState {
             return
         }

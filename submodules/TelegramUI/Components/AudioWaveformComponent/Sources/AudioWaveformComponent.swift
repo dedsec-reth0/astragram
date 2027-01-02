@@ -521,6 +521,10 @@ public final class AudioWaveformComponent: Component {
             }
             self.progress = playbackProgress
             
+            // AstraGram: a message not marked as played has its whole waveform in the played part's color, so while it plays
+            // neither its position nor a seek showed. That lasts where nothing marks it (a message the account doesn't store).
+            let hidesPosition = !component.isViewOnceMessage && playbackProgress > 0.0 && component.backgroundColor == component.foregroundColor
+            
             let sampleWidth: CGFloat = 2.0
             let halfSampleWidth: CGFloat = 1.0
             let distance: CGFloat = 2.0
@@ -605,6 +609,8 @@ public final class AudioWaveformComponent: Component {
                         var backgroundColor = component.backgroundColor
                         if component.isViewOnceMessage {
                             backgroundColor = component.foregroundColor.withMultipliedAlpha(0.0)
+                        } else if hidesPosition {
+                            backgroundColor = component.foregroundColor.withMultipliedAlpha(0.4)
                         }
                         context.setFillColor(backgroundColor.mixedWith(component.foregroundColor, alpha: colorMixFraction).cgColor)
                     } else {

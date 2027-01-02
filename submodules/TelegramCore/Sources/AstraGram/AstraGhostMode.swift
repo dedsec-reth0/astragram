@@ -159,6 +159,12 @@ public enum AstraGhostMode {
         }
     }
 
+    /// Whether Telegram's server must not be asked to transcribe `message`: an incoming voice or round message, which its
+    /// sender would then see as played.
+    static func hidesTranscription(of message: Message) -> Bool {
+        return AstraGramSettings.current.hideMessageContentsRead && message.flags.contains(.Incoming) && message.attributes.contains(where: { $0 is ConsumableContentMessageAttribute })
+    }
+
     /// Whether `peerId` is one of the chats where ghost mode still sends read receipts and typing.
     public static func isException(_ peerId: PeerId) -> Bool {
         return AstraGramSettings.current.ghostExceptions.contains(peerId.toInt64())

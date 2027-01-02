@@ -17,6 +17,17 @@ private enum InternalAudioTranscriptionResult {
 
 func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: MessageId, storesError: Bool = true) -> Signal<EngineAudioTranscriptionResult, NoError> {
     return postbox.transaction { transaction -> Api.InputPeer? in
+        // AstraGram ghost mode: the server takes a transcribed voice or round message for a played one and tells its sender.
+        if let message = transaction.getMessage(messageId), AstraGhostMode.hidesTranscription(of: message) {
+            if storesError {
+                transaction.updateMessage(messageId, update: { currentMessage in
+                    var attributes = currentMessage.attributes.filter { !($0 is AudioTranscriptionMessageAttribute) }
+                    attributes.append(AudioTranscriptionMessageAttribute(id: 0, text: "", isPending: false, didRate: false, error: .generic))
+                    return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+                })
+            }
+            return nil
+        }
         return transaction.getPeer(messageId.peerId).flatMap(apiInputPeer)
     }
     |> mapToSignal { inputPeer -> Signal<EngineAudioTranscriptionResult, NoError> in

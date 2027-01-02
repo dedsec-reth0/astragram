@@ -47,7 +47,17 @@ public final class LocalMessageTranscription {
 
     /// The speech settings' switch. AstraGram: Local Premium doesn't count as Premium here, or its default (the server)
     /// would spend the few free transcriptions of an account without real Premium.
+    /// In ghost mode always the device: the sender sees a message the server transcribed as played.
     private static func settingSaysDevice(context: AccountContext) -> Bool {
+        return LocalMessageTranscription.hidesListening || LocalMessageTranscription.switchSaysDevice(context: context)
+    }
+
+    /// AstraGram: ghost mode hides that voice and round messages were played.
+    public static var hidesListening: Bool {
+        return AstraGramSettings.current.hideMessageContentsRead
+    }
+
+    private static func switchSaysDevice(context: AccountContext) -> Bool {
         return ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: LocalMessageTranscription.isPremiumOnServer(context: context))
     }
 
@@ -161,6 +171,10 @@ public final class LocalMessageTranscription {
     /// (or a secret chat) says now (`LocalTranscriptionWay.remakes`; the server's way needs `serverAllowed`).
     /// Main queue (`failedRemakes`).
     public static func makesAnew(_ message: EngineMessage, context: AccountContext, serverAllowed: @autoclosure () -> Bool) -> Bool {
+        // AstraGram: what the server wrote before ghost mode is kept; the switch alone asks for the device's.
+        if LocalMessageTranscription.hidesListening && !LocalMessageTranscription.isMadeOnDevice(message) && message.id.peerId.namespace != Namespaces.Peer.SecretChat && !LocalMessageTranscription.switchSaysDevice(context: context) {
+            return false
+        }
         let switchSaysDevice = LocalMessageTranscription.settingSaysDevice(context: context) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
         return LocalTranscriptionWay.remakes(madeOnDevice: LocalMessageTranscription.isMadeOnDevice(message), switchSaysDevice: switchSaysDevice, deviceRuns: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId), fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message), failedOnDeviceBefore: LocalMessageTranscription.shared.failedRemakes.contains(message.id), isOutdated: LocalMessageTranscription.isOutdated(message), serverAllowed: serverAllowed())
     }

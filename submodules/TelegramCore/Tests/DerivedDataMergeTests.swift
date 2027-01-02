@@ -12,6 +12,19 @@ final class DerivedDataMergeTests: XCTestCase {
         XCTAssertEqual((updated.first(where: { $0 is DerivedDataMessageAttribute }) as? DerivedDataMessageAttribute)?.data["dualRoundVideo"]?.data, Data([1, 2, 3]))
     }
 
+    /// AstraGram ghost mode: a voice message played here stays played though the server, not told, says it is not.
+    func testPlayedVoiceMessageStaysPlayed() {
+        func merged(_ previous: Bool, _ server: Bool) -> Bool? {
+            var updated: [EngineMessage.Attribute] = [ConsumableContentMessageAttribute(consumed: server)]
+            telegramPostboxSeedConfiguration.mergeMessageAttributes([ConsumableContentMessageAttribute(consumed: previous)], &updated)
+            return (updated.first as? ConsumableContentMessageAttribute)?.consumed
+        }
+        XCTAssertEqual(merged(true, false), true)
+        XCTAssertEqual(merged(false, false), false)
+        XCTAssertEqual(merged(false, true), true)
+        XCTAssertEqual(merged(true, true), true)
+    }
+
     /// A dual round video is sent with its metadata already in its derived data, so the bubble clips it from its first
     /// frame: the enqueue must store what was requested.
     func testOutgoingMessageKeepsRequestedDerivedData() {
