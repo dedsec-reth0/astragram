@@ -1068,19 +1068,7 @@ public extension TelegramEngine {
         /// Sets one key of the message's local derived data, keeping its other keys; nil removes the key. (The variant
         /// below replaces all of it.)
         public func storeLocallyDerivedData(messageId: MessageId, key: String, value: CodableEntry?) -> Signal<Never, NoError> {
-            return self.account.postbox.transaction { transaction -> Void in
-                transaction.updateMessage(messageId, update: { currentMessage in
-                    let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
-                    var data = currentMessage.derivedDataAttribute?.data ?? [:]
-                    data[key] = value
-                    var attributes = currentMessage.attributes.filter { !($0 is DerivedDataMessageAttribute) }
-                    if !data.isEmpty {
-                        attributes.append(DerivedDataMessageAttribute(data: data))
-                    }
-                    return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
-                })
-            }
-            |> ignoreValues
+            return _internal_storeLocallyDerivedData(postbox: self.account.postbox, messageId: messageId, key: key, value: value)
         }
 
         public func storeLocallyDerivedData(messageId: MessageId, data: [String: CodableEntry]) -> Signal<Never, NoError> {

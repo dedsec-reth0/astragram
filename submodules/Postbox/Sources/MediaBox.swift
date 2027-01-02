@@ -1200,6 +1200,7 @@ public final class MediaBox {
         return Signal { subscriber in
             let disposable = MetaDisposable()
             let isEncryptionConfigured = self.encryption.isConfigured
+            let range = max(0, range.lowerBound) ..< max(0, range.upperBound)
             
             if attemptSynchronously {
                 let paths = self.storePathsForId(id)

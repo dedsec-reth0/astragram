@@ -101,6 +101,7 @@ import WalletInfoScreen
 import WalletConnectScreen
 import WalletContext
 import WalletTransactionScreen
+import WalletUsernameCollectibleComponent
 import WalletCollectibleScreen
 import WalletPeerSelectionScreen
 import ContentReportScreen
@@ -3537,6 +3538,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makeCollectibleItemInfoScreen(context: AccountContext, initialData: CollectibleItemInfoScreenInitialData) -> ViewController {
+        // A username opens as its wallet sheet shows it, without the wallet's actions.
+        if case let .username(username) = (initialData as! CollectibleItemInfoScreen.InitialData).collectibleItemInfo.subject {
+            WalletUsernameBackdrops.shared.set(context: context, info: initialData.collectibleItemInfo, username: username)
+            return WalletCollectibleScreen(context: context, username: username)
+        }
         return CollectibleItemInfoScreen(context: context, initialData: initialData as! CollectibleItemInfoScreen.InitialData)
     }
     
@@ -3895,6 +3901,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         } else if case let .settings(birthdays) = source {
             mode = .starsGifting(birthdays: birthdays, hasActions: true, showSelf: true, selfSubtitle: presentationData.strings.Premium_Gift_ContactSelection_BuySelf)
             currentBirthdays = birthdays
+        } else if case .collectibles = source {
+            mode = .starsGifting(birthdays: nil, hasActions: true, showSelf: true, selfSubtitle: presentationData.strings.Premium_Gift_ContactSelection_BuySelf)
         } else {
             mode = .starsGifting(birthdays: nil, hasActions: true, showSelf: false, selfSubtitle: nil)
         }
@@ -3975,6 +3983,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             title = presentationData.strings.Gift_Transfer_Title
         } else if case .starGiftDeposit = source {
             title = presentationData.strings.Gift_Transfer_Title
+        } else if case .collectibles = source {
+            title = presentationData.strings.Gift_Options_Gift_Title
         } else {
             title = presentationData.strings.Gift_PremiumOrStars_Title
         }
@@ -4016,7 +4026,13 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                             return
                         }
                         let premiumOptions = options.filter { $0.users == 1 }.map { CachedPremiumGiftOption(months: $0.months, currency: $0.currency, amount: $0.amount, botUrl: "", storeProductId: $0.storeProductId) }
-                        let giftController = GiftOptionsScreen(context: context, starsContext: starsContext, peerId: peer.id, premiumOptions: premiumOptions, hasBirthday: currentBirthdays?[peer.id] != nil)
+                        let collectiblesOnly: Bool
+                        if case .collectibles = source {
+                            collectiblesOnly = true
+                        } else {
+                            collectiblesOnly = false
+                        }
+                        let giftController = GiftOptionsScreen(context: context, starsContext: starsContext, peerId: peer.id, premiumOptions: premiumOptions, hasBirthday: currentBirthdays?[peer.id] != nil, collectiblesOnly: collectiblesOnly)
                         giftController.navigationPresentation = .modal
                         controller?.push(giftController)
                     })
@@ -4350,18 +4366,22 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return controller
     }
     
-    public func makeGiftCollectiblesController(context: AccountContext, peerId: EnginePeer.Id) -> ViewController {
+    public func makeGiftCollectiblesController(context: AccountContext, peerId: EnginePeer.Id, collectiblesOnly: Bool) -> ViewController {
         guard let starsContext = context.starsContext else {
             fatalError()
         }
-        let controller = GiftOptionsScreen(context: context, starsContext: starsContext, peerId: peerId, premiumOptions: [], hasBirthday: false, opensCollectibles: true)
+        let controller = GiftOptionsScreen(context: context, starsContext: starsContext, peerId: peerId, premiumOptions: [], hasBirthday: false, opensCollectibles: true, collectiblesOnly: collectiblesOnly)
         controller.navigationPresentation = .modal
         return controller
     }
     
-    public func makeGiftStoreController(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift?) -> ViewController {
+    public func makeGiftStoreController(context: AccountContext, peerId: EnginePeer.Id, gift: StarGift.Gift) -> ViewController {
         let controller = GiftStoreScreen(context: context, peerId: peerId, gift: gift)
         return controller
+    }
+    
+    public func makeGiftMarketController(context: AccountContext, linkParameters: [String: String]?) -> ViewController {
+        return GiftStoreScreen(context: context, mode: .market, marketLinkParameters: linkParameters)
     }
     
     public func makePremiumPrivacyControllerController(context: AccountContext, subject: PremiumPrivacySubject, peerId: EnginePeer.Id) -> ViewController {
@@ -4955,7 +4975,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return StarsIntroScreen(context: context)
     }
 
-    public func makeWalletScreen(context: AccountContext, opensCollectibles: Bool) -> ViewController {
+    public func makeWalletScreen(context: AccountContext, subject: WalletScreenSubject) -> ViewController {
         guard let walletContext = context.walletContext else {
             fatalError()
         }
@@ -4963,7 +4983,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return WalletScreen(
             context: context,
             walletContext: walletContext,
-            opensCollectibles: opensCollectibles
+            subject: subject
         )
     }
 
@@ -5086,7 +5106,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         )
     }
 
-    public func makeWalletCollectibleScreen(context: AccountContext, walletContext: WalletContext, collectible: WalletContext.Collectible, stickerHost: WalletCollectibleStickerHost?, collectibleSent: @escaping (String) -> Void, giftUpdated: @escaping (StarGift.UniqueGift) -> Void) -> ViewController {
+    public func makeWalletCollectibleScreen(context: AccountContext, walletContext: WalletContext, collectible: WalletContext.Collectible, stickerHost: WalletCollectibleStickerHost?, collectibleSent: @escaping (String) -> Void, giftUpdated: @escaping (StarGift.UniqueGift) -> Void, openTransfer: Bool) -> ViewController {
         return WalletCollectibleScreen(
             context: context,
             walletContext: walletContext,

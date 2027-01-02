@@ -2486,6 +2486,11 @@ updateAgentSettings#ba97db77 settings:agent.Settings = Update;
 agent.settings#41ff3dd7 flags:# effort_supported:flags.4?true keys:Vector<agent.ProviderKey> active_provider:flags.0?string model:flags.1?string model_name:flags.2?string effort:flags.3?string = agent.Settings;
 agent.providerKey#784d7e10 provider:string key_last4:string date_connected:int = agent.ProviderKey;
 
+fragment.assignUsernameResultAssigned#5097fa34 = fragment.AssignUsernameResult;
+fragment.assignUsernameResultWallet#f70de2b1 nft_address:string payload:bytes amount:long = fragment.AssignUsernameResult;
+
+payments.unlistedStarGifts#ff089caa flags:# count:int gifts:Vector<StarGift> next_offset:flags.0?string chats:Vector<Chat> users:Vector<User> = payments.UnlistedStarGifts;
+
 ---functions---
 
 invokeAfterMsg#cb9f372d {X:Type} msg_id:long query:!X = X;
@@ -3168,6 +3173,7 @@ payments.upgradeStarGift#aed6e4f5 flags:# keep_original_details:flags.0?true sta
 payments.transferStarGift#7f18176a stargift:InputSavedStarGift to_id:InputPeer = Updates;
 payments.getUniqueStarGift#a1974d72 slug:string = payments.UniqueStarGift;
 payments.getSavedStarGifts#a319e569 flags:# exclude_unsaved:flags.0?true exclude_saved:flags.1?true exclude_unlimited:flags.2?true exclude_unique:flags.4?true sort_by_value:flags.5?true exclude_upgradable:flags.7?true exclude_unupgradable:flags.8?true peer_color_available:flags.9?true exclude_hosted:flags.10?true peer:InputPeer collection_id:flags.6?int offset:string limit:int = payments.SavedStarGifts;
+payments.getUnlistedStarGifts#fb9efc85 flags:# offerable:flags.0?true gift_ids:Vector<long> attributes:flags.1?Vector<StarGiftAttributeId> gift_num:flags.2?int offset:string limit:int = payments.UnlistedStarGifts;
 payments.getSavedStarGift#b455a106 stargift:Vector<InputSavedStarGift> = payments.SavedStarGifts;
 payments.getStarGiftWithdrawalUrl#c8ca817b flags:# stargift:InputSavedStarGift tmp_password:bytes = payments.StarGiftWithdrawalUrl;
 payments.toggleChatStarGiftNotifications#60eaefa1 flags:# enabled:flags.0?true peer:InputPeer = Bool;
@@ -3345,6 +3351,7 @@ smsjobs.getSmsJob#778d902f job_id:string = SmsJob;
 smsjobs.finishJob#4f1ebf24 flags:# job_id:string error:flags.0?string = Bool;
 
 fragment.getCollectibleInfo#be1e85ba collectible:InputCollectible = fragment.CollectibleInfo;
+fragment.assignUsername#62c97de4 flags:# peer:flags.0?InputPeer username:string = fragment.AssignUsernameResult;
 
 aicompose.createTone#4aa83913 flags:# display_author:flags.0?true emoji_id:long title:string prompt:string = AiComposeTone;
 aicompose.updateTone#903bcf59 flags:# tone:InputAiComposeTone display_author:flags.0?Bool emoji_id:flags.1?long title:flags.2?string prompt:flags.3?string = AiComposeTone;

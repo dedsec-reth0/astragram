@@ -122,6 +122,8 @@ public struct ExperimentalUISettings: Codable, Equatable {
     /// Debug Settings ▸ "Profile v2": profiles open on the v2 screen (`ProfileScreen`), off by default
     /// (`ProfileV2Killswitch.opensProfileV2`). Read at every open.
     public var profileV2: Bool
+    /// Debug Settings ▸ "Media panel pinch zoom: off": the kill switch of the chat media panel's pinch zoom (emoji, stickers, GIFs).
+    public var mediaPanelPinchZoomDisabled: Bool
     /// Debug Settings ▸ "Chat list: legacy screen [Restart App]": this device keeps the old chat list
     /// (`ChatListControllerImpl`) instead of `ChatListV2Screen`, the default since 2026-11-25. Read once per process at
     /// launch (`SharedAccountContextImpl.latchChatListV2`); the server killswitch `ios_killswitch_disable_chat_list_v2`
@@ -218,6 +220,7 @@ public struct ExperimentalUISettings: Codable, Equatable {
             chatCompanion: false,
             fakeWalletTransfers: false,
             profileV2: false,
+            mediaPanelPinchZoomDisabled: false,
             chatListLegacy: false,
             settingsV2: false,
             useModernVideoMessagePipeline: nil,
@@ -296,6 +299,7 @@ public struct ExperimentalUISettings: Codable, Equatable {
         chatCompanion: Bool,
         fakeWalletTransfers: Bool,
         profileV2: Bool,
+        mediaPanelPinchZoomDisabled: Bool = false,
         chatListLegacy: Bool,
         settingsV2: Bool = false,
         useModernVideoMessagePipeline: Bool? = nil,
@@ -374,6 +378,7 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.chatCompanion = chatCompanion
         self.fakeWalletTransfers = fakeWalletTransfers
         self.profileV2 = profileV2
+        self.mediaPanelPinchZoomDisabled = mediaPanelPinchZoomDisabled
         self.chatListLegacy = chatListLegacy
         self.settingsV2 = settingsV2
         self.showCrashReportAlerts = showCrashReportAlerts
@@ -459,6 +464,7 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.chatCompanion = try container.decodeIfPresent(Bool.self, forKey: "chatCompanion") ?? false
         self.fakeWalletTransfers = try container.decodeIfPresent(Bool.self, forKey: "fakeWalletTransfers") ?? false
         self.profileV2 = try container.decodeIfPresent(Bool.self, forKey: "profileV2") ?? false
+        self.mediaPanelPinchZoomDisabled = try container.decodeIfPresent(Bool.self, forKey: "mediaPanelPinchZoomDisabled") ?? false
         self.chatListLegacy = try container.decodeIfPresent(Bool.self, forKey: "chatListLegacy") ?? false
         self.settingsV2 = try container.decodeIfPresent(Bool.self, forKey: "settingsV2") ?? false
         self.showCrashReportAlerts = try container.decodeIfPresent(Bool.self, forKey: "showCrashReportAlerts")
@@ -541,6 +547,7 @@ public struct ExperimentalUISettings: Codable, Equatable {
         try container.encodeIfPresent(self.chatCompanion, forKey: "chatCompanion")
         try container.encodeIfPresent(self.fakeWalletTransfers, forKey: "fakeWalletTransfers")
         try container.encode(self.profileV2, forKey: "profileV2")
+        try container.encode(self.mediaPanelPinchZoomDisabled, forKey: "mediaPanelPinchZoomDisabled")
         try container.encode(self.chatListLegacy, forKey: "chatListLegacy")
         try container.encode(self.settingsV2, forKey: "settingsV2")
         try container.encodeIfPresent(self.showCrashReportAlerts, forKey: "showCrashReportAlerts")

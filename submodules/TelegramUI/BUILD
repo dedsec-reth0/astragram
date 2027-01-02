@@ -537,6 +537,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Wallet/WalletAppsScreen",
         "//submodules/TelegramUI/Components/Wallet/WalletWordsScreen",
         "//submodules/TelegramUI/Components/Wallet/WalletInfoScreen",
+        "//submodules/TelegramUI/Components/Wallet/WalletUsernameCollectibleComponent",
         "//submodules/TelegramUI/Components/Wallet/WalletConnectScreen",
         "//submodules/TelegramUI/Components/Wallet/WalletSendScreen",
         "//submodules/TelegramUI/Components/Wallet/WalletTransactionScreen",
