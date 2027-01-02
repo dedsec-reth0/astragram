@@ -53,6 +53,8 @@ final class ProfileGiftOrbitsView {
         var avatarCircle: CGRect?
         /// The glass buttons the drops glint on (the action buttons), with their corner radii.
         var glassSpots: [GlassSpot]
+        /// AstraGram: the gifts that stand still, where the owner put them.
+        var astraPlaces: [String: ProfileGiftAstraPlace] = [:]
     }
 
     struct GlassSpot: Equatable {
@@ -233,7 +235,7 @@ final class ProfileGiftOrbitsView {
         // parked at the bake's end (half a second further round), and the live layout then writes where they are. In a
         // turn with no transaction open yet (the landing's timer), the first explicit transaction is the outermost one
         // and commits to the render server at once: the parked models showed for a frame or two before the live layout's
-        // commit (K2, 2026-11-18: in 3 of 4 chat-title expansions).
+        // commit (Simulator B, 2026-11-18: in 3 of 4 chat-title expansions).
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer {
@@ -242,6 +244,11 @@ final class ProfileGiftOrbitsView {
         self.dateTimeFormat = dateTimeFormat
         if gifts != self.gifts || intro != self.intro {
             let previousPhase = self.intro.phase
+            #if DEBUG
+            if profileGiftsLogEnabled {
+                NSLog("PROFILE-GIFTS orbits phase=%@ gifts=%d bake=%d t=%.3f", "\(intro.phase)", gifts.count, self.dropBake != nil ? 1 : 0, CACurrentMediaTime())
+            }
+            #endif
             self.gifts = gifts
             self.intro = intro
             switch intro.phase {
@@ -369,11 +376,20 @@ final class ProfileGiftOrbitsView {
     /// surfaces drawn once with the time frozen, no lens and no lights. Nothing ticks until the hand-off.
     private func bake() {
         self.isBakeScheduled = false
-        guard case let .baked(springStart, handOff) = self.intro.phase, let inputs = self.inputs, self.dropBake == nil else {
+        // No gifts yet, no bake: gifts known later in the open bake their own spring from nothing (the `.baked` update).
+        // An empty open bake took them by re-simulating instead, and, since the landing does not reach an orbits view
+        // without gifts, an empty bake whose gifts never came extended itself every half second while the profile stayed
+        // open.
+        guard case let .baked(springStart, handOff) = self.intro.phase, let inputs = self.inputs, self.dropBake == nil, !self.gifts.isEmpty else {
             return
         }
         let now = CACurrentMediaTime()
         let origin = profileGiftBakeOrigin(springStart: springStart, bakeTime: now)
+        #if DEBUG
+        if profileGiftsLogEnabled {
+            NSLog("PROFILE-GIFTS bake springStart=%.3f origin=%.3f handOff=%.3f t=%.3f", springStart, origin, handOff, now)
+        }
+        #endif
         // Every gift springs in from nothing, at its size for how many there are (the crowd's scale settled at once).
         self.orbit.setIds(self.gifts.map(\.id))
         self.orbit.settleCrowd()
@@ -424,13 +440,18 @@ final class ProfileGiftOrbitsView {
     /// open spring in live from nothing. The moments are stepped here, so the hand-off's own frame draws the handed state.
     private func handOff() {
         let now = CACurrentMediaTime()
+        #if DEBUG
+        if profileGiftsLogEnabled {
+            NSLog("PROFILE-GIFTS handOff bake=%d t=%.3f", self.dropBake != nil ? 1 : 0, now)
+        }
+        #endif
         let frameInterval = 1.0 / Double(max(60, UIScreen.main.maximumFramesPerSecond))
         if let dropBake = self.dropBake {
             self.takeState(of: dropBake, at: now + frameInterval)
         }
         self.orbit.setIds(self.gifts.map(\.id))
         self.moments = self.orbit.step(dt: 0.0, now: self.time, pulse: self.pulse)
-        // Making the lenses is cheap (under 0.1 ms each on K2); the hand-off's cost is its commit, the drops' Metal
+        // Making the lenses is cheap (under 0.1 ms each on Simulator B); the hand-off's cost is its commit, the drops' Metal
         // passes at their handed size.
         for drop in self.drops.values {
             drop.suppressesLens = false
@@ -646,14 +667,14 @@ final class ProfileGiftOrbitsView {
     }
 
     private func bakeInputs(_ inputs: Inputs) -> ProfileGiftBakeInputs {
-        return ProfileGiftBakeInputs(placement: ProfileGiftPlacementInputs(center: inputs.center, suckCenter: inputs.suckCenter, stretch: inputs.stretch, expand: inputs.expand, expandIsRising: self.expandIsRising, gates: self.gates, shownFade: self.shownFade, reduceMotion: UIAccessibility.isReduceMotionEnabled), avatarRadius: inputs.avatarRadius, bounds: inputs.bounds)
+        return ProfileGiftBakeInputs(placement: ProfileGiftPlacementInputs(center: inputs.center, suckCenter: inputs.suckCenter, stretch: inputs.stretch, expand: inputs.expand, expandIsRising: self.expandIsRising, gates: self.gates, shownFade: self.shownFade, reduceMotion: UIAccessibility.isReduceMotionEnabled, astraPlaces: inputs.astraPlaces), avatarRadius: inputs.avatarRadius, bounds: inputs.bounds)
     }
 
     /// A page motion's vertex: the gates from that vertex's page (the suck-in follows the suction along the motion, the
     /// scatter the photo), the fade as it is now.
     private func bakeInputs(_ inputs: Inputs, expandIsRising: Bool) -> ProfileGiftBakeInputs {
         let gates = profileGiftOrbitsGates(isEditing: inputs.isHidden, isSearching: false, isSelecting: false, expand: inputs.expand, expandIsRising: expandIsRising, suction: inputs.suction, scroll: inputs.scroll)
-        return ProfileGiftBakeInputs(placement: ProfileGiftPlacementInputs(center: inputs.center, suckCenter: inputs.suckCenter, stretch: inputs.stretch, expand: inputs.expand, expandIsRising: expandIsRising, gates: gates, shownFade: self.shownFade, reduceMotion: UIAccessibility.isReduceMotionEnabled), avatarRadius: inputs.avatarRadius, bounds: inputs.bounds)
+        return ProfileGiftBakeInputs(placement: ProfileGiftPlacementInputs(center: inputs.center, suckCenter: inputs.suckCenter, stretch: inputs.stretch, expand: inputs.expand, expandIsRising: expandIsRising, gates: gates, shownFade: self.shownFade, reduceMotion: UIAccessibility.isReduceMotionEnabled, astraPlaces: inputs.astraPlaces), avatarRadius: inputs.avatarRadius, bounds: inputs.bounds)
     }
 
     /// Records the bake's drops on its keyframes (position, scale over the drop's surface, opacity) and installs them in place
@@ -720,6 +741,15 @@ final class ProfileGiftOrbitsView {
             if !wasBaked || dropBake.isOpen {
                 // The open's surface: drawn once, the time frozen. A page motion's goes on per tick (`tickMotion`).
                 self.drawBakedSurface(view, drop: drop, dt: 0.0, beat: nil)
+            }
+            // Every drop the keyframes move is in a container as they install, in the container it first shows in (the
+            // arrangement moves it from there): a drop the bake shows only later (a gift arriving mid-open or during a
+            // page motion) stayed out of the tree until the arrangement's timer put it in, and by then its keyframes
+            // were gone. It showed its model, parked at the bake's end, until the hand-off, whose live orbit then sprang
+            // it in a second time (the Duo, 2026-12-02). Its keyframes hold it at no opacity until it first shows.
+            if view.superview == nil, let firstDrop = first[id] {
+                view.prepareForMove()
+                (firstDrop.placement.isFront ? self.frontContainer : self.backContainer).addSubview(view)
             }
         }
         recording.install()
@@ -882,7 +912,7 @@ final class ProfileGiftOrbitsView {
         self.layoutDrops(dt: dt)
         #if DEBUG
         // The first ticks after the gifts join their orbit (the spring-in): each tick's own main-thread time, and the
-        // time since the previous tick. On K2 the first two or three cost 10–33 ms: the drops' first Metal renders
+        // time since the previous tick. On Simulator B the first two or three cost 10–33 ms: the drops' first Metal renders
         // (their surfaces), in the tick's CATransaction commit; then 3–5 ms.
         if profileGiftsLogEnabled, self.debugTickCount < 30 {
             self.debugTickCount += 1
@@ -928,7 +958,7 @@ final class ProfileGiftOrbitsView {
             validIds.insert(m.id)
             // Where the drop is drawn: the pull's spread, the photo's scatter, the scroll's suck-in spiral and the melt, the
             // math the gifts' baked motion runs too (`profileGiftDropPlacement`).
-            let placed = profileGiftDropPlacement(moment: m, flight: self.flights[m.id], inputs: ProfileGiftPlacementInputs(center: inputs.center, suckCenter: inputs.suckCenter, stretch: inputs.stretch, expand: inputs.expand, expandIsRising: self.expandIsRising, gates: gates, shownFade: self.shownFade, reduceMotion: UIAccessibility.isReduceMotionEnabled), dt: dt, isClockRunning: self.isTicking)
+            let placed = profileGiftDropPlacement(moment: m, flight: self.flights[m.id], inputs: ProfileGiftPlacementInputs(center: inputs.center, suckCenter: inputs.suckCenter, stretch: inputs.stretch, expand: inputs.expand, expandIsRising: self.expandIsRising, gates: gates, shownFade: self.shownFade, reduceMotion: UIAccessibility.isReduceMotionEnabled, astraPlaces: inputs.astraPlaces), dt: dt, isClockRunning: self.isTicking)
             self.flights[m.id] = placed.flight
             let position = placed.placement.position
             let alpha = placed.placement.alpha
@@ -1096,14 +1126,34 @@ final class ProfileGiftOrbitsView {
         guard self.gates.isInteractive, self.shownFade > 0.99 else {
             return false
         }
-        return self.orbit.hitTest(point) != nil
+        return self.orbit.hitTest(self.astraOrbitPoint(point)) != nil
+    }
+
+    /// AstraGram: the gift under a touch.
+    func astraGiftId(at point: CGPoint) -> String? {
+        return self.orbit.hitTest(self.astraOrbitPoint(point))
+    }
+
+    /// AstraGram: a touch on a gift that stands still is a touch on its orbit's drop; beside them it is on none.
+    private func astraOrbitPoint(_ point: CGPoint) -> CGPoint {
+        guard let places = self.inputs?.astraPlaces, !places.isEmpty else {
+            return point
+        }
+        if let id = places.first(where: { hypot(point.x - $0.value.center.x, point.y - $0.value.center.y) <= max(22.0, $0.value.radius) })?.key, let moment = self.moments.first(where: { $0.id == id }) {
+            return moment.position
+        }
+        return CGPoint(x: -10000.0, y: -10000.0)
     }
 
     func isInSpinArea(_ point: CGPoint) -> Bool {
+        if let inputs = self.inputs, !inputs.astraPlaces.isEmpty {
+            return false
+        }
         return self.gates.isInteractive && self.shownFade > 0.99 && !self.gifts.isEmpty && self.spinArea.contains(point)
     }
 
     func beginTouch(at point: CGPoint) {
+        let point = self.astraOrbitPoint(point)
         if let dropBake = self.dropBake, !dropBake.isOpen {
             // The keyframes' removal and the live layout commit together (the gifts' review I2): in a touch's turn no
             // transaction is open, so `endMotion`'s own would commit alone and show the drops' models, parked at the
@@ -1183,6 +1233,11 @@ final class ProfileGiftOrbitsView {
                 continue
             }
             let placement = baked[gift.id]
+            // A drop a bake does not show yet sits in its container at no opacity (`installDropBake`), its model parked
+            // at the bake's end.
+            if self.dropBake != nil && placement == nil {
+                continue
+            }
             if (placement?.alpha ?? drop.alpha) <= 0.01 {
                 continue
             }

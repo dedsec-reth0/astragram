@@ -7,6 +7,7 @@ import TelegramStringFormatting
 import AccountContext
 import WalletSendScreen
 import ProfileModel
+import AstraGramUI
 
 /// Gifts and money (report I §3, items 4, 5): today's `openPremiumGift` and the Send Money item.
 final class ProfileGiftHandler: ProfileActionHandler {
@@ -22,6 +23,14 @@ final class ProfileGiftHandler: ProfileActionHandler {
             self.openGiftOptions()
         case .sendMoney:
             self.openSendMoney()
+        case .astraAsk:
+            if let peerId = self.environment.peerId(for: .user) {
+                self.environment.push(astraAskController(context: self.environment.context, peerId: peerId))
+            }
+        case .astraPlusGift:
+            if let peer = self.environment.userPeer {
+                astraOpenPlusGift(context: self.environment.context, peer: peer)
+            }
         default:
             return false
         }

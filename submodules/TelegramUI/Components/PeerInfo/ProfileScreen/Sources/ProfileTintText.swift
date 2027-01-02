@@ -66,7 +66,7 @@ final class ProfileTintText: UIView {
     /// from white). VoiceOver reads `accessibilityLabel`, the text when nil.
     /// `maxWidth`: a longer text is truncated at its end, as a label's is (nil: one line, never truncated).
     /// `maximumNumberOfLines` 0 or more than 1 wraps it at `maxWidth` (a multi-line label's); `alignment` aligns its lines.
-    func update(text: NSAttributedString, color: UIColor, transition: ComponentTransition, accessibilityLabel: String? = nil, maxWidth: CGFloat? = nil, maximumNumberOfLines: Int = 1, alignment: NSTextAlignment = .natural) {
+    func update(text: NSAttributedString, color: UIColor, transition: ComponentTransition, accessibilityLabel: String? = nil, maxWidth: CGFloat? = nil, maximumNumberOfLines: Int = 1, alignment: NSTextAlignment = .natural, keepsColors: Bool = false) {
         let transition: ComponentTransition = self.tintText.view == nil ? .immediate : transition
         if self.alignment != alignment {
             self.alignment = alignment
@@ -76,7 +76,11 @@ final class ProfileTintText: UIView {
         // The tint carries `color`'s own alpha: a run keeps only what it has beyond it (else a run in `color` would be
         // drawn at its alpha twice).
         let tintAlpha = color.alpha
+        // AstraGram: a name of several colours is drawn in them, under a white tint.
         text.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: text.length), options: []) { value, range, _ in
+            guard !keepsColors else {
+                return
+            }
             let runAlpha = (value as? UIColor)?.alpha ?? tintAlpha
             let alpha = tintAlpha > 0.0 ? min(1.0, runAlpha / tintAlpha) : 1.0
             white.addAttribute(.foregroundColor, value: alpha < 0.999 ? UIColor.white.withAlphaComponent(alpha) : UIColor.white, range: range)

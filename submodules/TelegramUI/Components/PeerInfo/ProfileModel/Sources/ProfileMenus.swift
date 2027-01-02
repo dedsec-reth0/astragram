@@ -24,6 +24,8 @@ public enum ProfileMenuItemKind: Equatable {
     case shareContact
     case sendGift
     case sendMoney
+    case astraAsk
+    case astraPlusGift
     case translate
     case autoDelete(current: Int32?)
     case autoDeleteInterval(Int32)
@@ -256,6 +258,9 @@ func profileMuteMenu(_ state: ProfileNotificationState) -> [ProfileMenuEntry] {
 
 /// What the More menu reads (today's conditions in report I §3, resolved by the adapter).
 public struct ProfileMoreMenuInput: Equatable {
+    /// AstraGram: a question about the chat, and AstraGram Plus as a gift.
+    public var astraOffersAsk = false
+    public var astraOffersPlusGift = false
     public var isSecretChat: Bool
     public var isContact: Bool
     public var isSupport: Bool
@@ -379,6 +384,12 @@ public func profileUserMoreMenu(_ input: ProfileMoreMenuInput) -> [ProfileMenuEn
     }
     if !isBot && !input.isSecretChat && !input.isDeleted && !input.isSupport && !input.giftsDisallowed {
         leading.append(entry(.sendGift, .sendGift))
+    }
+    if input.astraOffersAsk && !isBot && !input.isSecretChat && !input.isDeleted {
+        leading.append(entry(.astraAsk, .astraAsk))
+    }
+    if input.astraOffersPlusGift && !isBot && !input.isSecretChat && !input.isDeleted && !input.isSupport {
+        leading.append(entry(.astraPlusGift, .astraPlusGift))
     }
     if !isBot && input.walletAvailable && !input.isSecretChat && !input.isDeleted && !input.isSupport {
         leading.append(entry(.sendMoney, .sendMoney))

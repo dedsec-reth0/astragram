@@ -5652,21 +5652,16 @@ private enum ProfileScreenRoute {
     case v2IfBotWidgetPage
 }
 
-/// Profile v2 is off unless Debug Settings ▸ "Profile v2" turns it on, or a bot's profile is its widget page; the
-/// server's killswitch still switches it off.
+/// Profile v2 by default; the old screen with Settings → AstraGram → Hidden menus ▸ "New profile" off, or for every
+/// profile under the server's killswitch.
 private func profileScreenRoute(context: AccountContext, peer: EnginePeer) -> ProfileScreenRoute {
-    // AstraGram: the new screen does not ask for Face ID before the media of a locked or hidden chat.
-    if AstraChatLock.isLocked(peer.id.toInt64()) {
-        return .today
-    }
     let appConfigurationValue: (String) -> Any? = { key in
         return context.getAppConfigValue(key)
     }
-    if ProfileV2Killswitch.opensProfileV2(debugFlag: context.sharedContext.immediateExperimentalUISettings.profileV2, botHasProfileWidget: false, appConfigurationValue: appConfigurationValue) {
+    if ProfileV2Killswitch.opensProfileV2(debugOptOut: context.sharedContext.immediateExperimentalUISettings.profileLegacy, botHasProfileWidget: false, appConfigurationValue: appConfigurationValue) {
         return .v2
     }
-    // AstraGram: a bot's widget page lives on Telegram's new profile screen, which has none of AstraGram's profile
-    // functions (the ID and DC rows, the round buttons, the Face ID lock of a chat), so bots keep today's screen.
+    // AstraGram: whoever chose the old screen keeps it for bots with a widget page too.
     return .today
 }
 

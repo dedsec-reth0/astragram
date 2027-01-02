@@ -119,9 +119,15 @@ public struct ExperimentalUISettings: Codable, Equatable {
     /// Debug Settings ▸ "Wallet: fake transfers", offered to dev accounts only (and only honoured for them): a send
     /// from the transfer form sends nothing and closes as a registered transfer would, against a fixed balance.
     public var fakeWalletTransfers: Bool
-    /// Debug Settings ▸ "Profile v2": profiles open on the v2 screen (`ProfileScreen`), off by default
-    /// (`ProfileV2Killswitch.opensProfileV2`). Read at every open.
-    public var profileV2: Bool
+    /// This device opens profiles on the old screen (`PeerInfoScreenImpl`) instead of Profile v2 (`ProfileScreen`), the
+    /// default (`ProfileV2Killswitch.opensProfileV2`). Read at every open. Stored under its own key, as in Telegram: the
+    /// old opt-in flag (`profileV2`, false on nearly every install) is no longer read.
+    public var profileLegacy: Bool
+    /// The same the other way round, for the switches that say "new profile".
+    public var profileV2: Bool {
+        get { return !self.profileLegacy }
+        set { self.profileLegacy = !newValue }
+    }
     /// Debug Settings ▸ "Media panel pinch zoom: off": the kill switch of the chat media panel's pinch zoom (emoji, stickers, GIFs).
     public var mediaPanelPinchZoomDisabled: Bool
     /// Debug Settings ▸ "Chat list: legacy screen [Restart App]": this device keeps the old chat list
@@ -130,10 +136,15 @@ public struct ExperimentalUISettings: Codable, Equatable {
     /// keeps the old screen for everybody (`ChatListV2Switch`). Stored under its own key: the old opt-in flag
     /// (`chatListV2`, false on nearly every install) is no longer read.
     public var chatListLegacy: Bool
-    /// Debug Settings ▸ "Settings v2 [Restart App]": the Settings tab opens on `SettingsScreen`, off by default. Read once
-    /// per process at launch (`SharedAccountContextImpl.latchSettingsV2`); the server killswitch
-    /// `ios_killswitch_disable_settings_v2` overrides it (`SettingsV2Switch`).
-    public var settingsV2: Bool
+    /// AstraGram: the Settings tab opens on the old screen instead of Settings v2 (`SettingsScreen`), the default here
+    /// (Telegram still keeps v2 off). Read once per process at launch (`SharedAccountContextImpl.latchSettingsV2`); the
+    /// server killswitch `ios_killswitch_disable_settings_v2` brings the old tab back (`SettingsV2Switch`).
+    public var settingsLegacy: Bool
+    /// The same the other way round, for the switches that say "new settings".
+    public var settingsV2: Bool {
+        get { return !self.settingsLegacy }
+        set { self.settingsLegacy = !newValue }
+    }
     /// The group call screen's Captions toggle, remembered across calls (`GroupCallCaptionsController`).
     public var groupCallCaptionsEnabled: Bool
     /// The captions language; nil until one is chosen or defaulted.
@@ -219,10 +230,10 @@ public struct ExperimentalUISettings: Codable, Equatable {
             dualVideoMessages: true,
             chatCompanion: false,
             fakeWalletTransfers: false,
-            profileV2: false,
+            profileLegacy: false,
             mediaPanelPinchZoomDisabled: false,
             chatListLegacy: false,
-            settingsV2: false,
+            settingsLegacy: false,
             useModernVideoMessagePipeline: nil,
             showCrashReportAlerts: nil,
             concurrentAudioSession: true
@@ -298,10 +309,10 @@ public struct ExperimentalUISettings: Codable, Equatable {
         dualVideoMessages: Bool = true,
         chatCompanion: Bool,
         fakeWalletTransfers: Bool,
-        profileV2: Bool,
+        profileLegacy: Bool,
         mediaPanelPinchZoomDisabled: Bool = false,
         chatListLegacy: Bool,
-        settingsV2: Bool = false,
+        settingsLegacy: Bool = false,
         useModernVideoMessagePipeline: Bool? = nil,
         videoMessageCameraMode: VideoMessageCameraMode = .hdBilinear,
         showCrashReportAlerts: Bool? = nil,
@@ -377,10 +388,10 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.dualVideoMessages = dualVideoMessages
         self.chatCompanion = chatCompanion
         self.fakeWalletTransfers = fakeWalletTransfers
-        self.profileV2 = profileV2
+        self.profileLegacy = profileLegacy
         self.mediaPanelPinchZoomDisabled = mediaPanelPinchZoomDisabled
         self.chatListLegacy = chatListLegacy
-        self.settingsV2 = settingsV2
+        self.settingsLegacy = settingsLegacy
         self.showCrashReportAlerts = showCrashReportAlerts
         self.useModernVideoMessagePipeline = useModernVideoMessagePipeline
         self.videoMessageCameraMode = videoMessageCameraMode
@@ -463,10 +474,10 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.dualVideoMessages = try container.decodeIfPresent(Bool.self, forKey: "dualVideoMessages") ?? true
         self.chatCompanion = try container.decodeIfPresent(Bool.self, forKey: "chatCompanion") ?? false
         self.fakeWalletTransfers = try container.decodeIfPresent(Bool.self, forKey: "fakeWalletTransfers") ?? false
-        self.profileV2 = try container.decodeIfPresent(Bool.self, forKey: "profileV2") ?? false
+        self.profileLegacy = try container.decodeIfPresent(Bool.self, forKey: "profileLegacy") ?? false
         self.mediaPanelPinchZoomDisabled = try container.decodeIfPresent(Bool.self, forKey: "mediaPanelPinchZoomDisabled") ?? false
         self.chatListLegacy = try container.decodeIfPresent(Bool.self, forKey: "chatListLegacy") ?? false
-        self.settingsV2 = try container.decodeIfPresent(Bool.self, forKey: "settingsV2") ?? false
+        self.settingsLegacy = try container.decodeIfPresent(Bool.self, forKey: "settingsLegacy") ?? false
         self.showCrashReportAlerts = try container.decodeIfPresent(Bool.self, forKey: "showCrashReportAlerts")
         self.useModernVideoMessagePipeline = try container.decodeIfPresent(Bool.self, forKey: "useModernVideoMessagePipeline")
         self.videoMessageCameraMode = (try container.decodeIfPresent(String.self, forKey: "videoMessageCameraMode")).flatMap(VideoMessageCameraMode.init(rawValue:)) ?? .hdBilinear
@@ -546,10 +557,10 @@ public struct ExperimentalUISettings: Codable, Equatable {
         try container.encodeIfPresent(self.dualVideoMessages, forKey: "dualVideoMessages")
         try container.encodeIfPresent(self.chatCompanion, forKey: "chatCompanion")
         try container.encodeIfPresent(self.fakeWalletTransfers, forKey: "fakeWalletTransfers")
-        try container.encode(self.profileV2, forKey: "profileV2")
+        try container.encode(self.profileLegacy, forKey: "profileLegacy")
         try container.encode(self.mediaPanelPinchZoomDisabled, forKey: "mediaPanelPinchZoomDisabled")
         try container.encode(self.chatListLegacy, forKey: "chatListLegacy")
-        try container.encode(self.settingsV2, forKey: "settingsV2")
+        try container.encode(self.settingsLegacy, forKey: "settingsLegacy")
         try container.encodeIfPresent(self.showCrashReportAlerts, forKey: "showCrashReportAlerts")
         try container.encodeIfPresent(self.useModernVideoMessagePipeline, forKey: "useModernVideoMessagePipeline")
         try container.encode(self.videoMessageCameraMode.rawValue, forKey: "videoMessageCameraMode")

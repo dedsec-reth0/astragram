@@ -37,6 +37,8 @@ public enum ProfileSectionId: Equatable {
     case channelMembers
     /// A channel's direct messages card (`.channelMonoforum`).
     case directMessages
+    /// AstraGram's rows.
+    case astraInfo
 }
 
 public enum ProfileSectionHeader: Equatable {

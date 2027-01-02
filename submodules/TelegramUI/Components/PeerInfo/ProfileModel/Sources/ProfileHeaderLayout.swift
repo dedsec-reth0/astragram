@@ -1,5 +1,28 @@
 import CoreGraphics
 
+/// AstraGram Plus: where the owner put the avatar and the texts, against where they usually stand. What is under the texts
+/// does not move.
+public struct ProfileAstraPlaces: Equatable {
+    public var avatarShift: CGPoint
+    public var avatarSize: CGFloat
+    /// The owner put the avatar away: the name opens the photo in its place.
+    public var isAvatarHidden: Bool
+    public var nameShift: CGPoint
+    public var nameScale: CGFloat
+    public var statusShift: CGPoint
+    public var statusScale: CGFloat
+
+    public init(avatarShift: CGPoint, avatarSize: CGFloat, isAvatarHidden: Bool, nameShift: CGPoint, nameScale: CGFloat, statusShift: CGPoint, statusScale: CGFloat) {
+        self.avatarShift = avatarShift
+        self.avatarSize = avatarSize
+        self.isAvatarHidden = isAvatarHidden
+        self.nameShift = nameShift
+        self.nameScale = nameScale
+        self.statusShift = statusShift
+        self.statusScale = statusScale
+    }
+}
+
 /// What the header's geometry at rest depends on.
 public struct ProfileHeaderLayoutInput: Equatable {
     public var width: CGFloat
@@ -26,6 +49,9 @@ public struct ProfileHeaderLayoutInput: Equatable {
     public var reservesButtonsBand: Bool = true
     /// The music island's measured width (slice 8b, F §2.7); 0 for none.
     public var musicIslandWidth: CGFloat = 0.0
+    /// The status is a pill (a topic's group, which opens it): it sits `statusPillOffset` lower, with all below it.
+    public var statusIsPill: Bool = false
+    public var astraPlaces: ProfileAstraPlaces?
 
     public init(width: CGFloat, rowCenterY: CGFloat, sideInsetLeft: CGFloat, sideInsetRight: CGFloat, nameLineCount: Int, hasLevel: Bool, buttonCount: Int, cardRowHeights: [CGFloat], statusWidth: CGFloat = 0.0) {
         self.width = width
@@ -68,6 +94,8 @@ public struct ProfileHeaderLayout: Equatable {
     public let cardFrame: CGRect?
     /// Where the tabs begin.
     public let contentBottom: CGFloat
+    /// AstraGram: applied to the texts by `profileCollapse`, already in `avatarFrame`.
+    public let astraPlaces: ProfileAstraPlaces?
 }
 
 /// The prototype's numbers (F §2.0-2.6), as offsets from the bar's button row centre (86 on 402 × 874).
@@ -112,6 +140,10 @@ public enum ProfileHeaderMetrics {
     public static let contentBottomSpacing: CGFloat = 24.0
     /// Between two cards.
     public static let cardSpacing: CGFloat = 16.0
+    /// A status drawn as a pill (a topic's group) sits this much lower, clear of the name, and everything below it with
+    /// it (today's `subtitleFrame.origin.y += 11.0` for a button subtitle, PeerInfoHeaderNode). The collapse mixes the
+    /// gap to the docked one as the title docks (`profileCollapse`'s `statusGap`), as today's fades its 11 pt.
+    public static let statusPillOffset: CGFloat = 11.0
     /// Between the status and the "when?" pill (today's `(badge.width + 7)` centring).
     public static let statusBadgeGap: CGFloat = 7.0
     /// Between the music island and the Balance pill in their row.
@@ -140,11 +172,13 @@ public func profileHeaderLayout(_ input: ProfileHeaderLayoutInput) -> ProfileHea
     let extraLines = CGFloat(max(0, min(2, input.nameLineCount) - 1))
     let below = extraLines * M.nameLineHeight
 
-    let avatarFrame = CGRect(x: cx - M.avatarSize / 2.0, y: row + M.avatarCenterOffset - M.avatarSize / 2.0, width: M.avatarSize, height: M.avatarSize)
+    let avatarSize = input.astraPlaces?.avatarSize ?? M.avatarSize
+    let avatarShift = input.astraPlaces?.avatarShift ?? CGPoint()
+    let avatarFrame = CGRect(x: cx - M.avatarSize / 2.0, y: row + M.avatarCenterOffset - M.avatarSize / 2.0, width: M.avatarSize, height: M.avatarSize).insetBy(dx: (M.avatarSize - avatarSize) / 2.0, dy: (M.avatarSize - avatarSize) / 2.0).offsetBy(dx: avatarShift.x, dy: avatarShift.y)
     let nameCenterY = row + M.nameCenterOffset + below / 2.0
     let nameMaxWidth = max(0.0, bandWidth - M.nameHorizontalInset)
 
-    let statusCenterY = row + M.statusCenterOffset + below
+    let statusCenterY = row + M.statusCenterOffset + below + (input.statusIsPill ? M.statusPillOffset : 0.0)
     // The level, the status and the "when?" pill centre as one group in the band.
     let hasStatusBadge = input.statusBadgeSize.width > 0.0
     var statusShiftX: CGFloat = input.hasLevel ? M.levelShift : 0.0
@@ -252,6 +286,7 @@ public func profileHeaderLayout(_ input: ProfileHeaderLayoutInput) -> ProfileHea
         musicIslandFrame: musicIslandFrame,
         leadingCardFrames: leadingCardFrames,
         cardFrame: cardFrame,
-        contentBottom: contentBottom
+        contentBottom: contentBottom,
+        astraPlaces: input.astraPlaces
     )
 }

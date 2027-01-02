@@ -37,6 +37,9 @@ public enum ProfileBadge: Equatable {
     case fake
     case scam
     case emojiStatus(fileId: Int64)
+    /// AstraGram: the person uses AstraGram, or has AstraGram Plus.
+    case astraGram
+    case astraPlus
 }
 
 /// The marks beside the name, in today's three slots (`PeerInfoHeaderNode`, B §1): a verifier's icon left of the name,
@@ -158,6 +161,21 @@ public struct ProfileAstraCheck: Equatable {
     }
 }
 
+/// AstraGram: a row of its own (the streak, the ID, the registration month…), already worded.
+public struct ProfileAstraRow: Equatable {
+    public var id: String
+    public var label: String
+    public var text: String
+    public var hasAction: Bool
+
+    public init(id: String, label: String, text: String, hasAction: Bool) {
+        self.id = id
+        self.label = label
+        self.text = text
+        self.hasAction = hasAction
+    }
+}
+
 /// AstraGram: such a check mark never stands over Telegram's own marks, nor on the account's own peer outside its
 /// profile and Settings.
 public func profileAstraCheck(isChecked: Bool, style: String?, isOwn: Bool, isMyProfile: Bool, isVerified: Bool, isFake: Bool, isScam: Bool, verificationIconFileId: Int64?) -> ProfileAstraCheck? {
@@ -229,6 +247,8 @@ public struct ProfileSnapshot: Equatable {
     public var isHiddenStatus: Bool = false
     /// `CachedUserData.walletCard.balance`, in nano-TON.
     public var walletBalanceNano: Int64?
+    /// AstraGram: the balance is one somebody else drew on their own profile, not their wallet's.
+    public var astraBalanceIsDrawn = false
     /// `CachedUserData.isSuspiciousPeer`: the emoji status and the collectible look are not shown.
     public var isSuspiciousPeer: Bool = false
     /// The user hides their membership of their community: `statusText` carries the prefix, drawn after today's icon.
@@ -240,6 +260,11 @@ public struct ProfileSnapshot: Equatable {
     /// AstraGram: the check mark in the verifier's slot, and whether the level is one the person set for themselves and
     /// carries the mark that says so.
     public var astraCheck: ProfileAstraCheck?
+    /// AstraGram's rows under the profile's own card.
+    public var astraRows: [ProfileAstraRow] = []
+    /// AstraGram Plus: the name's font (`AstraPlusLayout.Font`) and its colours.
+    public var astraNameFont: String?
+    public var astraNameColors: [Int32]?
     public var astraMarksLevel: Bool = false
     /// A bot's facts (slice 4a); nil for a user.
     public var bot: ProfileBotSnapshot?
@@ -328,6 +353,8 @@ public enum ProfileInfoRow: Equatable {
     /// copies the description, when there is one (`canCopy`; today's bio menu guards on an empty bio).
     case fakeChannelWarning(canCopy: Bool)
     case scamChannelWarning(canCopy: Bool)
+    /// AstraGram's rows, in a card of their own.
+    case astra(ProfileAstraRow)
 }
 
 /// A card before the info card, in today's order (A §2.1.1).
@@ -409,6 +436,18 @@ func profileActionSections(actionRows: [ProfileActionRow], showsVerificationFoot
 /// The rows of a user's (or a secret chat's) profile in today's order (A §2.1.1, `PeerInfoProfileItems.swift`'s user
 /// branch). The bot rows come with the bots' slice.
 public func profileContent(_ s: ProfileSnapshot) -> ProfileContent {
+    let content = profileTelegramContent(s)
+    guard !s.isMediaOnly, !s.astraRows.isEmpty else {
+        return content
+    }
+    // AstraGram: its rows in a card of their own, right after the profile's own (and a user's actions).
+    var sections = content.sections
+    let index = sections.firstIndex(where: { $0.id == .actions }).map { $0 + 1 } ?? 0
+    sections.insert(ProfileSection(id: .astraInfo, header: nil, rows: s.astraRows.map { .info(.astra($0)) }, footer: nil), at: index)
+    return ProfileContent(leadingCards: content.leadingCards, infoRows: content.infoRows, infoFooter: content.infoFooter, sections: sections)
+}
+
+private func profileTelegramContent(_ s: ProfileSnapshot) -> ProfileContent {
     // Today's item builders run only under `!isMediaOnly` (PIS:5748-5881).
     if s.isMediaOnly {
         return ProfileContent(leadingCards: [], infoRows: [], infoFooter: nil, sections: [])

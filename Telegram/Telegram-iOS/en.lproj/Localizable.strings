@@ -17894,3 +17894,10 @@ Error: %8$@";
 "Wallet.Username.BotPaymentPendingText" = "The payment for **%@** is being processed. The username will be assigned to the bot as soon as the payment is confirmed.";
 "Profile.ShowPhoneNumber" = "Show Phone Number";
 "Profile.HidePhoneNumber" = "Hide Phone Number";
+
+"Chat.SecurityAlert.Title" = "Security Alert";
+"Chat.SecurityAlert.Hidden" = "This chat is hidden during calls and screen recording.";
+"Chat.SecurityAlert.Contains" = "It contains your security code. To view it, end your call or stop recording your screen.";
+"Chat.SecurityAlert.Warning" = "If someone asks you to open this chat during a call, they may be trying to steal your security code and take over your account.";
+"Chat.SecurityAlert.NeverShare" = "Never share your security code.";
+"Chat.SecurityAlert.GoBack" = "Go Back";

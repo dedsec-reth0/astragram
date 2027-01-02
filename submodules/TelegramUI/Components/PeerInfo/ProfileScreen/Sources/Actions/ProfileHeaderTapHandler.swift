@@ -27,6 +27,11 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
 
     func perform(_ action: ProfileAction, source: ProfileActionSource) -> Bool {
         switch action {
+        case let .astraRow(id):
+            if let data = self.environment.data, let peer = data.peer {
+                let isMyProfile = peer.id == self.environment.context.account.peerId
+                astraProfileRows(context: self.environment.context, presentationData: self.environment.presentationData, peer: peer, cachedData: data.cachedData as? CachedUserData, isMyProfile: isMyProfile).first(where: { $0.id == id })?.action?()
+            }
         case .openHiddenStatusIntro:
             self.openHiddenStatusIntro()
         case .openWallet:
@@ -97,7 +102,13 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
             return
         }
         let card = (environment.data?.cachedData as? CachedUserData)?.walletCard
-        let screen = PeerWalletScreen(context: context, updatedPresentationData: environment.updatedPresentationData, peer: peer, card: card, sourceView: sourceView, sendMoney: { [weak environment] peerWalletScreen in
+        // AstraGram: a balance somebody drew on their own profile opens a card that says so.
+        var astraVisual: PeerWalletScreen.AstraVisual?
+        if !profileShowsWalletBalance(balanceNano: card.map { $0.balance + max(0, environment.data?.walletStaked ?? $0.stakedBalance ?? 0) }), let balance = AstraOwnProfile.drawn(peerId: peer.id, accountPeerId: context.account.peerId).wallet {
+            let strings = AstraStrings(environment.presentationData.strings)
+            astraVisual = PeerWalletScreen.AstraVisual(balance: balance, name: AstraOwnProfile.showsMark(isOwn: false) ? "\(AstraOwnProfile.mark) \(strings.visualWord.uppercased())" : "", text: strings.visualWalletExplanation, placed: astraCardPlacedGifts(context: context, peerId: peer.id))
+        }
+        let screen = PeerWalletScreen(context: context, updatedPresentationData: environment.updatedPresentationData, peer: peer, card: card, astraVisual: astraVisual, sourceView: sourceView, sendMoney: { [weak environment] peerWalletScreen in
             guard let environment, let walletContext = context.walletContext else {
                 return
             }

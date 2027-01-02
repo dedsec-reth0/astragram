@@ -194,6 +194,22 @@ final class ProfileHeaderView: UIView {
     /// AstraGram: the check mark the person put beside their name was tapped.
     var onAstraCheckTap: ((ProfileAstraCheck) -> Void)?
     private var astraLevelMark: UILabel?
+    private(set) weak var astraAvatarTap: UITapGestureRecognizer?
+    /// AstraGram: the badge of AstraGram or of Plus was tapped.
+    var onAstraBadgeTap: ((ProfileBadge) -> Void)?
+    private var astraPlusBadge: (name: [Int32]?, image: UIImage)?
+    /// AstraGram Plus's ring round the avatar.
+    private var astraFrameView: AstraPlusFrameView?
+    private enum AstraNameEntranceState {
+        case none
+        /// Out of sight until the screen has come.
+        case waiting
+        case played
+    }
+    private var astraEntrance: AstraPlusLayout.Entrance?
+    private var astraEntranceState: AstraNameEntranceState = .none
+    private var astraHasAppeared = false
+    private var astraName: (text: NSAttributedString, size: CGSize)?
     var onLevelTap: (() -> Void)?
     var onStatusBadgeTap: (() -> Void)?
     /// A forum topic's subtitle pill (slice 5d): the group's chat.
@@ -284,11 +300,22 @@ final class ProfileHeaderView: UIView {
         return [self.statusBadgeView as UIView?].compactMap { $0 }
     }
 
+    /// The docked title's place moved by `dx` (`ProfileCollapse.titleShift`, a new room beside the bar's keys): what rides
+    /// it (the name and the status, their marks, the level and the pill) slides there from where it was, over `duration`.
+    /// Additive, so it adds to whatever the page's pass writes or plays meanwhile.
+    func animateTitleShift(by dx: CGFloat, duration: Double) {
+        let views: [UIView] = [self.nameContainer, self.statusContainer] + self.nameFollowers + self.levelViews + self.pillViews
+        for view in views {
+            view.layer.animate(from: NSValue(cgPoint: CGPoint(x: -dx, y: 0.0)), to: NSValue(cgPoint: CGPoint()), keyPath: "position", timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, duration: duration, additive: true)
+        }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.addSubview(self.avatarContainer)
         let avatarTapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.avatarTapGesture(_:)))
         self.avatarContainer.addGestureRecognizer(avatarTapRecognizer)
+        self.astraAvatarTap = avatarTapRecognizer
         self.avatarContainer.isGestureEnabled = false
         self.avatarContainer.activated = { [weak self, weak avatarTapRecognizer] gesture, _ in
             // The long press wins over the tap it began as (today's `PeerInfoAvatarTransformContainerNode`).
@@ -330,6 +357,10 @@ final class ProfileHeaderView: UIView {
         // A topic's pill takes its whole area, beyond the status's frame (its arrow and edges; review I3).
         if self.isUserInteractionEnabled, !self.isHidden, self.alpha > 0.01, self.statusContainer.superview === self, let statusPill = self.statusPill, !statusPill.isHidden, statusPill.alpha > 0.01, statusPill.point(inside: self.convert(point, to: statusPill), with: event) {
             return statusPill
+        }
+        // AstraGram: with the avatar put away the name takes its taps, the badges beside it keep their own.
+        if self.isUserInteractionEnabled, self.astraIsAvatarHidden, self.avatarTakesTaps, self.onAvatarTap != nil, self.nameContainer.superview === self, self.nameContainer.frame.insetBy(dx: 0.0, dy: -6.0).contains(point) {
+            return self.avatarContainer
         }
         guard let result = super.hitTest(point, with: event) else {
             return nil
@@ -402,8 +433,21 @@ final class ProfileHeaderView: UIView {
         }
     }
 
-    static func nameAttributes(color: UIColor) -> [NSAttributedString.Key: Any] {
-        return [.font: Font.semibold(28.0), .foregroundColor: color]
+    static func nameFont(_ snapshot: ProfileSnapshot, size: CGFloat) -> UIFont {
+        return snapshot.astraNameFont.flatMap(AstraPlusLayout.Font.init(rawValue:)).map { astraPlusFont($0, size: size) } ?? Font.semibold(size)
+    }
+
+    /// The name, or a line of it, in its font, with AstraGram Plus's colours when there are any.
+    static func nameText(_ snapshot: ProfileSnapshot, text: String, size: CGFloat, color: UIColor) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: text, attributes: [.font: ProfileHeaderView.nameFont(snapshot, size: size), .foregroundColor: color])
+        if let colors = snapshot.astraNameColors {
+            astraApplyPlusColors(colors, to: result)
+        }
+        return result
+    }
+
+    static func nameAttributes(_ snapshot: ProfileSnapshot, color: UIColor) -> [NSAttributedString.Key: Any] {
+        return [.font: ProfileHeaderView.nameFont(snapshot, size: 28.0), .foregroundColor: color]
     }
 
     static func statusAttributes(color: UIColor, fontSize: CGFloat = 17.0) -> [NSAttributedString.Key: Any] {
@@ -422,6 +466,8 @@ final class ProfileHeaderView: UIView {
             return largeBadgeSize
         case .emojiStatus:
             return emojiStatusBadgeSize
+        case .astraGram, .astraPlus:
+            return 26.0
         case .fake, .scam:
             return largeBadgeSize
         }
@@ -429,19 +475,23 @@ final class ProfileHeaderView: UIView {
 
     /// The name's lines for `maxWidth`, for the layout's line count.
     static func nameLines(snapshot: ProfileSnapshot, maxWidth: CGFloat) -> ProfileNameLines {
-        let attributes = ProfileHeaderView.nameAttributes(color: .white)
+        let attributes = ProfileHeaderView.nameAttributes(snapshot, color: .white)
         let rooms = ProfileHeaderView.markRooms(snapshot)
         let badgeRoom = rooms.left + rooms.right
         return ProfileNameLines.make(title: snapshot.title, maxWidth: maxWidth, badgeRoom: badgeRoom, measure: { ProfileHeaderView.measure($0, attributes: attributes) })
     }
 
-    func update(context: AccountContext, peer: EnginePeer?, snapshot: ProfileSnapshot, nameLines: ProfileNameLines, layout: ProfileHeaderLayout, bandMinX: CGFloat, bandWidth: CGFloat, titleMaxWidth: CGFloat, colors: Colors, pills: Pills, theme: PresentationTheme, strings: PresentationStrings, transition: ComponentTransition) {
+    func update(context: AccountContext, peer: EnginePeer?, snapshot: ProfileSnapshot, nameLines: ProfileNameLines, layout: ProfileHeaderLayout, bandMinX: CGFloat, bandWidth: CGFloat, titleMaxWidth: CGFloat, colors: Colors, pills: Pills, theme: PresentationTheme, strings: PresentationStrings, motionIsBaked: Bool, transition: ComponentTransition) {
         // The views the scroll moves are laid out at rest here, through bounds and centre with identity transforms; the
         // page's per-scroll pass (`applyCollapse`) runs right after. A layout animates them only while they stand at
         // rest, so an animation never runs from a scrolled, stretched or shifted pose to the rest one. Content (the
         // level's colours over the photo) takes the caller's transition.
+        // Nor while the page's motion is baked (`motionIsBaked`): the bake parks every model at the motion's end, where
+        // nothing shows yet, and an animation from that model, added over the bake's keyframes, played instead of them.
+        // As the photo opened on a coloured profile, whose look switch lays the page out animated, the name flew from
+        // its open place towards the rest and snapped back when a later layout removed that animation (2026-12-03).
         let contentTransition = transition
-        let transition = self.isAtRest ? transition : .immediate
+        let transition = self.isAtRest && !motionIsBaked ? transition : .immediate
         // An animated theme update (a coloured profile's look switch as its tabs pin) runs every colour as a property,
         // with no cross-fade and no snapshot (the user, 2026-11-14): the text's multiply colour (`ProfileTintText`), the
         // marks' tint (their custom emoji, the Premium star), the level's contents. The colours take the update's own
@@ -578,7 +628,7 @@ final class ProfileHeaderView: UIView {
         var lineFrames: [CGRect] = []
         for (index, line) in nameLines.lines.enumerated() {
             let label = self.nameLabels[index]
-            label.update(text: NSAttributedString(string: line.text, attributes: ProfileHeaderView.nameAttributes(color: colors.name)), color: colors.name, transition: colorTransition)
+            label.update(text: ProfileHeaderView.nameText(snapshot, text: line.text, size: 28.0, color: colors.name), color: snapshot.astraNameColors == nil ? colors.name : .white, transition: colorTransition, keepsColors: snapshot.astraNameColors != nil)
             let isLast = index == lineCount - 1
             let leftRoom = index == 0 ? rooms.left : 0.0
             let rightRoom = isLast ? rooms.right : 0.0
@@ -620,6 +670,8 @@ final class ProfileHeaderView: UIView {
             transition.setFrame(view: self.nameLabels[index], frame: frame.offsetBy(dx: -nameFrame.minX, dy: -nameFrame.minY))
         }
 
+        self.astraName = nameLines.lines.count == 1 ? (ProfileHeaderView.nameText(snapshot, text: snapshot.title, size: 28.0, color: colors.name), nameFrame.size) : nil
+
         // VoiceOver reads the name as the screen's title, with the mark drawn beside it (today's, PeerInfoHeaderNode).
         var nameAccessibilityLabel = snapshot.title
         switch snapshot.badge {
@@ -631,6 +683,10 @@ final class ProfileHeaderView: UIView {
             nameAccessibilityLabel += ", \(strings.Message_FakeAccount)"
         case .scam:
             nameAccessibilityLabel += ", \(strings.Message_ScamAccount)"
+        case .astraGram:
+            nameAccessibilityLabel += ", AstraGram"
+        case .astraPlus:
+            nameAccessibilityLabel += ", AstraGram Plus"
         case .none, .emojiStatus:
             break
         }
@@ -645,8 +701,8 @@ final class ProfileHeaderView: UIView {
 
         // The title line: the whole title at the chat pill's 17 pt, clipped to the bar's room with the name's dissolve.
         // Hidden at rest; the per-scroll pass crossfades it in when the block cannot scale into the title.
-        self.titleLineLabel.update(text: NSAttributedString(string: snapshot.title, attributes: [.font: Font.semibold(ProfileCollapseMetrics.titleNameFontSize), .foregroundColor: colors.name]), color: colors.name, transition: colorTransition)
-        let titleLineWidth = ProfileHeaderView.measure(snapshot.title, attributes: [.font: Font.semibold(ProfileCollapseMetrics.titleNameFontSize)])
+        self.titleLineLabel.update(text: ProfileHeaderView.nameText(snapshot, text: snapshot.title, size: ProfileCollapseMetrics.titleNameFontSize, color: colors.name), color: snapshot.astraNameColors == nil ? colors.name : .white, transition: colorTransition, keepsColors: snapshot.astraNameColors != nil)
+        let titleLineWidth = ProfileHeaderView.titleWidth(snapshot, fontSize: ProfileCollapseMetrics.titleNameFontSize)
         let titleLineSize = CGSize(width: min(titleLineWidth, titleMaxWidth), height: 22.0)
         if titleLineWidth > titleMaxWidth {
             self.titleLineMask.frame = CGRect(origin: CGPoint(), size: titleLineSize)
@@ -736,10 +792,15 @@ final class ProfileHeaderView: UIView {
                 content = .text(color: theme.chat.message.incoming.scamColor, string: strings.Message_FakeAccount.uppercased())
             case .scam:
                 content = .text(color: theme.chat.message.incoming.scamColor, string: strings.Message_ScamAccount.uppercased())
+            case .astraGram:
+                content = .astraGram
+            case .astraPlus:
+                content = .image(image: self.astraPlusBadgeImageCached(name: snapshot.astraNameColors), tintColor: nil)
             case let .emojiStatus(fileId):
                 content = .animation(content: self.markEmoji(fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever)
             }
             var requestedSize: CGSize?
+            let isAstraBadge = badge == .astraGram || badge == .astraPlus
             switch badge {
             case .fake, .scam:
                 requestedSize = nil
@@ -757,7 +818,9 @@ final class ProfileHeaderView: UIView {
                     isVisibleForAnimations: true,
                     useSharedAnimation: true,
                     // Today's: the Premium star and an emoji status open something; verified, fake and scam do not.
-                    action: badge == .premium || ProfileHeaderView.isEmojiStatus(badge) ? { [weak self] in
+                    action: isAstraBadge ? { [weak self] in
+                        self?.onAstraBadgeTap?(badge)
+                    } : badge == .premium || ProfileHeaderView.isEmojiStatus(badge) ? { [weak self] in
                         guard let self, let badgeView = self.badge.view else {
                             return
                         }
@@ -996,7 +1059,15 @@ final class ProfileHeaderView: UIView {
         let avatarTransform = CGAffineTransform(scaleX: avatarScale, y: avatarScale)
         writer.bounds(self.avatarContainer, CGRect(origin: CGPoint(), size: CGSize(width: radius * 2.0, height: radius * 2.0)))
         writer.center(self.avatarContainer, CGPoint(x: collapse.avatarCenter.x, y: collapse.avatarCenter.y + childScroll))
-        writer.hidden(self.avatarContainer, radius < 0.01 || hidesAvatarForPhoto || self.hidesAvatarForStories)
+        let astraIsAvatarHidden = self.astraIsAvatarHidden
+        writer.hidden(self.avatarContainer, radius < 0.01 || hidesAvatarForPhoto || self.hidesAvatarForStories || astraIsAvatarHidden)
+        if let frameView = self.astraFrameView {
+            // Gone before the avatar flows into the island.
+            let isShown = !hidesAvatarForPhoto && !self.hidesAvatarForStories && !astraIsAvatarHidden && !self.hidesTitleForSearch
+            writer.center(frameView, CGPoint(x: collapse.avatarCenter.x, y: collapse.avatarCenter.y + childScroll))
+            writer.transform(frameView, CGAffineTransform(scaleX: avatarScale, y: avatarScale))
+            writer.alpha(frameView, isShown ? max(0.0, min(1.0, 1.0 - max(0.0, scroll) / 24.0)) : 0.0)
+        }
         writer.event {
             // The long press only where the tap would be taken: unscrolled, the round avatar shown.
             self.avatarContainer.isGestureEnabled = self.avatarHasMenu && self.avatarTakesTaps && !hidesAvatarForPhoto && !self.hidesAvatarForStories
@@ -1036,7 +1107,7 @@ final class ProfileHeaderView: UIView {
         if let island = self.restGeometry?.island {
             let area = profileSuctionArea(island: island, restAvatarFrame: rest.avatarFrame, screenScale: UIScreenScale)
             let suctionAlpha = collapse.suctionAlpha * self.suctionVisibility
-            writer.hidden(self.suctionView, suctionAlpha <= 0.0 || self.isTopic || self.hidesTitleForSearch)
+            writer.hidden(self.suctionView, suctionAlpha <= 0.0 || astraIsAvatarHidden || self.isTopic || self.hidesTitleForSearch)
             writer.frame(self.suctionView, area.offsetBy(dx: 0.0, dy: childScroll))
             writer.alpha(self.suctionView, suctionAlpha)
             let suctionCenter = self.suctionCircle.map { CGPoint(x: $0.midX, y: $0.midY) } ?? collapse.avatarCenter
@@ -1048,9 +1119,10 @@ final class ProfileHeaderView: UIView {
                 islandCornerRadius: self.restGeometry?.islandCornerRadius,
                 avatarCenter: CGPoint(x: suctionCenter.x - area.minX, y: suctionCenter.y - area.minY),
                 avatarRadius: suctionRadius,
-                // A forum's rounded square darkens as a square into the island, as today's `ForumAvatarMask`.
+                // A forum's rounded square darkens as a square into the island, as today's `ForumAvatarMask`, with a
+                // neck of its own that meets the square's outline (its table fitted for this corner, a quarter side).
                 avatarCornerRadius: suctionRadius * 2.0 * self.avatarCornerFraction,
-                neck: profileSuctionNeck(suction: collapse.suction),
+                neck: profileSuctionNeck(suction: collapse.suction, avatar: self.avatarCornerFraction < 0.5 ? .roundedSquare : .circle),
                 screenScale: UIScreenScale
             )
             self.suctionView.apply(size: area.size, paths: paths, darkening: collapse.darkening, islandShade: collapse.islandShade, islandBottom: localIsland.maxY, writer: writer)
@@ -1358,6 +1430,78 @@ final class ProfileHeaderView: UIView {
         return ProfileHeaderPillView.Content(items: items, spacing: 4.0)
     }
 
+    /// One image for the same colours, so the badge is not drawn again at every layout.
+    private func astraPlusBadgeImageCached(name: [Int32]?) -> UIImage {
+        if let badge = self.astraPlusBadge, badge.name == name {
+            return badge.image
+        }
+        let image = astraPlusBadgeImage(name: name)
+        self.astraPlusBadge = (name, image)
+        return image
+    }
+
+    /// The ring stands round the avatar, not inside its container, which is as wide as the avatar.
+    func updateAstraFrame(_ style: AstraPlusFrame?) {
+        guard let style else {
+            self.astraFrameView?.removeFromSuperview()
+            self.astraFrameView = nil
+            return
+        }
+        let view: AstraPlusFrameView
+        if let current = self.astraFrameView {
+            view = current
+        } else {
+            view = AstraPlusFrameView(frame: CGRect())
+            self.astraFrameView = view
+            self.insertSubview(view, belowSubview: self.avatarContainer)
+        }
+        let side = self.rest.avatarFrame.width + AstraPlusFrameView.outset * 2.0
+        if view.bounds.width != side {
+            view.bounds = CGRect(origin: CGPoint(), size: CGSize(width: side, height: side))
+        }
+        view.update(style: style)
+    }
+
+    /// How the name comes: only on a profile that is still coming, a look that arrives later must not take the name away.
+    func updateAstraEntrance(_ entrance: AstraPlusLayout.Entrance?) {
+        self.astraEntrance = entrance
+        guard entrance != nil, let name = self.astraName, name.size.width > 1.0 else {
+            if case .waiting = self.astraEntranceState {
+                self.astraEntranceState = .none
+                astraStopNameEntrance(on: self.nameContent.layer)
+            }
+            return
+        }
+        guard case .none = self.astraEntranceState, !self.astraHasAppeared else {
+            return
+        }
+        self.astraEntranceState = .waiting
+        if !UIAccessibility.isReduceMotionEnabled {
+            astraPrepareNameEntrance(on: self.nameContent.layer)
+        }
+        // The screen says when it has come; should it not, the name comes anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: { [weak self] in
+            self?.astraPlayEntranceIfNeeded()
+        })
+    }
+
+    func astraScreenAppeared() {
+        self.astraHasAppeared = true
+        self.astraPlayEntranceIfNeeded()
+    }
+
+    private func astraPlayEntranceIfNeeded() {
+        guard case .waiting = self.astraEntranceState, self.astraHasAppeared || self.window != nil else {
+            return
+        }
+        self.astraEntranceState = .played
+        guard !self.hidesAvatarForPhoto, let entrance = self.astraEntrance, let (text, size) = self.astraName else {
+            astraStopNameEntrance(on: self.nameContent.layer)
+            return
+        }
+        astraPlayNameEntrance(entrance, on: self.nameContent.layer, text: text, rect: CGRect(origin: CGPoint(), size: size))
+    }
+
     private static func isEmojiStatus(_ badge: ProfileBadge) -> Bool {
         if case .emojiStatus = badge {
             return true
@@ -1372,7 +1516,7 @@ final class ProfileHeaderView: UIView {
 
     /// The name's one-line width at `fontSize` (28 at rest, 17 as the bar's title), for the per-scroll scale.
     static func titleWidth(_ snapshot: ProfileSnapshot, fontSize: CGFloat) -> CGFloat {
-        return ProfileHeaderView.measure(snapshot.title, attributes: [.font: Font.semibold(fontSize)])
+        return ProfileHeaderView.measure(snapshot.title, attributes: [.font: ProfileHeaderView.nameFont(snapshot, size: fontSize)])
     }
 }
 
@@ -1390,5 +1534,23 @@ extension ProfileHeaderView {
         default:
             return nil
         }
+    }
+}
+
+// MARK: AstraGram Plus in the header
+
+extension ProfileHeaderView {
+    var astraIsAvatarHidden: Bool {
+        return self.restGeometry?.header.astraPlaces?.isAvatarHidden == true
+    }
+
+    /// Where a put away photo comes out of and goes back into: the name.
+    var astraPhotoStart: CGRect? {
+        guard self.astraIsAvatarHidden, let input = self.restGeometry else {
+            return nil
+        }
+        let center = profileCollapse(input).nameCenter
+        let side: CGFloat = 40.0
+        return CGRect(x: center.x - side / 2.0, y: center.y - side / 2.0, width: side, height: side)
     }
 }

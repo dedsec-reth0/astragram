@@ -1047,111 +1047,14 @@ func infoItems(
         }
     }
     
-    // AstraGram: the streak (огонёк) with this person.
-    if case let .user(user)? = data.peer, user.botInfo == nil, user.id != context.account.peerId, !isMyProfile, user.id.namespace == Namespaces.Peer.CloudUser {
-        let isRussian = presentationData.strings.baseLanguageCode.astraUsesRussianTexts
-        let streakText = astraStreakSummary(AstraStreak.cached(accountPeerId: context.account.peerId, peerId: user.id), isRussian: isRussian)
-        let userId = user.id
-        items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.streak", label: isRussian ? "Огонёк" : "Streak", text: streakText, textColor: .primary, action: { _, _ in
-            astraOpenStreak(context: context, peerId: userId)
-        }, requestLayout: { animated in
-            interaction.requestLayout(animated)
-        }))
-    }
-
-    // AstraGram: the awards and the member tag the person drew on their profile, labelled visual where the settings ask for the mark.
-    if case let .user(user)? = data.peer, user.botInfo == nil, !user.isScam, !user.isFake, isMyProfile || user.id != context.account.peerId {
-        let strings = AstraStrings(presentationData.strings)
-        let drawn = AstraOwnProfile.drawn(peerId: user.id, accountPeerId: context.account.peerId)
-        let isOwn = user.id == context.account.peerId
-        if drawn.isChecked, !user.isVerified, let style = drawn.checkStyle.flatMap(AstraCheckStyle.init(rawValue:)) {
-            // Who gave the badge, as Telegram says under a profile an organization verified.
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.checkStyle", label: strings.visualBadgeLabel, text: strings.visualBadgeText(style, isOwn: isOwn), textColor: .primary, action: { _, _ in
-                astraShowCheckCard(context: context, style: style, isOwn: isOwn)
+    // AstraGram: the streak, the awards, the ID and the registration date (the same rows as on Profile v2).
+    if let peer = data.peer {
+        for row in astraProfileRows(context: context, presentationData: presentationData, peer: peer, cachedData: data.cachedData as? CachedUserData, isMyProfile: isMyProfile) {
+            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: row.id, label: row.label, text: row.text, textColor: .primary, action: row.action.map { action in
+                return { _, _ in
+                    action()
+                }
             }, requestLayout: { animated in
-                interaction.requestLayout(animated)
-            }))
-        }
-        // AstraGram Plus's personal number, and the mark of those who were here before Plus.
-        if let plus = AstraPlus.look(peerId: user.id, accountPeerId: context.account.peerId) {
-            if let number = plus.number {
-                items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.plus.number", label: strings.plusNumber, text: "№\(number)", textColor: .primary, action: { _, _ in
-                    UIPasteboard.general.string = "\(number)"
-                    astraToast(context: context, strings.plusNumberCopied)
-                }, requestLayout: { animated in
-                    interaction.requestLayout(animated)
-                }))
-            }
-            if plus.isFirst == true {
-                items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.plus.first", label: strings.plusFirstLabel, text: strings.plusFirst, textColor: .primary, action: { _, _ in
-                    astraToast(context: context, strings.plusFirstText)
-                }, requestLayout: { animated in
-                    interaction.requestLayout(animated)
-                }))
-            }
-        }
-        var rows: [(award: AstraVisualAward?, name: String, text: String)] = []
-        for award in AstraVisualAward.allCases {
-            if let value = drawn.awards?[award.rawValue] {
-                rows.append((award, strings.awardName(award), strings.awardValue(award, value)))
-            }
-        }
-        if let tag = drawn.tag {
-            rows.append((nil, strings.ownProfileTag, tag))
-        }
-        for row in rows {
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.award.\(row.award?.rawValue ?? "tag")", label: AstraOwnProfile.showsMark(isOwn: isOwn) ? strings.visualAwardLabel(row.name) : row.name, text: "\(row.text)\(AstraOwnProfile.markSuffix(isOwn: isOwn))", textColor: .primary, action: { _, _ in
-                astraShowAwardCard(context: context, award: row.award, value: row.text, isOwn: isOwn)
-            }, requestLayout: { animated in
-                interaction.requestLayout(animated)
-            }))
-        }
-    }
-
-    // AstraGram: the numeric ID (in the Bot API form), tap to copy.
-    if let peer = data.peer, !isMyProfile {
-        let rawId = peer.id.id._internalGetInt64Value()
-        let apiId: Int64
-        if peer.id.namespace == Namespaces.Peer.CloudChannel {
-            apiId = -(1000000000000 + rawId)
-        } else if peer.id.namespace == Namespaces.Peer.CloudGroup {
-            apiId = -rawId
-        } else {
-            apiId = rawId
-        }
-        if AstraGramSettings.current.showPeerId {
-            let idText = "\(apiId)"
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.peerId", label: "ID", text: idText, textColor: .primary, action: { _, _ in
-                UIPasteboard.general.string = idText
-                AstraHaptics.success()
-            }, requestLayout: { animated in
-                interaction.requestLayout(animated)
-            }))
-        }
-        // AstraGram: the data center that keeps the account (from the profile photo's location).
-        if AstraGramSettings.current.showDataCenter, let resource = peer.largeProfileImage?.resource as? CloudPeerPhotoSizeMediaResource {
-            let dc = resource.datacenterId
-            let place: String
-            switch dc {
-            case 1, 3:
-                place = "Miami"
-            case 2, 4:
-                place = "Amsterdam"
-            case 5:
-                place = "Singapore"
-            default:
-                place = ""
-            }
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.dc", label: "DC", text: place.isEmpty ? "DC\(dc)" : "DC\(dc) · \(place)", textColor: .primary, action: nil, requestLayout: { animated in
-                interaction.requestLayout(animated)
-            }))
-        }
-        // AstraGram: the registration month Telegram sent for this user, else an approximate one, derived from the user ID.
-        let telegramRegistrationText = AstraRegistrationMonth((data.cachedData as? CachedUserData)?.peerStatusSettings?.registrationDate).map { value in
-            return stringForMonth(strings: presentationData.strings, month: value.month - 1, ofYear: value.year - 1900)
-        }
-        if AstraGramSettings.current.showRegistrationDate, peer.id.namespace == Namespaces.Peer.CloudUser, let registrationText = telegramRegistrationText ?? astraApproximateRegistrationDate(userId: rawId) {
-            items[.astraInfo]!.append(PeerInfoScreenLabeledValueItem(id: "astragram.registration", label: AstraStrings(presentationData.strings).registrationDate, text: registrationText, textColor: .primary, action: nil, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
         }

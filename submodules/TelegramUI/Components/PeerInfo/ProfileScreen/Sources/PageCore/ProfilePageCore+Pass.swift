@@ -46,7 +46,8 @@ extension ProfilePageCore {
         CATransaction.setDisableActions(true)
         let isSearching = self.isSearching
         let expand = state.expand
-        let pose = profilePhoto(ProfilePhotoInput(expand: expand, scroll: input.scroll, restAvatarFrame: input.header.avatarFrame, scrolledAvatarFrame: collapse.avatarFrame, bandMinX: input.bandMinX, bandWidth: input.bandWidth, screenCornerRadius: self.screenCornerRadius, restStatusCenterY: input.header.statusCenterY, cornerFraction: self.headerView.avatarCornerFraction))
+        let astraPhotoStart = self.headerView.astraPhotoStart
+        let pose = profilePhoto(ProfilePhotoInput(expand: expand, scroll: input.scroll, restAvatarFrame: astraPhotoStart ?? input.header.avatarFrame, scrolledAvatarFrame: astraPhotoStart?.offsetBy(dx: 0.0, dy: -max(0.0, input.scroll)) ?? collapse.avatarFrame, bandMinX: input.bandMinX, bandWidth: input.bandWidth, screenCornerRadius: self.screenCornerRadius, restStatusCenterY: input.header.statusCenterY, cornerFraction: self.headerView.avatarCornerFraction))
         // Edit mode shows only the avatar of the header (the fields take the name's place). A mode, not a crossing: set
         // in every mode, so a bake records the header as it is (search opened mid-flight, plan 3's review I4).
         self.headerView.hidesTitleForSearch = isSearching || self.isEditing
@@ -61,12 +62,18 @@ extension ProfilePageCore {
         // The expanded photo (slice 2b): the titles and everything below them move down with it.
         var titleInput = input
         titleInput.scroll = profileTitleScroll(scroll: input.scroll, photoShift: pose.contentShift)
+        // AstraGram: over the open photo, and in edit mode, the texts stand as usual.
+        titleInput.astraPlacement = 1.0 - min(1.0, max(0.0, expand))
         let titles = pose.contentShift == 0.0 ? collapse : profileCollapse(titleInput)
         let carries = self.headerCarriesScroll
-        self.headerView.applyCollapse(collapse, titles: titles, scroll: input.scroll, childScroll: carries ? 0.0 : input.scroll, photoShift: pose.contentShift, hidesAvatarForPhoto: pose.isShown, panePinnedFraction: self.host?.pageCorePinnedFraction(offset: pageScroll) ?? self.headerView.panePinnedFraction, writer: writer)
+        let panePinnedFraction = self.host?.pageCorePinnedFraction(offset: pageScroll) ?? self.headerView.panePinnedFraction
+        self.headerView.applyCollapse(collapse, titles: titles, scroll: input.scroll, childScroll: carries ? 0.0 : input.scroll, photoShift: pose.contentShift, hidesAvatarForPhoto: pose.isShown, panePinnedFraction: panePinnedFraction, writer: writer)
         // Written at every vertex (a key recorded at some only is dropped, and the header would fly with the content).
         self.applyHeaderCarry(carries ? -input.scroll : 0.0, writer: writer)
         self.photoView.apply(pose, expand: expand, scroll: input.scroll, writer: writer)
+        // A put away photo shows through as it leaves the name.
+        writer.alpha(self.photoView, astraPhotoStart == nil ? 1.0 : ProfileCurve.smooth(ProfileCurve.ramp(expand, 0.0, 0.35)))
+        self.applyAstraScene(input: input, expand: expand, pageScroll: pageScroll, isSearching: isSearching, writer: writer)
         self.applyHeaderPattern(input: input, collapse: collapse, expand: expand, pageScroll: pageScroll, contentShift: pose.contentShift, isSearching: isSearching, writer: writer)
         self.applyGiftOrbits(input: input, collapse: collapse, expand: expand, pageScroll: pageScroll, contentShift: pose.contentShift, isSearching: isSearching, writer: writer)
         self.applyContentShift(pose.contentShift, writer: writer)
@@ -74,9 +81,9 @@ extension ProfilePageCore {
             writer.frame(headerColorView, headerColorView.restFrame.offsetBy(dx: 0.0, dy: pose.contentShift))
         }
         writer.frame(self.topDimmingView, CGRect(x: 0.0, y: input.scroll, width: self.pageScroller.bounds.width, height: ProfileTopDimmingView.height))
-        // No dimming over a light photo's top: the keys and the status bar turn dark there instead.
-        let topLightness = self.photoView.currentPageTopLightness()
-        let topDimming = topLightness.underKeys || topLightness.underStatusBar ? 0.0 : pose.overPhoto
+        // Over every photo, a light one's too (the user, 2026-12-08); the copy that flies with a lent photo is always shown
+        // too (`ProfilePhotoView.lendTail`).
+        let topDimming = pose.overPhoto
         writer.alpha(self.topDimmingView, topDimming)
         writer.hidden(self.topDimmingView, topDimming <= 0.0)
         writer.event {
@@ -89,8 +96,16 @@ extension ProfilePageCore {
                 }
             }
         }
-        // In the content host: a shift down moves its bounds origin up, so the pocket stays at the screen's top.
-        writer.frame(self.pocketView, CGRect(x: 0.0, y: pageScroll - pose.contentShift, width: self.pageScroller.bounds.width, height: self.pocketHeight))
+        // In the content host: a shift down moves its bounds origin up, so the pocket stays at the screen's top. As the
+        // tabs pin it moves down over them, as today's edge does (its height is constant, so its contents never relayout).
+        let pocketLift = profilePocketLift(pinnedFraction: panePinnedFraction, pinnedExtension: self.pocketPinnedExtension)
+        writer.frame(self.pocketView, CGRect(x: 0.0, y: pageScroll - pose.contentShift - pocketLift, width: self.pageScroller.bounds.width, height: self.pocketHeight))
+        if let pocketScreenFixedView = self.pocketScreenFixedView {
+            writer.frame(pocketScreenFixedView, CGRect(x: 0.0, y: pocketLift, width: self.pageScroller.bounds.width, height: self.pocketHeight))
+        }
+        writer.event {
+            self.shownPocketLift = pocketLift
+        }
         if isSearching {
             writer.alpha(self.pocketView, 0.0)
         } else if self.isEditing {
@@ -98,20 +113,24 @@ extension ProfilePageCore {
         } else {
             writer.alpha(self.pocketView, collapse.pocketAlpha)
         }
-        // A header-only profile's colours leave as its header collapses (`profileHeaderColorPresence`): on the page and
-        // in the bar, with the scroll.
-        let headerColorPresence = self.headerColorPresence(offset: input.scroll)
-        writer.alpha(self.headerColorPocketView, self.headerColorFade != nil ? headerColorPresence : 0.0)
-        if let headerColorView = self.headerColorView {
-            writer.opacity(headerColorView.colorLayer, Float(headerColorPresence))
-        }
+        // A header-only profile's colours leave on the look switch, not with the scroll (`applyHeaderColorPresence`).
         // The cards sample the backdrop where they are on screen, the shift included.
         self.resampleCardBackgrounds(scroll: pageScroll - pose.contentShift, force: afterLayout, writer: writer)
         CATransaction.commit()
     }
 
-    /// How much of a header-only profile's colours is left at `offset` (`profileHeaderColorPresence`): all of it in
-    /// edit mode, where the header rests.
+    /// A header-only profile's colours as `headerColorHasLeft` says: the look switch's `transition` fades them, a layout
+    /// applies them at once. The pocket's tint goes with them (`pocketTintPresence`), applied by the host.
+    func applyHeaderColorPresence(transition: ComponentTransition) {
+        let presence: CGFloat = self.headerColorHasLeft ? 0.0 : 1.0
+        if let headerColorView = self.headerColorView {
+            transition.setAlpha(layer: headerColorView.colorLayer, alpha: presence)
+        }
+    }
+
+    /// How much of a header-only profile's colours would be left at `offset` (`profileHeaderColorPresence`), which the
+    /// look's latch reads: all of it in edit mode, where the header rests (and shows the standard look: the hosts do not
+    /// read the latch there).
     func headerColorPresence(offset: CGFloat) -> CGFloat {
         guard !self.isEditing, self.collapsedScroll > 1.0 else {
             return 1.0
@@ -178,7 +197,7 @@ extension ProfilePageCore {
         if self.giftOrbits == nil, writer.isRecording {
             return
         }
-        let gifts = controller.orbitGifts
+        let gifts = self.astraShownGifts(controller.orbitGifts)
         let orbits: ProfileGiftOrbitsView
         if let current = self.giftOrbits {
             orbits = current
@@ -232,7 +251,8 @@ extension ProfilePageCore {
                 let origin = self.pageContentView.frame.origin
                 let rect = inContent.offsetBy(dx: origin.x, dy: origin.y + contentShift - pageScroll)
                 return ProfileGiftOrbitsView.GlassSpot(rect: rect, corner: min(rect.width, rect.height) * 0.5)
-            }
+            },
+            astraPlaces: self.astraGiftPlaces(gifts)
         )
         if case let .record(recording, vertex) = writer.mode {
             orbits.recordMotion(vertex: vertex, of: recording.timeline, clock: recording.clock, inputs: inputs)
@@ -421,13 +441,13 @@ extension ProfilePageCore {
     }
 
     /// The gifts or their intro changed (gifts arriving, the open's start, the hand-off): only the orbits view takes
-    /// them, on the inputs of the page's last pass. A full layout for it held K2's main thread up to ~100 ms (debug)
+    /// them, on the inputs of the page's last pass. A full layout for it held Simulator B's main thread up to ~100 ms (debug)
     /// at each delivery and at the hand-off; while the page is lent its layout waits for the return anyway. False: no
     /// orbits view or no pass yet, the page must lay out.
     func updateGiftOrbits() -> Bool {
         guard let orbits = self.giftOrbits, let controller = self.controller else {
             return false
         }
-        return orbits.update(gifts: controller.orbitGifts, intro: controller.orbitIntro)
+        return orbits.update(gifts: self.astraShownGifts(controller.orbitGifts), intro: controller.orbitIntro)
     }
 }

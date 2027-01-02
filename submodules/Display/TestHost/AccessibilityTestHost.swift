@@ -14,13 +14,16 @@ final class Application: UIApplication {
 
 @objc(AppDelegate)
 final class AppDelegate: UIResponder, UIApplicationDelegate {
+}
+
+@objc(SceneDelegate)
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let window = UIWindow(frame: UIScreen.main.bounds)
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        let window = UIWindow(windowScene: scene as! UIWindowScene)
         window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
         self.window = window
-        return true
     }
 }

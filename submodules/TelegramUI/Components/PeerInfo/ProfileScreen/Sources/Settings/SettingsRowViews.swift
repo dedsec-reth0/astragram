@@ -258,6 +258,12 @@ enum SettingsRowBuilder {
                     cardRows.append(disclosure("ton", icon: PresentationResourcesSettings.gramEarnings, title: strings.Settings_MyTon, value: value, destination: .ton))
                 case .business:
                     cardRows.append(disclosure("business", icon: PresentationResourcesSettings.business, title: strings.Settings_Business, destination: .businessSetup))
+                case .giftMarket:
+                    // The server can switch the search across collections off.
+                    guard (context.currentAppConfiguration.with({ $0 }).data?["stargifts_merged_resale_enabled"] as? Bool) != false else {
+                        continue
+                    }
+                    cardRows.append(disclosure("giftMarket", icon: PresentationResourcesSettings.giftMarket, title: strings.baseLanguageCode.astraUsesRussianTexts ? "Маркет подарков" : strings.Settings_GiftMarket, destination: .giftMarket))
                 case .sendGift:
                     cardRows.append(disclosure("sendGift", icon: PresentationResourcesSettings.premiumGift, title: strings.Settings_SendGift, destination: .premiumGift))
                 case .passport:

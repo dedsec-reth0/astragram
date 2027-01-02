@@ -33,6 +33,7 @@ import PeerInfoAvatarListNode
 import PeerAvatarGalleryUI
 import PhoneNumberFormat
 import LensTransition
+import ChatSecurityAlertOverlay
 
 /// The club's night as the page's card colours read it: a box, so the stored colour sampler reads the latest value without
 /// a capture list.
@@ -176,6 +177,8 @@ final class ProfileScreenComponent: Component {
             return "scam"
         case .channelDescription:
             return "description"
+        case let .astra(row):
+            return row.id
         }
     }
 
@@ -201,6 +204,8 @@ final class ProfileScreenComponent: Component {
             return "channelMembers"
         case .directMessages:
             return "directMessages"
+        case .astraInfo:
+            return "astraInfo"
         }
     }
 
@@ -234,6 +239,9 @@ final class ProfileScreenComponent: Component {
         var expandedRowIds: Set<String>
         /// The rows drawn by views of their own (business hours, location), by row id.
         var customRows: [String: ProfileInfoRowCustomContent] = [:]
+        /// My Profile's phone number while it is guarded: under the dust with an eye (`true`), or shown with a crossed eye
+        /// (`false`). Nil: shown as it is.
+        var phoneConcealed: Bool?
     }
 
     /// A value with its entities, in today's fonts for `fontSize`.
@@ -259,6 +267,12 @@ final class ProfileScreenComponent: Component {
             case let .phone(phone, isAnonymous):
                 label = isAnonymous ? strings.UserInfo_AnonymousNumberLabel : strings.ContactInfo_PhoneLabelMobile
                 value = phone
+                if textContext.phoneConcealed == true {
+                    handleSpoilers = true
+                    var attributes = ProfileInfoCardView.valueAttributes(color: colors.value)
+                    attributes[NSAttributedString.Key(rawValue: TelegramTextAttributes.Spoiler)] = true as NSNumber
+                    valueText = NSAttributedString(string: phone, attributes: attributes)
+                }
             case let .username(main, additional):
                 // Today's username (`PeerInfoProfileItems.swift:199-230`, `textColor: .accent`): in the accent colour, as
                 // the links and the "also @…" mentions under it are.
@@ -269,6 +283,9 @@ final class ProfileScreenComponent: Component {
                 if let extra {
                     extraText = ProfileScreenComponent.entityText(extra, entities: generateTextEntities(extra, enabledTypes: [.mention]), color: colors.value, linkColor: colors.accentAction, fontSize: 15.0, underlineLinks: false)
                 }
+            case let .astra(row):
+                label = row.label
+                value = row.text
             case let .birthday(text, isToday):
                 label = isToday ? strings.UserInfo_BirthdayToday : strings.UserInfo_Birthday
                 value = text
@@ -368,7 +385,10 @@ final class ProfileScreenComponent: Component {
             }
             var icon: ProfileInfoCardView.Row.Icon?
             var iconAccessibilityLabel: String?
-            if interaction.iconAction == .showQrCode {
+            if case .phone = row, let concealed = textContext.phoneConcealed {
+                icon = concealed ? .reveal : .conceal
+                iconAccessibilityLabel = concealed ? strings.Profile_ShowPhoneNumber : strings.Profile_HidePhoneNumber
+            } else if interaction.iconAction == .showQrCode {
                 icon = .qrCode
                 iconAccessibilityLabel = strings.InviteLink_QRCode_Share
             } else if interaction.iconAction == .sendGift {
@@ -386,10 +406,13 @@ final class ProfileScreenComponent: Component {
                 handleSpoilers: handleSpoilers,
                 hasTap: interaction.tap != .none,
                 hasMenu: !interaction.menu.isEmpty,
-                accessibilityLabel: label.isEmpty ? value : "\(label), \(value)",
+                accessibilityLabel: label.isEmpty || textContext.phoneConcealed == true && rowId == "phone" ? label : "\(label), \(value)",
                 accessibilityMoreLabel: strings.Common_More,
                 iconAccessibilityLabel: iconAccessibilityLabel
             )
+            if case .phone = row, textContext.phoneConcealed == true {
+                cardRow.spoilerDust = true
+            }
             if case let .botInfo(_, button?) = row {
                 // A bot's Open App or Add Key, under its about (today's `PeerInfoScreenLabeledValueItem.Button`).
                 let title: String
@@ -717,6 +740,18 @@ final class ProfileScreenComponent: Component {
         private var areTabsPinned = false
         /// The layout that applies the switch animates the bar's glass.
         private var isSwitchingLook = false
+        /// Edit mode's switch (`beginEditing`, `endEditing`): its layout fades the bar's glass to the look, the standard one
+        /// in edit mode, over the switch's dissolve.
+        private var isSwitchingEditMode = false
+        /// The docked title's room beside each of the open tab's two key sets (`ProfileBarKeys.titleRoomInsets`), and the
+        /// one its place follows now (`syncTitleDock`).
+        private var titleDockInsets: (normal: ProfileTitleRoomInsets, expanded: ProfileTitleRoomInsets)?
+        private var appliedTitleDockInsets: ProfileTitleRoomInsets?
+        /// The look the last layout out of edit mode applied, and the one the rest page's views keep in edit mode (taken as
+        /// it opens, before the photo's collapse): they fade out in what they showed, the standard look over the photo or
+        /// a collapsed header, the profile's colours at rest.
+        private var appliedRestLook: ProfileLook = .standard
+        private var editLeavingLook: ProfileLook?
         /// Set around the pin to an initial pane: a switch it causes applies at once (nothing fades on opening).
         private var switchesLookAtOnce = false
         /// The strip's glass tint stepping to the switch's (`ProfileGlassFade`).
@@ -757,17 +792,6 @@ final class ProfileScreenComponent: Component {
                 self.core.headerColorFade = newValue
             }
         }
-        private var headerColorPocketView: EdgeEffectView {
-            return self.core.headerColorPocketView
-        }
-        private var headerColorPocketColor: UIColor? {
-            get {
-                return self.core.headerColorPocketColor
-            }
-            set {
-                self.core.headerColorPocketColor = newValue
-            }
-        }
         private var photoOpensIntoStandardPage: Bool {
             get {
                 return self.core.photoOpensIntoStandardPage
@@ -786,9 +810,10 @@ final class ProfileScreenComponent: Component {
         /// What the layout shows: set by the switch, so a layout between the latch and its dispatched switch keeps the look.
         private var shownHeaderColorHasLeft = false
 
-        /// How much of a coloured profile its colours paint: the header alone.
+        /// How much of a coloured profile its colours paint. AstraGram: the whole page is one surface in the profile's colour,
+        /// as on the usual profile (Telegram's own paints the header alone).
         static var colorExtent: ProfileColorExtent {
-            return .header
+            return .page
         }
         private var pocketView: EdgeEffectView {
             return self.core.pocketView
@@ -998,6 +1023,12 @@ final class ProfileScreenComponent: Component {
         }
         /// The bio and note rows expanded on this page: one-way, kept across layouts and data updates (Review Focus 5).
         private var expandedRowIds = Set<String>()
+        /// My Profile's phone number shown by its eye; hidden again whenever the guard starts.
+        private var phoneRevealed = false
+        /// My Profile's phone number is guarded (dust and an eye) while a call is in progress or the screen is recorded or
+        /// mirrored, as the Telegram Notifications chat is (`chatSecurityAlertRequired`).
+        private var phoneGuardActive = false
+        private var phoneGuardDisposable: Disposable?
         private(set) var snapshot: ProfileSnapshot? {
             get {
                 return self.core.snapshot
@@ -1005,6 +1036,10 @@ final class ProfileScreenComponent: Component {
             set {
                 self.core.snapshot = newValue
             }
+        }
+
+        func astraScreenAppeared() {
+            self.core.headerView.astraScreenAppeared()
         }
 
         override init(frame: CGRect) {
@@ -1018,6 +1053,7 @@ final class ProfileScreenComponent: Component {
 
             // The gifts' gesture (slice 8a, F §4.2): after the edge's swipe-back, before the page's scroll (the core's).
             self.core.wireGifts(on: self)
+            self.core.wireAstraName(on: self)
             // A touch on the moving page stops it there (the engine's catch) and never reaches a row or a button sliding
             // under it; on the tabs it lands on their container, whose sideways pan can switch tabs meanwhile. Lifted
             // without a drag, the page settles again from where it stopped (`pageTouchUp`).
@@ -1055,6 +1091,14 @@ final class ProfileScreenComponent: Component {
             self.headerView.onBadgeTap = { [weak self] badgeView in
                 self?.badgeTapped(badgeView)
             }
+            self.headerView.onAstraBadgeTap = { [weak self] badge in
+                guard let self, let component = self.component else {
+                    return
+                }
+                astraOpenProfileBadge(badge, context: component.context, push: { [weak self] controller in
+                    self?.controller?.push(controller)
+                })
+            }
             self.headerView.onAstraCheckTap = { [weak self] check in
                 guard let component = self?.component else {
                     return
@@ -1076,7 +1120,15 @@ final class ProfileScreenComponent: Component {
                 self?.openRowMenu(id, extracted: extracted, gesture: gesture)
             }
             self.infoCardView.onIcon = { [weak self] id in
-                guard let self, let action = self.infoInteractions[id]?.iconAction else {
+                guard let self else {
+                    return
+                }
+                if id == "phone", self.phoneConcealment != nil {
+                    self.phoneRevealed.toggle()
+                    self.state?.updated(transition: .easeInOut(duration: 0.2))
+                    return
+                }
+                guard let action = self.infoInteractions[id]?.iconAction else {
                     return
                 }
                 self.controller?.actionRouter.perform(action, source: .none)
@@ -1141,6 +1193,7 @@ final class ProfileScreenComponent: Component {
 
         deinit {
             self.paneStatusDisposable?.dispose()
+            self.phoneGuardDisposable?.dispose()
         }
 
         func update(component: ProfileScreenComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<EnvironmentType>, transition: ComponentTransition) -> CGSize {
@@ -1184,6 +1237,13 @@ final class ProfileScreenComponent: Component {
                 self.snapshot = ProfileSnapshot(data: data, context: context, presentationData: component.presentationData, isOpenedFromChat: component.isOpenedFromChat, sharedMediaFromForumTopic: self.controller?.sharedMediaFromForumTopic, videoCallsEnabled: availableSize.width > 320.0, callEntries: component.callEntries, reaction: component.reaction, accountIsFromUS: component.accountIsFromUS, thread: self.controller?.actionEnvironment.thread, channelBoostLevel: self.controller?.actionEnvironment.channelBoostStatus?.level, isMyProfile: data.peer?.id == context.account.peerId && profileEntryIsMyProfile(self.controller?.entry ?? .generic), canTranslateText: { text in
                     return canTranslateText(context: context, text: text, showTranslate: translationSettings.showTranslate, showTranslateIfTopical: false, ignoredLanguages: translationSettings.ignoredLanguages).canTranslate
                 })
+                // AstraGram's rows and looks.
+                if let peer = data.peer {
+                    self.snapshot?.astraApply(context: context, peer: peer)
+                    self.snapshot?.astraRows = astraProfileRows(context: context, presentationData: component.presentationData, peer: peer, cachedData: data.cachedData as? CachedUserData, isMyProfile: self.snapshot?.isMyProfile ?? false).map { row in
+                        return ProfileAstraRow(id: row.id, label: row.label, text: row.text, hasAction: row.action != nil)
+                    }
+                }
             } else {
                 self.snapshot = nil
             }
@@ -1191,7 +1251,7 @@ final class ProfileScreenComponent: Component {
                 self.snapshot?.editPhoto.isUploadingCustom = true
             }
             // The pattern behind the avatar: only on a coloured page (a profile colour or a collectible), as today's cover.
-            self.core.updateHeaderPattern(peer: component.data?.peer, isSuspiciousPeer: (component.data?.cachedData as? CachedUserData)?.isSuspiciousPeer ?? false)
+            self.core.updateHeaderPattern(peer: component.data?.peer.map { astraPlusCoverPeer($0, context: component.context, isShown: self.snapshot?.isMediaOnly == false) }, isSuspiciousPeer: (component.data?.cachedData as? CachedUserData)?.isSuspiciousPeer ?? false)
             // A forum root's topic exceptions (the controller subscribes; Mute's menu lists them, slice 5b).
             if let count = self.controller?.actionEnvironment.forumTopicNotificationExceptions.count, count > 0 {
                 self.snapshot?.notification.topicExceptionCount = count
@@ -1204,6 +1264,11 @@ final class ProfileScreenComponent: Component {
             // On a pinned chat tab the page shows the standard look over the chat's wallpaper, a coloured profile's too
             // (`profileShownLook`, the user's decision of 2026-11-17); a tab change this layout sees first runs its switch.
             self.syncChatTab()
+            // Whether the photo is open, before the look, which turns standard over it: the photo-path open lays out once,
+            // already expanded, and is lent to the chat's expansion before any other layout, so a look taken before this
+            // kept the buttons, the island and the pills in the profile's colours over the photo for the whole expansion,
+            // and they snapped as it landed (the user, 2026-12-04).
+            self.settlePhotoExpansion(component: component, availableSize: availableSize, safeInsets: environment.safeInsets)
             var look = profileShownLook(self.snapshot?.look ?? .standard, tabsPinned: self.areTabsPinned, onChatTab: self.shownPaneIsChat)
             // A profile coloured in its header only turns standard once its colours have left the bar as the page
             // scrolled (`updateHeaderColorLook`): the bar, the title, the status bar and what is left of the colours.
@@ -1211,6 +1276,11 @@ final class ProfileScreenComponent: Component {
             // runs as the photo starts to open or close (`pageCorePhotoNeedsUpdate`).
             if View.colorExtent == .header && (self.shownHeaderColorHasLeft || self.isPhotoExpanded || profilePhotoIsOver(expand: self.motion.value(.expand))) {
                 look = .standard
+            }
+            if self.isEditing, let editLeavingLook = self.editLeavingLook {
+                look = editLeavingLook
+            } else if !self.isEditing {
+                self.appliedRestLook = look
             }
             // The page under the header (its backdrop, the cards, the tabs): the standard look when only the header is
             // coloured (`ProfileColorExtent.header`), so it also turns plain while pinned, as a standard profile's.
@@ -1228,6 +1298,13 @@ final class ProfileScreenComponent: Component {
                 gradient = nil
             }
             let pageGradient: ProfileGradient? = pageLook == look ? gradient : nil
+            // Edit mode shows the standard look, a coloured profile's too: its colours are the regular view's (the user,
+            // 2026-12-04), as today's profile, whose edit mode has no cover. What edit mode shows of the look takes it: the
+            // bar (its glass, keys and the status bar) and the soft edge under it; the header's colours leave below. The
+            // rest page's views that leave in edit mode's switch (the titles, the buttons, the island, the pills) keep the
+            // look they showed (`editLeavingLook`): the standard one turned them light in the switch's first frame at
+            // rest, the colours purple from the open photo.
+            let barGradient: ProfileGradient? = self.isEditing ? nil : gradient
 
             // A new size makes UIKit clamp the offset inside `setFrame` (`_adjustContentOffsetIfNecessary`), which reports a
             // scroll: answered here, it would lay the tabs out unpinned with the previous layout, and a list tab then
@@ -1253,21 +1330,6 @@ final class ProfileScreenComponent: Component {
                 let bandMinX = bandInsets.left
                 let bandWidth = availableSize.width - bandInsets.left - bandInsets.right
                 let hasPhoto = component.data?.peer?.smallProfileImage != nil
-                if !self.didDecideInitialExpansion, component.data?.peer != nil, let controller = self.controller {
-                    // Opened from a chat's avatar: start on the expanded photo when there is one and it fits; an open
-                    // that pins a tab starts at rest.
-                    self.didDecideInitialExpansion = true
-                    let fits = profilePhotoExpansionFits(containerSize: availableSize, bandWidth: bandWidth) && !self.pinsToInitialPane && !(self.snapshot?.isMediaOnly ?? false)
-                    if profileStartsExpanded(avatarInitiallyExpanded: controller.avatarInitiallyExpanded, hasPhoto: hasPhoto, fits: fits) {
-                        self.isPhotoExpanded = true
-                        self.motion.set(.expand, 1.0)
-                    }
-                }
-                if (self.isPhotoExpanded || abs(self.motion.value(.expand)) > 0.0005) && (!hasPhoto || !profilePhotoExpansionFits(containerSize: availableSize, bandWidth: bandWidth)) {
-                    // Rotation, a split resize, a photo removed — also mid-collapse: no half-expanded state is left
-                    // (Review Focus 3).
-                    self.collapsePhoto(animated: false, relayout: false, pass: false)
-                }
                 // The look over the photo, before the colours and the bar's glass are built: the photo-path open lays out
                 // once, already expanded, and is lent before any pass.
                 self.isOverPhoto = profilePhotoIsOver(expand: self.motion.value(.expand))
@@ -1314,6 +1376,21 @@ final class ProfileScreenComponent: Component {
                     }
                 }
 
+                if self.phoneGuardDisposable == nil, snapshot.rowContext.isMyProfile {
+                    self.phoneGuardDisposable = (chatSecurityAlertRequired(appCallActive: component.context.sharedContext.hasOngoingCall.get())
+                    |> deliverOnMainQueue).startStrict(next: { [weak self] isRequired in
+                        guard let self, self.phoneGuardActive != isRequired else {
+                            return
+                        }
+                        self.phoneGuardActive = isRequired
+                        // Each new call or recording hides the number again.
+                        self.phoneRevealed = false
+                        DispatchQueue.main.async { [weak self] in
+                            self?.state?.updated(transition: .easeInOut(duration: 0.2))
+                        }
+                    })
+                }
+
                 var ownerIsPremium = false
                 if case let .user(user) = component.data?.peer {
                     ownerIsPremium = user.isPremium
@@ -1322,7 +1399,8 @@ final class ProfileScreenComponent: Component {
                     ownerIsPremium: ownerIsPremium,
                     noteEntities: (component.data?.cachedData as? CachedUserData)?.note?.entities ?? [],
                     viewerIsPremium: component.context.isPremium,
-                    expandedRowIds: self.expandedRowIds
+                    expandedRowIds: self.expandedRowIds,
+                    phoneConcealed: snapshot.rowContext.isMyProfile ? self.phoneConcealment : nil
                 )
                 if content.infoRows.contains(.businessHours), let businessHours = (component.data?.cachedData as? CachedUserData)?.businessHours {
                     let rowContent = self.businessHoursContent ?? {
@@ -1544,9 +1622,17 @@ final class ProfileScreenComponent: Component {
                     view.removeFromSuperview()
                 }
                 // The collapsed title's room between the bar's keys: the wider of the open tab's two key sets (J
-                // `9fb76143c7`); on iPhone Duo the bar's column takes the icons.
-                let titleSets = peerInfoNavigationButtonSets(profileNavigationFlags(paneKey: self.paneContainer?.currentPaneKey, isSelecting: self.controller?.selection.isSelectingItems ?? false, hasSavedMessageTags: component.data?.hasSavedMessageTags ?? false, canEdit: snapshot.canEdit && !self.isEditing, isEditing: self.isEditing, isReordering: self.controller?.selection.isReordering ?? false, canEditBotPreviews: self.canEditBotPreviews, isOwnStories: self.isOwnStories))
+                // `9fb76143c7`), the keys the bar shows (`barKeys.update`'s flags, Post Story too), measured
+                // (`ProfileBarKeys.titleRoomInsets`, as Settings v2's); on iPhone Duo the bar's column takes the icons.
+                let titleSets = peerInfoNavigationButtonSets(profileNavigationFlags(paneKey: self.paneContainer?.currentPaneKey, isSelecting: self.controller?.selection.isSelectingItems ?? false, hasSavedMessageTags: component.data?.hasSavedMessageTags ?? false, canEdit: snapshot.canEdit && !self.isEditing, isEditing: self.isEditing, isReordering: self.controller?.selection.isReordering ?? false, canEditBotPreviews: self.canEditBotPreviews, canPostStories: self.canPostStories, isOwnStories: self.isOwnStories))
                 let titleRowButtonCount = peerInfoNavigationTitleRowButtonCount(titleSets, iconsInSideColumn: environment.sideColumnNavigationButtonFrame != nil)
+                // The title's size keeps to the narrower room of the two sets (the core's `titleRoomWidth`); its place
+                // follows the set the bar shows (`syncTitleDock`), so it moves back to the band's centre once the tabs pin
+                // and the page's keys leave (the user, 2026-12-04).
+                let normalTitleInsets = ProfileBarKeys.titleRoomInsets(rightKeys: titleSets.normal.right, strings: environment.strings, iconsInSideColumn: environment.sideColumnNavigationButtonFrame != nil, trailingInset: environment.navigationBarTrailingButtonsInset)
+                let expandedTitleInsets = ProfileBarKeys.titleRoomInsets(rightKeys: titleSets.expanded.right, strings: environment.strings, iconsInSideColumn: environment.sideColumnNavigationButtonFrame != nil, trailingInset: environment.navigationBarTrailingButtonsInset)
+                self.titleDockInsets = (normalTitleInsets, expandedTitleInsets)
+                let titleRoomInsets = ProfileTitleRoomInsets(left: max(normalTitleInsets.left, expandedTitleInsets.left), right: max(normalTitleInsets.right, expandedTitleInsets.right))
                 // The header (`ProfilePageCore.layOutHeader`): its layout, colours and rest geometry; the cards and the
                 // buttons below take its frames.
                 guard let header = self.core.layOutHeader(ProfilePageHeaderInput(
@@ -1565,6 +1651,7 @@ final class ProfileScreenComponent: Component {
                     strings: environment.strings,
                     hasPhoto: hasPhoto,
                     titleRowButtonCount: titleRowButtonCount,
+                    titleRoomInsets: titleRoomInsets,
                     deviceMetrics: environment.deviceMetrics,
                     statusBarHeight: environment.statusBarHeight,
                     reachesScreenTop: !(environment.controller()?._presentedInModal ?? false),
@@ -1572,6 +1659,8 @@ final class ProfileScreenComponent: Component {
                 ), transition: transition) else {
                     return availableSize
                 }
+                // The docked title's place beside the keys the bar shows (the header laid it out beside the wider set).
+                self.syncTitleDock()
                 let layout = header.layout
                 let ink = header.ink
                 let collapsedScroll = header.collapsedScroll
@@ -1590,9 +1679,17 @@ final class ProfileScreenComponent: Component {
                 }, isDark: theme.overallDarkAppearance, strings: environment.strings, size: buttonsBand.size, transition: transition)
                 // The header's colours over a standard page: down to a blurred edge behind the first card (the leading
                 // cards come first, then the info card; without either, where the section stack's first card goes).
-                let firstCardMinY = layout.leadingCardFrames.first?.minY ?? layout.cardFrame?.minY ?? layout.buttonFrames.first.map { $0.minY + ProfileHeaderMetrics.cardBelowButtonsTop } ?? layout.contentBottom
+                var firstCardMinY = layout.leadingCardFrames.first?.minY ?? layout.cardFrame?.minY ?? layout.buttonFrames.first.map { $0.minY + ProfileHeaderMetrics.cardBelowButtonsTop } ?? layout.contentBottom
+                // The personal channel's card, when it comes first, from its card under its section title: the colours
+                // reach into the channel's block as they reach into a first info card (the user, 2026-12-01), where from
+                // the title's top they were gone behind it.
+                if leadingCards.isEmpty, let view = self.personalChannelCardView, let frame = layout.leadingCardFrames.first, layout.leadingCardFrames.count == 1 {
+                    firstCardMinY = frame.minY + view.cardMinY
+                }
                 let headerColorFade = ProfileHeaderColorFade(firstCardMinY: firstCardMinY)
-                if View.colorExtent == .header, case .colorful = snapshot.look, !snapshot.isMediaOnly {
+                // None in edit mode, which shows the standard look (`barGradient`): the colours leave with its switch
+                // (`animateEditSwitchHeaderColor`), and the look's latch is not read.
+                if View.colorExtent == .header, case .colorful = snapshot.look, !snapshot.isMediaOnly, !self.isEditing {
                     self.headerColorEdgeMiddleY = headerColorFade.middleY
                 } else {
                     self.headerColorEdgeMiddleY = nil
@@ -1604,9 +1701,12 @@ final class ProfileScreenComponent: Component {
                 if case let .colorful(colors) = snapshot.look, !snapshot.isMediaOnly {
                     ownGradient = ProfileGradient(colors)
                 }
+                // The pattern's icons keep taking their tint from the colours in edit mode too, as it fades out over them
+                // (`applyHeaderPattern`): from white they turned light for its 0.2 s (Settings v2, the user, 2026-12-04).
                 self.headerColorGradient = ownGradient
-                self.headerColorFade = View.colorExtent == .header && ownGradient != nil ? headerColorFade : nil
-                self.updateHeaderColor(gradient: View.colorExtent == .header ? ownGradient : nil, fade: headerColorFade, width: availableSize.width, transition: self.isSwitchingLook ? transition : .immediate)
+                let laidOutGradient = self.isEditing ? nil : ownGradient
+                self.headerColorFade = View.colorExtent == .header && laidOutGradient != nil ? headerColorFade : nil
+                self.updateHeaderColor(gradient: View.colorExtent == .header ? laidOutGradient : nil, fade: headerColorFade, width: availableSize.width, transition: self.isSwitchingLook ? transition : .immediate)
 
                 for (index, card) in leadingCards.enumerated() where index < layout.leadingCardFrames.count {
                     guard let view = self.leadingCardViews[card.id] else {
@@ -1698,6 +1798,7 @@ final class ProfileScreenComponent: Component {
                         // Hidden tabs have no pin, so `updatePaneContainer` leaves the keys: edit mode's are set here.
                         self.headerView.panePinnedFraction = 0.0
                         controller.barKeys.update(paneKey: paneContainer.currentPaneKey, isSelecting: false, isReordering: false, hasSavedMessageTags: data.hasSavedMessageTags, canEdit: false, isEditing: true, canEditBotPreviews: false, canPostStories: false, pinnedFraction: 0.0, buttonColor: controller.navigationButtonColor, animated: controller.didAppear)
+                        self.syncTitleDock()
                     }
                 } else {
                     // No tabs, whether a container was ever made or not (a contact with nothing shared has none): no
@@ -1710,6 +1811,7 @@ final class ProfileScreenComponent: Component {
                     self.headerView.panePinnedFraction = 0.0
                     if let controller = self.controller {
                         controller.barKeys.update(paneKey: nil, isSelecting: false, isReordering: false, hasSavedMessageTags: false, canEdit: self.canOfferEdit, isEditing: self.isEditing, canEditBotPreviews: false, canPostStories: self.canPostStories, pinnedFraction: 0.0, buttonColor: controller.navigationButtonColor, animated: controller.didAppear)
+                        self.syncTitleDock()
                     }
                 }
 
@@ -1735,6 +1837,7 @@ final class ProfileScreenComponent: Component {
                 self.headerColorEdgeMiddleY = nil
                 self.headerColorGradient = nil
                 self.headerColorFade = nil
+                self.core.applyHeaderColorPresence(transition: .immediate)
                 self.headerView.isHidden = true
                 self.buttonsView.isHidden = true
                 self.infoCardView.isHidden = true
@@ -1750,17 +1853,19 @@ final class ProfileScreenComponent: Component {
             // Through the switch's transition too (under the backdrop, it shows where the page overscrolls).
             (self.isSwitchingLook ? transition : .immediate).setBackgroundColor(view: self, color: pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor)
             // The soft edge: F's 172 pt band with its erfc edge at 108 pt (σ 18), rebased on the row centre: opaque to
-            // R − 14, half at R + 22, clear by R + 58; the page's top colour at 85 %.
-            self.pocketHeight = rowCenterY + 58.0
+            // R − 14, half at R + 22, clear by R + 58; the page's top colour at 85 %. Taller by the reach over pinned tabs
+            // (`profilePocketPinnedExtension`), which the pass keeps above the screen until they pin.
+            self.core.pocketPinnedExtension = profilePocketPinnedExtension(rowCenterY: rowCenterY, navigationHeight: environment.navigationHeight, hasPinnableTabs: self.paneParams != nil && self.appliedNavigationContentNode == nil)
+            self.pocketHeight = rowCenterY + ProfileCollapseMetrics.pocketBottomOffset + self.core.pocketPinnedExtension
             self.navigationHeight = environment.navigationHeight
             // Applied with the reveal below (`applyChatWallpaperReveal`), which fades it on a pinned chat tab.
             self.pageLayoutSize = availableSize
-            if self.headerColorFade != nil, let headerColorGradient = self.headerColorGradient {
+            // A header-only coloured profile's pocket is the standard page's, tinted only once its colours have left
+            // (`pocketTintPresence`).
+            if self.headerColorFade != nil, self.headerColorGradient != nil {
                 self.pocketContent = (pageColor, CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: self.pocketHeight)))
-                self.headerColorPocketColor = UIColor(headerColorGradient.top)
             } else {
-                self.pocketContent = (gradient.flatMap { UIColor($0.top) } ?? pageColor, CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: self.pocketHeight)))
-                self.headerColorPocketColor = nil
+                self.pocketContent = (barGradient.flatMap { UIColor($0.top) } ?? pageColor, CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: self.pocketHeight)))
             }
             transition.setFrame(view: self.backdropView, frame: CGRect(origin: CGPoint(), size: availableSize))
             self.backdropView.update(size: availableSize, look: pageLook, pageColor: pageColor, transition: self.isSwitchingLook ? transition : .immediate)
@@ -1774,6 +1879,7 @@ final class ProfileScreenComponent: Component {
                     chatWallpaper.view.removeFromSuperview()
                     self.chatWallpaperEdge?.view.removeFromSuperview()
                     self.chatWallpaperEdge = nil
+                    self.core.pocketScreenFixedView = nil
                     self.chatWallpaper = nil
                 }
             }
@@ -1783,11 +1889,15 @@ final class ProfileScreenComponent: Component {
             let revealFrom = self.chatRevealLatch.applied
             self.applyChatWallpaperReveal(reveal, transition: self.isSwitchingLook ? transition : self.chatRevealTransition(to: reveal))
 
-            self.core.applyLookGlass(gradient: gradient)
+            self.core.applyLookGlass(gradient: barGradient)
             self.shownGradient = pageGradient
             if let controller = environment.controller() as? ProfileScreen {
                 if self.isSwitchingLook && !transition.animation.isImmediate {
                     controller.fadeAppearance(to: self.barGlass, duration: ProfileScreenComponent.lookSwitchDuration, readaptsGlass: profileLookSwitchReadaptsGlass(pageIsPlain: pageIsPlain, revealFrom: revealFrom, revealTo: reveal))
+                } else if self.isSwitchingEditMode && controller.didAppear {
+                    // A coloured profile's glass turns plain as edit mode opens and back as it closes, over the switch's
+                    // dissolve, not in one frame.
+                    controller.fadeAppearance(to: self.barGlass, duration: View.editSwitchDuration, readaptsGlass: true)
                 } else {
                     controller.updateAppearance(glass: self.barGlass, animated: false)
                 }
@@ -2056,6 +2166,7 @@ final class ProfileScreenComponent: Component {
         private func updateHeaderColor(gradient: ProfileGradient?, fade: ProfileHeaderColorFade, width: CGFloat, transition: ComponentTransition) {
             guard let gradient else {
                 self.isHeaderColorShown = false
+                self.core.applyHeaderColorPresence(transition: .immediate)
                 return
             }
             let view: ProfileHeaderColorView
@@ -2076,6 +2187,8 @@ final class ProfileScreenComponent: Component {
                 transition.setAlpha(view: view.fadeView, alpha: fadeAlpha)
             }
             view.frame = view.restFrame.offsetBy(dx: 0.0, dy: -self.pageContentView.bounds.minY)
+            // A new colour view takes the colours' state; a running switch's fade is left to run.
+            self.core.applyHeaderColorPresence(transition: .immediate)
         }
 
         // MARK: - The page core's host (`ProfilePageCoreHost`)
@@ -2133,6 +2246,10 @@ final class ProfileScreenComponent: Component {
 
         func pageCoreOverPhotoChanged() {
             self.overPhotoChanged()
+        }
+
+        func pageCoreFlightFrame() {
+            self.updateHeaderColorLook()
         }
 
         func pageCorePhotoNeedsUpdate(animated: Bool) {
@@ -2278,6 +2395,61 @@ final class ProfileScreenComponent: Component {
             self.core.collapsePhoto(animated: animated, relayout: relayout, pass: pass)
         }
 
+        /// The docked title's place follows the keys the bar shows (`ProfileBarKeys.showsPaneSet`): beside the page's set,
+        /// or the open tab's once the tabs pin, where the room is usually wider and a title that fits there goes back to
+        /// the band's centre (the user, 2026-12-04). A change while the screen shows slides the title there (0.3 s, as the
+        /// keys swap). Returns whether the place changed; the caller runs the header's pass unless a layout does.
+        @discardableResult
+        private func syncTitleDock() -> Bool {
+            guard let insets = self.titleDockInsets, var geometry = self.headerView.restGeometry, let controller = self.controller else {
+                return false
+            }
+            let shown = controller.barKeys.showsPaneSet ? insets.expanded : insets.normal
+            let previous = self.appliedTitleDockInsets
+            self.appliedTitleDockInsets = shown
+            let changed = geometry.titleRoomInsets != shown
+            if changed {
+                geometry.titleRoomInsets = shown
+                self.headerView.restGeometry = geometry
+            }
+            // From where the last pass put it (a layout lays the header out beside the wider set first).
+            if let previous, previous != shown, controller.didAppear, !self.isEditing, !self.isLentToExpansion {
+                var pose = geometry
+                pose.scroll = self.pageScroller.offset
+                let shift = profileCollapse(pose).titleShift
+                pose.titleRoomInsets = previous
+                let dx = shift - profileCollapse(pose).titleShift
+                if abs(dx) > 0.5 {
+                    self.headerView.animateTitleShift(by: dx, duration: ProfileScreenComponent.lookSwitchDuration)
+                }
+            }
+            return changed
+        }
+
+        /// The photo's expansion as a layout of `availableSize` finds it: opened from a chat's avatar, the page starts on
+        /// the expanded photo when there is one and it fits (an open that pins a tab starts at rest); one that no longer
+        /// fits (a rotation, a split resize, a photo removed, also mid-collapse) collapses at once, so no half-expanded
+        /// state is left (Review Focus 3).
+        private func settlePhotoExpansion(component: ProfileScreenComponent, availableSize: CGSize, safeInsets: UIEdgeInsets) {
+            guard self.snapshot != nil else {
+                return
+            }
+            let bandInsets = profileContentBandInsets(width: availableSize.width, safeInsetLeft: safeInsets.left, safeInsetRight: safeInsets.right)
+            let bandWidth = availableSize.width - bandInsets.left - bandInsets.right
+            let hasPhoto = component.data?.peer?.smallProfileImage != nil
+            if !self.didDecideInitialExpansion, component.data?.peer != nil, let controller = self.controller {
+                self.didDecideInitialExpansion = true
+                let fits = profilePhotoExpansionFits(containerSize: availableSize, bandWidth: bandWidth) && !self.pinsToInitialPane && !(self.snapshot?.isMediaOnly ?? false)
+                if profileStartsExpanded(avatarInitiallyExpanded: controller.avatarInitiallyExpanded, hasPhoto: hasPhoto, fits: fits) {
+                    self.isPhotoExpanded = true
+                    self.motion.set(.expand, 1.0)
+                }
+            }
+            if (self.isPhotoExpanded || abs(self.motion.value(.expand)) > 0.0005) && (!hasPhoto || !profilePhotoExpansionFits(containerSize: availableSize, bandWidth: bandWidth)) {
+                self.collapsePhoto(animated: false, relayout: false, pass: false)
+            }
+        }
+
         /// The places before a data update that brings or takes the music island (P §2.2), and the page's scroll.
         func beginContentShift() {
             self.core.beginContentShift()
@@ -2352,12 +2524,18 @@ final class ProfileScreenComponent: Component {
             }
             self.controller?.view.endEditing(true)
             (self.controller?.parent as? TabBarController)?.updateIsTabBarHidden(true, transition: .animated(duration: 0.3, curve: .linear))
+            // From the photo's collapse on: its layout starts the bar's fade to the colours, which edit mode's then turns
+            // to the standard look from what the bar shows (the glass over the photo), with no frame in the colours.
+            self.isSwitchingEditMode = true
+            self.editLeavingLook = self.appliedRestLook
             if self.isPhotoExpanded || abs(self.motion.value(.expand)) > 0.0005 {
                 self.collapsePhoto(animated: false)
             }
             self.pageScroller.haltMotion()
             let previousOffset = self.pageScroller.offset
             let previousPocketAlpha = self.pocketView.alpha
+            let previousPocketLift = self.core.shownPocketLift
+            let previousHeaderColorPresence = self.core.shownHeaderColorPresence
             let before = self.editSwitchState()
             self.pageScroller.setOffset(0.0)
             // The note as its field shows it (today's `chatInputStateStringWithAppliedEntities`, as the note's row).
@@ -2380,8 +2558,10 @@ final class ProfileScreenComponent: Component {
             }
             self.isEditing = true
             self.state?.updated(transition: .immediate)
+            self.isSwitchingEditMode = false
             self.crossDissolveContent(before: before)
-            self.core.animateEditSwitchScroll(from: previousOffset, pocketAlpha: previousPocketAlpha)
+            self.core.animateEditSwitchScroll(from: previousOffset, pocketAlpha: previousPocketAlpha, pocketLift: previousPocketLift)
+            self.core.animateEditSwitchHeaderColor(from: previousHeaderColorPresence)
             if focusNote {
                 // The note's menu Edit (Task 5): the page has just laid out, so the note's field is there.
                 self.editNoteCardView?.focusNote()
@@ -2397,6 +2577,7 @@ final class ProfileScreenComponent: Component {
             self.controller?.view.endEditing(true)
             let before = self.editSwitchState()
             self.isEditing = false
+            self.editLeavingLook = nil
             self.editSession = nil
             self.removeEditViews()
             self.editFocusKey = nil
@@ -2405,10 +2586,15 @@ final class ProfileScreenComponent: Component {
             self.pageScroller.haltMotion()
             let previousOffset = self.pageScroller.offset
             let previousPocketAlpha = self.pocketView.alpha
+            let previousPocketLift = self.core.shownPocketLift
+            let previousHeaderColorPresence = self.core.shownHeaderColorPresence
             self.pageScroller.setOffset(0.0)
+            self.isSwitchingEditMode = true
             self.state?.updated(transition: .immediate)
+            self.isSwitchingEditMode = false
             self.crossDissolveContent(before: before)
-            self.core.animateEditSwitchScroll(from: previousOffset, pocketAlpha: previousPocketAlpha)
+            self.core.animateEditSwitchScroll(from: previousOffset, pocketAlpha: previousPocketAlpha, pocketLift: previousPocketLift)
+            self.core.animateEditSwitchHeaderColor(from: previousHeaderColorPresence)
             (self.controller?.parent as? TabBarController)?.updateIsTabBarHidden(false, transition: .animated(duration: 0.3, curve: .linear))
         }
 
@@ -3616,7 +3802,7 @@ final class ProfileScreenComponent: Component {
         /// Today's `crossDissolveContentExceptNavigationBar`: every view of the page cross-dissolves into the state just
         /// laid out (the bar is not the page's, and animates its own keys).
         /// Edit mode's switch: the page cross-dissolves, all but its glass hosts (the buttons' row, the tabs). Glass inside a
-        /// cross-dissolve draws light, untinted, for the dissolve's whole duration (every circle at once, measured on K2 on
+        /// cross-dissolve draws light, untinted, for the dissolve's whole duration (every circle at once, measured on Simulator B on
         /// 2026-11-13; outside the dissolve the same switch has no flash), so they fade with their opacity
         /// (`fadeGlassHosts`) as the rest dissolves.
         private func crossDissolveContent(before: EditSwitchState) {
@@ -3629,7 +3815,8 @@ final class ProfileScreenComponent: Component {
             for subview in self.subviews where subview !== self.pageScroller {
                 dissolve(subview)
             }
-            for subview in self.pageScroller.contentView.subviews where subview !== self.pageContentView {
+            // Not the header's colours: they fade by themselves (`animateEditSwitchHeaderColor`).
+            for subview in self.pageScroller.contentView.subviews where subview !== self.pageContentView && subview !== self.headerColorView {
                 dissolve(subview)
             }
             // The page's content one view at a time, as dissolving it whole would take the glass in. A view still shown
@@ -4029,6 +4216,14 @@ final class ProfileScreenComponent: Component {
             self.controller?.actionRouter.perform(profileAboutButtonAction(button), source: .none)
         }
 
+        /// My Profile's phone row's state (`RowTextContext.phoneConcealed`): nil while unguarded.
+        private var phoneConcealment: Bool? {
+            guard self.phoneGuardActive, self.snapshot?.rowContext.isMyProfile == true else {
+                return nil
+            }
+            return !self.phoneRevealed
+        }
+
         /// A collapsed row's "more" (the bio, the note): expanded for good.
         private func rowExpanded(_ id: String) {
             guard !self.expandedRowIds.contains(id) else {
@@ -4194,21 +4389,26 @@ final class ProfileScreenComponent: Component {
             if let headerColorView = self.headerColorView {
                 transition.setAlpha(view: headerColorView, alpha: self.isHeaderColorShown ? 1.0 - reveal : 0.0)
             }
+            self.updatePocketTint(transition: transition)
             if let pocketContent = self.pocketContent {
-                self.pocketView.update(content: pocketContent.color, blur: true, alpha: 0.85 * (1.0 - reveal), rect: pocketContent.rect, edge: .top, edgeSize: 72.0, transition: transition)
-                self.headerColorPocketView.frame = CGRect(origin: CGPoint(), size: pocketContent.rect.size)
-                self.headerColorPocketView.isHidden = self.headerColorPocketColor == nil
-                if let color = self.headerColorPocketColor {
-                    self.headerColorPocketView.update(content: color, blur: true, alpha: 1.0 - reveal, rect: pocketContent.rect, edge: .top, edgeSize: 72.0, transition: transition)
-                }
                 if let chatWallpaper = self.chatWallpaper, let edge = self.chatWallpaperEdge {
-                    edge.frame = CGRect(origin: CGPoint(), size: pocketContent.rect.size)
+                    // The pass keeps it at the screen's top inside the lifted pocket (`pocketScreenFixedView`).
+                    edge.frame = CGRect(origin: CGPoint(x: 0.0, y: edge.view.frame.minY), size: pocketContent.rect.size)
                     edge.update(rect: pocketContent.rect, edge: WallpaperEdgeEffectEdge(edge: .top, size: 72.0), alpha: chatWallpaper.edgeEffectAlpha, blur: true, containerSize: self.pageLayoutSize ?? self.bounds.size, transition: transition.containedViewLayoutTransition)
                     transition.setAlpha(view: edge.view, alpha: reveal)
                 }
             }
             self.paneContainer?.updateIslandMaskColor(self.islandMaskBaseColor.map { $0.withMultipliedAlpha(1.0 - reveal) }, transition: transition.containedViewLayoutTransition)
             self.updateStatusBarStyle()
+        }
+
+        /// The pocket's colour: the page's at 85 %, giving way to the chat tabs' wallpaper (the reveal applied) and absent
+        /// while a header-only profile keeps its colours (`pocketTintPresence`).
+        private func updatePocketTint(transition: ComponentTransition) {
+            guard let pocketContent = self.pocketContent else {
+                return
+            }
+            self.pocketView.update(content: pocketContent.color, blur: true, alpha: 0.85 * (1.0 - self.chatRevealLatch.applied) * self.core.pocketTintPresence, rect: pocketContent.rect, edge: .top, edgeSize: 72.0, transition: transition)
         }
 
         /// The chat tabs' wallpaper, made by the first chat pane and laid out over the screen under the backdrop.
@@ -4226,6 +4426,7 @@ final class ProfileScreenComponent: Component {
                 edge.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 edge.alpha = 0.0
                 self.pocketView.addSubview(edge.view)
+                self.core.pocketScreenFixedView = edge.view
                 self.chatWallpaperEdge = edge
             }
             // Over a chat tab's wallpaper the status bar follows the wallpaper, as the chat screen's does.
@@ -4635,7 +4836,8 @@ final class ProfileScreenComponent: Component {
             let hasLeft: Bool
             if self.headerColorEdgeMiddleY != nil, !self.isEditing, !self.isLentToExpansion {
                 var latch = self.headerColorLatch
-                hasLeft = latch.update(presence: self.core.headerColorPresence(offset: self.pageScroller.offset))
+                // Where the content is on screen: during a flight the model offset holds the flight's start until it ends.
+                hasLeft = latch.update(presence: self.core.headerColorPresence(offset: self.pageScroller.presentedOffset))
                 self.headerColorLatch = latch
             } else {
                 hasLeft = false
@@ -4647,7 +4849,12 @@ final class ProfileScreenComponent: Component {
             self.appliedHeaderColorHasLeft = hasLeft
             // Before the screen has appeared, or from the pin to an initial pane, at once: nothing fades on opening.
             let animated = !self.switchesLookAtOnce && (self.controller?.didAppear ?? false)
-            // On the next main-queue turn: this runs inside the page's scroll and layout.
+            // The colours at once, with the switch's fade: only their opacity, which the scroll's pass does not write.
+            self.core.headerColorHasLeft = hasLeft
+            let colorTransition: ComponentTransition = animated ? ComponentTransition(animation: .curve(duration: ProfileScreenComponent.lookSwitchDuration, curve: .easeInOut)) : .immediate
+            self.core.applyHeaderColorPresence(transition: colorTransition)
+            self.updatePocketTint(transition: colorTransition)
+            // The look on the next main-queue turn: this runs inside the page's scroll and layout.
             Queue.mainQueue().justDispatch { [weak self] in
                 guard let self, self.appliedHeaderColorHasLeft == hasLeft else {
                     return
@@ -4741,6 +4948,11 @@ final class ProfileScreenComponent: Component {
                 // The keys change with the look's switch (Edit as the tabs unpin); the bar's glass adapts to the page as
                 // it changes (`ProfileScreen.fadeAppearance`).
                 controller.barKeys.update(paneKey: paneContainer.currentPaneKey, isSelecting: controller.selection.isSelectingItems, isReordering: controller.selection.isReordering, hasSavedMessageTags: paneParams.data?.hasSavedMessageTags ?? false, canEdit: self.canOfferEdit, isEditing: self.isEditing, canEditBotPreviews: self.canEditBotPreviews, canPostStories: self.canPostStories, isOwnStories: self.isOwnStories, pinnedFraction: self.isEditing ? 0.0 : expansionFraction, buttonColor: controller.navigationButtonColor, animated: controller.didAppear)
+                // The keys swapped as the tabs pinned or unpinned (outside a layout, which runs the pass itself): the
+                // header's pass places the title beside them.
+                if self.syncTitleDock(), self.layoutGate.shouldRelayOutNow() {
+                    self.core.pageMotion.inputsChanged()
+                }
             }
             self.updateStatusBarStyle()
         }
@@ -4876,7 +5088,7 @@ final class ProfileScreenComponent: Component {
             // (`ProfilePhotoView.lendTail`: the reflection, the band, the fade, the strips and the top's dimming), which
             // reaches 120 pt below the square (`photoTailExtent`); the page's own photo view and dimming fade with the
             // list. The name and the status are lent above it (the labels); the level, the pills and the buttons stay in
-            // the page, under the tail's reach. By the fade's geometry the tail would veil them at about 0.4, but on K2
+            // the page, under the tail's reach. By the fade's geometry the tail would veil them at about 0.4, but on Simulator B
             // none is veiled: the level's white stays 255 through the flight, and none of them changes at the return
             // (dadceed838's review, I1, measured 2026-11-13). The content host holds the tabs' child controllers' views,
             // which may not leave the controller's hierarchy, so none of the page is lifted.
@@ -4892,7 +5104,7 @@ final class ProfileScreenComponent: Component {
                 self.photoView.prepareForExpansionLoan()
                 var geometry = input
                 geometry.scroll = self.pageScroller.offset
-                let rest = profilePhoto(ProfilePhotoInput(expand: 0.0, scroll: geometry.scroll, restAvatarFrame: input.header.avatarFrame, scrolledAvatarFrame: profileCollapse(geometry).avatarFrame, bandMinX: input.bandMinX, bandWidth: input.bandWidth, screenCornerRadius: self.screenCornerRadius, restStatusCenterY: input.header.statusCenterY, cornerFraction: self.headerView.avatarCornerFraction))
+                let rest = profilePhoto(ProfilePhotoInput(expand: 0.0, scroll: geometry.scroll, restAvatarFrame: self.headerView.astraPhotoStart ?? input.header.avatarFrame, scrolledAvatarFrame: self.headerView.astraPhotoStart?.offsetBy(dx: 0.0, dy: -max(0.0, geometry.scroll)) ?? profileCollapse(geometry).avatarFrame, bandMinX: input.bandMinX, bandWidth: input.bandWidth, screenCornerRadius: self.screenCornerRadius, restStatusCenterY: input.header.statusCenterY, cornerFraction: self.headerView.avatarCornerFraction))
                 roundAvatarFrame = self.convert(rest.photoRect, to: screenView)
                 let frame = listView.convert(listView.bounds, to: screenView)
                 photoFrame = frame
@@ -5009,7 +5221,7 @@ final class ProfileScreenComponent: Component {
             self.isLentToExpansion = false
             self.contentOffsetWhenLent = nil
             self.state?.updated(transition: .immediate)
-            // The expansion has landed: the live orbit takes over in the next turn, after this layout (about 100 ms on K2,
+            // The expansion has landed: the live orbit takes over in the next turn, after this layout (about 100 ms on Simulator B,
             // debug), which the gifts' bake plays through on the render server (`ProfileOrbitIntro.landsOnReturn`).
             DispatchQueue.main.async { [weak self] in
                 self?.controller?.landOrbitIntro()

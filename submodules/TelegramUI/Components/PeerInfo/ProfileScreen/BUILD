@@ -57,6 +57,7 @@ swift_library(
     deps = [
         "//submodules/AccountContext",
         "//submodules/AccountUtils",
+        "//submodules/TelegramUI/Components/Chat/ChatSecurityAlertOverlay",
         "//submodules/CallListUI",
         "//submodules/ContactListUI",
         "//submodules/PassportUI",
@@ -258,6 +259,23 @@ plist_fragment(
     <string>1</string>
     <key>UILaunchScreen</key>
     <dict/>
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <false/>
+        <key>UISceneConfigurations</key>
+        <dict>
+            <key>UIWindowSceneSessionRoleApplication</key>
+            <array>
+                <dict>
+                    <key>UISceneConfigurationName</key>
+                    <string>Default</string>
+                    <key>UISceneDelegateClassName</key>
+                    <string>SceneDelegate</string>
+                </dict>
+            </array>
+        </dict>
+    </dict>
     """
 )
 

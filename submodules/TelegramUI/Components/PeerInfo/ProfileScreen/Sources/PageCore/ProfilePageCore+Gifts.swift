@@ -20,6 +20,7 @@ final class ProfileGiftsGestureTarget: NSObject {
         }
         switch recognizer.state {
         case .began:
+            self.core?.astraGiftTouched(orbits.astraGiftId(at: view.convert(recognizer.startPoint, to: orbits.frontContainer)))
             orbits.beginTouch(at: view.convert(recognizer.startPoint, to: orbits.frontContainer))
             orbits.moveTouch(translation: recognizer.translation)
         case .changed:
@@ -76,6 +77,9 @@ extension ProfilePageCore {
     func updateHeaderPattern(peer: EnginePeer?, isSuspiciousPeer: Bool) {
         if let peer, case .colorful = self.snapshot?.look ?? .standard, self.snapshot?.isMediaOnly != true {
             self.headerPatternSpec = ProfileHeaderPatternView.pattern(peer: peer, hidesEmojiStatus: isSuspiciousPeer)
+            if let fileId = self.astraTouchedPattern, let spec = self.headerPatternSpec {
+                self.headerPatternSpec = ProfileHeaderPatternView.Pattern(fileId: fileId, color: spec.color, hasGlow: spec.hasGlow)
+            }
         } else {
             self.headerPatternSpec = nil
         }

@@ -5,6 +5,7 @@ import TelegramPresentationData
 import ContextUI
 import AppBundle
 import ProfileModel
+import AstraGramUI
 
 /// How a menu item looks: today's title, icon and text style for each kind (report I §2–§4).
 struct ProfileMenuItemAppearance {
@@ -107,6 +108,10 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
         return ProfileMenuItemAppearance(text: strings.Profile_ShareContactButton, icon: contextIcon("Forward"))
     case .sendGift:
         return ProfileMenuItemAppearance(text: strings.Profile_SendGift, icon: contextIcon("Gift"))
+    case .astraAsk:
+        return ProfileMenuItemAppearance(text: AstraStrings(strings).askThisChat, icon: contextIcon("Search"))
+    case .astraPlusGift:
+        return ProfileMenuItemAppearance(text: AstraStrings(strings).plusGift, icon: contextIcon("Gift"))
     case .sendMoney:
         return ProfileMenuItemAppearance(text: strings.Wallet_SendMoney, icon: contextIcon("Ton"))
     case .translate:

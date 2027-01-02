@@ -255,13 +255,13 @@ public struct AstraStrings {
     public var localPremium: String { t("Локальный Premium", "Local Premium") }
     public var showRegistrationDate: String { t("Дата регистрации", "Registration Date") }
     public var localPremiumFooter: String { t("Открывает функции Premium и Telegram для бизнеса. Они работают на этом устройстве: другим эмодзи придут обычными, список дел придёт текстом. Приветствие и «нет на месте» уходят, пока AstraGram работает. Если у аккаунта есть настоящий Premium, переключатель ничего не меняет.", "Unlocks Premium features and Telegram Business. They work on this device: others get ordinary emoji and checklists as text. Greeting and away messages are sent while AstraGram is running. If the account has real Premium, the switch changes nothing.") }
-    public var hiddenMenus: String { t("Скрытые меню Telegram", "Hidden Telegram Menus") }
+    public var hiddenMenus: String { t("Новый вид и скрытые меню", "New Look and Hidden Menus") }
     var hiddenMenuNewProfile: String { t("Новый экран профиля", "New Profile Screen") }
     var hiddenMenuNewSettings: String { t("Новый экран настроек", "New Settings Screen") }
     var hiddenMenuSpringSend: String { t("Пружинная отправка сообщений", "Spring Send Animation") }
     var hiddenMenuKeepChats: String { t("Не закрывать предыдущий чат", "Keep Previous Chat Open") }
     var hiddenMenuClearGlass: String { t("Прозрачное стекло в чате", "Clear Glass in Chats") }
-    var hiddenMenuSwitchesFooter: String { t("Эти функции есть в Telegram, но разработчики держат их выключенными, поэтому в них бывают недоделки. Новый экран настроек появится после перезапуска.", "Telegram has these but keeps them off, so some may be unfinished. The new settings screen appears after a restart.") }
+    var hiddenMenuSwitchesFooter: String { t("Новые экраны профиля и настроек включены сразу. Выключите, чтобы вернуть прежний вид: профиль сменится сразу, настройки после перезапуска. Остальное в Telegram выключено и может быть недоделано.", "The new profile and settings screens are on by default. Turn one off to bring the old look back: the profile changes at once, settings after a restart. Telegram keeps the rest off, so it may be unfinished.") }
     var hiddenMenuGestures: String { t("МЕНЮ, КОТОРЫЕ ОТКРЫВАЮТСЯ ЖЕСТОМ", "MENUS OPENED BY A GESTURE") }
     var hiddenMenuGestureList: [(title: String, text: String)] {
         return [

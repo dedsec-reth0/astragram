@@ -30,6 +30,17 @@ public struct ProfileGiftFlight: Equatable {
     }
 }
 
+/// AstraGram Plus: a gift's own place in the header (a row, or the one gift) instead of an orbit round the avatar.
+public struct ProfileGiftAstraPlace: Equatable {
+    public var center: CGPoint
+    public var radius: CGFloat
+
+    public init(center: CGPoint, radius: CGFloat) {
+        self.center = center
+        self.radius = radius
+    }
+}
+
 /// What the page gives the drops' placement: the orbits' centre (the avatar at rest), the avatar now (where the suction
 /// draws the drops), the pull's stretch, the photo's expansion, the gates and the edit/search fade.
 public struct ProfileGiftPlacementInputs: Equatable {
@@ -41,8 +52,10 @@ public struct ProfileGiftPlacementInputs: Equatable {
     public var gates: ProfileGiftOrbitsGates
     public var shownFade: CGFloat
     public var reduceMotion: Bool
+    /// AstraGram: the drops that stand still, where the owner put them, by gift id.
+    public var astraPlaces: [String: ProfileGiftAstraPlace] = [:]
 
-    public init(center: CGPoint, suckCenter: CGPoint, stretch: CGFloat, expand: CGFloat, expandIsRising: Bool, gates: ProfileGiftOrbitsGates, shownFade: CGFloat, reduceMotion: Bool) {
+    public init(center: CGPoint, suckCenter: CGPoint, stretch: CGFloat, expand: CGFloat, expandIsRising: Bool, gates: ProfileGiftOrbitsGates, shownFade: CGFloat, reduceMotion: Bool, astraPlaces: [String: ProfileGiftAstraPlace] = [:]) {
         self.center = center
         self.suckCenter = suckCenter
         self.stretch = stretch
@@ -51,6 +64,7 @@ public struct ProfileGiftPlacementInputs: Equatable {
         self.gates = gates
         self.shownFade = shownFade
         self.reduceMotion = reduceMotion
+        self.astraPlaces = astraPlaces
     }
 }
 
@@ -84,6 +98,13 @@ private let profileGiftScatterReach: CGFloat = 300.0
 /// (`isClockRunning` false: drawn in, scattered, off screen) and no `dt`, the flight and the melt stand at their targets.
 /// The live orbit and the gifts' baked motion both place their drops here.
 public func profileGiftDropPlacement(moment m: ProfileOrbitMoment, flight existing: ProfileGiftFlight?, inputs: ProfileGiftPlacementInputs, dt: Double, isClockRunning: Bool) -> (placement: ProfileGiftDropPlacement, flight: ProfileGiftFlight) {
+    var m = m
+    if let place = inputs.astraPlaces[m.id] {
+        // Its presence keeps the spring-in; the depth of the ring does not change it.
+        m.position = place.center
+        m.radius = place.radius * CGFloat(max(0.0, m.presence))
+        m.z = 1.0
+    }
     let ring = CGFloat(m.ringIndex)
     let gates = inputs.gates
     let scatterTarget = gates.scatterTarget

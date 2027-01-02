@@ -2157,6 +2157,11 @@ public final class PeerInfoStoryPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScr
                 
                 return SparseItemGrid.ShimmerColors(background: backgroundColor.argb, foreground: foregroundColor.argb)
             } else {
+                if presentationData.theme.list.plainBackgroundColor.alpha < 0.01 {
+                    // AstraGram: on a profile in its own colour the loading tiles are drawn opaque, in the cards' colour.
+                    let card = presentationData.theme.list.itemBlocksBackgroundColor.withAlphaComponent(1.0)
+                    return SparseItemGrid.ShimmerColors(background: card.argb, foreground: card.mixedWith(.white, alpha: 0.12).argb)
+                }
                 let backgroundColor = presentationData.theme.list.mediaPlaceholderColor
                 let foregroundColor = presentationData.theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.6)
                 

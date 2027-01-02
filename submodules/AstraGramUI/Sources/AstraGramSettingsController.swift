@@ -12,6 +12,7 @@ import BuildConfig
 import UniformTypeIdentifiers
 import AppBundle
 import PasscodeCore
+import TelegramUIPreferences
 import UserNotifications
 
 /// Sections of Telegram's own settings that the AstraGram screen links to.
@@ -680,7 +681,7 @@ private func astraGramSettingsRootEntries(strings: AstraStrings, settings: Astra
     return entries
 }
 
-private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool, balance: Int64? = nil, notificationsDenied: Bool = false, isCheckingUpdates: Bool = false) -> [AstraGramSettingsEntry] {
+private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: AstraStrings, settings: AstraGramSettingsValues, statistics: AstraMessageStoreStatistics?, offersPlus: Bool, balance: Int64? = nil, notificationsDenied: Bool = false, isCheckingUpdates: Bool = false, newProfile: Bool = false) -> [AstraGramSettingsEntry] {
     if page == .root {
         return astraGramSettingsRootEntries(strings: strings, settings: settings, statistics: statistics, offersPlus: offersPlus, balance: balance)
     }
@@ -692,6 +693,9 @@ private func astraGramSettingsEntries(page: AstraGramSettingsPage, strings: Astr
         // A header that only repeats the page's title is left out, as Telegram's own pages do.
         switch entry {
         case .ghostHeader:
+            return false
+        case let .flag(id, _, _, _, _, _) where (id == 112 || id == 113) && newProfile:
+            // Telegram's new profile always has round buttons and the music in a capsule.
             return false
         case let .header(id, _, _) where id == 130 || id == 66 || id == 73:
             return false
@@ -1048,10 +1052,10 @@ public func astraGramSettingsSearchItems(context: AccountContext) -> Signal<[Ast
         ]
         for (page, pageTitle) in pages {
             var otherTitles: [Int32: String] = [:]
-            for entry in astraGramSettingsEntries(page: page, strings: otherStrings, settings: settings, statistics: nil, offersPlus: offersPlus) {
+            for entry in astraGramSettingsEntries(page: page, strings: otherStrings, settings: settings, statistics: nil, offersPlus: offersPlus, newProfile: context.sharedContext.immediateExperimentalUISettings.profileV2) {
                 otherTitles[entry.stableId] = entry.searchTitle
             }
-            for entry in astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: nil, offersPlus: offersPlus) {
+            for entry in astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: nil, offersPlus: offersPlus, newProfile: context.sharedContext.immediateExperimentalUISettings.profileV2) {
                 guard let title = entry.searchTitle else {
                     continue
                 }
@@ -1702,7 +1706,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
         AstraPluginManager.shared.plugins,
         combineLatest(AstraHiddenChats.changes, AstraHiddenChats.listedChanges, AstraBookmarks.signal, .single(Void()) |> then(PasscodeCredentialStore.shared.changes), Signal<Void, NoError>.single(Void()) |> then(AstraOwnProfile.changes)),
         hiddenMessageCount.get(),
-        combineLatest(notificationsDenied, isCheckingUpdates.get())
+        combineLatest(notificationsDenied, isCheckingUpdates.get(), context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.experimentalUISettings]))
     )
     |> map { presentationData, settings, statistics, _, _, _, status -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = AstraStrings(presentationData.strings)
@@ -1730,7 +1734,7 @@ public func astraGramSettingsController(context: AccountContext, page: AstraGram
             title = strings.pageAbout
         }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let entries = astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId), balance: AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet, notificationsDenied: status.0, isCheckingUpdates: status.1)
+        let entries = astraGramSettingsEntries(page: page, strings: strings, settings: settings, statistics: statistics, offersPlus: AstraStreakBot.isAvailable && AstraPlus.isOffered(accountPeerId: context.account.peerId), balance: AstraOwnProfile.values(accountPeerId: context.account.peerId).wallet, notificationsDenied: status.0, isCheckingUpdates: status.1, newProfile: (status.2.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings).profileV2)
         var initialScrollToItem: ListViewScrollToItem?
         if let focusedRow, !didFocus, let index = entries.firstIndex(where: { $0.stableId == focusedRow }) {
             focusedIndex = index

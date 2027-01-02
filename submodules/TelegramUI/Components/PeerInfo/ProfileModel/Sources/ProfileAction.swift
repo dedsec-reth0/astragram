@@ -7,6 +7,9 @@ public enum ProfileActionTarget: Equatable {
 
 /// What a button, a menu item, a row or a badge does (spec §4.2.3): a value the screen's router hands to a handler.
 public enum ProfileAction: Equatable {
+    /// AstraGram: a tap on one of its rows, by id.
+    case astraRow(String)
+
     // Messaging and calls
     case openChat
     case searchInChat
@@ -26,6 +29,9 @@ public enum ProfileAction: Equatable {
     case shareContact
     case sendGift
     case sendMoney
+    /// AstraGram: a question about the chat, answered from its messages; AstraGram Plus for the person.
+    case astraAsk
+    case astraPlusGift
     case translateChat
     case setAutoDelete(seconds: Int32?)
     /// The timer sheet at the current value (any peer's, slice 5b review I1).
