@@ -186,6 +186,15 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
             if let previousEphemeralReplacement, !updated.contains(where: { $0 is EphemeralReplacementMessageAttribute }) {
                 updated.append(previousEphemeralReplacement)
             }
+            // AstraGram ghost mode: a voice or round message played here stays played. The server was not told, so each of its
+            // copies says "not played", and the dot came back over a waveform that then shows no position.
+            if previous.contains(where: { ($0 as? ConsumableContentMessageAttribute)?.consumed == true }) {
+                for i in 0 ..< updated.count {
+                    if let attribute = updated[i] as? ConsumableContentMessageAttribute, !attribute.consumed {
+                        updated[i] = ConsumableContentMessageAttribute(consumed: true)
+                    }
+                }
+            }
             // AstraGram: reactions and tags kept on this device outlive the server's copy of the message.
             AstraLocalReactions.keep(previous: previous, in: &updated)
             AstraOwnStarsReaction.keep(previous: previous, in: &updated)
