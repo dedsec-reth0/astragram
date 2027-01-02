@@ -504,6 +504,9 @@ public class AstraStudio {
 
     /** The made-up account has no server to translate its messages: the answer names the language, as in AstraTranslate. */
     static boolean translate(int account, org.telegram.tgnet.TLObject object, org.telegram.tgnet.RequestDelegate onComplete, org.telegram.tgnet.RequestDelegateTimestamp onCompleteTimestamp) {
+        if (object instanceof TLMethod_messages_transcribeAudio && isStudio(account)) {
+            android.util.Log.i("AstraGram", "asked transcribeAudio " + ((TLMethod_messages_transcribeAudio) object).msg_id);
+        }
         if (!(object instanceof TLMethod_messages_translateText) || !isStudio(account)) {
             return false;
         }

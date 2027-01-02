@@ -95,13 +95,49 @@ def codes_hidden():
 def market():
     """The row of the settings and the market's own screen; there is no server, so it stays without gifts."""
     d.opened('settings0', 5)
-    n = d.scroll_to('^(Маркет подарков|Gift Market|Маркет|Market)')
+    n = d.scroll_to('^(Маркет подарков|Рынок подарков|Gift Market|Маркет|Market)')
     d.shot('market_row')
     assert n, 'no row in the settings: %s' % d.texts()[:40]
     d.tap(n['x'], n['y'])
     time.sleep(5)
     d.shot('market')
     assert d.top_name() == 'ResaleGiftsFragment', 'not the market: %s' % d.top_name()
+
+
+def ghost_voice():
+    """With the ghost on Telegram's server is not asked for the text of a voice message: its sender would see it as played.
+    The same tap with the ghost off does ask, so the check would notice a request."""
+    short, long = new_id(), new_id()
+
+    def tap(number):
+        """Whether the server was asked, and whether a toast was shown."""
+        tapped, asked = 'tapped transcribe %d true' % number, 'asked transcribeAudio %d' % number
+
+        def count(line):
+            return sum(each.strip() == line for each in s.log())
+        before, asked_before, toast = count(tapped), count(asked), False
+        do('transcribe:%d' % number, seconds=1)
+        end = time.time() + 12
+        while time.time() < end:  # the emulator may be slow; a toast is gone after a few seconds
+            toast = toast or 'Toast' in d.shell('dumpsys window windows')
+            time.sleep(0.5)
+        d.shot('ghost_voice_%d' % number)
+        assert count(tapped) > before, 'no button at the message: %s' % s.log()[-20:]
+        return count(asked) > asked_before, toast
+
+    do('json:hideMessageContentsRead=true', 'premium:true', 'voice:%d:%d:5' % (LEV, short), 'voice:%d:%d:6000' % (LEV, long))
+    chat(LEV, 10)
+    assert not tap(short)[0], 'the server was asked about the short one'
+    d.fresh()
+    do('premium:true')
+    chat(LEV, 10)
+    asked, toast = tap(long)
+    assert not asked, 'the server was asked about the long one'
+    assert toast, 'it does not say why there is no text'
+    d.fresh()
+    do('json:hideMessageContentsRead=false', 'premium:true')
+    chat(LEV, 10)
+    assert tap(long)[0], 'no request with the ghost off: the check sees nothing'
 
 
 def all_scenes():
@@ -112,6 +148,7 @@ def all_scenes():
         scene(codes_list, 'call:false'),
         scene(codes_hidden, 'call:false'),
         scene(market),
+        scene(ghost_voice, 'json:hideMessageContentsRead=false'),
     ]
 
 

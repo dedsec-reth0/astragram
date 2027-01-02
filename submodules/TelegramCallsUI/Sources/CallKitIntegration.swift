@@ -178,6 +178,9 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
         return providerConfiguration
     }
     
+    /// `completion` runs on the main queue. CallKit calls back on its own queue
+    /// (com.apple.callkit.callcontroller.completion), while the state here belongs to the main
+    /// queue and callers present UI from the completion.
     private func requestTransaction(_ transaction: CXTransaction, completion: ((Error?) -> Void)? = nil) {
         Logger.shared.log("CallKitIntegration", "requestTransaction \(transaction)")
         self.callController.request(transaction) { error in
@@ -185,7 +188,11 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
                 let nsError = error as NSError
                 Logger.shared.log("CallKitIntegration", "error in requestTransaction \(transaction): \(nsError.domain) \(nsError.code) \(error)")
             }
-            completion?(error)
+            if let completion {
+                DispatchQueue.main.async {
+                    completion(error)
+                }
+            }
         }
     }
     
@@ -295,11 +302,14 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
         OngoingCallContext.setupAudioSession()
         
         self.provider.reportNewIncomingCall(with: uuid, update: update, completion: { error in
-            if error == nil {
-                self.activeCalls.insert(uuid)
+            // Called on a queue of CallKit's own, see `requestTransaction`.
+            DispatchQueue.main.async {
+                if error == nil {
+                    self.activeCalls.insert(uuid)
+                }
+                
+                completion?(error as NSError?)
             }
-            
-            completion?(error as NSError?)
         })
     }
     
